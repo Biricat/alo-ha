@@ -34,19 +34,27 @@ import kotlinx.serialization.json.Json
  */
 class ForYou(ctx: Context) {
     /** What you can do with a post, each with its own model. [weight] blends its prediction into the score. */
-    enum class Action(val weight: Double, val strength: Double, val positive: Boolean) {
-        Like(1.0, 1.0, true),
-        Reply(5.0, 1.5, true),
-        Repost(1.0, 1.0, true),
-        Quote(5.0, 1.5, true),
-        Bookmark(2.0, 1.2, true), // bookmarks and shares: X weights share 2.1
-        Open(0.3, 0.5, true),
-        Media(0.3, 0.4, true),
-        Profile(1.0, 0.6, true),
+    /**
+     * [explicit]: you engaged on purpose (liked, replied, reposted, quoted, bookmarked). Only those count as liking
+     * something; opening a post, its pictures or its author only says you were curious, and counts much less.
+     * [kind]: how it's listed on the For you screen.
+     */
+    enum class Action(val weight: Double, val strength: Double, val positive: Boolean, val explicit: Boolean = false, val kind: String? = null) {
+        Like(1.0, 1.0, true, true, "Liked"),
+        Reply(5.0, 1.5, true, true, "Replied"),
+        Repost(1.0, 1.0, true, true, "Reposted"),
+        Quote(5.0, 1.5, true, true, "Quoted"),
+        Bookmark(2.0, 1.2, true, true, "Bookmarked"), // bookmarks and shares: X weights share 2.1
+        Open(0.3, 0.5, true, kind = "Opened"),
+        Media(0.3, 0.4, true, kind = "Opened"),
+        Profile(1.0, 0.6, true, kind = "Opened"),
         Dwell(0.5, 0.4, true),
         Skip(-0.3, 0.15, false), // X's "not dwelled"
         NotInterested(-20.0, 2.0, false),
     }
+
+    /** One remembered post on the For you screen. [tone]: "positive", "negative" or "" (neutral); [index] for forgetting it. */
+    data class Memory(val text: String, val kind: String, val tone: String, val index: Int)
 
     @Serializable
     private data class State(
@@ -58,6 +66,10 @@ class ForYou(ctx: Context) {
         val likedText: List<String> = emptyList(),
         val likedWeight: List<Double> = emptyList(),
         val likedAt: List<Long> = emptyList(),
+        /** What you did with each remembered post ([Action.kind]), which post, and its tone. */
+        val likedKind: List<String> = emptyList(),
+        val likedId: List<String> = emptyList(),
+        val likedTone: List<String> = emptyList(),
         val disliked: List<List<Float>> = emptyList(),
         val dislikedText: List<String> = emptyList(),
         val dislikedAt: List<Long> = emptyList(),
@@ -65,6 +77,12 @@ class ForYou(ctx: Context) {
         val networks: Map<String, Double> = emptyMap(),
         val topics: Map<String, Double> = emptyMap(),
         val emotions: Map<String, Double> = emptyMap(),
+        /** Things in pictures you engage with (cat, bird, mountain…), from on-device image labels. */
+        val objects: Map<String, Double> = emptyMap(),
+        /** Servers whose people you engage with (mastodon.social, fosstodon.org…), not just networks. */
+        val servers: Map<String, Double> = emptyMap(),
+        /** Your per-server nudges, -1 (less) .. 1 (more). */
+        val serverBias: Map<String, Double> = emptyMap(),
         /** Authors For you has shown you; anyone else gets the new-author lift. */
         val shownAuthors: List<String> = emptyList(),
         val updates: Int = 0,
@@ -86,7 +104,7 @@ class ForYou(ctx: Context) {
     }
 
     data class Summary(
-        val liked: List<String>,
+        val liked: List<Memory>,
         val disliked: List<String>,
         val authors: List<Pair<String, Double>>,
         val networks: Map<Network, Double>,
@@ -94,6 +112,11 @@ class ForYou(ctx: Context) {
         val networkBias: Map<Network, Double>,
         val updates: Int,
         val lessAuthors: List<String>,
+        /** Things in pictures you like, strongest first. */
+        val objects: List<Pair<String, Double>> = emptyList(),
+        /** Servers you engage with, most first, with your nudge for each. */
+        val servers: List<Pair<String, Double>> = emptyList(),
+        val serverBias: Map<String, Double> = emptyMap(),
     )
 
     private val file = File(ctx.filesDir, "foryou.json")
@@ -125,6 +148,8 @@ class ForYou(ctx: Context) {
             x[F_EMOTION] = tanh((p.emotion?.let { state.emotions[it] } ?: 0.0) / 3)
             x[F_AUTHOR] = ln(1 + (state.authors[authorKey(p)] ?: 0.0).coerceAtLeast(0.0))
             x[F_NETWORK] = ln(1 + (state.networks[p.network.name] ?: 0.0)) / 3
+            x[F_OBJECT] = tanh(p.imageLabels.sumOf { state.objects[it.lowercase()] ?: 0.0 } / 3)
+            x[F_SERVER] = tanh((state.servers[serverOf(p)] ?: 0.0) / 5)
             x[F_IN_NETWORK] = if (inNetwork) 1.0 else 0.0
             // Engagement per hour of age: a post catching on now beats an old one with the same totals.
             x[F_VELOCITY] = ln(1.0 + engagement / (ageHours + 2)) / 4
@@ -140,6 +165,15 @@ class ForYou(ctx: Context) {
 
     private fun authorKey(p: Post) = personKey(p.network, p.handle)
 
+    /** The server someone's on: their instance on the fediverse, their handle's domain on Bluesky. */
+    private fun serverOf(p: Post): String = when (p.network) {
+        Network.Bluesky -> p.handle.removePrefix("@").lowercase().let { h -> if (h.endsWith(".bsky.social")) "bsky.social" else h }
+        Network.Nostr -> ""
+        else -> p.authorDomain.ifBlank { p.host }
+    }
+
+    private fun toneOf(p: Post) = when (p.emotion) { "joy", "funny", "love" -> "positive"; "sad", "fear", "anger" -> "negative"; else -> "" }
+
     private fun head(a: Action) = state.heads[a.name]?.takeIf { it.size == FEATURES } ?: prior(a)
 
     private fun predict(a: Action, x: DoubleArray): Double {
@@ -153,7 +187,8 @@ class ForYou(ctx: Context) {
     /** The blended prediction plus your own nudges (knobs, network preferences, people not to recommend). */
     private fun score(p: Post, x: DoubleArray): Double =
         value(x) + Knob.entries.sumOf { k -> (state.knobs[k.name] ?: 0.0) * k.scale * x[k.feature] } * 0.3 +
-            (state.networkBias[p.network.name] ?: 0.0) * 0.6 -
+            (state.networkBias[p.network.name] ?: 0.0) * 0.6 +
+            (state.serverBias[serverOf(p)] ?: 0.0) * 0.6 -
             (if (authorKey(p) in state.lessAuthors) 2.0 else 0.0)
 
     /**
@@ -210,6 +245,15 @@ class ForYou(ctx: Context) {
     /** Scales a score that can be negative: a factor below 1 always lowers it, above 1 always raises it. */
     private fun adjust(s: Double, f: Double) = if (s >= 0) s * f else s / f
 
+    /**
+     * Which of [posts] mean much the same as [p] (sentence embeddings, on the device), so "Not interested" can take
+     * them out of For you at once instead of at the next refresh.
+     */
+    suspend fun alike(p: Post, posts: List<Post>, threshold: Double = 0.72): Set<String> = lock.withLock {
+        val v = embed(p) ?: return@withLock emptySet()
+        posts.filter { x -> x.id != p.id && embed(x)?.let { w -> v.indices.sumOf { v[it].toDouble() * w[it] } >= threshold } == true }.mapTo(HashSet()) { it.id }
+    }
+
     /** Remembers which authors For you has shown, for the new-author lift. */
     suspend fun shown(posts: List<Post>) = lock.withLock {
         state = state.copy(shownAuthors = (state.shownAuthors + posts.map(::authorKey)).distinct().takeLast(3000))
@@ -235,33 +279,58 @@ class ForYou(ctx: Context) {
         val v = embed(p)?.toList()
         val excerpt = listOfNotNull(p.title, p.text).joinToString(" · ").replace('\n', ' ').take(90)
         val now = System.currentTimeMillis()
-        val keep = v != null && a.strength >= 0.5
-        val like = keep && a.positive
-        val dislike = keep && a == Action.NotInterested
+        val tone = toneOf(p)
+        // Remembered as something you liked only when you engaged on purpose; opening is kept apart and counts little.
+        // Opening a negative post (anger, fear, sadness) isn't taken as wanting more of them: it isn't remembered.
+        val like = v != null && a.kind != null && (a.explicit || tone != "negative")
+        val dislike = v != null && a == Action.NotInterested
+        val memoryWeight = if (a.explicit) a.strength else 0.3
         val signed = if (a.positive) a.strength else -a.strength
+        // Tone is only learned from real engagement or rejection, never from curiosity.
+        val learnsTone = a.explicit || a == Action.NotInterested
+        // The same post again for the same reason replaces its old entry, so nothing is listed twice.
+        val again = state.likedId.indices.filter { like && state.likedId[it] == p.id && state.likedKind.getOrNull(it) == a.kind }.toSet()
+        fun <T> List<T>.without() = filterIndexed { i, _ -> i !in again }
         // Older affinities fade a little with every action, so tastes can change.
         fun Map<String, Double>.bump(keys: Collection<String>, by: Double) =
             mapValues { it.value * 0.998 }.toMutableMap().also { m -> keys.forEach { k -> m[k] = (m[k] ?: 0.0) + by } }.filterValues { kotlin.math.abs(it) > 0.01 }
         state = state.copy(
             heads = heads,
-            liked = if (like) (state.liked + listOf(v!!)).takeLast(300) else state.liked,
-            likedText = if (like) (state.likedText + excerpt).takeLast(300) else state.likedText,
-            likedWeight = if (like) (state.likedWeight + a.strength).takeLast(300) else state.likedWeight,
-            likedAt = if (like) (state.likedAt + now).takeLast(300) else state.likedAt,
+            liked = if (like) (state.liked.without() + listOf(v!!)).takeLast(300) else state.liked,
+            likedText = if (like) (state.likedText.without() + excerpt).takeLast(300) else state.likedText,
+            likedWeight = if (like) (state.likedWeight.without() + memoryWeight).takeLast(300) else state.likedWeight,
+            likedAt = if (like) (state.likedAt.without() + now).takeLast(300) else state.likedAt,
+            likedKind = if (like) (state.likedKind.without() + a.kind!!).takeLast(300) else state.likedKind,
+            likedId = if (like) (state.likedId.without() + p.id).takeLast(300) else state.likedId,
+            likedTone = if (like) (state.likedTone.without() + tone).takeLast(300) else state.likedTone,
             disliked = if (dislike) (state.disliked + listOf(v!!)).takeLast(100) else state.disliked,
             dislikedText = if (dislike) (state.dislikedText + excerpt).takeLast(100) else state.dislikedText,
             dislikedAt = if (dislike) (state.dislikedAt + now).takeLast(100) else state.dislikedAt,
             authors = if (a == Action.Skip) state.authors else state.authors.bump(listOf(authorKey(p)), signed),
             networks = if (a.positive) state.networks + (p.network.name to (state.networks[p.network.name] ?: 0.0) + a.strength) else state.networks,
-            topics = if (a == Action.Skip) state.topics else state.topics.bump(p.topics, signed),
-            emotions = if (a == Action.Skip) state.emotions else state.emotions.bump(listOfNotNull(p.emotion), signed),
+            // Topics like things in pictures: fully from real engagement, a little from opening (not negative posts).
+            topics = when {
+                a.explicit || a == Action.NotInterested -> state.topics.bump(p.topics, signed)
+                a.kind != null && tone != "negative" -> state.topics.bump(p.topics, 0.2)
+                else -> state.topics
+            },
+            emotions = if (!learnsTone) state.emotions else state.emotions.bump(listOfNotNull(p.emotion), signed),
+            // What's in its pictures: real engagement teaches it fully, opening a little, "not interested" against it.
+            objects = when {
+                a.explicit || a == Action.NotInterested -> state.objects.bump(p.imageLabels.map { it.lowercase() }, signed)
+                a.kind != null && tone != "negative" -> state.objects.bump(p.imageLabels.map { it.lowercase() }, 0.2)
+                else -> state.objects
+            },
+            servers = serverOf(p).takeIf { it.isNotBlank() && a != Action.Skip }?.let { srv -> state.servers.bump(listOf(srv), if (a.explicit) signed else signed * 0.3) } ?: state.servers,
             updates = state.updates + 1,
         )
         if (state.updates % 5 == 0) save()
     }
 
     fun summary() = Summary(
-        liked = state.likedText.reversed(),
+        liked = state.likedText.indices.reversed().map { i ->
+            Memory(state.likedText[i], state.likedKind.getOrNull(i) ?: "Liked", state.likedTone.getOrNull(i).orEmpty(), state.likedText.size - 1 - i)
+        },
         disliked = state.dislikedText.reversed(),
         authors = state.authors.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(30).map { it.key to it.value },
         networks = state.networks.mapNotNull { (k, v) -> runCatching { Network.valueOf(k) to v }.getOrNull() }.toMap(),
@@ -269,7 +338,14 @@ class ForYou(ctx: Context) {
         networkBias = Network.entries.associateWith { state.networkBias[it.name] ?: 0.0 },
         updates = state.updates,
         lessAuthors = state.lessAuthors.sorted(),
+        objects = state.objects.entries.filter { it.value > 0.3 }.sortedByDescending { it.value }.take(30).map { it.key to it.value },
+        servers = state.servers.entries.filter { it.value > 0 }.sortedByDescending { it.value }.take(20).map { it.key to it.value },
+        serverBias = state.serverBias,
     )
+
+    suspend fun forgetObject(name: String) = lock.withLock { state = state.copy(objects = state.objects - name); save() }
+
+    suspend fun setServerBias(server: String, v: Double) = lock.withLock { state = state.copy(serverBias = state.serverBias + (server to v.coerceIn(-1.0, 1.0))); save() }
 
     /** [index] counts from the newest, as [summary] lists them. */
     suspend fun forgetLiked(index: Int) = lock.withLock {
@@ -277,6 +353,7 @@ class ForYou(ctx: Context) {
         fun <T> List<T>.drop(i: Int) = filterIndexed { j, _ -> j != i }
         if (i in state.liked.indices) state = state.copy(
             liked = state.liked.drop(i), likedText = state.likedText.drop(i), likedWeight = state.likedWeight.drop(i), likedAt = state.likedAt.drop(i),
+            likedKind = state.likedKind.drop(i), likedId = state.likedId.drop(i), likedTone = state.likedTone.drop(i),
         )
         save()
     }
@@ -328,7 +405,9 @@ class ForYou(ctx: Context) {
         const val F_REPOST = 13
         const val F_LINK = 14
         const val F_LENGTH = 15
-        const val FEATURES = 16
+        const val F_OBJECT = 16
+        const val F_SERVER = 17
+        const val FEATURES = 18
 
         private const val OON_FACTOR = 0.75
         private const val IN_NETWORK_REPLY_FACTOR = 0.9
@@ -351,6 +430,8 @@ class ForYou(ctx: Context) {
             w[F_EMOTION] = 0.5 * sign
             w[F_AUTHOR] = 0.8 * sign
             w[F_NETWORK] = 0.3 * sign
+            w[F_OBJECT] = 1.0 * sign
+            w[F_SERVER] = 0.4 * sign
             w[F_IN_NETWORK] = 0.5 * sign
             w[F_VELOCITY] = 0.6 * sign
             w[F_AGE] = -0.6 * sign
@@ -373,14 +454,34 @@ class ForYou(ctx: Context) {
             }.sortedDescending().take(3).average()
         }
 
-        /** Older saves lack weights and times: pad so every list lines up with its embeddings. */
-        private fun aligned(s: State): State {
+        /**
+         * Older saves lack weights, times, kinds and tones: pad so every list lines up with its embeddings. Entries
+         * saved before actions were told apart came from opening (weight under 1) or real engagement (1 and up);
+         * they're marked so, given the light weight of an open, and the same text kept once. Models trained before
+         * a feature was added get that feature's starting weight.
+         */
+        private fun aligned(s0: State): State {
             fun <T> List<T>.padTo(n: Int, fill: T) = List((n - size).coerceAtLeast(0)) { fill } + this
             val now = System.currentTimeMillis()
-            return s.copy(
-                likedText = s.likedText.padTo(s.liked.size, ""), likedWeight = s.likedWeight.padTo(s.liked.size, 1.0), likedAt = s.likedAt.padTo(s.liked.size, now),
-                dislikedText = s.dislikedText.padTo(s.disliked.size, ""), dislikedAt = s.dislikedAt.padTo(s.disliked.size, now),
+            var s = s0.copy(
+                likedText = s0.likedText.padTo(s0.liked.size, ""), likedWeight = s0.likedWeight.padTo(s0.liked.size, 1.0), likedAt = s0.likedAt.padTo(s0.liked.size, now),
+                dislikedText = s0.dislikedText.padTo(s0.disliked.size, ""), dislikedAt = s0.dislikedAt.padTo(s0.disliked.size, now),
+                heads = s0.heads.mapValues { (name, w) -> if (w.size >= FEATURES) w else w + prior(runCatching { Action.valueOf(name) }.getOrDefault(Action.Like)).drop(w.size) },
             )
+            if (s.likedKind.size < s.liked.size) {
+                val old = s.liked.size - s.likedKind.size
+                val kinds = s.likedWeight.take(old).map { if (it < 1.0) "Opened" else "Liked" }
+                s = s.copy(
+                    likedKind = kinds + s.likedKind, likedId = s.likedId.padTo(s.liked.size, ""), likedTone = s.likedTone.padTo(s.liked.size, ""),
+                    likedWeight = s.likedWeight.mapIndexed { i, w -> if (i < old && w < 1.0) 0.3 else w },
+                )
+                // The same excerpt more than once (opened, then its pictures): keep the latest.
+                val keep = s.likedText.indices.filter { i -> s.likedText[i].isBlank() || s.likedText.lastIndexOf(s.likedText[i]) == i }.toSet()
+                fun <T> List<T>.kept() = filterIndexed { i, _ -> i in keep }
+                s = s.copy(liked = s.liked.kept(), likedText = s.likedText.kept(), likedWeight = s.likedWeight.kept(), likedAt = s.likedAt.kept(),
+                    likedKind = s.likedKind.kept(), likedId = s.likedId.kept(), likedTone = s.likedTone.kept())
+            }
+            return s
         }
     }
 }

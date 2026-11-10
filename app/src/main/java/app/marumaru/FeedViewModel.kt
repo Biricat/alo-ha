@@ -1077,11 +1077,19 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** "Not interested": a strong negative signal, and the post leaves For you. Works from any feed. */
+    /**
+     * "Not interested": a strong negative signal. The post leaves every feed at once, and posts in For you that mean
+     * much the same, further down where you haven't been yet, go too, so it shows right away.
+     */
     fun showLess(p: Post) {
         learn(p, ForYou.Action.NotInterested)
-        setFeed(ForYouTab) { it.copy(posts = it.posts.filterNot { x -> x.id == p.id }) }
-        message = "Got it. For you will show fewer posts like this."
+        feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { x -> x.id == p.id }) }
+        message = "Got it. You'll see fewer posts like this."
+        viewModelScope.launch {
+            val ahead = feed(ForYouTab).posts.filter { it.id !in seenInForYou && it.id !in shownForYou && it.id !in seenIds }
+            val alike = withContext(Dispatchers.Default) { forYou.alike(p, ahead) }
+            if (alike.isNotEmpty()) setFeed(ForYouTab) { it.copy(posts = it.posts.filterNot { x -> x.id in alike }) }
+        }
     }
 
     /** "Don't recommend": the author's posts sink in For you, without blocking or hiding them anywhere else. */

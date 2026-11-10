@@ -220,7 +220,7 @@ private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bod
 fun ForYouScreen(vm: FeedViewModel) {
     LaunchedEffect(Unit) { vm.tuneForYou { } } // pick up what it learned since the screen was last open
     val s = vm.forYouSummary
-    var allLiked by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(setOf<String>()) }
     var confirmReset by remember { mutableStateOf(false) }
     Scaffold(topBar = { AppBar(title = "For you", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
@@ -245,13 +245,38 @@ fun ForYouScreen(vm: FeedViewModel) {
                 }
             }
 
-            item { PreferenceGroupHeader("Because you liked") }
-            val liked = s.liked.withIndex().filter { it.value.isNotBlank() }
-            if (liked.isEmpty()) item { Note("Nothing yet. Like, repost or bookmark posts and they show up here.") }
-            (if (allLiked) liked else liked.take(8)).forEach { (i, text) ->
-                item(key = "l:$i:$text") { Removable(text, "Forget this") { vm.tuneForYou { forgetLiked(i) } } }
+            if (s.servers.isNotEmpty()) {
+                item { PreferenceGroupHeader("Servers") }
+                s.servers.take(12).forEach { (server, learned) ->
+                    item(key = "s:$server") { Tuner(server, s.serverBias[server] ?: 0.0, note = "${learned.toInt().coerceAtLeast(1)} interactions") { v -> vm.tuneForYou { setServerBias(server, v) } } }
+                }
             }
-            if (!allLiked && liked.size > 8) item { TextButton(onClick = { allLiked = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show all ${liked.size}") } }
+
+            // What it remembers, kept apart by what you did and by tone: liking something isn't the same as opening it,
+            // and engaging with an upsetting post isn't asking for more of them.
+            val memories = s.liked.filter { it.text.isNotBlank() }
+            fun section(key: String, title: String, empty: String?, items: List<ForYou.Memory>) {
+                if (items.isEmpty() && empty == null) return
+                item(key = "h:$key") { PreferenceGroupHeader(title) }
+                if (items.isEmpty()) { item(key = "e:$key") { Note(empty!!) }; return }
+                (if (key in expanded) items else items.take(8)).forEach { m ->
+                    item(key = "m:$key:${m.index}") { Removable(m.text, "Forget this", note = m.kind) { vm.tuneForYou { forgetLiked(m.index) } } }
+                }
+                if (key !in expanded && items.size > 8) item(key = "more:$key") {
+                    TextButton(onClick = { expanded = expanded + key }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show all ${items.size}") }
+                }
+            }
+            section("liked", "Because you liked", "Nothing yet. Like, reply to, repost or bookmark posts and they show up here.",
+                memories.filter { it.kind != "Opened" && it.tone != "negative" })
+            section("negative", "Upsetting posts you engaged with", null, memories.filter { it.kind != "Opened" && it.tone == "negative" })
+            section("opened", "Posts you opened · these count much less", null, memories.filter { it.kind == "Opened" })
+
+            if (s.objects.isNotEmpty()) {
+                item { PreferenceGroupHeader("Things you like in pictures") }
+                s.objects.take(20).forEach { (name, _) ->
+                    item(key = "o:$name") { Removable(name.replaceFirstChar { it.uppercase() }, "Forget this") { vm.tuneForYou { forgetObject(name) } } }
+                }
+            }
 
             if (s.authors.isNotEmpty()) {
                 item { PreferenceGroupHeader("People you engage with") }
