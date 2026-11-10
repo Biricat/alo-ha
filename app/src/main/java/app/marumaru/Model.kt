@@ -98,6 +98,8 @@ data class Post(
     val replyingTo: String? = null,
     /** The post this one quotes, shown as a card inside it (one level deep). */
     val quoted: Post? = null,
+    /** The post this replies to, when the feed sent it along; shown above it in feeds so the reply has its context. */
+    val parent: Post? = null,
     /** View count, where the network reports one (PeerTube). */
     val views: Int? = null,
     /** A link preview card (Bluesky external embed, Mastodon card). */

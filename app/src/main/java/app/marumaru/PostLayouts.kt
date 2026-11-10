@@ -790,12 +790,29 @@ private val Spacing.vertical get() = when (this) {
 // ---------------- layouts ----------------
 
 @Composable
-/** [divider]: the hairline under it; off inside a comment chain, where the thread line joins the posts. */
-fun TimelinePost(p: Post, divider: Boolean = true) {
+/**
+ * [divider]: the hairline under it; off inside a comment chain, where the thread line joins the posts.
+ * [lineUp] / [lineDown]: a thread line into / out of the avatar, joining it to the post above / below.
+ */
+fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, lineDown: Boolean = false) {
     val env = LocalPostEnv.current
+    // A reply in a feed comes with the post it answers: that first, joined by a thread line (an opened thread shows it anyway).
+    if (p.parent != null && env.op == null) {
+        TimelinePost(p.parent, divider = false, lineDown = true)
+        TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = true)
+        return
+    }
+    val line = MaterialTheme.colorScheme.outlineVariant
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p).padding(start = 14.dp, end = 14.dp, top = env.display.spacing.vertical, bottom = 4.dp),
+            Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p)
+                .drawBehind {
+                    val x = 32.dp.toPx() // the avatar's centre: 14 dp padding + half of 36
+                    val top = env.display.spacing.vertical.toPx()
+                    if (lineUp) drawLine(line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, top), 2.dp.toPx())
+                    if (lineDown) drawLine(line, androidx.compose.ui.geometry.Offset(x, top + 36.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 2.dp.toPx())
+                }
+                .padding(start = 14.dp, end = 14.dp, top = env.display.spacing.vertical, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Avatar(p, 36)

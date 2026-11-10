@@ -124,6 +124,8 @@ internal fun blueskyPost(item: JsonElement, via: String?): Post {
         repostBy = item["reason"]["by"].let { it["displayName"].str?.ifBlank { null } ?: it["handle"].str },
         isReply = r["reply"] != null,
         replyingTo = item["reply"]["parent"]["author"]["handle"].str?.let { "@$it" },
+        // Feeds send the replied-to post (a deleted or blocked one has no record to show).
+        parent = item["reply"]["parent"].takeIf { it["record"] != null }?.let { blueskyPost(it, via) },
         nativeId = p["uri"].str.orEmpty(),
         host = "bsky.app",
         via = via,
