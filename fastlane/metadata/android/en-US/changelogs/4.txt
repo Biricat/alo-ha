@@ -1,0 +1,7 @@
+- Discover, All and For you reach the whole fediverse: your server first, then the big ones, then every server in each network's directory.
+- Everything shows within about a second and fills in as more arrives, without the feed jumping.
+- Threads, profiles, tags, search, messages, bookmarks and the inbox open straight away.
+- The refresh spinner only shows when you pull down.
+- Pictures are checked after posts appear; their media stays covered until then.
+- Fixed profiles of some Mastodon accounts failing with "Record not found".
+- New in Settings: Report a bug.
