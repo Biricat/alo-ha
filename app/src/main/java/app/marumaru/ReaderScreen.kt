@@ -39,6 +39,7 @@ import app.marumaru.mihon.AppBarActions
 import app.marumaru.mihon.EmptyScreen
 import app.marumaru.mihon.EmptyScreenAction
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.async
 
 /**
  * Reads a linked article from its site's RSS/Atom feed: the matching entry in full (when the feed carries it),
@@ -52,13 +53,23 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
     var reading by remember { mutableStateOf<FeedItem?>(null) }
     var page by remember { mutableStateOf<FeedItem?>(null) }
     LaunchedEffect(feedUrl, attempt) {
-        result = runCatching { vm.webFeed(feedUrl) }.onSuccess { f -> reading = f.items.firstOrNull { Web.samePage(it.link, url) } }
-        // Not in the feed, or the feed only has a summary: read the page itself.
-        if ((reading?.html?.let { html(it).length } ?: 0) < 600) runCatching { vm.webArticle(url) }.getOrNull()?.let { a ->
+        kotlinx.coroutines.coroutineScope {
+            // The page itself is fetched alongside the feed, for when the feed doesn't carry the article in full.
+            val article = async { runCatching { vm.webArticle(url) }.getOrNull() }
+            val f = runCatching { vm.webFeed(feedUrl) }
+            val entry = f.getOrNull()?.items?.firstOrNull { Web.samePage(it.link, url) }
+            if ((entry?.html?.let { html(it).length } ?: 0) >= 600) {
+                article.cancel()
+                reading = entry
+                result = f
+                return@coroutineScope
+            }
+            // Not in the feed, or only a summary there: the page, shown once, so the text isn't swapped while you read.
+            val a = article.await()
             page = a
-            reading = reading?.let { it.copy(html = a.html, image = it.image ?: a.image) } ?: a
+            reading = a?.let { entry?.copy(html = it.html, image = entry.image ?: it.image) ?: it } ?: entry
+            result = if (f.isFailure && a != null) Result.success(WebFeed("", cleanHost(url), emptyList())) else f
         }
-        if (result?.isFailure == true && page != null) result = Result.success(WebFeed("", cleanHost(url), emptyList()))
     }
     val feed = result?.getOrNull()
     Scaffold(

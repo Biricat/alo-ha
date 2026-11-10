@@ -16,7 +16,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** Threads, profiles, search, notifications, actions and publishing for every network. All blocking or suspend; run off the main thread. */
 
 data class Thread(val ancestors: List<Post>, val focus: Post, val replies: List<Pair<Post, Int>>)
-data class ProfileRef(val network: Network, val host: String, val id: String, val via: String?)
+/** [handle]: @user@server when known, to find them by name when [id] belongs to another server (posts relayed by FediBuzz). */
+data class ProfileRef(val network: Network, val host: String, val id: String, val via: String?, val handle: String? = null)
 data class Profile(val person: Person, val posts: List<Post>)
 data class SearchResults(val posts: List<Post>, val people: List<Person>, val errors: List<String>, val feeds: List<Showcase> = emptyList())
 class ImageAttachment(val bytes: ByteArray, val alt: String)
@@ -300,28 +301,48 @@ object Social {
 
     // ================= profiles =================
 
-    suspend fun profile(ref: ProfileRef, a: Account?, renewed: Renewed): Profile {
+    /**
+     * A person and their posts. The requests a network needs run side by side, not one after another. With
+     * [withPosts] false only the person is fetched (and whether you follow them), for a follow button or a header.
+     */
+    suspend fun profile(ref: ProfileRef, a: Account?, renewed: Renewed, withPosts: Boolean = true): Profile = kotlinx.coroutines.coroutineScope {
         val sameHost = a != null && a.host == ref.host
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
-        return when (ref.network) {
+        fun <T> io(load: () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
+        when (ref.network) {
             Network.Mastodon, Network.Pixelfed -> {
                 val h = "https://${ref.host}"
-                val person = mastodonPerson(ref.network, ref.host, get("$h/api/v1/accounts/${ref.id}", t), via)
-                val following = t?.let { get("$h/api/v1/accounts/relationships?${query("id[]" to ref.id)}", it)[0]["following"].bool }
-                val posts = get("$h/api/v1/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t).list.map { mastodonPost(ref.network, ref.host, it, via) }
-                Profile(person.copy(isFollowing = following), posts)
+                // Its own scope, so a failed request ends just this attempt and the handle lookup below can still run.
+                suspend fun load(id: String): Profile = kotlinx.coroutines.coroutineScope {
+                    fun <T> io(load: () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
+                    val person = io { mastodonPerson(ref.network, ref.host, get("$h/api/v1/accounts/$id", t), via) }
+                    val following = io { runCatching { t?.let { get("$h/api/v1/accounts/relationships?${query("id[]" to id)}", it)[0]["following"].bool } }.getOrNull() }
+                    val posts = io { if (!withPosts) emptyList() else get("$h/api/v1/accounts/$id/statuses?limit=30&exclude_replies=true", t).list.map { mastodonPost(ref.network, ref.host, it, via) } }
+                    Profile(person.await().copy(isFollowing = following.await()), posts.await())
+                }
+                try {
+                    load(ref.id)
+                } catch (e: HttpError) {
+                    // An id from another server (a post relayed by FediBuzz): find them here by their handle instead.
+                    val acct = ref.handle?.removePrefix("@")?.removeSuffix("@${ref.host}")
+                    if (e.code != 404 || acct == null) throw e
+                    load(get("$h/api/v1/accounts/lookup?${query("acct" to acct)}", t)["id"].str ?: throw e)
+                }
             }
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val fetch = { path: String -> if (bsky != null) Sources.authed(bsky, renewed) { tok -> get("https://${bsky.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path") }
-                val person = blueskyPerson(fetch("app.bsky.actor.getProfile?${query("actor" to ref.id)}"), bsky?.key)
-                Profile(person, fetch("app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}")["feed"].list.map { blueskyPost(it, bsky?.key) })
+                val person = io { blueskyPerson(fetch("app.bsky.actor.getProfile?${query("actor" to ref.id)}"), bsky?.key) }
+                val posts = io { if (!withPosts) emptyList() else fetch("app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}")["feed"].list.map { blueskyPost(it, bsky?.key) } }
+                Profile(person.await(), posts.await())
             }
             Network.Misskey -> {
                 val h = "https://${ref.host}"
                 val body = buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }
-                Profile(misskeyPerson(post("$h/api/users/show", body), ref.host, via), post("$h/api/users/notes", body).list.map { misskeyPost(it, ref.host, via) })
+                val person = io { misskeyPerson(post("$h/api/users/show", body), ref.host, via) }
+                val posts = io { if (!withPosts) emptyList() else post("$h/api/users/notes", body).list.map { misskeyPost(it, ref.host, via) } }
+                Profile(person.await(), posts.await())
             }
             Network.Lemmy -> {
                 val r = get("https://${ref.host}/api/v3/user?${query("username" to ref.id, "limit" to "30", "sort" to "New")}", t)
@@ -330,19 +351,22 @@ object Social {
             Network.PeerTube -> {
                 // Channels and accounts share a shape; your own profile is an account, people you browse are channels.
                 val base = "https://${ref.host}/api/v1"
-                val h = try {
-                    get("$base/video-channels/${enc(ref.id)}").let { "$base/video-channels/${enc(ref.id)}" }
-                } catch (e: HttpError) {
-                    if (e.code != 404) throw e
-                    "$base/accounts/${enc(ref.id)}"
+                // The channel and its videos are asked for together; only when it turns out to be an account is it asked again.
+                val channel = io { runCatching { get("$base/video-channels/${enc(ref.id)}") } }
+                val channelVideos = io { runCatching { get("$base/video-channels/${enc(ref.id)}/videos?count=20&sort=-publishedAt") } }
+                val found = channel.await().getOrElse { e ->
+                    if (e !is HttpError || e.code != 404) throw e
+                    null
                 }
-                Profile(peertubeChannel(get(h), ref.host, via), get("$h/videos?count=20&sort=-publishedAt")["data"].list.map { peertubePost(ref.host, it, via) })
+                val (who, videos) = if (found != null) found to channelVideos.await().getOrThrow()
+                    else "$base/accounts/${enc(ref.id)}".let { h -> io { get(h) }.let { p -> io { get("$h/videos?count=20&sort=-publishedAt") }.let { v -> p.await() to v.await() } } }
+                Profile(peertubeChannel(who, ref.host, via), videos["data"].list.map { peertubePost(ref.host, it, via) })
             }
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
-            Network.Nostr -> Profile(
-                nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]),
-                nostrFeed("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}"""),
-            )
+            Network.Nostr -> {
+                val posts = async { nostrFeed("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""") }
+                Profile(nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]), posts.await())
+            }
         }
     }
 
@@ -350,15 +374,25 @@ object Social {
 
     /** Searches every network in parallel, from your own server where you have one. */
     /** Searches every network, or only [only] (a trend tapped on that network's Discover tab). */
-    suspend fun search(q: String, accounts: List<Account>, renewed: Renewed, only: Network? = null): SearchResults = kotlinx.coroutines.coroutineScope {
+    /** [onPart] gets each network's results (and each network's feeds) as they answer. */
+    suspend fun search(q: String, accounts: List<Account>, renewed: Renewed, only: Network? = null, onPart: suspend (SearchResults) -> Unit = {}): SearchResults = kotlinx.coroutines.coroutineScope {
         val jobs: List<Pair<String, suspend () -> Pair<List<Post>, List<Person>>>> = publicNetworks.filter { only == null || it == only }.map { n ->
             val a = accounts.firstOrNull { it.network == n }
             n.label to suspend { searchOne(n, a, q, renewed) }
         }
         val feeds = publicNetworks.filter { only == null || it == only }.map { n ->
-            async(kotlinx.coroutines.Dispatchers.IO) { runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }, renewed) }.getOrDefault(emptyList()) }
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }, renewed) }.getOrDefault(emptyList())
+                    .also { if (it.isNotEmpty()) onPart(SearchResults(emptyList(), emptyList(), emptyList(), it)) }
+            }
         }
-        val results = jobs.map { (label, job) -> async(kotlinx.coroutines.Dispatchers.IO) { label to runCatching { job() } } }.map { it.await() }
+        val results = jobs.map { (label, job) ->
+            async(kotlinx.coroutines.Dispatchers.IO) {
+                (label to runCatching { job() }).also { (l, r) ->
+                    onPart(SearchResults(r.getOrNull()?.first.orEmpty(), r.getOrNull()?.second.orEmpty(), listOfNotNull(r.exceptionOrNull()?.let { "$l: ${it.message}" })))
+                }
+            }
+        }.map { it.await() }
         SearchResults(
             posts = results.flatMap { it.second.getOrNull()?.first.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
             people = results.flatMap { it.second.getOrNull()?.second.orEmpty() },

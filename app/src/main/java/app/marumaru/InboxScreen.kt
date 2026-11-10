@@ -109,7 +109,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
             when {
                 vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)))
                 else -> {
-                    if (vm.inboxLoading) Loading()
+                    if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
                     if (vm.inboxErrors.isNotEmpty()) {
                         Text("Couldn't load " + vm.inboxErrors.joinToString(", ") { it.substringBefore(':') }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
                     }

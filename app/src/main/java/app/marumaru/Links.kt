@@ -116,8 +116,8 @@ object Links {
     }
 
     /** Recent posts with #[tag] from every network that can search tags, newest first. */
-    /** With [only], just that network (Mastodon includes the fediverse-wide FediBuzz timeline). */
-    suspend fun tag(tag: String, accounts: List<Account>, renewed: Renewed, only: Network? = null): Pair<List<Post>, List<String>> = coroutineScope {
+    /** With [only], just that network (Mastodon includes the fediverse-wide FediBuzz timeline). [onSource] gets each source's posts as it answers. */
+    suspend fun tag(tag: String, accounts: List<Account>, renewed: Renewed, only: Network? = null, onSource: suspend (List<Post>) -> Unit = {}): Pair<List<Post>, List<String>> = coroutineScope {
         val t = tag.removePrefix("#")
         fun acct(n: Network) = accounts.firstOrNull { it.network == n }
         val jobs: List<Pair<String, suspend () -> List<Post>>> = listOf(
@@ -147,7 +147,7 @@ object Links {
             "Nostr" to suspend { nostrFeed("""{"kinds":[1],"#t":[${jsonList(listOf(t.lowercase()))}],"limit":40}""", acct(Network.Nostr)?.key).let { it } },
         )
         val wanted = jobs.filter { (label, _) -> only == null || label == only.label || (label == "Fediverse" && only == Network.Mastodon) }
-        val results = wanted.map { (label, job) -> async(kotlinx.coroutines.Dispatchers.IO) { label to runCatching { job() } } }.map { it.await() }
+        val results = wanted.map { (label, job) -> async(kotlinx.coroutines.Dispatchers.IO) { label to runCatching { job() }.onSuccess { onSource(it) } } }.map { it.await() }
         results.flatMap { it.second.getOrNull().orEmpty() }.distinctBy { it.url ?: it.id }.sortedByDescending { it.createdAt } to
             results.mapNotNull { (l, r) -> r.exceptionOrNull()?.let { "$l: ${it.message}" } }
     }

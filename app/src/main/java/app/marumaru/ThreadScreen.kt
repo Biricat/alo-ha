@@ -54,6 +54,11 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Thread>?>(null) }
     LaunchedEffect(post.id, attempt) { result = runCatching { vm.thread(post) } }
+    // Pictures are checked once the thread is on screen (their media covered until then).
+    LaunchedEffect(result) {
+        val t = result?.getOrNull() ?: return@LaunchedEffect
+        if ((t.ancestors + t.focus + t.replies.map { it.first }).any { it.picturesPending }) result = Result.success(vm.picturesChecked(t))
+    }
 
     // Threads always read as a timeline, in the reader's chosen text size and density.
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
@@ -82,15 +87,15 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
     ) { pad ->
         val r = result
         when {
-            r == null -> Box(Modifier.padding(pad)) { Loading() }
-            r.isFailure -> Box(Modifier.padding(pad)) {
+            r?.isFailure == true -> Box(Modifier.padding(pad)) {
                 EmptyScreen(
                     r.exceptionOrNull()?.message ?: "Couldn't load this thread.",
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }),
                 )
             }
             else -> {
-                val t = r.getOrThrow()
+                // The post you tapped shows at once; what it answers lands above it and the replies below.
+                val t = r?.getOrNull() ?: Thread(emptyList(), post, emptyList())
                 val choice = rememberCommentChoice(vm, t)
                 val env = rememberPostEnv(vm, display, vm.filter.cw, op = t.focus, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
                 ScaledText(display) {
@@ -106,9 +111,10 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             // Each reply says who it answers: the nearest reply above it one level up.
                             val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
+                            if (r == null) item(key = "loading") { Loading() }
                             if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                             if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
-                            if (t.replies.isEmpty()) {
+                            if (r != null && t.replies.isEmpty()) {
                                 item {
                                     Text(
                                         "No replies yet.",
@@ -353,7 +359,7 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
     var person by remember(key) { mutableStateOf<Person?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    suspend fun load() = person ?: runCatching { vm.profile(ProfileRef(p.network, p.host, p.authorId, p.via)).person }.getOrNull()?.also { person = it }
+    suspend fun load() = person ?: runCatching { vm.person(ProfileRef(p.network, p.host, p.authorId, p.via)) }.getOrNull()?.also { person = it }
     var already by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) { load()?.isFollowing?.let { vm.followKnown[key] = it; already = it } }
     if (already) return

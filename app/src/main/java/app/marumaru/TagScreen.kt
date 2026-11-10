@@ -19,8 +19,15 @@ import app.marumaru.mihon.EmptyScreenAction
 @Composable
 fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
     var attempt by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<Pair<List<Post>, List<String>>?>(null) }
-    LaunchedEffect(tag, attempt) { result = runCatching { vm.tagPosts(tag, only) }.getOrElse { emptyList<Post>() to listOf(it.message.orEmpty()) } }
+    // Posts show as each network answers; [done] once they all have.
+    var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(tag, attempt) {
+        posts = emptyList()
+        done = false
+        runCatching { vm.tagPosts(tag, only) { posts = it } }
+        done = true
+    }
     var adding by remember { mutableStateOf(false) }
     if (adding) AddToCustomFeedDialog(vm, CustomSource(CustomSource.Kind.Tag, tag)) { adding = false }
     Scaffold(
@@ -31,15 +38,14 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
             )
         },
     ) { pad ->
-        val r = result
         when {
-            r == null -> Box(Modifier.padding(pad)) { Loading() }
-            r.first.isEmpty() -> Box(Modifier.padding(pad)) {
+            posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
+            posts.isEmpty() -> Box(Modifier.padding(pad)) {
                 EmptyScreen("No recent posts with #$tag.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
             }
             else -> PostFeed(
-                vm, r.first.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest)),
-                vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad,
+                vm, posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true),
+                vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done,
             )
         }
     }

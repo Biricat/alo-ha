@@ -43,21 +43,28 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 @Composable
-fun ProfileScreen(vm: FeedViewModel, ref: ProfileRef) {
-    var title by remember { mutableStateOf<Person?>(null) }
+fun ProfileScreen(vm: FeedViewModel, ref: ProfileRef, known: Person? = null) {
+    var title by remember { mutableStateOf(known) }
     Scaffold(
         topBar = { AppBar(title = title?.name?.replace(Regex(""":[A-Za-z0-9_+\-]+(@[A-Za-z0-9.\-]+)?:"""), "")?.trim()?.ifBlank { null } ?: "Profile", subtitle = title?.handle ?: networkName(ref.network, ref.host), navigateUp = { vm.pop() }) },
-    ) { pad -> ProfileContent(vm, ref, pad) { title = it } }
+    ) { pad -> ProfileContent(vm, ref, pad, known) { title = it } }
 }
 
 /** A profile header and that person's posts. Used for other people and for each of your own accounts. */
 @Composable
-fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = PaddingValues(), onLoaded: (Person) -> Unit = {}) {
+fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = PaddingValues(), known: Person? = null, onLoaded: (Person) -> Unit = {}) {
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Profile>?>(null) }
     LaunchedEffect(ref, attempt) { result = runCatching { vm.profile(ref) }.onSuccess { onLoaded(it.person) } }
+    // Pictures are checked once the posts are on screen (their media covered until then).
+    LaunchedEffect(result) {
+        val p = result?.getOrNull() ?: return@LaunchedEffect
+        if (p.posts.any { it.picturesPending }) result = Result.success(p.copy(posts = vm.picturesChecked(p.posts)))
+    }
     val r = result
     when {
+        // Who they are shows at once when it's known; their posts load underneath.
+        r == null && known != null -> PostFeed(vm, emptyList(), vm.view.display, vm.filter.cw, contentPadding = pad, loadingMore = true, header = { ProfileHeader(vm, known) })
         r == null -> Box(Modifier.padding(pad)) { Loading() }
         r.isFailure -> Box(Modifier.padding(pad)) {
             EmptyScreen(r.exceptionOrNull()?.message ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))

@@ -53,6 +53,11 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     var expanded by remember { mutableStateOf(false) }
     var attempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(post.id, attempt) { thread = runCatching { vm.thread(post) } }
+    // Pictures in the comments are checked once they're on screen (their media covered until then).
+    LaunchedEffect(thread) {
+        val t = thread?.getOrNull() ?: return@LaunchedEffect
+        if ((t.ancestors + t.focus + t.replies.map { it.first }).any { it.picturesPending }) thread = Result.success(vm.picturesChecked(t))
+    }
     // The comment box answers the video, or the comment whose Reply you tapped.
     var replyTo by remember { mutableStateOf<Post?>(null) }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }

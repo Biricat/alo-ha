@@ -43,7 +43,10 @@ data class FeedState(
 /** Screens pushed over the tabs. */
 sealed interface Route {
     data class ThreadOf(val post: Post) : Route
-    data class ProfileOf(val ref: ProfileRef) : Route
+    /** A post or profile link being looked up; shown at once, it turns into that post or profile. */
+    data class OpenLink(val url: String) : Route
+    /** [known]: what's already known about them (from the post or list you tapped), shown while the profile loads. */
+    data class ProfileOf(val ref: ProfileRef, val known: Person? = null) : Route
     data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null) : Route
     data class MediaOf(val post: Post, val index: Int) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
@@ -561,9 +564,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openProfile(p: Post) {
         learn(p, ForYou.Action.Profile)
-        push(Route.ProfileOf(ProfileRef(p.network, p.host, p.authorId, p.via)))
+        push(Route.ProfileOf(ProfileRef(p.network, p.host, p.authorId, p.via, p.handle), Person(p.network, p.authorId, p.author, p.handle, p.avatar, p.host, via = p.via)))
     }
-    fun openProfile(person: Person) = push(Route.ProfileOf(ProfileRef(person.network, person.host, person.id, person.via)))
+    fun openProfile(person: Person) = push(Route.ProfileOf(ProfileRef(person.network, person.host, person.id, person.via, person.handle), person))
 
     // ---------- actions ----------
 
@@ -616,18 +619,74 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- screens that load on demand ----------
 
+    /**
+     * Labels for posts a screen is about to show: language, topics and tone from the text, which is quick, so filters
+     * apply from the start. Pictures come after ([picturesChecked]); until then their media stays covered.
+     */
+    suspend fun quickLabels(posts: List<Post>): List<Post> = Page(posts, null).tagged().posts
+
+    /** [posts] with their pictures checked: media covered where needed, never a change that would hide a post already shown. */
+    suspend fun picturesChecked(posts: List<Post>): List<Post> {
+        val pending = posts.filter { it.picturesPending }
+        if (pending.isEmpty()) return posts
+        // If the check fails the media stays covered (tap to show), rather than showing unchecked.
+        val byId = runCatching { Classify.tag(pending.map { it.copy(picturesPending = false) }, images = true) }.getOrNull()?.associateBy { it.id } ?: return posts
+        return posts.map { p -> byId[p.id]?.let { p.withPictures(it) } ?: p }
+    }
+
     suspend fun thread(p: Post) = withContext(Dispatchers.IO) { Social.thread(p, Social.accountFor(p, accounts), renewed) }.let { t ->
-        val all = labelled(t.ancestors + t.focus + t.replies.map { it.first }).associateBy { it.id }
+        val all = quickLabels(t.ancestors + t.focus + t.replies.map { it.first }).associateBy { it.id }
         Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d })
+    }
+
+    /** [t] with its pictures checked (see [picturesChecked]). */
+    suspend fun picturesChecked(t: Thread): Thread {
+        val all = picturesChecked(t.ancestors + t.focus + t.replies.map { it.first }).associateBy { it.id }
+        return Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d })
     }
 
     suspend fun profile(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed)
-    }.let { it.copy(posts = labelled(it.posts)) }
+    }.let { it.copy(posts = quickLabels(it.posts)) }
 
-    /** Search, with the same language check and on-device labels as feeds, so your filters apply. */
-    suspend fun search(q: String, only: Network? = null) = Social.search(q, accounts, renewed, only).let { r -> r.copy(posts = labelled(withContext(Dispatchers.Default) { Lang.tag(r.posts) })) }
+    /** Just who someone is and whether you follow them: no posts, so it's one quick request (a follow button, an edit form). */
+    suspend fun person(ref: ProfileRef) = withContext(Dispatchers.IO) {
+        Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
+            ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed, withPosts = false).person
+    }
+
+    /**
+     * Search, network by network: [show] gets the results so far each time they grow, with the same labels as feeds
+     * so filters apply. What arrives in the first second is sorted together; later results go below, nothing moves.
+     */
+    suspend fun search(q: String, only: Network? = null, show: (SearchResults) -> Unit): SearchResults = kotlinx.coroutines.coroutineScope {
+        var cur = SearchResults(emptyList(), emptyList(), emptyList())
+        val early = mutableListOf<SearchResults>()
+        var gathering = true
+        fun add(parts: List<SearchResults>) {
+            val knownPosts = cur.posts.mapTo(HashSet()) { it.id }
+            val knownPeople = cur.people.mapTo(HashSet()) { "${it.network}:${it.host}:${it.id}" }
+            val knownFeeds = cur.feeds.mapTo(HashSet()) { "${it.network}:${it.kind}:${it.param}" }
+            val posts = parts.flatMap { it.posts }.distinctBy { it.id }.filter { it.id !in knownPosts }.sortedByDescending { it.createdAt }
+            cur = SearchResults(
+                cur.posts + posts,
+                cur.people + parts.flatMap { it.people }.distinctBy { "${it.network}:${it.host}:${it.id}" }.filter { "${it.network}:${it.host}:${it.id}" !in knownPeople },
+                cur.errors + parts.flatMap { it.errors },
+                cur.feeds + parts.flatMap { it.feeds }.distinctBy { "${it.network}:${it.kind}:${it.param}" }.filter { "${it.network}:${it.kind}:${it.param}" !in knownFeeds },
+            )
+            show(cur)
+            // Pictures are checked once the posts are on screen, in place.
+            if (posts.any { it.picturesPending }) launch { val checked = picturesChecked(posts).associateBy { it.id }; cur = cur.copy(posts = cur.posts.map { checked[it.id] ?: it }); show(cur) }
+        }
+        val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
+        Social.search(q, accounts, renewed, only) { part ->
+            val ready = part.copy(posts = quickLabels(part.posts))
+            withContext(Dispatchers.Main) { if (gathering) early += ready else add(listOf(ready)) }
+        }
+        if (gathering) { window.cancel(); gathering = false; add(early.toList()); early.clear() }
+        cur
+    }
 
     // ---------- discover ----------
 
@@ -793,12 +852,15 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             inboxLoading = true
             inboxErrors = emptyList()
             inboxEnded.clear()
-            val collected = mutableListOf<Notice>()
+            // What answers within the first second is merged together; later answers merge as they come.
+            val early = mutableListOf<Notice>()
+            var gathering = true
+            val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; mergeNotices(early.toList()); early.clear() }
             accounts.map { a ->
                 launch {
                     try {
-                        collected += withContext(Dispatchers.IO) { Social.notifications(a, renewed) }
-                        notices = collected.sortedByDescending { it.at }
+                        val found = withContext(Dispatchers.IO) { Social.notifications(a, renewed) }
+                        if (gathering) early += found else mergeNotices(found)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -806,9 +868,24 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }.joinAll()
-            notices = collected.sortedByDescending { it.at }
+            window.cancel()
+            gathering = false
+            mergeNotices(early.toList())
             inboxLoading = false
         }
+    }
+
+    /**
+     * Adds [found] without moving what's on screen: anything newer than the top goes above it (the list keeps your
+     * place), the rest below, each part newest first. Notifications already shown stay where they are.
+     */
+    private fun mergeNotices(found: List<Notice>) {
+        val known = notices.mapTo(HashSet()) { it.id }
+        val fresh = found.distinctBy { it.id }.filter { it.id !in known }.sortedByDescending { it.at }
+        if (fresh.isEmpty()) return
+        val top = notices.firstOrNull()?.at
+        val (newer, older) = if (top == null) fresh to emptyList() else fresh.partition { it.at > top }
+        notices = newer + notices + older
     }
 
     /** Accounts with no older notifications left to load. */
@@ -828,7 +905,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     val oldest = notices.filter { it.id.startsWith(a.key + ":") }.minByOrNull { it.at } ?: return@launch run { inboxEnded += a.key }
                     val more = runCatching { withContext(Dispatchers.IO) { Social.notifications(a, renewed, oldest) } }.getOrDefault(emptyList())
                         .filter { n -> notices.none { it.id == n.id } }
-                    if (more.isEmpty()) inboxEnded += a.key else notices = (notices + more).sortedByDescending { it.at }
+                    if (more.isEmpty()) inboxEnded += a.key else mergeNotices(more)
                 }
             }.joinAll()
             inboxLoadingMore = false
@@ -977,15 +1054,26 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         when (target) {
             is Links.Target.Tag -> push(Route.Tag(target.tag))
             is Links.Target.Wiki -> push(Route.Wiki(target.host, target.title))
-            is Links.Target.User -> viewModelScope.launch {
-                io { Links.profile(target.network, target.host, target.handle, accounts) }?.let { push(Route.ProfileOf(it)) }
-            }
-            is Links.Target.PostAt -> viewModelScope.launch {
-                val p = linkedPost(target.url)
-                if (p != null) push(Route.ThreadOf(p)) else message = "Couldn't open that post here."
-            }
+            // The screen opens at once and looks the link up there, instead of nothing happening until the server answers.
+            is Links.Target.User, is Links.Target.PostAt -> push(Route.OpenLink(url))
         }
         return true
+    }
+
+    /**
+     * Looks up the user or post behind [route]'s link and puts its screen in place of [route] (so Back still goes
+     * where you came from). Returns an error to show when it can't be opened here.
+     */
+    suspend fun resolveLink(route: Route.OpenLink): String? {
+        val next: Route? = when (val target = Links.parse(route.url)) {
+            is Links.Target.User -> io { Links.profile(target.network, target.host, target.handle, accounts) }?.let { Route.ProfileOf(it) }
+            is Links.Target.PostAt -> linkedPost(target.url)?.let { learn(it, ForYou.Action.Open); Route.ThreadOf(it) }
+            else -> null
+        }
+        val i = stack.lastIndexOf(route)
+        if (next == null) return if (i >= 0) "Couldn't open that here." else null
+        if (i >= 0) stack[i] = next
+        return null
     }
 
     /** Posts behind post links, fetched once each so links can show as embedded posts. */
@@ -1033,7 +1121,30 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun webArticle(url: String) = withContext(Dispatchers.IO) { Web.article(url) }
 
-    suspend fun tagPosts(tag: String, only: Network? = null) = Links.tag(tag, accounts, renewed, only).let { (posts, errors) -> labelled(withContext(Dispatchers.Default) { Lang.tag(posts) }) to errors }
+    /**
+     * Recent posts with #[tag], a source at a time: [show] gets the list so far each time it grows. What arrives in
+     * the first second is sorted together; later sources go below, and nothing already shown moves. Returns the errors.
+     */
+    suspend fun tagPosts(tag: String, only: Network? = null, show: (List<Post>) -> Unit): List<String> = kotlinx.coroutines.coroutineScope {
+        var list = emptyList<Post>()
+        val early = mutableListOf<Post>()
+        var gathering = true
+        fun add(batch: List<Post>) {
+            val known = list.mapTo(HashSet()) { it.url ?: it.id }
+            val fresh = batch.distinctBy { it.url ?: it.id }.filter { (it.url ?: it.id) !in known }.sortedByDescending { it.createdAt }
+            list = list + fresh
+            show(list)
+            // Pictures are checked once the posts are on screen, in place.
+            if (fresh.any { it.picturesPending }) launch { val checked = picturesChecked(fresh).associateBy { it.id }; list = list.map { checked[it.id] ?: it }; show(list) }
+        }
+        val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
+        val errors = Links.tag(tag, accounts, renewed, only) { batch ->
+            val ready = quickLabels(batch)
+            withContext(Dispatchers.Main) { if (gathering) early += ready else add(ready) }
+        }.second
+        if (gathering) { window.cancel(); gathering = false; add(early.toList()); early.clear() }
+        errors
+    }
 
     // ---------- moderation ----------
 
@@ -1421,15 +1532,42 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         act(p, { it }) { a, x -> PostActions.vote(a, x, choices, renewed) }
     }
 
-    suspend fun bookmarks(): Pair<List<Post>, List<String>> = coroutineScopeIO {
-        val errors = mutableListOf<String>()
-        val posts = accounts.filter { it.network in PostActions.canBookmark }.flatMap { a ->
-            runCatching { PostActions.bookmarks(a, renewed) }.getOrElse { errors += "${a.handle}: ${it.message}"; emptyList() }
-        }
-        posts to errors
-    }
+    /** Bookmarks from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
+    suspend fun bookmarks(show: (List<Post>) -> Unit): List<String> = gradually(
+        accounts.filter { it.network in PostActions.canBookmark }, { it.handle }, { it.id }, { l -> l.sortedByDescending { it.createdAt } },
+        { a -> PostActions.bookmarks(a, renewed) }, show,
+    )
 
-    private suspend fun <T> coroutineScopeIO(block: () -> T) = withContext(Dispatchers.IO) { block() }
+    /**
+     * Runs [load] for every one of [sources] at once and keeps [show] up to date. What answers within the first second
+     * is put in [order] together; what answers later goes below, so nothing already on screen moves. Returns the errors.
+     */
+    private suspend fun <S, T> gradually(
+        sources: List<S>, label: (S) -> String, key: (T) -> Any, order: (List<T>) -> List<T>,
+        load: (S) -> List<T>, show: (List<T>) -> Unit,
+    ): List<String> = kotlinx.coroutines.coroutineScope {
+        var list = emptyList<T>()
+        val early = mutableListOf<T>()
+        var gathering = true
+        val errors = mutableListOf<String>()
+        fun add(batch: List<T>) {
+            val known = list.mapTo(HashSet(), key)
+            list = list + order(batch.distinctBy(key).filter { key(it) !in known })
+            show(list)
+        }
+        val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
+        sources.map { s ->
+            launch {
+                runCatching { withContext(Dispatchers.IO) { load(s) } }
+                    .onSuccess { if (gathering) early += it else add(it) }
+                    .onFailure { if (it is CancellationException) throw it; errors += "${label(s)}: ${it.message}" }
+            }
+        }.joinAll()
+        window.cancel()
+        gathering = false
+        if (early.isNotEmpty() || list.isEmpty()) { add(early.toList()); early.clear() }
+        errors
+    }
 
     // ---------- drafts ----------
 
@@ -1454,12 +1592,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun account(key: String) = accounts.firstOrNull { it.key == key }
 
-    suspend fun conversations(): Pair<List<Conversation>, List<String>> = withContext(Dispatchers.IO) {
-        val errors = mutableListOf<String>()
-        accounts.filter { Messages.supported(it.network) && (it.network != Network.Nostr || it.secret != null) }.flatMap { a ->
-            runCatching { Messages.conversations(a, renewed) }.getOrElse { errors += "${a.handle}: ${it.message}"; emptyList() }
-        }.sortedByDescending { it.at } to errors
-    }
+    /** Conversations from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
+    suspend fun conversations(show: (List<Conversation>) -> Unit): List<String> = gradually(
+        accounts.filter { Messages.supported(it.network) && (it.network != Network.Nostr || it.secret != null) }, { it.handle },
+        { it.account + it.ref }, { l -> l.sortedByDescending { it.at } }, { a -> Messages.conversations(a, renewed) }, show,
+    )
 
     suspend fun messages(c: Conversation) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c, renewed) }
     suspend fun sendMessage(c: Conversation, text: String) = io { Messages.send(account(c.account)!!, c, text, renewed) } != null
@@ -1492,7 +1629,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun connections(ref: ProfileRef, kind: Connection, cursor: String?) =
         withContext(Dispatchers.IO) { Connections.page(ref, kind, connectionAccount(ref), renewed, cursor) }
 
-    suspend fun mutuals(ref: ProfileRef) = withContext(Dispatchers.IO) { Connections.mutuals(ref, connectionAccount(ref), renewed) }
+    suspend fun mutuals(ref: ProfileRef, show: (List<Person>) -> Unit = {}) =
+        Connections.mutuals(ref, connectionAccount(ref), renewed) { found -> withContext(Dispatchers.Main) { show(found) } }
 
     suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = "Profile saved."; true } ?: false
 

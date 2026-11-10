@@ -281,7 +281,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                     key(vm.stack.size, top) {
                         when (top) {
                             is Route.ThreadOf -> ThreadScreen(vm, top.post)
-                            is Route.ProfileOf -> ProfileScreen(vm, top.ref)
+                            is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
                             is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) })
                             is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
                             Route.Settings -> SettingsScreen(vm)
@@ -304,6 +304,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             is Route.ConnectionsOf -> ConnectionsScreen(vm, top.ref, top.name, top.kind)
                             is Route.Reader -> ReaderScreen(vm, top.url, top.feed)
                             is Route.Wiki -> WikiScreen(vm, top.host, top.title)
+                            is Route.OpenLink -> OpenLinkScreen(vm, top)
                             is Route.YouTube -> YoutubeScreen(vm, top.id)
                             is Route.Watch -> WatchScreen(vm, top.post, top.index)
                             is Route.EditCustomFeed -> CustomFeedEditor(vm, top.id)
@@ -514,4 +515,17 @@ fun switchColors(): androidx.compose.material3.SwitchColors {
         disabledUncheckedTrackColor = c.surfaceContainerHighest.copy(alpha = 0.6f),
         disabledUncheckedBorderColor = c.onSurfaceVariant.copy(alpha = 0.4f),
     )
+}
+
+/** Shown the moment a post or profile link is tapped, while it's looked up; then it becomes that post or profile. */
+@Composable
+private fun OpenLinkScreen(vm: FeedViewModel, route: Route.OpenLink) {
+    var error by remember(route) { mutableStateOf<String?>(null) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    LaunchedEffect(route) { error = vm.resolveLink(route) }
+    Scaffold(topBar = { AppBar(title = cleanHost(route.url), navigateUp = { vm.pop() }) }) { pad ->
+        Box(Modifier.padding(pad)) {
+            error?.let { EmptyScreen(it, actions = listOf(EmptyScreenAction("Open in browser", Ix.Open.vec()) { vm.pop(); runCatching { uri.openUri(route.url) } })) } ?: Loading()
+        }
+    }
 }

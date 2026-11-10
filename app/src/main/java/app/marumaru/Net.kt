@@ -1,5 +1,8 @@
 package app.marumaru
 
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import android.text.Html
 import java.net.URLEncoder
 import java.time.Instant
@@ -115,16 +118,15 @@ val defaultRelays = listOf("wss://relay.damus.io", "wss://nos.lol", "wss://relay
 @Volatile internal var nostrRelays = defaultRelays
 
 /** One REQ against the first relay that answers; returns events until EOSE (or what arrived before the timeout). */
-internal suspend fun nostrQuery(filter: String, relays: List<String> = nostrRelays): List<JsonElement> {
+/** Asks every relay at once; the first to answer is used and the rest are dropped, so a slow or dead relay holds nothing up. */
+internal suspend fun nostrQuery(filter: String, relays: List<String> = nostrRelays): List<JsonElement> = kotlinx.coroutines.coroutineScope {
+    val first = CompletableDeferred<List<JsonElement>>()
     var last: Throwable? = null
-    for (relay in relays) {
-        try {
-            return nostrQueryOne(relay, filter)
-        } catch (e: Throwable) {
-            last = e
-        }
+    val asking = relays.map { relay ->
+        launch { runCatching { nostrQueryOne(relay, filter) }.onSuccess { first.complete(it) }.onFailure { if (it !is kotlinx.coroutines.CancellationException) last = it } }
     }
-    throw last ?: IllegalStateException("no relay answered")
+    launch { asking.joinAll(); first.completeExceptionally(last ?: IllegalStateException("no relay answered")) }
+    try { first.await() } finally { coroutineContext[kotlinx.coroutines.Job]?.cancelChildren() }
 }
 
 private suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement> {

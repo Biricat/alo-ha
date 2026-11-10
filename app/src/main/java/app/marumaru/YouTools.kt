@@ -58,6 +58,24 @@ import app.marumaru.mihon.secondaryItemAlpha
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
+/**
+ * A list that fills in as its sources answer ([load] calls its argument with the list so far and returns the errors):
+ * the first items show as soon as there are any, a spinner sits below while more may come.
+ */
+@Composable
+private fun <T> Gradual(load: suspend ((List<T>) -> Unit) -> List<String>, content: @Composable (items: List<T>, errors: List<String>, done: Boolean, retry: () -> Unit) -> Unit) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var items by remember { mutableStateOf(emptyList<T>()) }
+    var errors by remember { mutableStateOf(emptyList<String>()) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(attempt) {
+        done = false
+        errors = runCatching { load { items = it } }.getOrElse { listOf(it.message.orEmpty()) }
+        done = true
+    }
+    content(items, errors, done) { attempt++ }
+}
+
 /** Loads something once (and again on Retry), showing progress and errors the same way everywhere. */
 @Composable
 private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.PaddingValues, load: suspend () -> T, content: @Composable (T, () -> Unit) -> Unit) {
@@ -84,7 +102,8 @@ fun MessagesScreen(vm: FeedViewModel) {
             Box(Modifier.padding(pad)) { EmptyScreen("Sign in to Mastodon, Bluesky, Misskey, Lemmy, Pixelfed or Nostr to send messages.") }
             return@Scaffold
         }
-        Loaded(Unit, pad, { vm.conversations() }) { (convs, errors), retry ->
+        Gradual<Conversation>({ show -> vm.conversations(show) }) { convs, errors, done, retry ->
+            if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Gradual }
             PullToRefreshBox(isRefreshing = false, onRefresh = retry, modifier = Modifier.fillMaxSize().padding(pad)) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (errors.isNotEmpty()) item { Text("Couldn't load " + errors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
@@ -163,10 +182,11 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
 @Composable
 fun BookmarksScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Bookmarks", navigateUp = { vm.pop() }) }) { pad ->
-        Loaded(Unit, pad, { vm.bookmarks() }) { (posts, errors), _ ->
+        Gradual<Post>({ show -> vm.bookmarks(show) }) { posts, errors, done, _ ->
             when {
+                posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
                 posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(if (errors.isEmpty()) "Nothing bookmarked yet. Bookmark posts from their ⋯ menu." else "Couldn't load " + errors.joinToString("; ")) }
-                else -> PostFeed(vm, posts.sortedByDescending { it.createdAt }, vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad)
+                else -> PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done)
             }
         }
     }
@@ -269,7 +289,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
     val scope = rememberCoroutineScope()
     val ctx = androidx.compose.ui.platform.LocalContext.current
     Scaffold(topBar = { AppBar(title = "Edit profile", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
-        Loaded(key, pad, { vm.profile(vm.ownProfile(a)).person }) { person, _ ->
+        Loaded(key, pad, { vm.person(vm.ownProfile(a)) }) { person, _ ->
             var name by remember { mutableStateOf(person.name) }
             var bio by remember { mutableStateOf(person.bio) }
             var avatar by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -362,7 +382,8 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
     fun load(cursor: String?) {
         loading = true
         scope.launch {
-            runCatching { if (kind == Connection.Mutuals) vm.mutuals(ref) to null else vm.connections(ref, kind, cursor) }
+            // Mutuals show as they're found, while both lists are still being paged through.
+            runCatching { if (kind == Connection.Mutuals) vm.mutuals(ref) { people = it } to null else vm.connections(ref, kind, cursor) }
                 .onSuccess { (list, n) -> people = (people + list).distinctBy { it.handle }; next = n?.takeIf { it != cursor } }
                 .onFailure { error = it.message; next = null }
             loading = false

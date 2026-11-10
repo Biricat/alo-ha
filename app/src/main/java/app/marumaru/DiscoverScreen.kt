@@ -77,10 +77,15 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
     // A trend tapped on one network's tab searches that network only.
     var scope by rememberSaveable { mutableStateOf<Network?>(null) }
     var results by remember { mutableStateOf<SearchResults?>(null) }
+    // Results show as each network answers; [searching] until they all have.
+    var searching by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadDiscover() }
     LaunchedEffect(submitted, scope) {
         results = null
-        submitted?.takeIf { it.isNotBlank() }?.let { results = vm.search(it, scope) }
+        submitted?.takeIf { it.isNotBlank() }?.let { q ->
+            searching = true
+            try { vm.search(q, scope) { results = it } } finally { searching = false }
+        }
     }
     val search: (String) -> Unit = { q -> query = q; scope = null; submitted = q.trim() }
 
@@ -97,7 +102,7 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
             when {
                 submitted.isNullOrBlank() -> Browse(vm, onTopic = { t -> t.feed?.let { vm.push(Route.ShowcaseOf(it)) } ?: if (t.name.startsWith("#")) vm.push(Route.Tag(t.name.removePrefix("#"), t.network)) else run { query = t.name; scope = t.network; submitted = t.name } })
                 results == null -> Loading()
-                else -> Results(vm, results!!)
+                else -> Results(vm, results!!, "$submitted|$scope", searching)
             }
         }
     }
@@ -422,9 +427,9 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
 }
 
 @Composable
-private fun Results(vm: FeedViewModel, all: SearchResults) {
-    // Narrows what's already found to one network, without searching again.
-    var only by remember(all) { mutableStateOf<Network?>(null) }
+private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searching: Boolean) {
+    // Narrows what's already found to one network, without searching again (kept while more results arrive).
+    var only by remember(search) { mutableStateOf<Network?>(null) }
     val found = (all.posts.map { it.network } + all.people.map { it.network } + all.feeds.map { it.network }).toSet()
     val r = only?.let { n -> all.copy(posts = all.posts.filter { it.network == n }, people = all.people.filter { it.network == n }, feeds = all.feeds.filter { it.network == n }) } ?: all
     if (found.size > 1) {
@@ -462,12 +467,12 @@ private fun Results(vm: FeedViewModel, all: SearchResults) {
         when (page) {
             // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks.
             0 -> r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true).let { posts ->
-                if (posts.isEmpty()) EmptyScreen("No posts found.") else PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw)
+                if (posts.isEmpty()) { if (searching) Loading() else EmptyScreen("No posts found.") } else PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching)
             }
-            2 -> if (r.feeds.isEmpty()) EmptyScreen("No feeds found.") else LazyColumn(Modifier.fillMaxSize()) {
+            2 -> if (r.feeds.isEmpty()) { if (searching) Loading() else EmptyScreen("No feeds found.") } else LazyColumn(Modifier.fillMaxSize()) {
                 items(r.feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
-            else -> if (r.people.isEmpty()) EmptyScreen("No people found.") else LazyColumn(Modifier.fillMaxSize()) {
+            else -> if (r.people.isEmpty()) { if (searching) Loading() else EmptyScreen("No people found.") } else LazyColumn(Modifier.fillMaxSize()) {
                 items(r.people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { vm.openProfile(p) }.padding(horizontal = 16.dp, vertical = 10.dp),

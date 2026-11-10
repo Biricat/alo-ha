@@ -2,6 +2,8 @@ package app.marumaru
 
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 
 enum class Connection(val label: String) { Followers("Followers"), Following("Following"), Mutuals("Mutuals") }
 
@@ -44,19 +46,32 @@ object Connections {
     }
 
     /** People who follow [ref] and whom [ref] follows back, from up to [maxPages] pages of each list. */
-    suspend fun mutuals(ref: ProfileRef, a: Account?, renewed: Renewed, maxPages: Int = 8): List<Person> {
-        suspend fun all(kind: Connection): List<Person> {
-            val out = mutableListOf<Person>()
+    /**
+     * People who follow [ref] and whom [ref] follows back. Both lists are paged through at the same time, and [show]
+     * gets the mutuals found so far after every page, new ones added at the end.
+     */
+    suspend fun mutuals(ref: ProfileRef, a: Account?, renewed: Renewed, maxPages: Int = 8, show: suspend (List<Person>) -> Unit = {}): List<Person> = kotlinx.coroutines.coroutineScope {
+        val following = mutableListOf<Person>()
+        val followers = HashSet<String>()
+        val found = LinkedHashMap<String, Person>()
+        val lock = kotlinx.coroutines.sync.Mutex()
+        suspend fun walk(kind: Connection, onPage: (List<Person>) -> Unit) {
             var cursor: String? = null
             repeat(maxPages) {
-                val (people, next) = page(ref, kind, a, renewed, cursor)
-                out += people
-                cursor = next ?: return out
+                val (people, next) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { page(ref, kind, a, renewed, cursor) }
+                lock.lock()
+                try {
+                    onPage(people)
+                    following.forEach { p -> p.handle.lowercase().let { h -> if (h in followers && h !in found) found[h] = p } }
+                    show(found.values.toList())
+                } finally { lock.unlock() }
+                cursor = next ?: return
             }
-            return out
         }
-        val following = all(Connection.Following)
-        val followerIds = all(Connection.Followers).map { it.handle.lowercase() }.toSet()
-        return following.filter { it.handle.lowercase() in followerIds }
+        listOf(
+            launch { walk(Connection.Following) { following += it } },
+            launch { walk(Connection.Followers) { people -> people.forEach { followers += it.handle.lowercase() } } },
+        ).joinAll()
+        found.values.toList()
     }
 }
