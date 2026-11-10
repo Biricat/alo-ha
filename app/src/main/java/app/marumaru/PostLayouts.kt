@@ -428,7 +428,9 @@ private fun Attachments(p: Post) {
         LaunchedEffect(web) { vm.preview(web) }
         vm.previews[web] ?: return
     }
-    LinkCardView(card)
+    // Never the same picture twice: a card whose picture the post already shows keeps just its words.
+    val same = card.image != null && p.media.any { it.url == card.image || it.thumb == card.image }
+    LinkCardView(if (same) card.copy(image = null) else card)
 }
 
 @Composable
@@ -468,7 +470,9 @@ private fun LinkCardView(c: LinkCard) {
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
             .clickable(onClickLabel = if (feed != null) "Read in app" else "Open link") { if (vm != null) vm.openCard(c.url, env.openUrl) else env.openUrl(c.url) },
     ) {
-        c.image?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(1.91f).background(MaterialTheme.colorScheme.surfaceVariant)) }
+        // A picture that doesn't load leaves no empty box: the card keeps just its words.
+        var failed by remember(c.image) { mutableStateOf(false) }
+        c.image?.takeIf { !failed }?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, onError = { failed = true }, modifier = Modifier.fillMaxWidth().aspectRatio(1.91f).background(MaterialTheme.colorScheme.surfaceVariant)) }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(cleanHost(c.url) + if (feed != null) " · Read in app" else "", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             if (c.title.isNotBlank()) Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

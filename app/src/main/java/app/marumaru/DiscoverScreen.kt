@@ -103,7 +103,7 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
             when {
                 submitted.isNullOrBlank() -> Browse(vm, onTopic = { t -> t.feed?.let { vm.push(Route.ShowcaseOf(it)) } ?: if (t.name.startsWith("#")) vm.push(Route.Tag(t.name.removePrefix("#"), t.network)) else run { query = t.name; scope = t.network; submitted = t.name } })
                 results == null -> Loading()
-                else -> Results(vm, results!!, "$submitted|$scope", searching, load)
+                else -> Results(vm, results!!, "$submitted|$scope", searching, hasMore = { load?.hasMore == true }) { load?.more() }
             }
         }
     }
@@ -429,8 +429,9 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
 }
 
 @Composable
-private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searching: Boolean, load: FeedViewModel.SearchLoad?) {
-    var loadingMore by remember(load) { mutableStateOf(false) }
+// The loader comes as two functions: an inner class as a parameter crashes Compose's release build (no $stable).
+private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searching: Boolean, hasMore: () -> Boolean, more: suspend () -> Unit) {
+    var loadingMore by remember(search) { mutableStateOf(false) }
     // Narrows what's already found to one network, without searching again (kept while more results arrive).
     var only by remember(search) { mutableStateOf<Network?>(null) }
     val found = (all.posts.map { it.network } + all.people.map { it.network } + all.feeds.map { it.network }).toSet()
@@ -472,7 +473,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searc
             0 -> rememberSteady(r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)).let { posts ->
                 if (posts.isEmpty()) { if (searching) Loading() else EmptyScreen("No posts found.") } else PostFeed(
                     vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
-                    onLoadMore = { if (!loadingMore && load?.hasMore == true) { loadingMore = true; scope.launch { runCatching { load.more() }; loadingMore = false } } },
+                    onLoadMore = { if (!loadingMore && hasMore()) { loadingMore = true; scope.launch { runCatching { more() }; loadingMore = false } } },
                 )
             }
             2 -> if (r.feeds.isEmpty()) { if (searching) Loading() else EmptyScreen("No feeds found.") } else LazyColumn(Modifier.fillMaxSize()) {

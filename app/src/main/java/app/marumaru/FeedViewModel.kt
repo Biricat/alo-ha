@@ -413,7 +413,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
                 val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
                 val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
-                    listOfNotNull(p.avatar) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
+                    listOfNotNull(p.avatar, p.card?.image) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
                 urls.forEach { u ->
                     if (prefetched.add(u)) loader.enqueue(
                         coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),

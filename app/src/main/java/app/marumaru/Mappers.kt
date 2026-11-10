@@ -321,8 +321,10 @@ internal fun lemmyPost(pv: JsonElement, host: String, via: String?): Post {
         text = plainMarkdown(body).ifBlank { if (linkIsImage) "" else link.orEmpty() },
         body = body.ifBlank { if (linkIsImage) "" else link.orEmpty() },
         format = TextFormat.Markdown,
-        media = (listOfNotNull(if (linkIsImage) Media(link!!, thumb ?: link, null, nsfw) else thumb?.let { Media(it, it, null, nsfw) }) +
+        // A link post's thumbnail is the linked page's picture: it belongs on the link's card, not as a photo too.
+        media = (listOfNotNull(if (linkIsImage) Media(link!!, thumb ?: link, null, nsfw) else thumb?.takeIf { link == null }?.let { Media(it, it, null, nsfw) }) +
             markdownImages(body).map { Media(it, it, null, nsfw) }).distinctBy { it.url },
+        card = link?.takeIf { !linkIsImage }?.let { LinkCard(it, p["embed_title"].str ?: title, p["embed_description"].str.orEmpty(), thumb) },
         url = p["ap_id"].str,
         replies = pv["counts"]["comments"].int,
         appreciations = pv["counts"]["score"].int,
