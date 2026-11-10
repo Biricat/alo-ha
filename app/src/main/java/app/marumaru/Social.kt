@@ -18,7 +18,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 data class Thread(val ancestors: List<Post>, val focus: Post, val replies: List<Pair<Post, Int>>)
 data class ProfileRef(val network: Network, val host: String, val id: String, val via: String?)
 data class Profile(val person: Person, val posts: List<Post>)
-data class SearchResults(val posts: List<Post>, val people: List<Person>, val errors: List<String>)
+data class SearchResults(val posts: List<Post>, val people: List<Person>, val errors: List<String>, val feeds: List<Showcase> = emptyList())
 class ImageAttachment(val bytes: ByteArray, val alt: String)
 
 /** A video to upload (PeerTube), streamed from the picker so it never sits in memory. */
@@ -355,11 +355,15 @@ object Social {
             val a = accounts.firstOrNull { it.network == n }
             n.label to suspend { searchOne(n, a, q, renewed) }
         }
+        val feeds = async(kotlinx.coroutines.Dispatchers.IO) {
+            if (only == null || only == Network.Bluesky) runCatching { Discover.searchFeeds(q, accounts.firstOrNull { it.network == Network.Bluesky }, renewed) }.getOrDefault(emptyList()) else emptyList()
+        }
         val results = jobs.map { (label, job) -> async(kotlinx.coroutines.Dispatchers.IO) { label to runCatching { job() } } }.map { it.await() }
         SearchResults(
             posts = results.flatMap { it.second.getOrNull()?.first.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
             people = results.flatMap { it.second.getOrNull()?.second.orEmpty() },
             errors = results.mapNotNull { (label, r) -> r.exceptionOrNull()?.let { "$label: ${it.message}" } },
+            feeds = feeds.await(),
         )
     }
 
@@ -370,7 +374,7 @@ object Social {
             r["statuses"].list.map { mastodonPost(n, h, it, a?.key) } to r["accounts"].list.map { mastodonPerson(n, h, it, a?.key) }
         }
         Network.Bluesky -> {
-            val people = get("https://public.api.bsky.app/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}")["actors"].list.map { blueskyPerson(it, a?.key) }
+            val people = Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}", t) }["actors"].list.map { blueskyPerson(it, a?.key) }
             // Post search is closed to signed-out apps.
             val posts = a?.let { Sources.authed(it, renewed) { t -> get("https://${it.host}/xrpc/app.bsky.feed.searchPosts?${query("q" to q, "limit" to "25")}", t)["posts"].list.map { p -> blueskyPost(p, it.key) } } }.orEmpty()
             posts to people

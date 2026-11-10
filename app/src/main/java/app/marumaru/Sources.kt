@@ -25,9 +25,13 @@ object Sources {
         runCatching { load() }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else Page(emptyList(), null) }
             .let { p -> p.copy(next = p.next?.let { TL + it }) }
 
+    /** Bluesky's API as [a] when signed in (so results carry your likes and follows), else the public AppView. */
+    fun <T> bsky(a: Account?, renewed: Renewed, block: (base: String, token: String?) -> T): T =
+        if (a == null) block("https://public.api.bsky.app", null) else authed(a, renewed) { t -> block("https://${a.host}", t) }
+
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
-    internal suspend fun public(n: Network, a: Account?, cursor: String?): Page = when (n) {
-        Network.Bluesky -> Paged.bluesky("https://public.api.bsky.app", "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", null, null, cursor)
+    internal suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (n) {
+        Network.Bluesky -> bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
         // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
         Network.Mastodon -> (a?.host ?: Browse.host(n)).let { h ->

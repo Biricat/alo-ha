@@ -47,10 +47,10 @@ object Discover {
     private fun hostsFor(n: Network, a: Account?) =
         (listOfNotNull(a?.host, Browse.host(n)) + wide[n].orEmpty().filter { it != "misskey.io" || Lang.target.startsWith("ja") }).distinct()
 
-    /** Asks every host at once; slow (8 s) or failing ones are left out. */
+    /** Asks every host at once; slow (5 s) or failing ones are left out. */
     private suspend fun <T> fan(hosts: List<String>, block: (String) -> T): List<Pair<String, T>> = kotlinx.coroutines.coroutineScope {
         hosts.map { h ->
-            async { kotlinx.coroutines.withTimeoutOrNull(8_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { h to block(h) } }.getOrNull() } }
+            async { kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { h to block(h) } }.getOrNull() } }
         }.awaitAll().filterNotNull()
     }
 
@@ -67,11 +67,26 @@ object Discover {
         else -> "Feeds"
     }
 
-    suspend fun page(n: Network, a: Account?): DiscoverPage = when (n) {
+    /** A Bluesky feed generator view as a showcase. */
+    private fun feedShowcase(f: kotlinx.serialization.json.JsonElement) = Showcase(
+        Network.Bluesky, "feed", f["uri"].str.orEmpty(), "bsky.app", f["displayName"].str.orEmpty(),
+        listOfNotNull("by @${f["creator"]["handle"].str}", f["likeCount"].int?.let { "${compact(it)} likes" }).joinToString(" · "),
+        f["avatar"].str,
+    )
+
+    /** Bluesky feeds whose name or description matches [q], most liked first. */
+    fun searchFeeds(q: String, a: Account?, renewed: Renewed): List<Showcase> = Sources.bsky(a, renewed) { base, t ->
+        get("$base/xrpc/app.bsky.unspecced.getPopularFeedGenerators?${query("query" to q, "limit" to "25")}", t)["feeds"].list.map(::feedShowcase)
+    }
+
+    /** Every section of a network's page is fetched at the same time; one that fails is just left empty. */
+    suspend fun page(n: Network, a: Account?, renewed: Renewed = {}): DiscoverPage = kotlinx.coroutines.coroutineScope {
+        fun <T> section(empty: T, load: () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { runCatching(load).getOrDefault(empty) }
+        when (n) {
         Network.Bluesky -> {
-            val api = "https://public.api.bsky.app/xrpc"
-            val trends = runCatching {
-                get("$api/app.bsky.unspecced.getTrends?limit=12")["trends"].list.mapNotNull { t ->
+            fun xrpc(path: String) = Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/$path", t) }
+            val trends = section(emptyList()) {
+                xrpc("app.bsky.unspecced.getTrends?limit=12")["trends"].list.mapNotNull { t ->
                     val name = t["displayName"].str ?: return@mapNotNull null
                     // A trend links to its own feed: /profile/<did>/feed/<rkey>
                     val feed = t["link"].str?.let { Regex("""/profile/([^/]+)/feed/([^/?]+)""").find(it) }?.let { m ->
@@ -79,38 +94,34 @@ object Discover {
                     }
                     Topic(name, t["postCount"].int?.let { "${compact(it)} posts" }, n, feed)
                 }
-            }.getOrDefault(emptyList())
-            val people = runCatching { get("$api/app.bsky.actor.getSuggestions?limit=15")["actors"].list.map { blueskyPerson(it, null) } }.getOrDefault(emptyList())
-            val feeds = runCatching {
-                get("$api/app.bsky.unspecced.getPopularFeedGenerators?limit=15")["feeds"].list.map { f ->
-                    Showcase(
-                        n, "feed", f["uri"].str.orEmpty(), "bsky.app", f["displayName"].str.orEmpty(),
-                        listOfNotNull("by @${f["creator"]["handle"].str}", f["likeCount"].int?.let { "${compact(it)} likes" }).joinToString(" · "),
-                        f["avatar"].str,
-                    )
-                }
-            }.getOrDefault(emptyList())
-            val first = Sources.public(n, a, null)
-            DiscoverPage(trends, people, feeds, posts = first.posts, next = first.next)
+            }
+            val people = section(emptyList()) { xrpc("app.bsky.actor.getSuggestions?limit=15")["actors"].list.map { blueskyPerson(it, a?.key) } }
+            val feeds = section(emptyList()) { xrpc("app.bsky.unspecced.getPopularFeedGenerators?limit=15")["feeds"].list.map(::feedShowcase) }
+            val first = Sources.public(n, a, null, renewed)
+            DiscoverPage(trends.await(), people.await(), feeds.await(), posts = first.posts, next = first.next)
         }
         Network.Mastodon -> {
             val h = a?.host ?: Browse.host(n)
             val hosts = hostsFor(n, a)
             // Trends from many servers at once, merged: closer to what the whole fediverse is talking about.
-            val tags = fan(hosts) { s -> get("https://$s/api/v1/trends/tags?limit=20", a?.token.takeIf { a?.host == s }).list }
-                .flatMap { (_, list) -> list.mapNotNull { t -> t["name"].str?.let { it.lowercase() to (t["history"][0]["accounts"].str?.toIntOrNull() ?: 0) } } }
-                .groupBy({ it.first }, { it.second }).map { (name, counts) -> name to counts.sum() }.sortedByDescending { it.second }.take(15)
-                .map { (name, people) -> Topic("#$name", "$people people today", n) }
+            val tags = async {
+                fan(hosts) { s -> get("https://$s/api/v1/trends/tags?limit=20", a?.token.takeIf { a?.host == s }).list }
+                    .flatMap { (_, list) -> list.mapNotNull { t -> t["name"].str?.let { it.lowercase() to (t["history"][0]["accounts"].str?.toIntOrNull() ?: 0) } } }
+                    .groupBy({ it.first }, { it.second }).map { (name, counts) -> name to counts.sum() }.sortedByDescending { it.second }.take(15)
+                    .map { (name, people) -> Topic("#$name", "$people people today", n) }
+            }
             // The directory of everyone your server knows, not only its own members.
-            val people = runCatching { get("https://$h/api/v1/directory?local=false&order=active&limit=20", a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }.getOrDefault(emptyList())
-            val links = fan(hosts) { s -> get("https://$s/api/v1/trends/links?limit=8", a?.token.takeIf { a?.host == s }).list }
-                .flatMap { (_, list) -> list.map { l -> NewsLink(l["url"].str.orEmpty(), l["title"].str.orEmpty(), l["provider_name"].str?.ifBlank { null } ?: cleanHost(l["url"].str.orEmpty()), l["image"].str) } }
-                .filter { it.url.isNotBlank() }.distinctBy { it.url.substringBefore('?') }.take(12)
-            val serverPosts = fan(hosts) { s -> get("https://$s/api/v1/trends/statuses?limit=20", a?.token.takeIf { a?.host == s }).list.map { mastodonPost(n, s, it, a?.key.takeIf { _ -> a?.host == s }) } }
-                .flatMap { it.second }
-            val posts = mergeTrending(serverPosts)
+            val people = section(emptyList()) { get("https://$h/api/v1/directory?local=false&order=active&limit=20", a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }
+            val links = async {
+                fan(hosts) { s -> get("https://$s/api/v1/trends/links?limit=8", a?.token.takeIf { a?.host == s }).list }
+                    .flatMap { (_, list) -> list.map { l -> NewsLink(l["url"].str.orEmpty(), l["title"].str.orEmpty(), l["provider_name"].str?.ifBlank { null } ?: cleanHost(l["url"].str.orEmpty()), l["image"].str) } }
+                    .filter { it.url.isNotBlank() }.distinctBy { it.url.substringBefore('?') }.take(12)
+            }
+            val posts = async {
+                mergeTrending(fan(hosts) { s -> get("https://$s/api/v1/trends/statuses?limit=20", a?.token.takeIf { a?.host == s }).list.map { mastodonPost(n, s, it, a?.key.takeIf { _ -> a?.host == s }) } }.flatMap { it.second })
+            }
             // More: the federated timeline of your server (or the browse server).
-            DiscoverPage(tags, people, links = links, posts = posts, next = "tl:")
+            DiscoverPage(tags.await(), people.await(), links = links.await(), posts = posts.await(), next = "tl:")
         }
         Network.Pixelfed -> {
             val h = a?.host ?: Browse.host(n)
@@ -124,26 +135,30 @@ object Discover {
             val h = a?.host ?: Browse.host(n)
             val i = a?.token
             val hosts = hostsFor(n, a)
-            val tags = fan(hosts) { s -> post("https://$s/api/hashtags/trend", buildJsonObject {}).list }
-                .flatMap { (_, list) -> list.mapNotNull { t -> t["tag"].str?.let { it.lowercase() to (t["usersCount"].int ?: 0) } } }
-                .groupBy({ it.first }, { it.second }).map { (tag, c) -> tag to c.sum() }.sortedByDescending { it.second }.take(15)
-                .map { (tag, people) -> Topic("#$tag", "$people people", n) }
-            val people = runCatching {
+            val tags = async {
+                fan(hosts) { s -> post("https://$s/api/hashtags/trend", buildJsonObject {}).list }
+                    .flatMap { (_, list) -> list.mapNotNull { t -> t["tag"].str?.let { it.lowercase() to (t["usersCount"].int ?: 0) } } }
+                    .groupBy({ it.first }, { it.second }).map { (tag, c) -> tag to c.sum() }.sortedByDescending { it.second }.take(15)
+                    .map { (tag, people) -> Topic("#$tag", "$people people", n) }
+            }
+            val people = section(emptyList()) {
                 post("https://$h/api/users", buildJsonObject { put("sort", "+follower"); put("origin", "combined"); put("limit", 15); i?.let { put("i", it) } }).list.map { misskeyPerson(it, h, a?.key) }
-            }.getOrDefault(emptyList())
-            val channels = runCatching {
+            }
+            val channels = section(emptyList()) {
                 post("https://$h/api/channels/featured", buildJsonObject { i?.let { put("i", it) } }).list.map { c ->
                     Showcase(n, "channel", c["id"].str.orEmpty(), h, c["name"].str.orEmpty(), listOfNotNull(c["usersCount"].int?.let { "${compact(it)} members" }, h).joinToString(" · "), c["bannerUrl"].str)
                 }
-            }.getOrDefault(emptyList())
-            val posts = fan(hosts) { s ->
-                post("https://$s/api/notes/featured", buildJsonObject { put("limit", 20); if (a?.host == s) i?.let { put("i", it) } }).list.map { misskeyPost(it, s, a?.key.takeIf { _ -> a?.host == s }) }
-            }.flatMap { it.second }.let(::mergeTrending)
-            DiscoverPage(tags, people, channels, posts = posts, next = "tl:")
+            }
+            val posts = async {
+                fan(hosts) { s ->
+                    post("https://$s/api/notes/featured", buildJsonObject { put("limit", 20); if (a?.host == s) i?.let { put("i", it) } }).list.map { misskeyPost(it, s, a?.key.takeIf { _ -> a?.host == s }) }
+                }.flatMap { it.second }.let(::mergeTrending)
+            }
+            DiscoverPage(tags.await(), people.await(), channels.await(), posts = posts.await(), next = "tl:")
         }
         Network.Lemmy -> {
             val h = a?.host ?: Browse.host(n)
-            val communities = runCatching {
+            val communities = section(emptyList()) {
                 get("https://$h/api/v3/community/list?type_=All&sort=TopMonth&limit=20", a?.token)["communities"].list.map { cv ->
                     val c = cv["community"]
                     val name = "${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}"
@@ -153,9 +168,9 @@ object Discover {
                         c["icon"].str, name,
                     )
                 }
-            }.getOrDefault(emptyList())
+            }
             val first = Sources.public(n, a, null)
-            DiscoverPage(showcases = communities, posts = first.posts, next = first.next)
+            DiscoverPage(showcases = communities.await(), posts = first.posts, next = first.next)
         }
         Network.PeerTube -> {
             val h = a?.host ?: Browse.host(n)
@@ -178,11 +193,12 @@ object Discover {
             val posts = first.posts
             DiscoverPage(people = posts.distinctBy { it.authorId }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, "relays") }, posts = posts, next = first.next)
         }
+        }
     }
 
-    /** Posts in a showcase, page by page, without needing an account. */
-    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = when (s.network) {
-        Network.Bluesky -> Paged.bluesky("https://public.api.bsky.app", "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", null, a?.key, cursor)
+    /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
+    suspend fun posts(s: Showcase, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (s.network) {
+        Network.Bluesky -> Sources.bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
         // A community is either an id on s.host or its name@server (from a post), which any Lemmy server can look up.
         Network.Lemmy -> Paged.lemmy(

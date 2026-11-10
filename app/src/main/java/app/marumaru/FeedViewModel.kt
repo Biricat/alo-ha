@@ -563,7 +563,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 val a = accounts.firstOrNull { it.network == n }
                 val r = try {
                     // Same language check and on-device labels (nudity, topics) as feeds, so filters apply here too.
-                    Result.success(withContext(Dispatchers.IO) { Discover.page(n, a) }.let { pg -> pg.copy(posts = labelled(withContext(Dispatchers.Default) { Lang.tag(pg.posts) })) })
+                    Result.success(withContext(Dispatchers.IO) { Discover.page(n, a, renewed) }.let { pg -> pg.copy(posts = labelled(withContext(Dispatchers.Default) { Lang.tag(pg.posts) })) })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -572,6 +572,13 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 discover = discover + (n to r)
             }
         }
+    }
+
+    /** Drops [n]'s Discover page once it has loaded, so it's fetched again as whoever is now signed in there. */
+    private fun forgetDiscover(n: Network) {
+        if (n !in discover) return
+        discover = discover - n
+        loadDiscover()
     }
 
     /** Popular posts loaded beyond Discover's first page, and each network's next cursor. */
@@ -591,7 +598,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             discoverLoading = discoverLoading + net
             viewModelScope.launch {
                 try {
-                    val p = withContext(Dispatchers.IO) { Sources.public(net, accounts.firstOrNull { it.network == net }, cursor) }.taggedFully()
+                    val p = withContext(Dispatchers.IO) { Sources.public(net, accounts.firstOrNull { it.network == net }, cursor, renewed) }.taggedFully()
                     val known = (page.posts + discoverMore[net].orEmpty()).map { it.id }.toSet()
                     val fresh = p.posts.filterNot { it.id in known }
                     discoverMore = discoverMore + (net to discoverMore[net].orEmpty() + fresh)
@@ -608,7 +615,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun showcasePosts(s: Showcase, cursor: String?) =
-        withContext(Dispatchers.IO) { Discover.posts(s, accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }, cursor) }
+        withContext(Dispatchers.IO) { Discover.posts(s, accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }, cursor, renewed) }
 
     /** Pins a showcase as a Home tab, using your account on that network. */
     suspend fun pin(s: Showcase): Boolean {
@@ -1491,11 +1498,13 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         save()
         store.save(accounts)
         refresh(FollowingTab)
+        forgetDiscover(a.network)
     }
 
     private fun addAccount(a: Account) {
         accounts = accounts.filterNot { it.key == a.key } + a
         PrivateNet.useAccounts(accounts)
+        forgetDiscover(a.network)
         // A private network gets its own Home tab with everything posted there.
         if (a.network == Network.Private) runCatching {
             // Its own tab, first by default (you can still reorder it in Home feeds).

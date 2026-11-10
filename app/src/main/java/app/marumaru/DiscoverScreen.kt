@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -112,7 +113,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
     ) {
         Icon(Ix.Search.vec(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Search people, posts, tags", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (value.isEmpty()) Text("Search people, posts, tags, feeds",color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(
                 value, onChange,
                 singleLine = true,
@@ -411,8 +412,25 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
 }
 
 @Composable
-private fun Results(vm: FeedViewModel, r: SearchResults) {
-    val titles = listOf("Posts" to r.posts.size, "People" to r.people.size)
+private fun Results(vm: FeedViewModel, all: SearchResults) {
+    // Narrows what's already found to one network, without searching again.
+    var only by remember(all) { mutableStateOf<Network?>(null) }
+    val found = (all.posts.map { it.network } + all.people.map { it.network } + all.feeds.map { it.network }).toSet()
+    val r = only?.let { n -> all.copy(posts = all.posts.filter { it.network == n }, people = all.people.filter { it.network == n }, feeds = all.feeds.filter { it.network == n }) } ?: all
+    if (found.size > 1) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterChip(selected = only == null, onClick = { only = null }, label = { Text("All") }) }
+            items(publicNetworks.filter { it in found }) { n ->
+                FilterChip(
+                    selected = only == n,
+                    onClick = { only = if (only == n) null else n },
+                    label = { Text(n.label) },
+                    leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
+                )
+            }
+        }
+    }
+    val titles = listOf("Posts" to r.posts.size, "People" to r.people.size) + if (all.feeds.isNotEmpty()) listOf("Feeds" to r.feeds.size) else emptyList()
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
     PrimaryScrollableTabRow(
@@ -435,6 +453,9 @@ private fun Results(vm: FeedViewModel, r: SearchResults) {
             // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks.
             0 -> r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true).let { posts ->
                 if (posts.isEmpty()) EmptyScreen("No posts found.") else PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw)
+            }
+            2 -> if (r.feeds.isEmpty()) EmptyScreen("No feeds found.") else LazyColumn(Modifier.fillMaxSize()) {
+                items(r.feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
             else -> if (r.people.isEmpty()) EmptyScreen("No people found.") else LazyColumn(Modifier.fillMaxSize()) {
                 items(r.people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p ->

@@ -4,6 +4,10 @@
 -dontwarn com.google.mediapipe.**
 -dontwarn com.google.protobuf.**
 -keep class fr.acinq.secp256k1.** { *; }
+# MediaPipe logs through Flogger, which finds its caller by class name on the stack; renamed, MediaPipe's Graph
+# fails to load ("no caller found on the stack") and on-device topic, tone and For you models never start.
+-keep class com.google.common.flogger.** { *; }
+-dontwarn com.google.common.flogger.**
 
 # ML Kit's native language-ID and translation code looks Java classes up by name; renaming them makes
 # detection quietly return "undetermined" in release builds.

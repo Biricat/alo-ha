@@ -121,7 +121,8 @@ object Classify {
             r.image?.toBitmap()
         } ?: return null
         return withContext(Dispatchers.Default) {
-            val labels = runCatching { Tasks.await(labeler.process(InputImage.fromBitmap(bmp, 0))).map { it.text } }.getOrDefault(emptyList())
+            // Play Services' labeler can wait forever (e.g. its model not downloaded yet); a picture isn't worth stalling a feed.
+            val labels = runCatching { Tasks.await(labeler.process(InputImage.fromBitmap(bmp, 0)), 5, java.util.concurrent.TimeUnit.SECONDS).map { it.text } }.getOrDefault(emptyList())
             Picture(labels, runCatching { nudity(bmp) }.getOrDefault(false))
         }
     }
