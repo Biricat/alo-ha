@@ -1,0 +1,7 @@
+- Discover loads much faster and uses your Bluesky account when you're signed in.
+- Search finds feeds, communities and channels (Bluesky, Lemmy, Misskey, PeerTube) in a new Feeds tab.
+- Filter search results by network.
+- Bluesky replies in feeds now show under the post they answer.
+- Topic, tone and For you understanding now works in release builds.
+- Search no longer gets stuck loading.
+- Removed the dot on the Home tab.
