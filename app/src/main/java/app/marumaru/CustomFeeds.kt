@@ -158,6 +158,25 @@ object CustomFeeds {
     suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed): List<Post> =
         load(s, accounts, renewed, null).posts.filter { s.keeps(it) && feed.keeps(it) }
 
+    /**
+     * The networks whose every server [s] should be asked, beyond the first page's one per network: hashtags and
+     * keywords looked up everywhere (not limited to chosen servers), on the networks [feed] doesn't leave out.
+     */
+    fun everyServerOf(feed: CustomFeed, s: CustomSource): List<Network> {
+        if (s.servers.isNotEmpty()) return emptyList()
+        val nets = when (s.kind) {
+            CustomSource.Kind.Tag -> listOf(Network.Mastodon, Network.Pixelfed, Network.Misskey)
+            CustomSource.Kind.Keyword -> listOf(Network.Mastodon, Network.Pixelfed, Network.Misskey, Network.Lemmy, Network.PeerTube)
+            else -> emptyList()
+        }
+        return nets.filter { (s.networks.isEmpty() || it in s.networks) && it !in feed.hideNetworks }
+    }
+
+    /** One page of [s] from one server, [host] running [n], already filtered as [feed] shows it. */
+    suspend fun serverPage(feed: CustomFeed, s: CustomSource, n: Network, host: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
+        (if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", s.value, accounts, renewed, cursor) else keyword("${n.name}|$host", s.value, accounts, renewed, cursor))
+            .let { p -> p.copy(posts = p.posts.filter { s.keeps(it) && feed.keeps(it) }) }
+
     /** With one network picked, network-wide lookups ask only that one. */
     private fun only(s: CustomSource) = s.networks.singleOrNull()
 

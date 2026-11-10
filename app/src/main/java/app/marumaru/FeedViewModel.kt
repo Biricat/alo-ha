@@ -384,6 +384,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 prefetchImages(fresh.take(100))
             }
             if (tab == AllTab) widen(tab)
+            customFor(tab)?.let { widenCustom(tab, it) }
             running.joinAll()
             setFeed(tab) { it.copy(posts = if (arrived.isEmpty()) emptyList() else it.posts, loading = false, loaded = true) }
         }
@@ -485,6 +486,47 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                             val ranked = withContext(Dispatchers.Default) { forYou.rank(fresh, inNetwork = forYouInNetwork) }
                             setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }) }
                         } else appendBelow(tab, version, fresh)
+                    }
+                }
+            }.joinAll()
+        }
+    }
+
+    /** The custom feed (or the editor's draft) behind [tab], if it is one. */
+    private fun customFor(tab: HomeTab): CustomFeed? {
+        val src = tab.source?.takeIf { it.account == CustomFeed.CUSTOM } ?: return null
+        return if (tab.key.startsWith("custom-draft:")) draftFeed else customFeeds.firstOrNull { it.id == src.param }
+    }
+
+    /**
+     * A custom feed's hashtags and keywords from every server of every network, after its first page: big servers
+     * first, then the whole directory, a dozen at a time, each server's posts going below what's shown. Each server
+     * that answers becomes a source of its own, so scrolling pages through it too.
+     */
+    private fun widenCustom(tab: HomeTab, feed: CustomFeed) {
+        widening.remove(tab.key)?.cancel()
+        val version = feed(tab).version
+        widening[tab.key] = viewModelScope.launch {
+            feed.sources.flatMap { s -> CustomFeeds.everyServerOf(feed, s).map { n -> s to n } }.map { (s, n) ->
+                launch {
+                    val a = accounts.firstOrNull { it.network == n }
+                    val (big, rest) = withContext(Dispatchers.IO) { runCatching { Discover.beyond(n, a) }.getOrDefault(emptyList<String>() to emptyList()) }
+                    for (group in big.chunked(12) + rest.chunked(12)) {
+                        val pages = group.map { h ->
+                            async(Dispatchers.IO) {
+                                h to kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, null) }.getOrNull() }
+                            }
+                        }.awaitAll()
+                        if (feed(tab).version != version) return@launch // refreshed since
+                        pages.forEach { (h, page) ->
+                            val next = page?.next ?: return@forEach
+                            val label = "${s.title}|${n.name}|$h"
+                            jobsFor[tab.key] = jobsFor[tab.key].orEmpty() + job(label) { c -> CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, c) }
+                            setFeed(tab) { st -> if (st.version != version) st else st.copy(next = st.next + (label to next)) }
+                        }
+                        val known = feed(tab).posts.mapTo(HashSet()) { it.id }
+                        val fresh = Page(pages.flatMap { it.second?.posts.orEmpty() }.distinctBy { it.url ?: it.id }.filter { it.id !in known }, null).tagged().posts
+                        if (fresh.isNotEmpty()) appendBelow(tab, version, fresh)
                     }
                 }
             }.joinAll()
