@@ -1082,13 +1082,23 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * much the same, further down where you haven't been yet, go too, so it shows right away.
      */
     fun showLess(p: Post) {
-        learn(p, ForYou.Action.NotInterested)
         feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { x -> x.id == p.id }) }
         message = "Got it. You'll see fewer posts like this."
         viewModelScope.launch {
-            val ahead = feed(ForYouTab).posts.filter { it.id !in seenInForYou && it.id !in shownForYou && it.id !in seenIds }
-            val alike = withContext(Dispatchers.Default) { forYou.alike(p, ahead) }
-            if (alike.isNotEmpty()) setFeed(ForYouTab) { it.copy(posts = it.posts.filterNot { x -> x.id in alike }) }
+            // The model learns first, then everything in For you you haven't reached yet is re-ranked with it (posts
+            // that mean much the same dropped), so the change shows now, not at the next refresh. What you've
+            // already seen keeps its place.
+            withContext(Dispatchers.Default) { forYou.learn(p, ForYou.Action.NotInterested, p.id in forYouInNetwork) }
+            val version = feed(ForYouTab).version
+            val posts = feed(ForYouTab).posts
+            fun seen(x: Post) = x.id in seenInForYou || x.id in shownForYou || x.id in seenIds
+            val ahead = posts.filterNot(::seen)
+            if (ahead.isEmpty()) return@launch
+            val reranked = withContext(Dispatchers.Default) {
+                val alike = forYou.alike(p, ahead)
+                forYou.rank(ahead.filterNot { it.id in alike }, inNetwork = forYouInNetwork)
+            }
+            setFeed(ForYouTab) { st -> if (st.version != version) st else st.copy(posts = st.posts.filter(::seen) + reranked) }
         }
     }
 
