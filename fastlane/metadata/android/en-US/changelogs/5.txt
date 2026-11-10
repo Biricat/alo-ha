@@ -1,0 +1,8 @@
+- Nothing half-ready on screen: posts show once their pictures are checked and their translation is done; no "Translating…" or "Checking…".
+- Work starts at launch and is saved on the phone (labels, picture checks, languages, translations), so it's never done twice.
+- Pictures download faster, the ones you're about to see first.
+- For you: opening a post no longer counts as liking it; upsetting posts are kept apart; things in pictures (cats, birds…) and servers are learned; settings split into screens.
+- Not interested takes effect right away, everywhere.
+- Follow anyone on any server on this device, no account needed.
+- Lemmy: upvote and downvote, with the share of upvotes.
+- Fixed adding a second account on the same network.
