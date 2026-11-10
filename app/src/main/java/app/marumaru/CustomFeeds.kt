@@ -5,9 +5,18 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** One ingredient of a custom feed. */
+/**
+ * One thing a custom feed shows, and where to take it from: only [networks] (none = all), only [servers] (hashtags
+ * and keywords are looked up there; none = everywhere), and with [mediaOnly], only posts with pictures or video.
+ */
 @Serializable
-data class CustomSource(val kind: Kind, val value: String) {
+data class CustomSource(
+    val kind: Kind,
+    val value: String,
+    val networks: Set<Network> = emptySet(),
+    val servers: List<String> = emptyList(),
+    val mediaOnly: Boolean = false,
+) {
     enum class Kind(val label: String, val hint: String) {
         Person("Person", "@user@server, a Bluesky handle, or an npub"),
         Tag("Hashtag", "#photography"),
@@ -17,18 +26,22 @@ data class CustomSource(val kind: Kind, val value: String) {
     }
 
     companion object {
-        /** What [text] most likely is, whichever kind is picked: #tag, @person, c/community, a server, or [picked]. */
-        fun guess(text: String, picked: Kind): CustomSource {
+        /**
+         * What [text] could be, most likely first: "#cats" is a hashtag, "@a@b" a person, "c/x" or "x@lemmy.host" a
+         * community, "host.tld" a server or a Bluesky handle, plain words a hashtag or a keyword.
+         */
+        fun readings(text: String): List<CustomSource> {
             val v = text.trim()
+            if (v.isEmpty()) return emptyList()
+            val word = v.removePrefix("#").filter { it.isLetterOrDigit() || it == '_' }
             return when {
-                v.startsWith("#") -> CustomSource(Kind.Tag, v.removePrefix("#"))
-                v.startsWith("c/") || v.startsWith("!") -> CustomSource(Kind.Community, v)
-                v.startsWith("@") || v.startsWith("npub") -> CustomSource(Kind.Person, v)
-                v.startsWith("http") -> CustomSource(Kind.Server, cleanHost(v))
-                // A bare word can't be a person (they need a server): take it as the tag it most likely is.
-                picked == Kind.Person && '@' !in v && '.' !in v -> CustomSource(Kind.Tag, v)
-                picked == Kind.Tag -> CustomSource(Kind.Tag, v.removePrefix("#").filterNot { it.isWhitespace() })
-                else -> CustomSource(picked, v)
+                v.startsWith("#") -> listOf(CustomSource(Kind.Tag, word))
+                v.startsWith("c/") || v.startsWith("!") -> listOf(CustomSource(Kind.Community, v.removePrefix("c/").removePrefix("!")))
+                v.startsWith("@") || v.startsWith("npub") -> listOf(CustomSource(Kind.Person, v))
+                v.startsWith("http") -> listOf(CustomSource(Kind.Server, cleanHost(v)))
+                ' ' !in v && '@' in v -> listOf(CustomSource(Kind.Person, v), CustomSource(Kind.Community, v))
+                ' ' !in v && '.' in v -> listOf(CustomSource(Kind.Server, cleanHost(v)), CustomSource(Kind.Person, v))
+                else -> listOfNotNull(word.takeIf { it.isNotEmpty() }?.let { CustomSource(Kind.Tag, it) }, CustomSource(Kind.Keyword, v))
             }
         }
     }
@@ -37,34 +50,64 @@ data class CustomSource(val kind: Kind, val value: String) {
         Kind.Tag -> "#" + value.removePrefix("#")
         Kind.Person -> "@" + value.removePrefix("@")
         Kind.Community -> "c/" + value.removePrefix("c/").removePrefix("!")
-        else -> value
+        Kind.Keyword -> "\u201c$value\u201d"
+        Kind.Server -> value
     }
+
+    /** "Everywhere", or the networks and servers it's limited to. */
+    val where get() = listOfNotNull(
+        networks.takeIf { it.isNotEmpty() }?.joinToString { it.label },
+        servers.takeIf { it.isNotEmpty() }?.joinToString(),
+        "pictures and video only".takeIf { mediaOnly },
+    ).joinToString(" · ").ifEmpty { if (kind == Kind.Tag || kind == Kind.Keyword) "Everywhere" else "" }
+
+    /** Whether [p], brought in by this, is within its limits. */
+    fun keeps(p: Post) = (networks.isEmpty() || p.network in networks) && (!mediaOnly || p.media.isNotEmpty())
+
+    /** Same thing, whatever its limits: one row per thing in a feed. */
+    val key get() = "$kind:${value.lowercase()}"
 }
 
 /**
- * A feed you build from people, hashtags, servers and keywords on any network, and where and what to take from them:
- * [networks] (none = all), [servers] to ask for hashtags and keywords (none = everywhere), [skipServers] whose
- * people's posts stay out, and what kind of posts to keep.
+ * A feed you build: what it shows ([sources], each with its own limits) and what it never shows, whatever brought it
+ * in: networks, servers, people, hashtags and words, replies, reposts, posts without pictures, other languages.
  */
 @Serializable
 data class CustomFeed(
     val id: String,
     val name: String,
     val sources: List<CustomSource>,
-    val networks: Set<Network> = emptySet(),
-    val servers: List<String> = emptyList(),
+    val hideNetworks: Set<Network> = emptySet(),
     val skipServers: List<String> = emptyList(),
-    val mediaOnly: Boolean = false,
+    val hidePeople: List<String> = emptyList(),
+    val hideTags: List<String> = emptyList(),
+    val muted: List<String> = emptyList(),
     val replies: Boolean = true,
     val reposts: Boolean = true,
-    val muted: List<String> = emptyList(),
+    val textPosts: Boolean = true,
     val languages: Set<String> = emptySet(),
+    // From the first version, where these applied to the whole feed; [migrated] moves them onto each source.
+    val networks: Set<Network> = emptySet(),
+    val servers: List<String> = emptyList(),
+    val mediaOnly: Boolean = false,
 ) {
-    fun keeps(p: Post) = (networks.isEmpty() || p.network in networks) &&
+    fun keeps(p: Post) = p.network !in hideNetworks &&
         (skipServers.isEmpty() || !domainBlocked(p.authorDomain, skipServers.toSet())) &&
-        (!mediaOnly || p.media.isNotEmpty()) && (replies || !p.isReply) && (reposts || p.repostBy == null) &&
+        hidePeople.none { personKey(p.network, it) == personKey(p.network, p.handle) || p.handle.removePrefix("@").equals(it.removePrefix("@"), ignoreCase = true) } &&
+        (hideTags.isEmpty() || hideTags.none { t -> Regex("(?i)(?<![\\w])#${Regex.escape(t.removePrefix("#"))}(?![\\w])").containsMatchIn(p.text) }) &&
+        (textPosts || p.media.isNotEmpty()) && (replies || !p.isReply) && (reposts || p.repostBy == null) &&
         (languages.isEmpty() || p.lang == null || p.lang.substringBefore('-') in languages) &&
         muted.none { w -> p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true }
+
+    /** The first version's feed-wide limits, moved onto each source where they belong now. */
+    fun migrated() = if (networks.isEmpty() && servers.isEmpty() && !mediaOnly) this else copy(
+        sources = sources.map { it.copy(networks = it.networks + networks, servers = (it.servers + servers).distinct(), mediaOnly = it.mediaOnly || mediaOnly) },
+        networks = emptySet(), servers = emptyList(), mediaOnly = false,
+    )
+
+    /** How many things it hides, for the editor's summary. */
+    val hiding get() = hideNetworks.size + skipServers.size + hidePeople.size + hideTags.size + muted.size +
+        listOf(replies, reposts, textPosts).count { !it } + (if (languages.isEmpty()) 0 else 1)
 
     /** How it rides along as a Home tab. */
     fun asSource() = FeedSource(CUSTOM, Network.Mastodon, "custom", id, name, "${sources.size} sources")
@@ -108,19 +151,19 @@ object CustomFeeds {
 
     /** One paged job per source, labelled for errors. */
     fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
-        job(s.title) { cursor -> load(feed, s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter(feed::keeps)) } }
+        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { s.keeps(it) && feed.keeps(it) }) } }
     }
 
     /** The first page of [s] as [feed] would show it: for the editor, to say at once whether a source works. */
     suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed): List<Post> =
-        load(feed, s, accounts, renewed, null).posts.filter(feed::keeps)
+        load(s, accounts, renewed, null).posts.filter { s.keeps(it) && feed.keeps(it) }
 
-    /** The networks [feed] asks: its picks, or all; [only] narrows a network-wide search to one when there's one pick. */
-    private fun only(feed: CustomFeed) = feed.networks.singleOrNull()
+    /** With one network picked, network-wide lookups ask only that one. */
+    private fun only(s: CustomSource) = s.networks.singleOrNull()
 
-    /** Each chosen server with its software, as the "Network|host" keys [Links.tagPage] takes. */
-    private fun serverKeys(feed: CustomFeed): List<String> = feed.servers.mapNotNull { h ->
-        runCatching { software(cleanHost(h)) }.getOrNull()?.takeIf { feed.networks.isEmpty() || it in feed.networks }?.let { "${it.name}|${cleanHost(h)}" }
+    /** Each of [s]'s servers with its software, as the "Network|host" keys [Links.tagPage] takes. */
+    private fun serverKeys(s: CustomSource): List<String> = s.servers.mapNotNull { h ->
+        runCatching { software(cleanHost(h)) }.getOrNull()?.takeIf { s.networks.isEmpty() || it in s.networks }?.let { "${it.name}|${cleanHost(h)}" }
     }
 
     /** The first page from every key at once, with each one's cursor for the next. */
@@ -147,25 +190,25 @@ object CustomFeeds {
         return Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor, key.substringAfter('|', "").ifEmpty { null })
     }
 
-    private suspend fun load(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
+    private suspend fun load(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
         // Tags and keywords come from several sources at once; the cursor carries each one's own.
         CustomSource.Kind.Tag -> when {
             cursor != null -> morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, renewed, c) }
-            feed.servers.isNotEmpty() -> firstPages(serverKeys(feed).ifEmpty { error("None of those servers answer for ${feed.networks.joinToString { it.label }.ifEmpty { "any network" }}.") }) { key ->
+            s.servers.isNotEmpty() -> firstPages(serverKeys(s).ifEmpty { error("None of those servers answer${s.networks.takeIf { it.isNotEmpty() }?.let { n -> " for " + n.joinToString { it.label } }.orEmpty()}.") }) { key ->
                 Links.tagPage(key, s.value, accounts, renewed, null)
             }
             else -> {
                 val next = java.util.concurrent.ConcurrentHashMap<String, String>()
-                val (posts, errors) = Links.tag(s.value, accounts, renewed, only(feed)) { key, page -> page.next?.let { next[key] = it } }
+                val (posts, errors) = Links.tag(s.value, accounts, renewed, only(s)) { key, page -> page.next?.let { next[key] = it } }
                 if (posts.isEmpty() && errors.isNotEmpty()) error(errors.first())
                 Page(posts, joinCursors(next))
             }
         }
         CustomSource.Kind.Keyword -> when {
             cursor != null -> morePages(cursor) { key, c -> keyword(key, s.value, accounts, renewed, c) }
-            feed.servers.isNotEmpty() -> firstPages(serverKeys(feed)) { key -> keyword(key, s.value, accounts, renewed, null) }
+            s.servers.isNotEmpty() -> firstPages(serverKeys(s)) { key -> keyword(key, s.value, accounts, renewed, null) }
             else -> {
-                val r = Social.search(s.value, accounts, renewed, only(feed))
+                val r = Social.search(s.value, accounts, renewed, only(s))
                 if (r.posts.isEmpty() && r.errors.isNotEmpty()) error(r.errors.first())
                 Page(r.posts, joinCursors(r.next.mapKeys { it.key.name }))
             }

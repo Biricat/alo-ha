@@ -151,8 +151,41 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Feeds you've built from people, tags, servers and keywords across networks. */
-    var customFeeds by mutableStateOf(prefs.getString("customFeeds", null)?.let { runCatching { json.decodeFromString<List<CustomFeed>>(it) }.getOrNull() }.orEmpty())
+    var customFeeds by mutableStateOf(prefs.getString("customFeeds", null)?.let { runCatching { json.decodeFromString<List<CustomFeed>>(it) }.getOrNull() }.orEmpty().map { it.migrated() })
         private set
+
+    /** The feed being edited, shown live in the editor's preview as if it were a Home tab ([draftTab]). */
+    private var draftFeed: CustomFeed? = null
+    private var draftRun: kotlinx.coroutines.Job? = null
+    private var draftTab: HomeTab? = null
+    private var draftCount = 0
+
+    /**
+     * The preview tab for [f], loaded again whenever it changes (after a moment, so typing doesn't fire requests).
+     * Each version gets its own tab, so a slow answer for the old one can't land in the new one.
+     */
+    fun previewFeed(f: CustomFeed): HomeTab {
+        if (f != draftFeed || draftTab == null) {
+            draftFeed = f
+            draftRun?.cancel()
+            draftTab?.let { old -> feeds = feeds - old.key; jobsFor.remove(old.key) }
+            val tab = HomeTab("custom-draft:${draftCount++}", f.name, FeedSource(CustomFeed.CUSTOM, Network.Mastodon, "custom", f.id, f.name, ""))
+            draftTab = tab
+            draftRun = viewModelScope.launch {
+                kotlinx.coroutines.delay(400)
+                if (f.sources.isNotEmpty()) refresh(tab)
+            }
+        }
+        return draftTab!!
+    }
+
+    /** Leaving the editor: the preview's posts go. */
+    fun endPreview() {
+        draftRun?.cancel()
+        feeds = feeds.filterKeys { !it.startsWith("custom-draft:") }
+        jobsFor.keys.removeAll { it.startsWith("custom-draft:") }
+        draftTab = null; draftFeed = null
+    }
 
     /** What [s] brings into [feed] right now, for the editor (failure: why it brings nothing). */
     suspend fun previewCustom(feed: CustomFeed, s: CustomSource): Result<List<Post>> =
@@ -313,7 +346,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             // For you draws from everything: your timelines and each network's public feed.
             // Private networks have their own tab, in time order; they're kept out of For you's ranking.
             tab == ForYouTab -> Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs() + Sources.all(accounts)
-            src != null && src.account == CustomFeed.CUSTOM -> customFeeds.firstOrNull { it.id == src.param }?.let { CustomFeeds.jobs(it, accounts, renewed) }.orEmpty()
+            src != null && src.account == CustomFeed.CUSTOM -> (draftFeed?.takeIf { tab.key.startsWith("custom-draft:") } ?: customFeeds.firstOrNull { it.id == src.param })?.let { CustomFeeds.jobs(it, accounts, renewed) }.orEmpty()
             src != null -> accounts.firstOrNull { it.key == src.account }?.let { a -> listOf(job(src.title) { c -> Feeds.fetch(src, a, renewed, c) }) }.orEmpty()
             else -> emptyList()
         }
@@ -602,6 +635,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
+        if (key.startsWith("custom-draft:")) return@launch
         // Only posts whose pictures were checked, so the next start can show all of them at once.
         runCatching { feedDir.mkdirs(); feedFile(key).writeText(json.encodeToString(posts.filter { !it.picturesPending }.take(60))) }
     }
