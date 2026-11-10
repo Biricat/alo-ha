@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import app.marumaru.mihon.AppBar
 import app.marumaru.mihon.EmptyScreen
@@ -46,6 +47,7 @@ fun SettingsScreen(vm: FeedViewModel) {
     val ctx = LocalContext.current
     val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
     var showLicenses by remember { mutableStateOf(false) }
+    val uri = LocalUriHandler.current
     Scaffold(topBar = { AppBar(title = "Settings", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item { PreferenceGroupHeader("Accounts and feeds") }
@@ -257,6 +259,22 @@ fun SettingsScreen(vm: FeedViewModel) {
             item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
             item { TextPreferenceWidget(title = "About", subtitle = "MaruMaru $version", icon = Ix.Info.vec()) }
+            item {
+                TextPreferenceWidget(
+                    title = "Source code",
+                    subtitle = "gitlab.com/2d2cat/marumaru",
+                    icon = Ix.Link.vec(),
+                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru") } },
+                )
+            }
+            item {
+                TextPreferenceWidget(
+                    title = "Support MaruMaru",
+                    subtitle = "ko-fi.com/2d2cat",
+                    icon = Ix.Heart.vec(),
+                    onPreferenceClick = { runCatching { uri.openUri("https://ko-fi.com/2d2cat") } },
+                )
+            }
             item {
                 TextPreferenceWidget(
                     title = "Open source licenses",
