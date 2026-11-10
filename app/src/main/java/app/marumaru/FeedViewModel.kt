@@ -282,6 +282,47 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }.joinAll()
             setFeed(tab) { it.copy(posts = if (replaced) it.posts else emptyList(), loading = false, loaded = true) }
+            if (tab == AllTab) widen(tab)
+        }
+    }
+
+    /** The background pass of each tab that reaches past your own servers ([widen]). */
+    private val widening = mutableMapOf<String, kotlinx.coroutines.Job>()
+
+    /** Posts the background pass adds to one tab from each network; past this, a feed is long enough to scroll for a while. */
+    private val wideMax = 1000
+
+    /**
+     * All and For you start from your server on each network; then this asks the rest of the fediverse: the big
+     * servers, then every server in each network's directory, a dozen at a time, adding what's trending on each as
+     * it answers. For you ranks each batch and appends it, as with later pages, so what you're reading doesn't move.
+     */
+    private fun widen(tab: HomeTab) {
+        widening.remove(tab.key)?.cancel()
+        val version = feed(tab).version
+        widening[tab.key] = viewModelScope.launch {
+            Discover.fediverse.map { n ->
+                launch {
+                    var added = 0 // per network, so one chatty network can't crowd out the rest
+                    val a = accounts.firstOrNull { it.network == n }
+                    val (big, rest) = withContext(Dispatchers.IO) { Discover.beyond(n, a) }
+                    for (group in big.chunked(12) + rest.chunked(12)) {
+                        // A dead or slow server just adds nothing; hundreds of them shouldn't fill the error list.
+                        val found = group.map { h ->
+                            async(Dispatchers.IO) {
+                                kotlinx.coroutines.withTimeoutOrNull(5_000) { kotlinx.coroutines.runInterruptible { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() } }.orEmpty()
+                            }
+                        }.awaitAll().flatten()
+                        if (feed(tab).version != version || added >= wideMax) return@launch // refreshed since, or plenty already
+                        val known = feed(tab).posts.map { it.id }.toSet()
+                        val fresh = Page(found.distinctBy { it.id }.filter { it.id !in known && it.id !in seenIds }, null).tagged().posts
+                        if (fresh.isEmpty()) continue
+                        val add = if (tab == ForYouTab) withContext(Dispatchers.Default) { forYou.rank(fresh, inNetwork = forYouInNetwork) } else fresh
+                        added += add.size
+                        setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + add).distinctBy { it.id }) }
+                    }
+                }
+            }.joinAll()
         }
     }
 
@@ -344,6 +385,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val ranked = withContext(Dispatchers.Default) { forYou.rank(pool, shownForYou.toSet(), forYouInNetwork) }
         setFeed(tab) { it.copy(posts = ranked, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true) }
         if (ranked.size < 10) loadMore(tab)
+        widen(tab)
     }
 
     /** Loads the next page from every source that still has one. Called as the list nears its end. */

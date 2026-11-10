@@ -50,15 +50,52 @@ object Discover {
      * time. [ask] gathers what one server has; [after] runs once each group has answered, so the page fills in as it goes.
      */
     private suspend fun waves(n: Network, a: Account?, after: suspend () -> Unit, ask: (String) -> Unit) {
-        val own = listOfNotNull(a?.host, Browse.host(n)).distinct()
-        val seen = own.toMutableSet()
-        // misskey.io is Japanese: only among the big ones for Japanese.
-        val big = wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && seen.add(it) }
+        val own = yours(n, a)
         suspend fun group(hosts: List<String>) { fan(hosts, ask); after() }
         group(own)
+        val (big, rest) = beyond(n, a)
         group(big)
-        val rest = runCatching { Servers.directory(n) }.getOrDefault(emptyList()).map { it.domain.lowercase() }.filter { it.isNotBlank() && seen.add(it) }
         rest.chunked(12).forEach { group(it) }
+    }
+
+    /** Networks made of many servers, whose trends Discover and Home gather server by server. */
+    val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed)
+
+    private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct()
+
+    /** Each network's server directory, fetched once per run of the app. */
+    private val directories = java.util.concurrent.ConcurrentHashMap<Network, List<String>>()
+
+    /**
+     * [n]'s servers past yours: the big ones, then every other server in its directory (biggest first). Blocking;
+     * a directory that can't be reached just leaves the second list empty.
+     */
+    fun beyond(n: Network, a: Account?): Pair<List<String>, List<String>> {
+        val seen = yours(n, a).toMutableSet()
+        // misskey.io is Japanese: only among the big ones for Japanese.
+        val big = wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && seen.add(it) }
+        val all = directories[n] ?: runCatching { Servers.directory(n).map { it.domain.lowercase() }.filter { it.isNotBlank() } }.getOrNull()?.also { directories[n] = it }.orEmpty()
+        return big to all.filter { seen.add(it) }
+    }
+
+    /** Recent answers of [trendingOn], so All and For you asking the same servers moments apart costs one request. */
+    private val trendingSeen = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Post>>>()
+
+    /** One page of what's trending on server [host] of [n] (Mastodon, Misskey, Pixelfed); [a]'s token is used when it's [a]'s server. */
+    fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
+        val mine = a?.takeIf { it.host == host }
+        val key = "$n|$host|${mine?.key}"
+        trendingSeen[key]?.takeIf { System.currentTimeMillis() - it.first < 5 * 60_000 }?.let { return it.second }
+        return when (n) {
+            Network.Mastodon -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
+            Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
+            Network.Misskey -> post("https://$host/api/notes/featured", buildJsonObject { put("limit", 20); mine?.let { put("i", it.token) } }).list.map { misskeyPost(it, host, mine?.key) }
+            else -> emptyList()
+        }.also {
+            val now = System.currentTimeMillis()
+            if (trendingSeen.size > 600) trendingSeen.entries.removeIf { e -> now - e.value.first > 5 * 60_000 }
+            trendingSeen[key] = now to it
+        }
     }
 
     /** Asks every host at once; slow (5 s) or failing ones are left out. */
