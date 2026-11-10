@@ -149,7 +149,8 @@ internal fun blueskyPost(item: JsonElement, via: String?): Post {
 /** Bluesky's GIF picker posts Tenor links (`…/name.gif?hh=280&ww=498`); they're shown as the GIF itself, not a link card. */
 internal fun tenorGif(uri: String?): Media? {
     val u = uri?.toHttpUrlOrNull() ?: return null
-    if (u.host != "media.tenor.com" || !u.encodedPath.endsWith(".gif")) return null
+    // Bluesky's GIF picker links Tenor or Klipy; both size the picture in ww/hh.
+    if (u.host !in setOf("media.tenor.com", "static.klipy.com") || !u.encodedPath.endsWith(".gif")) return null
     val w = u.queryParameter("ww")?.toFloatOrNull()
     val h = u.queryParameter("hh")?.toFloatOrNull()
     return Media(uri, uri, if (w != null && h != null && h > 0) w / h else null, alt = u.encodedPath.substringAfterLast('/').removeSuffix(".gif").replace('-', ' '))
