@@ -1,0 +1,236 @@
+package app.marumaru
+
+import android.net.Uri
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+
+/** Feeds and sign-in. Everything here blocks; callers run it on Dispatchers.IO. */
+object Sources {
+
+    /** Following: each signed-in account's home timeline. */
+    fun following(accounts: List<Account>, onRefreshed: (Account) -> Unit): List<Job> =
+        accounts.map { a -> job("${networkName(a.network, a.host)} (${a.handle})") { cursor -> home(a, onRefreshed, cursor) } }
+
+    /** All: public posts from every network, from your own server where you have one. */
+    fun all(accounts: List<Account>): List<Job> = publicNetworks.map { n ->
+        val a = accounts.firstOrNull { it.network == n }
+        job(n.label) { cursor -> public(n, a, cursor) }
+    }
+
+    private const val TL = "tl:"
+
+    /** A timeline page whose cursor keeps the "tl:" prefix; a server that won't share its timeline just ends the feed. */
+    private suspend fun timeline(load: suspend () -> Page): Page =
+        runCatching { load() }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else Page(emptyList(), null) }
+            .let { p -> p.copy(next = p.next?.let { TL + it }) }
+
+    /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
+    internal suspend fun public(n: Network, a: Account?, cursor: String?): Page = when (n) {
+        Network.Bluesky -> Paged.bluesky("https://public.api.bsky.app", "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", null, null, cursor)
+        // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
+        // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
+        Network.Mastodon -> (a?.host ?: Browse.host(n)).let { h ->
+            if (cursor?.startsWith(TL) == true) timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
+            else Paged.mastodonOffset(n, h, "/api/v1/trends/statuses?limit=30", a?.token, a?.key, cursor).let { p -> if (p.posts.isEmpty()) timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, null) } else p }
+        }
+        Network.Pixelfed -> (a?.host ?: Browse.host(n)).let { h ->
+            if (cursor == null) {
+                val list = get("https://$h/api/pixelfed/v2/discover/posts/trending?range=daily", a?.token).list
+                Page(list.map { mastodonPost(n, h, it, a?.key) }, TL)
+            } else {
+                timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?remote=true&limit=30", a?.token, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
+            }
+        }
+        Network.Misskey -> (a?.host ?: Browse.host(n)).let { h ->
+            val body = buildJsonObject { put("limit", 30); a?.let { put("i", it.token) } }
+            if (cursor?.startsWith(TL) == true) timeline { Paged.misskey(h, "notes/global-timeline", body, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
+            else Paged.misskey(h, "notes/featured", body, a?.key, cursor).let { p ->
+                // Featured notes stop early (or repeat); then switch to the global timeline (the whole fediverse as this server sees it).
+                if (p.posts.isEmpty() || p.next == null || p.next == cursor) p.copy(next = TL) else p
+            }
+        }
+        Network.Lemmy -> Paged.lemmy(a?.host ?: Browse.host(n), "sort=Hot&type_=All", a?.token, a?.key, cursor)
+        Network.PeerTube -> Paged.peertube(a?.host ?: Browse.host(n), "videos?sort=-trending", null, a?.key, cursor)
+        Network.Private -> Page(emptyList(), null)
+        Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
+    }
+
+    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?): Page = when (a.network) {
+        Network.Mastodon, Network.Pixelfed -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor)
+        Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor)
+        Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor)
+        Network.Bluesky -> authed(a, onRefreshed) { t ->
+            // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).
+            Paged.bluesky("https://${a.host}", "app.bsky.feed.getTimeline?limit=30", t, a.key, cursor) { item ->
+                val parent = item["reply"]["parent"]["author"] ?: return@bluesky true
+                val did = parent["did"].str
+                did == a.extra || did == item["post"]["author"]["did"].str || parent["viewer"]["following"] != null
+            }
+        }
+        Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
+        Network.Private -> PrivateNet.feed(a, cursor)
+        Network.Nostr -> {
+            val follows = nostrFollows(a.token)
+            if (follows.isEmpty()) error("this key doesn't follow anyone yet")
+            // shortcut: newest 250 follows only, to keep the relay filter small; page through the rest later.
+            Paged.nostr("""{"kinds":[1],"authors":${jsonList(follows.take(250))},"limit":50}""", a.key, skipBots = false, cursor)
+        }
+    }
+
+    internal suspend fun nostrFollows(pubkey: String): List<String> =
+        nostrQuery("""{"kinds":[3],"authors":["$pubkey"],"limit":1}""")
+            .maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 }
+            ?.let { e -> e["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }.filter { nostrPubkeyHex(it) != null } }
+            .orEmpty()
+
+    /**
+     * Runs [block] with the account's token. Bluesky and PeerTube tokens expire, so on an expiry
+     * error the token is renewed once and [onRefreshed] gets the updated account to persist.
+     */
+    fun <T> authed(a: Account, onRefreshed: (Account) -> Unit, block: (String) -> T): T {
+        val renew: ((Account) -> Account)? = when (a.network) {
+            Network.Bluesky -> ::refreshBluesky
+            Network.PeerTube -> ::refreshPeerTube
+            else -> null
+        }
+        return try {
+            block(a.token)
+        } catch (e: HttpError) {
+            val expired = e.code == 401 || (e.code == 400 && "Expired" in e.body)
+            if (!expired || renew == null || a.refresh == null) throw e
+            val renewed = renew(a)
+            onRefreshed(renewed)
+            block(renewed.token)
+        }
+    }
+
+    private fun refreshBluesky(a: Account): Account {
+        val r = call(okhttp3.Request.Builder().url("https://${a.host}/xrpc/com.atproto.server.refreshSession").post(okhttp3.RequestBody.EMPTY), a.refresh)
+        return a.copy(token = r["accessJwt"].str ?: error("Bluesky didn't renew the session. Sign in again."), refresh = r["refreshJwt"].str ?: a.refresh)
+    }
+
+    private fun refreshPeerTube(a: Account): Account {
+        val (id, secret) = a.extra?.split('\n')?.takeIf { it.size == 2 } ?: error("Sign in to PeerTube again.")
+        val t = postForm(
+            "https://${a.host}/api/v1/users/token",
+            "client_id" to id, "client_secret" to secret, "grant_type" to "refresh_token", "refresh_token" to a.refresh.orEmpty(),
+        )
+        return a.copy(token = t["access_token"].str ?: error("Sign in to PeerTube again."), refresh = t["refresh_token"].str ?: a.refresh)
+    }
+
+    // ================= sign-in =================
+
+    /** Mastodon and Pixelfed: register this app on the server, then send the person to its authorize page. */
+    fun mastodonAuthorizeUrl(n: Network, host: String, store: AccountStore): String {
+        val app = postForm(
+            "https://$host/api/v1/apps",
+            "client_name" to "MaruMaru", "redirect_uris" to REDIRECT_URI, "scopes" to "read write follow",
+        )
+        val state = newState()
+        store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
+        return "https://$host/oauth/authorize?" + query(
+            "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code",
+            "scope" to "read write follow", "state" to state,
+        )
+    }
+
+    /** Misskey and forks: MiAuth. The session id doubles as the state check. */
+    fun misskeyAuthorizeUrl(host: String, store: AccountStore): String {
+        val session = newState()
+        store.pending = PendingAuth(Network.Misskey, host, session)
+        return "https://$host/miauth/$session?" + query(
+            "name" to "MaruMaru", "callback" to REDIRECT_URI,
+            "permission" to listOf(
+                "read:account", "write:account", "write:notes", "read:notifications", "write:reactions", "read:following", "write:following",
+                "write:drive", "read:blocks", "write:blocks", "read:mutes", "write:mutes", "write:report-abuse", "read:favorites", "write:favorites",
+                "write:votes", "read:chat", "write:chat", "read:messaging", "write:messaging", "read:channels",
+            ).joinToString(","),
+        )
+    }
+
+    /** Completes a browser sign-in from the redirect back into the app. */
+    fun finishRedirect(uri: Uri, p: PendingAuth): Account = when (p.network) {
+        Network.Misskey -> {
+            require(uri.getQueryParameter("session") == p.state) { "That sign-in link doesn't match. Start again." }
+            val r = post("https://${p.host}/api/miauth/${p.state}/check", buildJsonObject {})
+            require(r["ok"].bool) { "${p.host} didn't approve the sign-in." }
+            Account(Network.Misskey, p.host, "@${r["user"]["username"].str}@${p.host}", r["token"].str!!, extra = r["user"]["id"].str)
+        }
+        else -> {
+            uri.getQueryParameter("error")?.let { error(uri.getQueryParameter("error_description") ?: "Sign-in was cancelled.") }
+            require(uri.getQueryParameter("state") == p.state) { "That sign-in link doesn't match. Start again." }
+            val code = uri.getQueryParameter("code") ?: error("${p.host} didn't send a sign-in code.")
+            val t = postForm(
+                "https://${p.host}/oauth/token",
+                "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
+                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI, "scope" to "read write follow",
+            )
+            val token = t["access_token"].str ?: error("${p.host} didn't issue a token.")
+            val me = get("https://${p.host}/api/v1/accounts/verify_credentials", token)
+            Account(p.network, p.host, "@${me["username"].str}@${p.host}", token, extra = me["id"].str)
+        }
+    }
+
+    /** Bluesky with an app password. Finds the account's own PDS so non-bsky.social accounts work too. */
+    fun signInBluesky(identifier: String, password: String): Account {
+        val id = identifier.trim().removePrefix("@")
+        val did = when {
+            id.startsWith("did:") -> id
+            '@' in id -> null // an email address can't be resolved before sign-in
+            else -> get("https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${enc(id)}")["did"].str
+        }
+        val doc = when {
+            did == null -> null
+            did.startsWith("did:plc:") -> get("https://plc.directory/$did")
+            did.startsWith("did:web:") -> get("https://${did.removePrefix("did:web:")}/.well-known/did.json")
+            else -> null
+        }
+        val pds = doc["service"].list.firstOrNull { it["id"].str == "#atproto_pds" }["serviceEndpoint"].str ?: "https://bsky.social"
+        val s = post("${pds.trimEnd('/')}/xrpc/com.atproto.server.createSession", buildJsonObject { put("identifier", id); put("password", password) })
+        return Account(
+            Network.Bluesky, cleanHost(pds), "@${s["handle"].str}",
+            token = s["accessJwt"].str ?: error("Bluesky didn't start a session."),
+            refresh = s["refreshJwt"].str, extra = s["did"].str,
+        )
+    }
+
+    /** Thrown when the account has two-factor sign-in; ask for the code and call again with it. */
+    class NeedsCode : Exception("Enter the 6-digit code from your authenticator app.")
+
+    fun signInLemmy(host: String, user: String, password: String, code: String? = null): Account {
+        val r = try {
+            post("https://$host/api/v3/user/login", buildJsonObject {
+                put("username_or_email", user.trim()); put("password", password)
+                code?.takeIf { it.isNotBlank() }?.let { put("totp_2fa_token", it.trim()) }
+            })
+        } catch (e: HttpError) {
+            if ("missing_totp_token" in e.body) throw NeedsCode()
+            throw e
+        }
+        val jwt = r["jwt"].str ?: error(if (r["verify_email_sent"].bool) "Confirm your email first." else "$host didn't sign you in.")
+        return Account(Network.Lemmy, host, "@${user.trim().substringBefore('@')}@$host", jwt)
+    }
+
+    fun signInPeerTube(host: String, user: String, password: String): Account {
+        val client = get("https://$host/api/v1/oauth-clients/local")
+        val id = client["client_id"].str ?: error("$host doesn't allow app sign-in.")
+        val secret = client["client_secret"].str.orEmpty()
+        val t = postForm(
+            "https://$host/api/v1/users/token",
+            "client_id" to id, "client_secret" to secret, "grant_type" to "password", "username" to user.trim(), "password" to password,
+        )
+        val token = t["access_token"].str ?: error("$host didn't sign you in.")
+        val me = get("https://$host/api/v1/users/me", token)
+        return Account(Network.PeerTube, host, "@${me["username"].str}@$host", token, t["refresh_token"].str, "$id\n$secret")
+    }
+
+    /** Nostr from a private key (can post) or a public key (read-only). An nsec is told apart from an npub by its prefix. */
+    suspend fun addNostr(input: String): Account {
+        val secret = if (input.trim().startsWith("nsec")) nostrSecretHex(input) ?: error("That isn't a valid nsec.") else null
+        val hex = secret?.let { NostrSign.pubkey(it) } ?: nostrPubkeyHex(input) ?: error("That isn't a valid npub, nsec or public key.")
+        val profile = runCatching { nostrProfiles(listOf(hex))[hex] }.getOrNull()
+        val name = profile["nip05"].str ?: profile["name"].str ?: "${input.trim().take(12)}…"
+        return Account(Network.Nostr, "relays", name, hex, secret = secret)
+    }
+}

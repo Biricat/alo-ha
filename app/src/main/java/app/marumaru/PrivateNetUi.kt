@@ -1,0 +1,108 @@
+package app.marumaru
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import app.marumaru.mihon.AppBar
+import app.marumaru.mihon.secondaryItemAlpha
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+
+/** Adding a private network: its address (or an invite link), then sign in or sign up. */
+@Composable
+fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
+    val scope = rememberCoroutineScope()
+    var input by remember { mutableStateOf(input0) }
+    var found by remember { mutableStateOf<Pair<String, NetManifest>?>(null) }
+    var signUp by remember { mutableStateOf(PrivateNet.inviteIn(input0) != null) }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var invite by remember { mutableStateOf(PrivateNet.inviteIn(input0).orEmpty()) }
+    val look = { scope.launch { found = vm.discoverNetwork(input) } }
+    LaunchedEffect(Unit) { if (input0.isNotBlank()) look() }
+
+    Scaffold(topBar = { AppBar(title = found?.second?.name ?: "Private network", navigateUp = { vm.pop() }) }) { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val f = found
+            if (f == null) {
+                Text(
+                    "A private network is a social network someone runs for their own group. Ask them for its address or an invite link.",
+                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),
+                )
+                OutlinedTextField(
+                    input, { input = it; PrivateNet.inviteIn(it)?.let { c -> invite = c; signUp = true } }, singleLine = true,
+                    label = { Text("Address or invite link") }, placeholder = { Text("friends.example") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+                )
+                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
+            } else {
+                val (host, m) = f
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    m.icon?.let { AsyncImage(if (it.startsWith("/")) "https://$host$it" else it, null, Modifier.size(48.dp).clip(CircleShape)) } ?: NetworkMark(Network.Private, 48)
+                    Column {
+                        Text(m.name, style = MaterialTheme.typography.titleMedium)
+                        Text(host, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                    }
+                }
+                val canSignUp = m.signup != "closed"
+                if (canSignUp) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf(false to "Sign in", true to "Sign up").forEachIndexed { i, (v, label) ->
+                            SegmentedButton(signUp == v, { signUp = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                        }
+                    }
+                }
+                val joining = signUp && canSignUp
+                OutlinedTextField(user, { user = it }, singleLine = true, label = { Text("Username") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    password, { password = it }, singleLine = true, label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+                )
+                if (joining && m.signup == "invite") OutlinedTextField(invite, { invite = it }, singleLine = true, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth())
+                Button(
+                    enabled = user.isNotBlank() && password.isNotBlank() && (!joining || m.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
+                    onClick = { vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (joining) "Create account" else "Sign in") }
+                if (!canSignUp) Text("New accounts on ${m.name} are made by whoever runs it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                Text(
+                    "Posts from ${m.name} stay private: MaruMaru never shares them to other networks, lists them anywhere or sends them to AI.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),
+                )
+            }
+            vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}

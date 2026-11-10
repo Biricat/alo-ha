@@ -1,0 +1,416 @@
+package app.marumaru
+
+import androidx.compose.ui.graphics.Color
+import java.time.Instant
+import kotlinx.serialization.Serializable
+
+enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video }
+
+enum class Network(
+    val label: String,
+    val badge: String,
+    private val argb: Long,
+    val nativeLayout: Layout,
+    /** Plural nouns in the network's own vocabulary, used in the count row. */
+    val forwards: String,
+    val appreciations: String,
+) {
+    Bluesky("Bluesky", "B", 0xFF1185FE, Layout.Timeline, "reposts", "likes"),
+    Mastodon("Mastodon", "M", 0xFF6364FF, Layout.Timeline, "boosts", "favourites"),
+    Misskey("Misskey", "Mi", 0xFF86B300, Layout.Timeline, "renotes", "reactions"),
+    Pixelfed("Pixelfed", "P", 0xFFE0306F, Layout.Gallery, "shares", "likes"),
+    Lemmy("Lemmy", "L", 0xFF00A57A, Layout.Timeline, "crossposts", "points"),
+    PeerTube("PeerTube", "T", 0xFFF1680D, Layout.Video, "shares", "likes"),
+    Nostr("Nostr", "N", 0xFF9B4FD6, Layout.Timeline, "reposts", "zaps"),
+    /** Someone's own network, added by address ([PrivateNet]). */
+    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes");
+
+    val tint get() = Color(argb)
+}
+
+/** What to call where a post or person lives: the network, or for a private network its own name (or address). */
+fun networkName(n: Network, host: String) = if (n == Network.Private) PrivateNet.manifest(host)?.name ?: host else n.label
+val Post.sourceName get() = networkName(network, host)
+
+/** Networks with public servers: Discover, All, sign-in lists. Private networks are added by address instead. */
+val publicNetworks = Network.entries.filter { it != Network.Private }
+
+@Serializable
+data class Media(
+    val url: String,
+    val thumb: String?,
+    val aspect: Float?,
+    val sensitive: Boolean = false,
+    val video: Boolean = false,
+    val durationSec: Int? = null,
+    val alt: String? = null,
+)
+
+@Serializable
+data class Post(
+    val id: String,
+    val network: Network,
+    val author: String,
+    val handle: String,
+    val avatar: String?,
+    @Serializable(with = InstantSerializer::class) val createdAt: Instant,
+    val text: String,
+    val title: String? = null,
+    val cw: String? = null,
+    val media: List<Media> = emptyList(),
+    val url: String? = null,
+    val replies: Int? = null,
+    val forwards: Int? = null,
+    val appreciations: Int? = null,
+    val repostBy: String? = null,
+    val isReply: Boolean = false,
+    val community: String? = null,
+    /** The id this post has on [host]'s API: status id, AT-URI, note id, post id, video uuid, event id. */
+    val nativeId: String = "",
+    /** Server the post was fetched from (bare hostname). */
+    val host: String = "",
+    /** Account.key of the account whose timeline delivered this post; actions run as that account. */
+    val via: String? = null,
+    /** What a profile lookup needs on [host]: account id, DID, user id, name@host, channel handle, pubkey. */
+    val authorId: String = "",
+    val cid: String? = null, // Bluesky record CID, needed to like/repost/reply
+    val replyRoot: Pair<String, String>? = null, // Bluesky thread root (uri, cid) when this post is itself a reply
+    val liked: Boolean = false,
+    val reposted: Boolean = false,
+    val likeRef: String? = null, // Bluesky like-record URI or Nostr reaction id, needed to undo
+    val repostRef: String? = null, // Bluesky repost-record URI, needed to undo
+    /** The body as the network wrote it (HTML, Markdown/MFM or plain); [text] is its plain-text form for search and filters. */
+    val body: String = "",
+    val format: TextFormat = TextFormat.Plain,
+    /** Custom emoji shortcode -> image URL, for the body and the author's name. */
+    val emojis: Map<String, String> = emptyMap(),
+    /** Links over ranges of [body] when the network marks them separately (Bluesky facets). */
+    val links: List<LinkSpan> = emptyList(),
+    /** Marked adult/NSFW by its author or network, beyond individual sensitive media. */
+    val nsfw: Boolean = false,
+    /** BCP-47 language code: from the network when it says, otherwise detected on the device. */
+    val lang: String? = null,
+    val poll: Poll? = null,
+    val bookmarked: Boolean = false,
+    /** Lemmy comments: the id of the post they belong to, needed to reply to them. */
+    val threadId: String? = null,
+    /** Handle of the person this replies to, shown as "Replying to @…" so replies don't read as new posts. */
+    val replyingTo: String? = null,
+    /** The post this one quotes, shown as a card inside it (one level deep). */
+    val quoted: Post? = null,
+    /** View count, where the network reports one (PeerTube). */
+    val views: Int? = null,
+    /** A link preview card (Bluesky external embed, Mastodon card). */
+    val card: LinkCard? = null,
+    /** Emoji reactions (Misskey and forks): most used first. */
+    val reactions: List<Reaction> = emptyList(),
+    /** Worked out on the device ([Classify]): [Topics] ids, an [Emotions] id, what's in the pictures, and detected nudity. */
+    val topics: Set<String> = emptySet(),
+    val emotion: String? = null,
+    val imageLabels: List<String> = emptyList(),
+    val nudity: Boolean = false,
+    /** Its pictures haven't been checked on the device yet; treated as sensitive until they are. */
+    val picturesPending: Boolean = false,
+) {
+    val sensitive get() = nsfw || nudity || picturesPending || media.any { it.sensitive }
+
+    /** The author's server, from the handle (`@user@host`), or the Bluesky handle's domain. */
+    val authorDomain get() = handle.removePrefix("@").substringAfterLast('@').lowercase()
+}
+
+@Serializable
+data class PollOption(val title: String, val votes: Int?)
+
+@Serializable
+data class Poll(
+    val id: String,
+    val options: List<PollOption>,
+    val multiple: Boolean,
+    @Serializable(with = InstantSerializer::class) val expiresAt: Instant?,
+    val voted: Set<Int> = emptySet(),
+    val voters: Int? = null,
+) {
+    val expired get() = expiresAt?.isBefore(Instant.now()) == true
+}
+
+/** Key for hiding a person everywhere, whichever server their posts come through. */
+fun personKey(n: Network, handle: String) = "${n.name}:${handle.removePrefix("@").lowercase()}"
+
+data class Person(
+    val network: Network,
+    val id: String,
+    val name: String,
+    val handle: String,
+    val avatar: String?,
+    val host: String,
+    val bio: String = "",
+    val followers: Int? = null,
+    val following: Int? = null,
+    val posts: Int? = null,
+    val isFollowing: Boolean? = null, // null when unknown or not signed in
+    val followRef: String? = null, // Bluesky follow-record URI, needed to unfollow
+    val via: String? = null,
+    /** The bio as the network wrote it (HTML, MFM), drawn with links, formatting and custom emoji; [bio] is plain. */
+    val bioBody: String = "",
+    val bioFormat: TextFormat = TextFormat.Plain,
+    val emojis: Map<String, String> = emptyMap(),
+) {
+    /** The bio shaped as a post, so it renders with the same rich-text code. */
+    fun asPost() = Post(
+        "bio:$network:$id", network, name, handle, avatar, Instant.EPOCH, bio,
+        body = bioBody.ifBlank { bio }, format = if (bioBody.isBlank()) TextFormat.Plain else bioFormat, emojis = emojis, host = host,
+    )
+}
+
+enum class NoticeKind(val label: String) { Mention("Mentions"), Reply("Replies"), Reaction("Likes and reactions"), Repost("Reposts"), Follow("Follows"), Other("Other") }
+
+data class Notice(
+    val id: String,
+    val network: Network,
+    val kind: NoticeKind,
+    val who: Person?,
+    val text: String,
+    val at: Instant,
+    val post: Post? = null,
+)
+
+enum class CwMode { Collapse, Show, Hide }
+enum class Sort { Latest, Top }
+enum class Spacing { Compact, Default, Roomy }
+enum class MediaMode { Full, Thumbnails, Hidden }
+enum class Marker { Badge, Stripe, Name, None }
+enum class TimeStyle { Relative, Absolute }
+enum class TextFallback { QuoteCard, Hide }
+enum class AvatarShape { Circle, Rounded }
+enum class ThemeMode { System, Light, Dark, AMOLED }
+
+@Serializable
+data class FilterSpec(
+    val networks: Set<Network> = Network.entries.toSet(),
+    val reposts: Boolean = true,
+    val replies: Boolean = true,
+    val mediaOnly: Boolean = false,
+    val cw: CwMode = CwMode.Collapse,
+    val sort: Sort = Sort.Latest,
+    val muted: List<String> = emptyList(),
+    /** Sensitive / NSFW posts are hidden unless this is turned on in Settings. */
+    val showSensitive: Boolean = false,
+    /** Language codes whose posts are hidden. */
+    val hiddenLanguages: Set<String> = emptySet(),
+    /** Servers whose people and posts are hidden on every network, signed in or not. */
+    val blockedDomains: Set<String> = emptySet(),
+    /** People hidden everywhere ([personKey]); blocks and mutes also go to their server when you have an account there. */
+    val hiddenPeople: Set<String> = emptySet(),
+    /** [Topics] and [Emotions] ids whose posts and comments are hidden. */
+    val hiddenTopics: Set<String> = emptySet(),
+    val hiddenEmotions: Set<String> = emptySet(),
+    /**
+     * Trusted people ([personKey]) and servers (domains, private networks included): their posts and comments skip
+     * sensitive-content hiding, nudity detection, topic and emotion filters, and your comment rules.
+     */
+    val trustedPeople: Set<String> = emptySet(),
+    val trustedServers: Set<String> = emptySet(),
+) {
+    fun trusts(p: Post) = personKey(p.network, p.handle) in trustedPeople ||
+        (if (p.network == Network.Private) p.host in trustedServers else domainBlocked(p.authorDomain, trustedServers))
+}
+
+/** What [Classify] can tell a post is about, by id. Pictures count too (a photo of a cat is Animals). */
+val Topics = linkedMapOf(
+    "news" to "News and politics", "tech" to "Technology", "science" to "Science", "gaming" to "Gaming", "sports" to "Sports",
+    "music" to "Music", "film" to "Movies and TV", "art" to "Art and design", "books" to "Books and writing", "food" to "Food and drink",
+    "animals" to "Animals and pets", "nature" to "Nature and outdoors", "travel" to "Travel", "fashion" to "Fashion and beauty",
+    "health" to "Health and fitness", "money" to "Business and money", "crypto" to "Crypto", "humor" to "Memes and humor",
+    "religion" to "Religion", "adult" to "Adult content",
+)
+
+/** How a post or comment comes across, by id (neutral ones get none). */
+val Emotions = linkedMapOf(
+    "joy" to "Happy", "funny" to "Amused", "love" to "Warm", "sad" to "Sad", "fear" to "Anxious", "anger" to "Angry or hostile",
+)
+
+enum class RuleAction(val label: String, val detail: String) {
+    Hide("Hide them", "Only you stop seeing them."),
+    Remove("Remove them", "Hidden for everyone on Bluesky and deleted on PeerTube; elsewhere only hidden from you."),
+}
+
+/** Crowd control: what's not welcome in replies to your own posts, and what happens to it. */
+@Serializable
+data class CommentRules(
+    val on: Boolean = false,
+    val noImages: Boolean = false,
+    val noLinks: Boolean = false,
+    val topics: Set<String> = emptySet(),
+    val emotions: Set<String> = emptySet(),
+    val action: RuleAction = RuleAction.Hide,
+    /** Also hide such comments under other people's posts (only from you; they aren't yours to remove). */
+    val everywhere: Boolean = true,
+) {
+    /** Why [p] breaks the rules, or null when it's welcome. */
+    fun broken(p: Post): String? = when {
+        !on -> null
+        noImages && p.media.isNotEmpty() -> "has a picture or video"
+        noLinks && (p.card != null || webLink.containsMatchIn(p.text)) -> "has a link"
+        p.emotion in emotions -> Emotions[p.emotion]!!.lowercase()
+        else -> p.topics.firstOrNull { it in topics }?.let { "about ${Topics[it]!!.lowercase()}" }
+    }
+}
+
+private val webLink = Regex("""https?://|www\.""", RegexOption.IGNORE_CASE)
+
+class Comments(val list: List<Pair<Post, Int>>, val ruled: Int)
+
+/**
+ * The comments to show: your global filters apply to comments too (a hidden comment takes its replies with it),
+ * [ruled] ones broke your crowd-control rules unless you chose to see them, and [picked] chips (topic or emotion
+ * ids) narrow the rest to matching comments, listed flat.
+ */
+fun pickComments(replies: List<Pair<Post, Int>>, filter: FilterSpec, ruled: Map<String, String>, showRuled: Boolean, picked: Set<String>): Comments {
+    val f = filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false)
+    var list = replies.withoutSubtrees { p -> listOf(p).filtered(f, keepOrder = true).isEmpty() || (!showRuled && p.id in ruled) }
+    if (picked.isNotEmpty()) list = list.filter { (p, _) -> p.emotion in picked || p.topics.any { it in picked } }.map { it.first to 1 }
+    return Comments(list, if (showRuled) 0 else replies.count { it.first.id in ruled })
+}
+
+/** Emotion and topic ids found in [replies], most common first: the chips above a post's comments. */
+fun commentLabels(replies: List<Pair<Post, Int>>): List<Pair<String, Int>> =
+    replies.flatMap { (p, _) -> listOfNotNull(p.emotion) + p.topics }.groupingBy { it }.eachCount().entries
+        .sortedByDescending { it.value }.map { it.key to it.value }
+
+fun labelName(id: String) = Emotions[id] ?: Topics[id] ?: id
+
+/** Drops replies matching [hide] together with everything under them, so nothing is left answering a missing comment. */
+fun List<Pair<Post, Int>>.withoutSubtrees(hide: (Post) -> Boolean): List<Pair<Post, Int>> {
+    var cut = Int.MAX_VALUE
+    return filter { (p, d) ->
+        if (d <= cut) cut = Int.MAX_VALUE
+        if (cut == Int.MAX_VALUE && hide(p)) cut = d
+        cut == Int.MAX_VALUE
+    }
+}
+
+fun domainBlocked(domain: String, blocked: Set<String>) = blocked.any { domain == it || domain.endsWith(".$it") }
+
+/**
+ * An extra feed a network offers beyond the home timeline: a Bluesky custom feed or list, a Mastodon list or
+ * followed tag, a Misskey antenna or channel, a Lemmy community, a PeerTube channel. Pinned ones become Home tabs.
+ */
+@Serializable
+data class FeedSource(val account: String, val network: Network, val kind: String, val param: String, val title: String, val subtitle: String = "") {
+    val key get() = "$account|$kind|$param"
+}
+
+@Serializable
+data class DisplaySpec(
+    val layout: Layout = Layout.Timeline,
+    val textSize: Int = 15,
+    val spacing: Spacing = Spacing.Default,
+    val media: MediaMode = MediaMode.Full,
+    val blurSensitive: Boolean = true,
+    val marker: Marker = Marker.Badge,
+    val counts: Boolean = true,
+    val time: TimeStyle = TimeStyle.Relative,
+    val textPosts: TextFallback = TextFallback.QuoteCard,
+    val avatar: AvatarShape = AvatarShape.Circle,
+    val theme: ThemeMode = ThemeMode.System,
+)
+
+/**
+ * A saved Home view: only how the feed looks. It never decides which networks or posts appear;
+ * that is the single global [FilterSpec]. `baseDisplay` is what Reset returns to.
+ */
+@Serializable
+data class ViewSpec(
+    val name: String,
+    val display: DisplaySpec,
+    val baseDisplay: DisplaySpec = display,
+) {
+    val customised get() = display != baseDisplay
+}
+
+val defaultViews = listOf(
+    ViewSpec("Timeline", DisplaySpec()),
+    ViewSpec("Adaptive", DisplaySpec(layout = Layout.Adaptive)),
+    ViewSpec("Gallery", DisplaySpec(layout = Layout.Gallery, marker = Marker.None)),
+    ViewSpec("Grid", DisplaySpec(layout = Layout.Grid, textPosts = TextFallback.Hide)),
+    ViewSpec("Cards", DisplaySpec(layout = Layout.Cards)),
+    ViewSpec("Compact", DisplaySpec(layout = Layout.Compact, media = MediaMode.Thumbnails)),
+    ViewSpec("Video", DisplaySpec(layout = Layout.Video)),
+)
+
+/** [keepOrder] leaves the order alone, for feeds that are already ranked (For you). */
+fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> = filter { p ->
+    // Saved filters from before private networks existed don't list them, so private posts always pass this check.
+    (p.network in f.networks || p.network == Network.Private) &&
+        (f.reposts || p.repostBy == null) &&
+        (f.replies || !p.isReply) &&
+        (!f.mediaOnly || p.media.isNotEmpty()) &&
+        (f.showSensitive || !p.sensitive || f.trusts(p)) &&
+        (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
+        !domainBlocked(p.authorDomain, f.blockedDomains) &&
+        (p.community == null || !domainBlocked(p.community.substringAfterLast('@'), f.blockedDomains)) &&
+        personKey(p.network, p.handle) !in f.hiddenPeople &&
+        (f.trusts(p) || (p.topics.none { it in f.hiddenTopics } && p.emotion !in f.hiddenEmotions)) &&
+        !(f.cw == CwMode.Hide && p.cw != null) &&
+        f.muted.none { w -> p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true || p.imageLabels.any { it.equals(w, ignoreCase = true) } }
+}.let { list ->
+    if (keepOrder) return@let list
+    when (f.sort) {
+        Sort.Latest -> list.sortedByDescending { it.createdAt }
+        // shortcut: raw counts aren't comparable across networks, normalise per network once ranking matters.
+        Sort.Top -> list.sortedByDescending { it.appreciations ?: 0 }
+    }
+}
+
+enum class ReplySort(val label: String) { Top("Top"), Liked("Most liked"), Newest("Newest"), Oldest("Oldest") }
+
+/**
+ * Sorts a thread's replies (flattened depth-first, depth 1 = direct reply) without breaking it apart:
+ * siblings are sorted among themselves and each keeps its own replies right under it. Top keeps the server's order.
+ */
+fun sortReplies(replies: List<Pair<Post, Int>>, by: ReplySort): List<Pair<Post, Int>> {
+    if (by == ReplySort.Top) return replies
+    class Node(val post: Post, val depth: Int) { val children = mutableListOf<Node>() }
+    val roots = mutableListOf<Node>()
+    val stack = ArrayDeque<Node>()
+    for ((p, d) in replies) {
+        val n = Node(p, d)
+        while (stack.isNotEmpty() && stack.last().depth >= d) stack.removeLast()
+        (stack.lastOrNull()?.children ?: roots) += n
+        stack.addLast(n)
+    }
+    val order: Comparator<Node> = when (by) {
+        ReplySort.Liked -> compareByDescending { it.post.appreciations ?: 0 }
+        ReplySort.Newest -> compareByDescending { it.post.createdAt }
+        else -> compareBy { it.post.createdAt }
+    }
+    val out = mutableListOf<Pair<Post, Int>>()
+    fun walk(list: List<Node>) {
+        for (n in list.sortedWith(order)) {
+            out += n.post to n.depth
+            walk(n.children)
+        }
+    }
+    walk(roots)
+    return out
+}
+
+/** [feed]: the site's RSS/Atom feed when it has one, so the article can be read in the app. */
+@Serializable
+data class LinkCard(val url: String, val title: String, val description: String, val image: String?, val feed: String? = null)
+
+/** Threads (by Meta) federates over ActivityPub; its people appear with these server names. */
+val threadsDomains = setOf("threads.net", "threads.com")
+
+val Post.fromThreads get() = authorDomain in threadsDomains
+
+/** One emoji reaction: [emoji] is the raw key (a Unicode emoji or :name@host:), [url] the image for custom ones. */
+@Serializable
+data class Reaction(val emoji: String, val count: Int, val url: String?, val mine: Boolean)
+
+/** Instants as epoch milliseconds, for the saved feeds. */
+object InstantSerializer : kotlinx.serialization.KSerializer<Instant> {
+    override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("Instant", kotlinx.serialization.descriptors.PrimitiveKind.LONG)
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Instant) = encoder.encodeLong(value.toEpochMilli())
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = Instant.ofEpochMilli(decoder.decodeLong())
+}

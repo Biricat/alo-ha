@@ -1,0 +1,271 @@
+package app.marumaru
+
+import java.time.Instant
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+
+/**
+ * Private networks: anyone's own social network, added in MaruMaru by its address. The server implements
+ * MaruMaru's small open API (docs/private-networks.md) and describes itself at `/.well-known/marumaru.json`.
+ *
+ * Nothing from a private network is federated, listed in a directory, shared to other networks or sent to AI.
+ */
+@Serializable
+data class NetManifest(
+    @SerialName("marumaru") val version: Int = 1,
+    val name: String,
+    val icon: String? = null,
+    /** Where the API lives; defaults to https://<domain>/marumaru/v1. */
+    val api: String = "",
+    /** "open", "invite" (sign-up needs a code), or "closed" (accounts are made elsewhere). */
+    val signup: String = "invite",
+    /** Optional features the server has: "media", "notifications", "remove-replies". */
+    val features: List<String> = emptyList(),
+    /** Who a new post can be for, if the network has a choice; the person's default comes from GET /me. */
+    val audiences: List<NetAudience> = emptyList(),
+) {
+    fun has(feature: String) = feature in features
+}
+
+@Serializable
+data class NetAudience(val id: String, val label: String)
+
+object PrivateNet {
+    private val manifests = HashMap<String, NetManifest>()
+
+    /** Your token per private-network host, sent with image requests there (their media may need signing in). */
+    @Volatile var tokens: Map<String, String> = emptyMap()
+
+    fun useAccounts(accounts: List<Account>) {
+        tokens = accounts.filter { it.network == Network.Private }.associate { it.host to it.token }
+        // Names for headers and labels before any request has been made.
+        accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
+    }
+
+    /** OkHttp interceptor for the image loader: adds the token for private-network hosts only. */
+    val imageAuth = okhttp3.Interceptor { chain ->
+        val req = chain.request()
+        val t = tokens[req.url.host]
+        chain.proceed(if (t != null && req.header("Authorization") == null && req.url.isHttps) req.newBuilder().header("Authorization", "Bearer $t").build() else req)
+    }
+    private val jsonType = "application/json".toMediaType()
+
+    fun parse(text: String): NetManifest = json.decodeFromString(NetManifest.serializer(), text)
+
+    fun remember(host: String, m: NetManifest) = synchronized(manifests) { manifests[host] = m }
+    fun manifest(host: String): NetManifest? = synchronized(manifests) { manifests[host] }
+    fun of(a: Account): NetManifest = manifest(a.host) ?: parse(a.extra ?: error("No description for ${a.host}.")).also { remember(a.host, it) }
+
+    /** Reads `/.well-known/marumaru.json` from [input]: a domain, a URL or an invite link. */
+    fun discover(input: String): Pair<String, NetManifest> {
+        val host = hostOf(input)
+        val body = http.newCall(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", "MaruMaru/0.1 (Android)").build()).execute().use {
+            if (!it.isSuccessful) error("$host isn't set up for MaruMaru.")
+            it.body.string()
+        }
+        return host to parse(body).also { remember(host, it) }
+    }
+
+    fun hostOf(input: String) = input.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').lowercase()
+
+    /** The invite code in a link like `https://friends.example/join?code=ABC` or `…/invite/ABC`. */
+    fun inviteIn(input: String): String? =
+        Regex("""[?&](?:code|invite)=([^&#\s]+)""").find(input)?.groupValues?.get(1)
+            ?: Regex("""/(?:join|invite)/([^/?#\s]+)""").find(input)?.groupValues?.get(1)
+
+    fun base(m: NetManifest, host: String) = m.api.ifBlank { "/marumaru/v1" }.let { if (it.startsWith("/")) "https://$host$it" else it }.trimEnd('/')
+
+    private fun url(a: Account, path: String) = base(of(a), a.host) + path
+
+    // ---------- reading ----------
+
+    /** A post or reply as the API sends it (see the spec). */
+    fun post(host: String, via: String, e: JsonElement): Post {
+        val id = e["id"].str.orEmpty()
+        val author = e["author"]
+        val handle = "@" + (author["username"].str ?: "someone")
+        return Post(
+            id = "pn:$host:$id",
+            network = Network.Private,
+            author = author["name"].str?.ifBlank { null } ?: handle.removePrefix("@"),
+            handle = handle,
+            avatar = author["avatar"].str?.let { absolute(it, host) },
+            createdAt = runCatching { time(e["created"].str) }.getOrDefault(Instant.EPOCH),
+            text = e["text"].str.orEmpty(),
+            cw = e["cw"].str?.ifBlank { null },
+            media = e["media"].list.mapNotNull { x ->
+                val u = x["url"].str ?: return@mapNotNull null
+                // A picture file is a picture, whatever the type says.
+                val picture = Regex("""\.(jpe?g|png|webp|gif|heic|avif)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(u)
+                Media(absolute(u, host), x["thumb"].str?.let { absolute(it, host) }, x["width"].float?.let { w -> x["height"].float?.takeIf { it > 0 }?.let { w / it } },
+                    video = x["type"].str == "video" && !picture, alt = x["alt"].str)
+            },
+            replies = e["replies"].int,
+            appreciations = e["likes"].int,
+            liked = e["liked"].bool,
+            isReply = e["replyTo"].str != null,
+            threadId = e["replyTo"].str,
+            nativeId = id,
+            host = host,
+            via = via,
+            authorId = author["id"].str.orEmpty(),
+            // No public link: private posts can't be shared out.
+            url = null,
+        )
+    }
+
+    fun person(host: String, via: String, e: JsonElement) = Person(
+        Network.Private, e["id"].str.orEmpty(), e["name"].str?.ifBlank { null } ?: e["username"].str.orEmpty(), "@" + e["username"].str.orEmpty(),
+        e["avatar"].str?.let { absolute(it, host) }, host, bio = e["bio"].str.orEmpty(),
+        followers = e["followers"].int, following = e["following"].int, posts = e["posts"].int,
+        isFollowing = e["followed"]?.let { it.bool }, via = via,
+    )
+
+    private fun absolute(u: String, host: String) = if (u.startsWith("/")) "https://$host$u" else u
+
+    /** `{items, next}` pages; [path] gets the cursor appended. */
+    fun page(a: Account, path: String, cursor: String?): Page {
+        val r = get(url(a, path + (if ('?' in path) "&" else "?") + "limit=30" + (cursor?.let { "&cursor=" + enc(it) } ?: "")), a.token)
+        return Page(r["items"].list.map { post(a.host, a.key, it) }, r["next"].str?.takeIf { it.isNotBlank() && it != cursor })
+    }
+
+    /** Posts by people you follow there (and your own): goes into Following. */
+    fun feed(a: Account, cursor: String?) = page(a, "/feed", cursor)
+
+    /** Every post on the network, newest first: the network's own Home tab. */
+    fun everything(a: Account, cursor: String?) = page(a, "/posts", cursor)
+
+    fun thread(a: Account, p: Post): Thread {
+        val r = get(url(a, "/posts/${enc(p.nativeId)}/thread"), a.token)
+        val focus = r["post"]?.let { post(a.host, a.key, it) } ?: p
+        // Replies come flat, each naming what it answers; depth follows those links.
+        val replies = r["replies"].list.map { post(a.host, a.key, it) }
+        val depth = HashMap<String, Int>().apply { put(focus.nativeId, 0) }
+        val ordered = mutableListOf<Pair<Post, Int>>()
+        fun walk(parent: String, d: Int) {
+            replies.filter { it.threadId == parent }.sortedBy { it.createdAt }.forEach { c -> depth[c.nativeId] = d; ordered += c to d; walk(c.nativeId, d + 1) }
+        }
+        walk(focus.nativeId, 1)
+        ordered += replies.filter { it.nativeId !in depth }.map { it to 1 }
+        return Thread(r["ancestors"].list.map { post(a.host, a.key, it) }, focus, ordered)
+    }
+
+    fun profile(a: Account, id: String): Profile =
+        Profile(person(a.host, a.key, get(url(a, "/people/${enc(id)}"), a.token)), page(a, "/people/${enc(id)}/posts", null).posts)
+
+    /** Newest first; with [before], only older ones (paging back). */
+    fun notifications(a: Account, before: Instant? = null): List<Notice> {
+        if (!of(a).has("notifications")) return emptyList()
+        return get(url(a, "/notifications?limit=30" + (before?.let { "&before=${enc(it.toString())}" } ?: "")), a.token)["items"].list.map { e ->
+            val kind = when (e["type"].str) {
+                "reply" -> NoticeKind.Reply
+                "like" -> NoticeKind.Reaction
+                "follow" -> NoticeKind.Follow
+                "mention" -> NoticeKind.Mention
+                else -> NoticeKind.Other
+            }
+            val p = e["post"]?.takeIf { it is JsonObject }?.let { post(a.host, a.key, it) }
+            Notice("${a.key}:${e["id"].str}", Network.Private, kind, e["who"]?.takeIf { it is JsonObject }?.let { person(a.host, a.key, it) },
+                e["text"].str ?: p?.text.orEmpty(), runCatching { time(e["created"].str) }.getOrDefault(Instant.EPOCH), p)
+        }
+    }
+
+    /** Who you are there; [Person.id] is what the network's /people routes take. */
+    fun me(a: Account): Person = person(a.host, a.key, get(url(a, "/me"), a.token))
+
+    /** Your default audience for new posts there, if the network has audiences. */
+    fun defaultAudience(a: Account): String? = of(a).audiences.takeIf { it.isNotEmpty() }?.let { list ->
+        get(url(a, "/me"), a.token)["audience"].str?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
+    }
+
+    fun updateProfile(a: Account, name: String, bio: String) {
+        send(url(a, "/me"), "PATCH", buildJsonObject { put("name", name); put("bio", bio) }.toString().toRequestBody(jsonType), a.token)
+    }
+
+    fun uploadAvatar(a: Account, jpeg: ByteArray) {
+        postMultipart(url(a, "/me/avatar"), emptyList(), jpeg, "avatar.jpg", a.token)
+    }
+
+    // ---------- writing ----------
+
+    fun publish(a: Account, text: String, replyTo: Post?, cw: String?, media: List<String>, audience: String? = null) = post(
+        url(a, "/posts"),
+        buildJsonObject {
+            put("text", text)
+            replyTo?.let { put("replyTo", it.nativeId) }
+            cw?.let { put("cw", it) }
+            if (replyTo == null) audience?.let { put("audience", it) }
+            if (media.isNotEmpty()) putJsonArray("media") { media.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+        },
+        a.token,
+    )
+
+    /** Uploads a picture or video; returns its id for [publish]. */
+    fun upload(a: Account, bytes: ByteArray, mime: String, alt: String?): String {
+        if (!of(a).has("media")) error("${of(a).name} doesn't take pictures.")
+        val r = postMultipart(url(a, "/media"), listOfNotNull(alt?.let { "alt" to it }), bytes, "upload", a.token)
+        return r["id"].str ?: error("Upload failed.")
+    }
+
+    fun delete(a: Account, p: Post) = delete(url(a, "/posts/${enc(p.nativeId)}"), a.token)
+
+    /** Changes your post's text (needs the network's "edit" feature). */
+    fun edit(a: Account, p: Post, text: String, cw: String?) {
+        if (!of(a).has("edit")) error("${of(a).name} doesn't let you edit posts.")
+        send(url(a, "/posts/${enc(p.nativeId)}"), "PATCH", buildJsonObject { put("text", text); cw?.let { put("cw", it) } }.toString().toRequestBody(jsonType), a.token)
+    }
+
+    fun setLiked(a: Account, p: Post, on: Boolean) {
+        val u = url(a, "/posts/${enc(p.nativeId)}/like")
+        if (on) post(u, JsonObject(emptyMap()), a.token) else delete(u, a.token)
+    }
+
+    /** Who [personId] follows, or who follows them: `{items: [Person], next}`. */
+    fun connections(a: Account, personId: String, following: Boolean, cursor: String?): Pair<List<Person>, String?> {
+        val r = get(url(a, "/people/${enc(personId)}/${if (following) "following" else "followers"}?limit=50" + (cursor?.let { "&cursor=${enc(it)}" } ?: "")), a.token)
+        return r["items"].list.map { person(a.host, a.key, it) } to r["next"].str?.takeIf { it.isNotBlank() && it != cursor }
+    }
+
+    fun follow(a: Account, personId: String, on: Boolean) {
+        val u = url(a, "/people/${enc(personId)}/follow")
+        if (on) post(u, JsonObject(emptyMap()), a.token) else delete(u, a.token)
+    }
+
+    /** Takes [reply] off your post (comment rules), where the server allows it. */
+    fun removeReply(a: Account, reply: Post): Boolean {
+        if (!of(a).has("remove-replies")) return false
+        delete(url(a, "/posts/${enc(reply.nativeId)}"), a.token)
+        return true
+    }
+
+    // ---------- accounts ----------
+
+    /** Signs in, or with [invite] non-null signs up; returns the account. */
+    fun authenticate(host: String, m: NetManifest, username: String, password: String, signUp: Boolean, invite: String?): Account {
+        val body = buildJsonObject {
+            put("username", username.removePrefix("@").trim()); put("password", password)
+            if (signUp) invite?.takeIf { it.isNotBlank() }?.let { put("invite", it.trim()) }
+        }
+        val r = http.newCall(
+            Request.Builder().url(base(m, host) + if (signUp) "/signup" else "/login").post(body.toString().toRequestBody(jsonType))
+                .header("User-Agent", "MaruMaru/0.1 (Android)").build(),
+        ).execute().use { res ->
+            val text = res.body.string()
+            val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
+            if (!res.isSuccessful) throw HttpError(res.code, text, parsed["error"].str ?: parsed["message"].str ?: "HTTP ${res.code}")
+            parsed
+        }
+        val token = r["token"].str ?: error("${m.name} didn't send back a sign-in token.")
+        val me = r["user"]?.let { person(host, "", it) }
+        return Account(Network.Private, host, me?.handle ?: "@${username.removePrefix("@")}", token, extra = json.encodeToString(NetManifest.serializer(), m))
+    }
+}
+

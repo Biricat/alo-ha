@@ -1,0 +1,431 @@
+package app.marumaru
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.marumaru.mihon.AppBar
+import app.marumaru.mihon.EmptyScreen
+import app.marumaru.mihon.PreferenceGroupHeader
+import app.marumaru.mihon.secondaryItemAlpha
+import kotlinx.coroutines.launch
+
+// ---------------- Home feeds ----------------
+
+/** Home's tabs in order (built-ins, then pinned feeds you can move or remove), and each account's feeds to add, folded away until opened. */
+@Composable
+fun FeedsScreen(vm: FeedViewModel) {
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    Scaffold(topBar = { AppBar(title = "Home feeds", navigateUp = { vm.pop() }) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+            item { PreferenceGroupHeader("Tabs on Home") }
+            val tabs = vm.allTabs
+            itemsIndexed(tabs, key = { _, t -> "tab:${t.key}" }) { i, t ->
+                val f = t.source
+                val custom = f?.account == CustomFeed.CUSTOM
+                val hidden = t.key in vm.hiddenTabs
+                FeedRow(
+                    if (f == null || custom) null else f.network,
+                    t.title + if (hidden) " (hidden)" else "",
+                    when {
+                        t == FollowingTab -> "Your timelines from every account"
+                        t == ForYouTab -> "Ranked for you on your phone"
+                        t == AllTab -> "Popular on every network"
+                        custom -> "Custom feed · ${f!!.subtitle}"
+                        else -> vm.account(f!!.account)?.handle ?: f.subtitle
+                    },
+                    builtIn = f == null,
+                ) {
+                    IconButton(onClick = { vm.moveTab(t.key, -1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), "Move ${t.title} left", Modifier.size(20.dp)) }
+                    IconButton(onClick = { vm.moveTab(t.key, 1) }, enabled = i < tabs.lastIndex) { Icon(Ix.ChevronDown.vec(), "Move ${t.title} right", Modifier.size(20.dp)) }
+                    when {
+                        f == null -> IconButton(onClick = { vm.setTabHidden(t.key, !hidden) }) {
+                            Icon(if (hidden) Ix.EyeSlash.vec() else Ix.Eye.vec(), if (hidden) "Show ${t.title}" else "Hide ${t.title}", Modifier.size(20.dp))
+                        }
+                        custom -> IconButton(onClick = { vm.push(Route.EditCustomFeed(f!!.param)) }) { Icon(Ix.Edit.vec(), "Edit ${t.title}", Modifier.size(20.dp)) }
+                        else -> IconButton(onClick = { vm.setPinned(f!!, false) }) { Icon(Ix.Minus.vec(), "Remove ${t.title} from Home", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+            if (vm.pinned.isEmpty()) item {
+                Text("Add feeds, lists, communities or channels below and they appear as tabs after All.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+            }
+
+            item { PreferenceGroupHeader("Custom feeds") }
+            item {
+                Text(
+                    "Mix people, hashtags, servers and keywords from any network into one feed. No account needed.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha(),
+                )
+            }
+            vm.customFeeds.forEach { c ->
+                item(key = "custom:${c.id}") {
+                    FeedRow(null, c.name, c.sources.joinToString(", ") { it.title }) {
+                        IconButton(onClick = { vm.push(Route.EditCustomFeed(c.id)) }) { Icon(Ix.Edit.vec(), "Edit ${c.name}", Modifier.size(20.dp)) }
+                    }
+                }
+            }
+            item {
+                TextButton(onClick = { vm.push(Route.EditCustomFeed(null)) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Icon(Ix.Add.vec(), null, Modifier.size(18.dp).padding(end = 4.dp))
+                    Text("New custom feed")
+                }
+            }
+
+            item { PreferenceGroupHeader("Add from your accounts") }
+            if (vm.accounts.isEmpty()) item { EmptyItem("Sign in to add feeds from your networks.") }
+            vm.accounts.forEach { a ->
+                item(key = "acct:${a.key}") {
+                    val expanded = open == a.key
+                    val count = vm.pinned.count { it.account == a.key }
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Hide feeds" else "Show feeds") { open = if (expanded) null else a.key }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        NetworkMark(a.network, 32)
+                        Column(Modifier.weight(1f)) {
+                            Text(a.handle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(a.network.label + if (count > 0) " · $count on Home" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(if (expanded) Ix.ChevronUp.vec() else Ix.ChevronDown.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    AnimatedVisibility(expanded) { AccountFeeds(vm, a) }
+                    HorizontalDivider(thickness = 0.5.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedRow(n: Network?, title: String, subtitle: String, builtIn: Boolean = false, actions: @Composable () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+        when {
+            n != null -> NetworkLogo(n, Modifier.size(20.dp))
+            builtIn -> Icon(Ix.Home.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Icon(Ix.Feeds.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+        }
+    }
+    Column(Modifier.weight(1f)) {
+        Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    actions()
+}
+
+@Composable
+private fun AccountFeeds(vm: FeedViewModel, a: Account) {
+    val scope = rememberCoroutineScope()
+    var result by remember(a.key) { mutableStateOf<Result<List<FeedSource>>?>(null) }
+    var query by rememberSaveable(a.key) { mutableStateOf("") }
+    var found by remember(a.key) { mutableStateOf<Result<List<FeedSource>>?>(null) }
+    LaunchedEffect(a.key) { result = runCatching { vm.availableFeeds(a) } }
+
+    @Composable
+    fun row(f: FeedSource) {
+        val on = vm.pinned.any { it.key == f.key }
+        FeedRow(f.network, f.title, f.subtitle) {
+            IconButton(onClick = { vm.setPinned(f, !on) }) {
+                Icon(if (on) Ix.Tick.vec() else Ix.Add.vec(), if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),
+                    tint = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+            }
+        }
+    }
+
+    Column(Modifier.padding(bottom = 8.dp)) {
+        if (a.network == Network.Bluesky) {
+            OutlinedTextField(
+                query, { query = it }, singleLine = true,
+                placeholder = { Text("Search Bluesky feeds") },
+                leadingIcon = { Icon(Ix.Search.vec(), null) },
+                shape = RoundedCornerShape(12.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { scope.launch { found = runCatching { vm.searchBlueskyFeeds(a, query.trim()) } } }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            LaunchedEffect(query) {
+                if (query.isBlank()) found = null
+                else { kotlinx.coroutines.delay(400); found = runCatching { vm.searchBlueskyFeeds(a, query.trim()) } }
+            }
+            found?.let { f ->
+                when {
+                    f.isFailure -> Note("Search failed: ${f.exceptionOrNull()?.message}")
+                    f.getOrThrow().isEmpty() -> Note("No feeds match \"$query\".")
+                    else -> f.getOrThrow().forEach { row(it) }
+                }
+                return@Column
+            }
+        }
+        val r = result
+        when {
+            r == null -> Loading()
+            r.isFailure -> Note("Couldn't load feeds: ${r.exceptionOrNull()?.message}")
+            r.getOrThrow().isEmpty() -> Note("Nothing to add from this account yet.")
+            else -> r.getOrThrow().forEach { row(it) }
+        }
+    }
+}
+
+@Composable
+private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+
+// ---------------- For you ----------------
+
+/** What For you is based on, all of it on your phone, and the controls to steer it. */
+@Composable
+fun ForYouScreen(vm: FeedViewModel) {
+    LaunchedEffect(Unit) { vm.tuneForYou { } } // pick up what it learned since the screen was last open
+    val s = vm.forYouSummary
+    var allLiked by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
+    Scaffold(topBar = { AppBar(title = "For you", navigateUp = { vm.pop() }) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+            item {
+                Text(
+                    "For you mixes your timelines with what's popular on every network, ranked by a model that runs only on your phone. " +
+                        "It has learned from ${s.updates} things you did: likes, reposts, replies, bookmarks, opening posts, and posts you scrolled past. Changes apply the next time you pull to refresh.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
+                )
+            }
+
+            item { PreferenceGroupHeader("Show me") }
+            ForYou.Knob.entries.forEach { k ->
+                item(key = "k:${k.name}") { Tuner(k.label, s.knobs[k] ?: 0.0) { v -> vm.tuneForYou { setKnob(k, v) } } }
+            }
+
+            item { PreferenceGroupHeader("Networks") }
+            Network.entries.forEach { n ->
+                item(key = "n:${n.name}") {
+                    val learned = s.networks[n] ?: 0.0
+                    Tuner(n.label, s.networkBias[n] ?: 0.0, note = if (learned > 0) "${learned.toInt()} interactions" else null, network = n) { v -> vm.tuneForYou { setNetworkBias(n, v) } }
+                }
+            }
+
+            item { PreferenceGroupHeader("Because you liked") }
+            val liked = s.liked.withIndex().filter { it.value.isNotBlank() }
+            if (liked.isEmpty()) item { Note("Nothing yet. Like, repost or bookmark posts and they show up here.") }
+            (if (allLiked) liked else liked.take(8)).forEach { (i, text) ->
+                item(key = "l:$i:$text") { Removable(text, "Forget this") { vm.tuneForYou { forgetLiked(i) } } }
+            }
+            if (!allLiked && liked.size > 8) item { TextButton(onClick = { allLiked = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show all ${liked.size}") } }
+
+            if (s.authors.isNotEmpty()) {
+                item { PreferenceGroupHeader("People you engage with") }
+                s.authors.take(15).forEach { (key, score) ->
+                    item(key = "a:$key") {
+                        val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
+                        Removable("@$handle", "Stop boosting", note = "${score.toInt()} interactions", network = net) { vm.tuneForYou { forgetAuthor(key) } }
+                    }
+                }
+            }
+
+            if (s.lessAuthors.isNotEmpty()) {
+                item { PreferenceGroupHeader("Not recommended") }
+                s.lessAuthors.forEach { key ->
+                    item(key = "x:$key") {
+                        val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
+                        Removable("@$handle", "Recommend again", network = net) { vm.tuneForYou { allowAuthor(key) } }
+                    }
+                }
+            }
+
+            val disliked = s.disliked.withIndex().filter { it.value.isNotBlank() }
+            if (disliked.isNotEmpty()) {
+                item { PreferenceGroupHeader("Not interested in") }
+                disliked.take(15).forEach { (i, text) -> item(key = "d:$i:$text") { Removable(text, "Forget this") { vm.tuneForYou { forgetDisliked(i) } } } }
+            }
+
+            item {
+                OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Start over", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+    if (confirmReset) ConfirmDialog("Start For you over?", "Forgets everything it learned and your settings here. None of it ever left your phone.", "Start over", { confirmReset = false }) { vm.resetForYou() }
+}
+
+/** Less ◀────●────▶ More, in five steps. */
+@Composable
+private fun Tuner(label: String, value: Double, note: String? = null, network: Network? = null, onChange: (Double) -> Unit) {
+    var v by remember(value) { mutableStateOf(value.toFloat()) }
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            network?.let { NetworkLogo(it, Modifier.size(16.dp)) }
+            Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+            note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(
+                when { v <= -0.75f -> "Much less"; v < -0.1f -> "Less"; v >= 0.75f -> "Much more"; v > 0.1f -> "More"; else -> "As learned" },
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Slider(
+            value = v, onValueChange = { v = it }, onValueChangeFinished = { onChange(v.toDouble()) },
+            valueRange = -1f..1f, steps = 3,
+            modifier = Modifier.semantics { contentDescription = "$label: less or more" },
+        )
+    }
+}
+
+@Composable
+private fun Removable(text: String, action: String, note: String? = null, network: Network? = null, onRemove: () -> Unit) = Row(
+    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    network?.let { NetworkLogo(it, Modifier.size(16.dp)) }
+    Column(Modifier.weight(1f)) {
+        Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
+    IconButton(onClick = onRemove) { Icon(Ix.Close.vec(), "$action: $text", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+// ---------------- custom feed editor ----------------
+
+/** Name a feed and list what goes in it; saving pins it to Home. */
+@Composable
+fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
+    val existing = vm.customFeeds.firstOrNull { it.id == id }
+    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    var sources by remember { mutableStateOf(existing?.sources.orEmpty()) }
+    var kind by rememberSaveable { mutableStateOf(CustomSource.Kind.Person) }
+    var value by rememberSaveable { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val add = {
+        val v = value.trim()
+        if (v.isNotEmpty()) sources = (sources + CustomSource(kind, if (kind == CustomSource.Kind.Tag) v.removePrefix("#") else v)).distinct()
+        value = ""
+    }
+    Scaffold(topBar = { AppBar(title = if (existing == null) "New custom feed" else "Edit feed", navigateUp = { vm.pop() }) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+            item {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
+            }
+            item { PreferenceGroupHeader("Add") }
+            item {
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CustomSource.Kind.entries.forEach { k -> androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
+                }
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value, { value = it }, singleLine = true, placeholder = { Text(kind.hint) }, modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { add() }),
+                    )
+                    TextButton(enabled = value.isNotBlank(), onClick = add) { Text("Add") }
+                }
+                Text(
+                    when (kind) {
+                        CustomSource.Kind.Person -> "Their recent posts, from whichever network they're on."
+                        CustomSource.Kind.Tag -> "Recent posts with this tag on every network that can search tags."
+                        CustomSource.Kind.Server -> "Everything posted on that server: Mastodon, Pixelfed, Misskey, Lemmy or PeerTube."
+                        CustomSource.Kind.Keyword -> "Posts matching these words in each network's search."
+                        CustomSource.Kind.Community -> "A Lemmy community, as name@server."
+                    },
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha(),
+                )
+            }
+            item { PreferenceGroupHeader("In this feed · ${sources.size}") }
+            if (sources.isEmpty()) item { Note("Nothing yet.") }
+            sources.forEach { s ->
+                item(key = "s:${s.kind}:${s.value}") {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(s.kind.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { sources = sources - s }) { Icon(Ix.Close.vec(), "Remove ${s.title}", Modifier.size(20.dp)) }
+                    }
+                }
+            }
+            item {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.Button(
+                        enabled = name.isNotBlank() && sources.isNotEmpty(),
+                        onClick = {
+                            vm.saveCustomFeed(CustomFeed(existing?.id ?: java.util.UUID.randomUUID().toString(), name.trim(), sources))
+                            vm.message = "\"${name.trim()}\" is on Home."
+                            vm.pop()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Save and pin to Home") }
+                    if (existing != null) OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.fillMaxWidth()) { Text("Delete feed", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        }
+    }
+    if (confirmDelete && existing != null) ConfirmDialog("Delete \"${existing.name}\"?", "It's removed from Home too.", "Delete", { confirmDelete = false }) {
+        vm.deleteCustomFeed(existing); vm.pop()
+    }
+}
+
+/** Pick a custom feed to add [source] to, or start a new one. */
+@Composable
+fun AddToCustomFeedDialog(vm: FeedViewModel, source: CustomSource, onDismiss: () -> Unit) {
+    var newName by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add ${source.title} to a custom feed") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                vm.customFeeds.forEach { f ->
+                    val has = source in f.sources
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !has) { vm.addToCustomFeed(f, source); onDismiss() }.padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Ix.Feeds.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+                        Text(f.name, Modifier.padding(start = 12.dp).weight(1f))
+                        if (has) Text("Added", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                OutlinedTextField(newName, { newName = it }, singleLine = true, placeholder = { Text("New feed name") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton(enabled = newName.isNotBlank(), onClick = { vm.addToCustomFeed(null, source, newName.trim()); onDismiss() }) { Text("Create") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}

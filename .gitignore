@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+
+# Release signing: the key lives outside the repo; never commit these.
+keystore.properties
+*.jks
+.DS_Store

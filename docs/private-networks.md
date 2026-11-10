@@ -1,0 +1,108 @@
+# Private networks in MaruMaru
+
+Run your own social network for your friends, family or team, and let people use it from MaruMaru next to Bluesky,
+Mastodon and the rest. People add it by typing its address (or opening an invite link) and signing in.
+
+A private network stays private: MaruMaru never federates it, lists it in a directory, shares its posts to other
+networks, offers reposts or share links for them, or sends them to AI.
+
+## 1. Describe your network
+
+Serve this file at `https://<your-domain>/.well-known/marumaru.json`:
+
+```json
+{
+  "marumaru": 1,
+  "name": "Friends",
+  "icon": "/icon.png",
+  "signup": "invite",
+  "features": ["media", "notifications", "remove-replies"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `MaruMaru` | Version of this spec. Always `1` for now. |
+| `name` | Shown in MaruMaru. |
+| `icon` | Optional. A URL, or a path on your domain. |
+| `api` | Optional. Where the API below lives. Default: `https://<your-domain>/marumaru/v1`. |
+| `signup` | `"open"`: anyone can sign up. `"invite"` (default): sign-up needs an invite code. `"closed"`: you create accounts yourself, people only sign in. |
+| `audiences` | Optional. Who a new post can be for, e.g. `[{"id": "following", "label": "People who follow me"}, {"id": "public", "label": "Everyone"}]`. MaruMaru shows the choice in the composer, starting on the `audience` from `GET /me`. |
+| `features` | Optional extras: `"media"` (photo and video posts), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; MaruMaru's comment rules use it), `"edit"` (people can edit their own posts). |
+
+## 2. Implement the API
+
+All requests and responses are JSON. Everything except `/login` and `/signup` needs
+`Authorization: Bearer <token>`, and must be refused without one. Errors are any non-2xx status with
+`{"error": "message shown to the person"}`.
+
+### Accounts
+
+| Request | Body | Response |
+|---|---|---|
+| `POST /signup` | `{"username", "password", "invite"?}` | `{"token", "user": Person}` |
+| `POST /login` | `{"username", "password"}` | `{"token", "user": Person}` |
+| `GET /me` | | `Person` |
+| `PATCH /me` | `{"name"?, "bio"?}` | `Person` |
+| `POST /me/avatar` | multipart: `file` (JPEG) | `Person` |
+
+### Reading
+
+| Request | Response |
+|---|---|
+| `GET /posts?limit=30&cursor=…` | `{"items": [Post], "next": "cursor or null"}`: every post on the network, newest first. MaruMaru shows it as the network's own Home tab. |
+| `GET /feed?limit=30&cursor=…` | Same shape: posts by the people you follow, plus your own, newest first. MaruMaru mixes it into Following. |
+| `GET /posts/:id/thread` | `{"ancestors": [Post], "post": Post, "replies": [Post]}`: replies at any depth, each with `replyTo` set. |
+| `GET /people/:id` | `Person` |
+| `GET /people/:id/posts?limit=30&cursor=…` | `{"items": [Post], "next"}` |
+| `GET /people/:id/followers?limit=50&cursor=…` | `{"items": [Person], "next"}`; `/following` likewise |
+| `GET /notifications?limit=30&before=…` | `{"items": [Notification]}` (only with the `notifications` feature); `before` is an ISO time, for older ones |
+
+### Writing
+
+| Request | Body | Response |
+|---|---|---|
+| `POST /posts` | `{"text", "replyTo"?, "cw"?, "media"?: [mediaId], "audience"?}` | `Post` |
+| `PATCH /posts/:id` | `{"text", "cw"?}` | `Post`. Your own posts, with the `edit` feature. |
+| `DELETE /posts/:id` | | `204`. Your own posts, or with `remove-replies` a reply under your post. |
+| `POST /posts/:id/like` / `DELETE /posts/:id/like` | | `204` |
+| `POST /people/:id/follow` / `DELETE /people/:id/follow` | | `204` |
+| `POST /media` | multipart: `file`, `alt`? | `{"id"}` (only with the `media` feature) |
+
+### Shapes
+
+```jsonc
+// Post
+{
+  "id": "p_123",
+  "author": { "id": "u_1", "username": "sam", "name": "Sam", "avatar": "/avatars/u_1.jpg" },
+  "text": "Plain text. Links, @mentions and #tags are recognised by MaruMaru.",
+  "cw": null,                       // content warning, optional
+  "media": [{ "url": "/m/1.jpg", "type": "image", "alt": "A dog", "width": 1200, "height": 800, "thumb": null }],
+  "replyTo": null,                  // id of the post this answers
+  "created": "2026-11-09T10:00:00Z",
+  "likes": 3, "replies": 1,
+  "liked": false                    // whether the signed-in person liked it
+}
+
+// Person (GET /me may add "audience": the person's default audience id)
+{ "id": "u_1", "username": "sam", "name": "Sam", "avatar": "/avatars/u_1.jpg", "bio": "",
+  "followers": 4, "following": 5, "posts": 20, "followed": true }
+
+// Notification: type is "reply", "like", "follow" or "mention"
+{ "id": "n_9", "type": "reply", "who": Person, "text": "optional summary", "post": Post, "created": "2026-11-09T10:05:00Z" }
+```
+
+Image and avatar URLs may be absolute or paths on your domain. MaruMaru sends the person's token with image
+requests to your domain (and only there), so media can stay behind sign-in.
+
+## 3. Invite people
+
+Share your address, or a link MaruMaru opens directly:
+
+```
+marumaru://join?network=friends.example&code=ABC123
+```
+
+Typing `https://friends.example/join?code=ABC123` into MaruMaru's "Private network" screen works too: the
+code is filled in for them.
