@@ -216,100 +216,192 @@ private fun Note(text: String) = Text(text, style = MaterialTheme.typography.bod
 // ---------------- For you ----------------
 
 /** What For you is based on, all of it on your phone, and the controls to steer it. */
+/** For you's settings: a short list, each part on its own screen. */
 @Composable
 fun ForYouScreen(vm: FeedViewModel) {
     LaunchedEffect(Unit) { vm.tuneForYou { } } // pick up what it learned since the screen was last open
     val s = vm.forYouSummary
-    var expanded by remember { mutableStateOf(setOf<String>()) }
     var confirmReset by remember { mutableStateOf(false) }
+    val memories = s.liked.filter { it.text.isNotBlank() }
+    fun count(n: Int, one: String, many: String) = if (n == 0) "None yet" else "$n ${if (n == 1) one else many}"
     Scaffold(topBar = { AppBar(title = "For you", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                Text(
-                    "For you mixes your timelines with what's popular on every network, ranked by a model that runs only on your phone. " +
-                        "It has learned from ${s.updates} things you did: likes, reposts, replies, bookmarks, opening posts, and posts you scrolled past. Changes apply the next time you pull to refresh.",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
+                Note(
+                    "Your timelines mixed with what's popular across the fediverse, ranked by a model that runs only on your phone. " +
+                        "It has learned from ${s.updates} things you did. Changes apply as you scroll and when you pull to refresh.",
                 )
             }
-
-            item { PreferenceGroupHeader("Show me") }
-            ForYou.Knob.entries.forEach { k ->
-                item(key = "k:${k.name}") { Tuner(k.label, s.knobs[k] ?: 0.0) { v -> vm.tuneForYou { setKnob(k, v) } } }
+            item { Part("Show me", "Popular, newer, photos, replies, reposts") { vm.push(Route.ForYouPart("show")) } }
+            item { Part("Networks and servers", count(s.servers.size, "server you engage with", "servers you engage with")) { vm.push(Route.ForYouPart("sources")) } }
+            item {
+                Part("Posts it learned from", count(memories.count { it.kind != "Opened" }, "post you engaged with", "posts you engaged with") +
+                    memories.count { it.kind == "Opened" }.takeIf { it > 0 }?.let { " · $it opened" }.orEmpty()) { vm.push(Route.ForYouPart("posts")) }
             }
-
-            item { PreferenceGroupHeader("Networks") }
-            Network.entries.forEach { n ->
-                item(key = "n:${n.name}") {
-                    val learned = s.networks[n] ?: 0.0
-                    Tuner(n.label, s.networkBias[n] ?: 0.0, note = if (learned > 0) "${learned.toInt()} interactions" else null, network = n) { v -> vm.tuneForYou { setNetworkBias(n, v) } }
-                }
-            }
-
-            if (s.servers.isNotEmpty()) {
-                item { PreferenceGroupHeader("Servers") }
-                s.servers.take(12).forEach { (server, learned) ->
-                    item(key = "s:$server") { Tuner(server, s.serverBias[server] ?: 0.0, note = "${learned.toInt().coerceAtLeast(1)} interactions") { v -> vm.tuneForYou { setServerBias(server, v) } } }
-                }
-            }
-
-            // What it remembers, kept apart by what you did and by tone: liking something isn't the same as opening it,
-            // and engaging with an upsetting post isn't asking for more of them.
-            val memories = s.liked.filter { it.text.isNotBlank() }
-            fun section(key: String, title: String, empty: String?, items: List<ForYou.Memory>) {
-                if (items.isEmpty() && empty == null) return
-                item(key = "h:$key") { PreferenceGroupHeader(title) }
-                if (items.isEmpty()) { item(key = "e:$key") { Note(empty!!) }; return }
-                (if (key in expanded) items else items.take(8)).forEach { m ->
-                    item(key = "m:$key:${m.index}") { Removable(m.text, "Forget this", note = m.kind) { vm.tuneForYou { forgetLiked(m.index) } } }
-                }
-                if (key !in expanded && items.size > 8) item(key = "more:$key") {
-                    TextButton(onClick = { expanded = expanded + key }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show all ${items.size}") }
-                }
-            }
-            section("liked", "Because you liked", "Nothing yet. Like, reply to, repost or bookmark posts and they show up here.",
-                memories.filter { it.kind != "Opened" && it.tone != "negative" })
-            section("negative", "Upsetting posts you engaged with", null, memories.filter { it.kind != "Opened" && it.tone == "negative" })
-            section("opened", "Posts you opened · these count much less", null, memories.filter { it.kind == "Opened" })
-
-            if (s.objects.isNotEmpty()) {
-                item { PreferenceGroupHeader("Things you like in pictures") }
-                s.objects.take(20).forEach { (name, _) ->
-                    item(key = "o:$name") { Removable(name.replaceFirstChar { it.uppercase() }, "Forget this") { vm.tuneForYou { forgetObject(name) } } }
-                }
-            }
-
-            if (s.authors.isNotEmpty()) {
-                item { PreferenceGroupHeader("People you engage with") }
-                s.authors.take(15).forEach { (key, score) ->
-                    item(key = "a:$key") {
-                        val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
-                        Removable("@$handle", "Stop boosting", note = "${score.toInt()} interactions", network = net) { vm.tuneForYou { forgetAuthor(key) } }
-                    }
-                }
-            }
-
-            if (s.lessAuthors.isNotEmpty()) {
-                item { PreferenceGroupHeader("Not recommended") }
-                s.lessAuthors.forEach { key ->
-                    item(key = "x:$key") {
-                        val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
-                        Removable("@$handle", "Recommend again", network = net) { vm.tuneForYou { allowAuthor(key) } }
-                    }
-                }
-            }
-
-            val disliked = s.disliked.withIndex().filter { it.value.isNotBlank() }
-            if (disliked.isNotEmpty()) {
-                item { PreferenceGroupHeader("Not interested in") }
-                disliked.take(15).forEach { (i, text) -> item(key = "d:$i:$text") { Removable(text, "Forget this") { vm.tuneForYou { forgetDisliked(i) } } } }
-            }
-
+            item { Part("Things you like in pictures", s.objects.take(4).joinToString(", ") { it.first }.ifBlank { "None yet" }) { vm.push(Route.ForYouPart("things")) } }
+            item { Part("People", count(s.authors.size, "person you engage with", "people you engage with") + s.lessAuthors.size.takeIf { it > 0 }?.let { " · $it not recommended" }.orEmpty()) { vm.push(Route.ForYouPart("people")) } }
+            item { Part("Not interested in", count(s.disliked.count { it.isNotBlank() }, "post", "posts")) { vm.push(Route.ForYouPart("less")) } }
             item {
                 OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text("Start over", color = MaterialTheme.colorScheme.error) }
             }
         }
     }
     if (confirmReset) ConfirmDialog("Start For you over?", "Forgets everything it learned and your settings here. None of it ever left your phone.", "Start over", { confirmReset = false }) { vm.resetForYou() }
+}
+
+/** One row of the For you settings, opening its own screen. */
+@Composable
+private fun Part(title: String, summary: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Icon(Ix.ArrowRight.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** One part of For you's settings, on its own screen. */
+@Composable
+fun ForYouPartScreen(vm: FeedViewModel, part: String) {
+    val s = vm.forYouSummary
+    var expanded by remember { mutableStateOf(setOf<String>()) }
+    val title = when (part) {
+        "show" -> "Show me"; "sources" -> "Networks and servers"; "posts" -> "Posts it learned from"
+        "things" -> "Things you like in pictures"; "people" -> "People"; else -> "Not interested in"
+    }
+    Scaffold(topBar = { AppBar(title = title, navigateUp = { vm.pop() }) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+            when (part) {
+                "show" -> ForYou.Knob.entries.forEach { k ->
+                    item(key = "k:${k.name}") { Tuner(k.label, s.knobs[k] ?: 0.0) { v -> vm.tuneForYou { setKnob(k, v) } } }
+                }
+                "sources" -> {
+                    item { PreferenceGroupHeader("Networks") }
+                    Network.entries.forEach { n ->
+                        item(key = "n:${n.name}") {
+                            val learned = s.networks[n] ?: 0.0
+                            Tuner(n.label, s.networkBias[n] ?: 0.0, note = if (learned > 0) "${learned.toInt()} interactions" else null, network = n) { v -> vm.tuneForYou { setNetworkBias(n, v) } }
+                        }
+                    }
+                    item { PreferenceGroupHeader("Servers") }
+                    if (s.servers.isEmpty()) item { Note("Servers show up here as you engage with people on them.") }
+                    s.servers.forEach { (server, learned) ->
+                        item(key = "s:$server") { Tuner(server, s.serverBias[server] ?: 0.0, note = "${learned.toInt().coerceAtLeast(1)} interactions") { v -> vm.tuneForYou { setServerBias(server, v) } } }
+                    }
+                }
+                "posts" -> {
+                    // Kept apart by what you did and by tone: liking something isn't opening it, and engaging with an
+                    // upsetting post isn't asking for more of them.
+                    val memories = s.liked.filter { it.text.isNotBlank() }
+                    fun section(key: String, header: String, empty: String?, items: List<ForYou.Memory>) {
+                        if (items.isEmpty() && empty == null) return
+                        item(key = "h:$key") { PreferenceGroupHeader(header) }
+                        if (items.isEmpty()) { item(key = "e:$key") { Note(empty!!) }; return }
+                        (if (key in expanded) items else items.take(15)).forEach { m ->
+                            item(key = "m:$key:${m.index}") { Removable(m.text, "Forget this", note = m.kind) { vm.tuneForYou { forgetLiked(m.index) } } }
+                        }
+                        if (key !in expanded && items.size > 15) item(key = "more:$key") {
+                            TextButton(onClick = { expanded = expanded + key }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show all ${items.size}") }
+                        }
+                    }
+                    section("liked", "Because you liked", "Nothing yet. Like, reply to, repost or bookmark posts and they show up here.",
+                        memories.filter { it.kind != "Opened" && it.tone != "negative" })
+                    section("negative", "Upsetting posts you engaged with", null, memories.filter { it.kind != "Opened" && it.tone == "negative" })
+                    section("opened", "Posts you opened · these count much less", null, memories.filter { it.kind == "Opened" })
+                }
+                "things" -> {
+                    if (s.objects.isEmpty()) item { Note("Like posts with pictures and what's in them (cats, birds, mountains…) shows up here, and you'll see more of it.") }
+                    s.objects.forEach { (name, _) ->
+                        item(key = "o:$name") { Removable(name.replaceFirstChar { it.uppercase() }, "Forget this") { vm.tuneForYou { forgetObject(name) } } }
+                    }
+                }
+                "people" -> {
+                    item { PreferenceGroupHeader("People you engage with") }
+                    if (s.authors.isEmpty()) item { Note("Nobody yet.") }
+                    s.authors.forEach { (key, score) ->
+                        item(key = "a:$key") {
+                            val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
+                            Removable("@$handle", "Stop boosting", note = "${score.toInt()} interactions", network = net) { vm.tuneForYou { forgetAuthor(key) } }
+                        }
+                    }
+                    if (s.lessAuthors.isNotEmpty()) {
+                        item { PreferenceGroupHeader("Not recommended") }
+                        s.lessAuthors.forEach { key ->
+                            item(key = "x:$key") {
+                                val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
+                                Removable("@$handle", "Recommend again", network = net) { vm.tuneForYou { allowAuthor(key) } }
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    val disliked = s.disliked.withIndex().filter { it.value.isNotBlank() }
+                    if (disliked.isEmpty()) item { Note("Nothing yet. Tap ⋯ › Not interested on a post and it shows up here.") }
+                    disliked.forEach { (i, text) -> item(key = "d:$i:$text") { Removable(text, "Forget this") { vm.tuneForYou { forgetDisliked(i) } } } }
+                }
+            }
+        }
+    }
+}
+
+/** Everyone followed on this device: add anyone by handle on any server or network, no account needed. */
+@Composable
+fun LocalFollowsScreen(vm: FeedViewModel) {
+    var handle by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun add() {
+        if (handle.isBlank() || busy) return
+        busy = true
+        error = null
+        scope.launch {
+            error = vm.followLocally(handle)
+            if (error == null) handle = ""
+            busy = false
+        }
+    }
+    Scaffold(topBar = { AppBar(title = "Following on this device", navigateUp = { vm.pop() }) }) { pad ->
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+            item {
+                Note("Follow anyone on any server or network without an account. It stays on this phone; their posts come into Following and For you. You can also tap Follow on any profile.")
+            }
+            item {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        handle, { handle = it; error = null }, Modifier.weight(1f), singleLine = true,
+                        placeholder = { Text("@user@server, a Bluesky handle or an npub") },
+                        isError = error != null, supportingText = error?.let { { Text(it) } },
+                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                    )
+                    androidx.compose.material3.Button(onClick = ::add, enabled = handle.isNotBlank() && !busy) { Text("Follow") }
+                }
+            }
+            if (vm.localFollows.isNotEmpty()) item { PreferenceGroupHeader(if (vm.localFollows.size == 1) "1 person" else "${vm.localFollows.size} people") }
+            vm.localFollows.forEach { f ->
+                item(key = "f:${f.network}:${f.handle}") {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.openProfile(f.person()) }.padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box {
+                            PersonPicture(f.avatar, f.name, f.handle, Modifier.size(40.dp))
+                            NetworkBadge(f.network, Modifier.align(Alignment.BottomEnd))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(f.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(f.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        TextButton(onClick = { vm.unfollowLocally(f) }) { Text("Unfollow") }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Less ◀────●────▶ More, in five steps. */

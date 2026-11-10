@@ -64,6 +64,10 @@ sealed interface Route {
     data class AiModel(val id: String?) : Route
     data object CommentRules : Route
     data object ForYouSettings : Route
+    /** One part of the For you settings ([ForYouPart]). */
+    data class ForYouPart(val part: String) : Route
+    /** People followed on this device. */
+    data object LocalFollows : Route
     data object AiSettings : Route
     data object Translation : Route
     /** A hashtag page; [network] limits it to one network (a trend tapped on that network's Discover tab). */
@@ -239,12 +243,59 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Someone followed on this phone only: no account needed, nothing sent to their server. */
+    @kotlinx.serialization.Serializable
+    data class LocalFollow(val network: Network, val host: String, val id: String, val handle: String, val name: String, val avatar: String? = null) {
+        val ref get() = ProfileRef(network, host, id, null, handle)
+        fun person() = Person(network, id, name, handle, avatar, host)
+    }
+
+    /** People you follow on this device, on any network or server; their posts come into Following and For you. */
+    var localFollows by mutableStateOf(settings.getString("localFollows", null)?.let { runCatching { json.decodeFromString<List<LocalFollow>>(it) }.getOrNull() }.orEmpty())
+        private set
+
+    fun followsLocally(p: Person) = localFollows.any { it.network == p.network && personKey(it.network, it.handle) == personKey(p.network, p.handle) }
+
+    /** Whether a follow button makes sense: anyone public can be followed on this device; private networks need their account. */
+    fun canFollow(p: Person) = p.network != Network.Private || accounts.any { it.network == Network.Private && it.host == p.host }
+
+    /** Following someone, here or through your account. */
+    fun isFollowing(p: Person) = p.isFollowing == true || followsLocally(p)
+
+    private fun setLocalFollow(p: Person, on: Boolean) {
+        localFollows = localFollows.filterNot { personKey(it.network, it.handle) == personKey(p.network, p.handle) } +
+            (if (on) listOf(LocalFollow(p.network, p.host, p.id, p.handle, p.name, p.avatar)) else emptyList())
+        settings.edit { putString("localFollows", json.encodeToString(localFollows)) }
+        refresh(FollowingTab)
+    }
+
+    /** Follows "@user@server", a Bluesky handle or an npub on this device. Returns an error to show, or null. */
+    suspend fun followLocally(handle: String): String? = try {
+        val ref = withContext(Dispatchers.IO) { CustomFeeds.resolvePerson(handle, accounts) }
+        setLocalFollow(person(ref), true)
+        null
+    } catch (e: Exception) {
+        e.message ?: "Couldn't find them."
+    }
+
+    fun unfollowLocally(f: LocalFollow) = setLocalFollow(f.person(), false)
+
+    /** One job per person followed on this device: their latest posts, with or without an account. */
+    private fun localJobs(): List<Job> = localFollows.map { f ->
+        job("@${f.handle.removePrefix("@")}") { cursor ->
+            if (cursor != null) Page(emptyList(), null) else {
+                val a = accounts.firstOrNull { it.network == f.network && it.host == f.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && f.network == Network.Bluesky }
+                Page(Social.profile(f.ref, a, renewed).posts, null)
+            }
+        }
+    }
+
     init {
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) InboxWorker.schedule(app, true)
         refresh(AllTab)
-        if (accounts.isNotEmpty()) refresh(FollowingTab)
+        if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
         refreshAvatars()
     }
 
@@ -252,11 +303,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (feed(tab).loading) return
         val src = tab.source
         val jobs: List<Job> = when {
-            tab == FollowingTab -> Sources.following(accounts, renewed)
+            tab == FollowingTab -> Sources.following(accounts, renewed) + localJobs()
             tab == AllTab -> Sources.all(accounts)
             // For you draws from everything: your timelines and each network's public feed.
             // Private networks have their own tab, in time order; they're kept out of For you's ranking.
-            tab == ForYouTab -> Sources.following(accounts.filter { it.network != Network.Private }, renewed) + Sources.all(accounts)
+            tab == ForYouTab -> Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs() + Sources.all(accounts)
             src != null && src.account == CustomFeed.CUSTOM -> customFeeds.firstOrNull { it.id == src.param }?.let { CustomFeeds.jobs(it, accounts, renewed) }.orEmpty()
             src != null -> accounts.firstOrNull { it.key == src.account }?.let { a -> listOf(job(src.title) { c -> Feeds.fetch(src, a, renewed, c) }) }.orEmpty()
             else -> emptyList()
@@ -454,7 +505,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         setFeed(tab) { it.copy(loading = true, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
         val version = feed(tab).version
         jobsFor[tab.key] = jobs
-        val followingLabels = Sources.following(accounts.filter { it.network != Network.Private }, renewed).map { it.first }.toSet()
+        val followingLabels = (Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs()).map { it.first }.toSet()
         forYouFollowing = followingLabels
         val arrived = mutableListOf<Pair<String, Page>>()
         var shown = false
@@ -671,7 +722,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun follow(person: Person, on: Boolean): Person? {
         val a = accounts.firstOrNull { it.key == person.via } ?: accounts.firstOrNull { it.network == person.network }
-            ?: run { message = "Add a ${networkName(person.network, person.host)} account to follow people there."; return null }
+        // No account there (or one that can't sign, like a read-only Nostr key), or followed here already: on this device.
+        if (a == null || (a.network == Network.Nostr && a.secret == null) || (!on && followsLocally(person))) {
+            setLocalFollow(person, on)
+            if (on) message = "Following ${person.handle} on this device."
+            return person.copy(isFollowing = on)
+        }
         return try {
             withContext(Dispatchers.IO) { Social.setFollowing(a, person, on, renewed) }
         } catch (e: Exception) {

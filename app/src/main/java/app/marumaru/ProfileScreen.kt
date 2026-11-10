@@ -83,8 +83,8 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
     var person by remember(initial) { mutableStateOf(initial) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val canFollow = person.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey, Network.PeerTube) &&
-        vm.accounts.any { it.network == person.network }
+    // Anyone can be followed: through your account there, or on this device when you have none.
+    val canFollow = vm.canFollow(person)
 
     val bioPost = remember(person) { person.asPost() }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -133,8 +133,8 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             if (own != null) {
                 OutlinedButton(onClick = { vm.push(Route.EditProfile(own.key)) }, modifier = Modifier.weight(1f)) { Text("Edit profile") }
             } else {
-                if (canFollow || (person.network == Network.Nostr && vm.accounts.any { it.network == Network.Nostr && it.secret != null })) {
-                    val following = person.isFollowing == true
+                if (canFollow) {
+                    val following = vm.isFollowing(person)
                     val toggle: () -> Unit = {
                         busy = true
                         scope.launch {

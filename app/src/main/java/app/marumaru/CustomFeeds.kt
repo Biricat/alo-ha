@@ -52,6 +52,19 @@ object CustomFeeds {
         }
     }
 
+    /** "@user@server" on any software, a Bluesky handle, or a Nostr npub/key: who it is. Blocking. */
+    fun resolvePerson(value: String, accounts: List<Account>): ProfileRef {
+        val v = value.trim().removePrefix("@")
+        return when {
+            v.startsWith("npub") || (v.length == 64 && v.all { it.isLetterOrDigit() }) -> Links.profile(Network.Nostr, "relays", v, accounts)
+            '@' !in v -> Links.profile(Network.Bluesky, "bsky.app", v, accounts) // a Bluesky handle is a domain
+            else -> {
+                val host = v.substringAfter('@')
+                Links.profile(if (host in threadsDomains) null else runCatching { software(host) }.getOrNull(), host, v, accounts)
+            }
+        }
+    }
+
     /** One paged job per source, labelled for errors. */
     fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
         job(s.title) { cursor -> load(s, accounts, renewed, cursor) }
@@ -61,15 +74,7 @@ object CustomFeeds {
         CustomSource.Kind.Tag -> if (cursor != null) Page(emptyList(), null) else Page(Links.tag(s.value, accounts, renewed).first, null)
         CustomSource.Kind.Keyword -> if (cursor != null) Page(emptyList(), null) else Page(Social.search(s.value, accounts, renewed).posts, null)
         CustomSource.Kind.Person -> if (cursor != null) Page(emptyList(), null) else {
-            val v = s.value.trim().removePrefix("@")
-            val ref = when {
-                v.startsWith("npub") || (v.length == 64 && v.all { it.isLetterOrDigit() }) -> Links.profile(Network.Nostr, "relays", v, accounts)
-                '@' !in v -> Links.profile(Network.Bluesky, "bsky.app", v, accounts) // a Bluesky handle is a domain
-                else -> {
-                    val host = v.substringAfter('@')
-                    Links.profile(if (host in threadsDomains) null else runCatching { software(host) }.getOrNull(), host, v, accounts)
-                }
-            }
+            val ref = resolvePerson(s.value, accounts)
             val a = accounts.firstOrNull { it.network == ref.network && it.host == ref.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
             Page(Social.profile(ref, a, renewed).posts, null)
         }

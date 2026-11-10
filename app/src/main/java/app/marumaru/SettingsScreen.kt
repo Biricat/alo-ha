@@ -61,6 +61,14 @@ fun SettingsScreen(vm: FeedViewModel) {
             }
             item {
                 TextPreferenceWidget(
+                    title = "Following on this device",
+                    subtitle = if (vm.localFollows.isEmpty()) "Follow anyone on any server, no account needed" else "${vm.localFollows.size} people",
+                    icon = Ix.UserAdd.vec(),
+                    onPreferenceClick = { vm.push(Route.LocalFollows) },
+                )
+            }
+            item {
+                TextPreferenceWidget(
                     title = "Home feeds",
                     subtitle = if (vm.pinned.isEmpty()) "Add and arrange Home tabs" else "${vm.pinned.size} pinned to Home",
                     icon = Ix.Feeds.vec(),

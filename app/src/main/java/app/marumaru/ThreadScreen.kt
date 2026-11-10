@@ -354,8 +354,11 @@ private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
 /** Follow the opened post's author, right on the post: shown at once, hidden for you and for people you follow. */
 @Composable
 private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
-    if (p.network == Network.Private || vm.owner(p) != null || vm.accounts.none { it.network == p.network }) return
+    if (p.network == Network.Private || vm.owner(p) != null) return
     val key = personKey(p.network, p.handle)
+    // Followed on this device before the post opened: nothing to offer. Followed from here: stays, so you can undo.
+    val localBefore = remember(key) { vm.localFollows.any { personKey(it.network, it.handle) == key } }
+    if (localBefore) return
     // Following when the post opened (as far as we know): nothing to offer. Followed from here: stays, so you can undo.
     val followedBefore = remember(key) { vm.followKnown[key] == true }
     if (followedBefore) return

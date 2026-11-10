@@ -284,7 +284,8 @@ private fun PersonCard(vm: FeedViewModel, initial: Person) {
     var p by remember(initial) { mutableStateOf(initial) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val canFollow = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey, Network.PeerTube) && vm.accounts.any { it.network == p.network }
+    // Anyone can be followed: through your account there, or on this device when you have none.
+    val canFollow = vm.canFollow(p)
     Column(
         Modifier.width(148.dp).clip(RoundedCornerShape(16.dp)).border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
             .clickable { vm.openProfile(p) }.padding(14.dp),
@@ -298,7 +299,7 @@ private fun PersonCard(vm: FeedViewModel, initial: Person) {
         RichName(p.name, Post("", p.network, p.name, p.handle, null, java.time.Instant.EPOCH, "", host = p.host), style = MaterialTheme.typography.titleSmall)
         Text(p.handle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (canFollow) {
-            val following = p.isFollowing == true
+            val following = vm.isFollowing(p)
             Text(
                 if (following) "Following" else "Follow",
                 style = MaterialTheme.typography.labelLarge,

@@ -303,6 +303,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             is Route.AiModel -> AiModelScreen(vm, top.id)
                             Route.CommentRules -> CommentRulesScreen(vm)
                             Route.ForYouSettings -> ForYouScreen(vm)
+                            is Route.ForYouPart -> ForYouPartScreen(vm, top.part)
+                            Route.LocalFollows -> LocalFollowsScreen(vm)
                             Route.AiSettings -> AiSettingsScreen(vm)
                             Route.Translation -> TranslationScreen(vm)
                             is Route.Tag -> TagScreen(vm, top.tag, top.network)
@@ -454,7 +456,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
 private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
-    LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty())) vm.refresh(tab) }
+    LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {
         if (state.errors.isNotEmpty()) {
             Text(
@@ -473,9 +475,9 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val posts = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true).checked() }
             when {
-                tab == FollowingTab && vm.accounts.isEmpty() -> EmptyScreen(
-                    "Sign in to see posts from people you follow.",
-                    actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)),
+                tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
+                    "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
+                    actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd.vec()) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts.vec(), onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading -> Unit // the first posts land within about a second
                 state.posts.isEmpty() -> EmptyScreen(
