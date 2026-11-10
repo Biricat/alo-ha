@@ -1,6 +1,8 @@
 package app.marumaru
 
 import com.google.android.gms.tasks.Task
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -59,14 +61,25 @@ object Lang {
      * Sets each post's language from its text. The language a network reports is often the author's app or
      * account language, not what they wrote in (an English post tagged Portuguese), so the text wins when they disagree.
      */
-    suspend fun tag(posts: List<Post>): List<Post> = posts.map { p ->
-        val seen = runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull()
-        when {
-            seen == null -> p
-            p.lang == null || base(p.lang) != base(seen) -> p.copy(lang = seen)
-            else -> p
-        }
+    suspend fun tag(posts: List<Post>): List<Post> = kotlinx.coroutines.coroutineScope {
+        // All at once, not one after another, and each post only once per run of the app.
+        posts.map { p ->
+            async {
+                val seen = if (detected.containsKey(p.id)) detected[p.id]?.ifEmpty { null }
+                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty() }
+                when {
+                    seen == null -> p
+                    p.lang == null || base(p.lang) != base(seen) -> p.copy(lang = seen)
+                    else -> p
+                }
+            }
+        }.awaitAll()
     }
+
+    /** Post id -> detected language ("" for none), so a refresh that brings a post back doesn't detect it again. */
+    private val detected = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 5000
+    })
 
     fun base(code: String) = code.substringBefore('-').lowercase()
 

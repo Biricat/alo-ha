@@ -168,24 +168,34 @@ private fun Browse(vm: FeedViewModel, onTopic: (Topic) -> Unit) {
     }
 }
 
-/** The "All" tab: a few of the best from each network, interleaved so no single network dominates. */
+/**
+ * The "All" tab: a few of the best from each network, interleaved so no single network dominates. Whatever is on
+ * screen keeps its place; what arrives later is added after it.
+ */
 @Composable
 private fun mixed(vm: FeedViewModel): DiscoverPage? {
     val pages = publicNetworks.mapNotNull { vm.discover[it]?.getOrNull() }
     if (pages.isEmpty()) return null
+    val seen = remember { mutableMapOf<String, LinkedHashSet<Any>>() }
+    fun <T> steady(section: String, items: List<T>, key: (T) -> Any): List<T> {
+        val order = seen.getOrPut(section) { LinkedHashSet() }
+        items.forEach { order += key(it) }
+        val byKey = items.associateBy(key)
+        return order.mapNotNull { byKey[it] }
+    }
     fun <T> weave(pick: (DiscoverPage) -> List<T>, each: Int): List<T> {
         val lists = pages.map { pick(it).take(each) }
         return (0 until each).flatMap { k -> lists.mapNotNull { it.getOrNull(k) } }
     }
     return DiscoverPage(
         // The whole fediverse's trends first, then each network's.
-        topics = (vm.fediverseTrends + weave({ it.topics }, 5)).distinctBy { it.name.lowercase() },
-        people = weave({ it.people }, 3),
-        showcases = weave({ it.showcases }, 2),
-        links = weave({ it.links }, 4),
+        topics = steady("topics", (vm.fediverseTrends + weave({ it.topics }, 5)).distinctBy { it.name.lowercase() }) { it.name.lowercase() },
+        people = steady("people", weave({ it.people }, 3)) { "${it.network}:${it.id}" },
+        showcases = steady("showcases", weave({ it.showcases }, 2)) { "${it.network}:${it.kind}:${it.param}" },
+        links = steady("links", weave({ it.links }, 4)) { it.url },
         // Every network's popular posts, interleaved one by one, including pages loaded while scrolling.
-        posts = publicNetworks.mapNotNull { n -> vm.discover[n]?.getOrNull()?.let { it.posts + vm.discoverMore[n].orEmpty() } }
-            .let { lists -> (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { k -> lists.mapNotNull { it.getOrNull(k) } } },
+        posts = steady("posts", publicNetworks.mapNotNull { n -> vm.discover[n]?.getOrNull()?.let { it.posts + vm.discoverMore[n].orEmpty() } }
+            .let { lists -> (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { k -> lists.mapNotNull { it.getOrNull(k) } } }) { it.id },
     )
 }
 

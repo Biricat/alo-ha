@@ -678,7 +678,7 @@ fun mediaAspect(m: Media) = (m.aspect ?: measuredAspect[m.url] ?: 1.5f).coerceIn
 fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, opensViewer: Boolean = true) {
     val env = LocalPostEnv.current
     val key = "media:${p.id}"
-    val hidden = m.sensitive && env.display.blurSensitive && key !in env.revealed
+    val hidden = ((m.sensitive || p.nudity) && env.display.blurSensitive || p.picturesPending || p.covered) && key !in env.revealed
     val index = p.media.indexOf(m).coerceAtLeast(0)
     Box(
         modifier.clip(RoundedCornerShape(0.dp)).background(MaterialTheme.colorScheme.surfaceVariant)

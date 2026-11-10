@@ -459,7 +459,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
         }
         PullToRefreshBox(isRefreshing = state.loading, onRefresh = { vm.refresh(tab) }, modifier = Modifier.fillMaxSize()) {
             // For you is already ranked; everything else follows the chosen sort.
-            val posts = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = tab == ForYouTab) }
+            // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
+            val posts = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() -> EmptyScreen(
                     "Sign in to see posts from people you follow.",

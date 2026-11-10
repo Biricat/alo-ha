@@ -260,30 +260,46 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (tab == ForYouTab) { refreshRanked(jobs); return }
         viewModelScope.launch {
             setFeed(tab) { it.copy(loading = true, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
+            val version = feed(tab).version
             jobsFor[tab.key] = jobs
-            var replaced = false
-            // Each source lands on screen as soon as it answers; a slow network never holds up the rest.
-            jobs.map { (label, job) ->
+            // Sources that answer within a second are sorted together and replace the feed. Later ones go below what's
+            // already on screen, sorted among themselves, so nothing you're reading moves.
+            val arrived = mutableListOf<Page>()
+            var shown = false
+            val running = jobs.map { (label, job) ->
                 launch {
                     try {
                         val page = withContext(Dispatchers.IO) { job(null) }.tagged()
-                        setFeed(tab) { s ->
-                            s.copy(
-                                posts = (if (replaced) s.posts + page.posts else page.posts).distinctBy { it.id },
-                                next = if (page.next != null) s.next + (label to page.next) else s.next,
-                            )
-                        }
-                        replaced = true
+                        page.next?.let { n -> setFeed(tab) { s -> s.copy(next = s.next + (label to n)) } }
+                        if (shown) appendBelow(tab, version, page.posts) else arrived += page
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         setFeed(tab) { it.copy(errors = it.errors + "$label: ${e.message ?: e::class.simpleName}") }
                     }
                 }
-            }.joinAll()
-            setFeed(tab) { it.copy(posts = if (replaced) it.posts else emptyList(), loading = false, loaded = true) }
+            }
+            kotlinx.coroutines.withTimeoutOrNull(1_000) { running.joinAll() }
+            while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(50)
+            shown = true
+            if (arrived.isNotEmpty()) setFeed(tab) { it.copy(posts = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id })) }
             if (tab == AllTab) widen(tab)
+            running.joinAll()
+            setFeed(tab) { it.copy(posts = if (arrived.isEmpty()) emptyList() else it.posts, loading = false, loaded = true) }
         }
+    }
+
+    /** [posts] sorted as Home's sort asks. Each batch is sorted on its own and added below, so a feed never reshuffles. */
+    private fun inOrder(posts: List<Post>, sort: Sort = filter.sort) = when (sort) {
+        Sort.Latest -> posts.sortedByDescending { it.createdAt }
+        Sort.Top -> posts.sortedByDescending { it.appreciations ?: 0 }
+    }
+
+    /** Adds the posts [tab] doesn't have yet under the ones it has, unless the tab has been refreshed since [version]. */
+    private fun appendBelow(tab: HomeTab, version: Int, posts: List<Post>) = setFeed(tab) { s ->
+        if (s.version != version) return@setFeed s
+        val known = s.posts.mapTo(HashSet()) { it.id }
+        s.copy(posts = s.posts + inOrder(posts.distinctBy { it.id }.filter { it.id !in known }))
     }
 
     /** The background pass of each tab that reaches past your own servers ([widen]). */
@@ -317,9 +333,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                         val known = feed(tab).posts.map { it.id }.toSet()
                         val fresh = Page(found.distinctBy { it.id }.filter { it.id !in known && it.id !in seenIds }, null).tagged().posts
                         if (fresh.isEmpty()) continue
-                        val add = if (tab == ForYouTab) withContext(Dispatchers.Default) { forYou.rank(fresh, inNetwork = forYouInNetwork) } else fresh
-                        added += add.size
-                        setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + add).distinctBy { it.id }) }
+                        added += fresh.size
+                        if (tab == ForYouTab) {
+                            val ranked = withContext(Dispatchers.Default) { forYou.rank(fresh, inNetwork = forYouInNetwork) }
+                            setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }) }
+                        } else appendBelow(tab, version, fresh)
                     }
                 }
             }.joinAll()
@@ -340,6 +358,13 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         return copy(posts = tagged.map { p -> (done[p.id] ?: p).let { if (understandImages && it.media.isNotEmpty() && !f.trusts(it)) it.copy(picturesPending = true) else it } })
     }
 
+    /**
+     * What a picture check found, applied to a post already on screen: its media covered when needed. Only the picture
+     * fields change, so the post can't drop out of the feed (its topics stay as the text gave them).
+     */
+    private fun Post.withPictures(checked: Post) =
+        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity, covered = checked.nudity && !filter.showSensitive)
+
     /** Tab key + post id of pictures being checked, so each is checked once per tab. */
     private val pictureQueue = mutableSetOf<String>()
 
@@ -347,45 +372,66 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         // A few at a time, each batch landing as it's done: the top of the feed fills in first.
         posts.chunked(4).forEach { chunk ->
             val clean = chunk.map { it.copy(picturesPending = false) }
+            // These were on screen while being checked: what turns out sensitive gets covered, not removed.
             val byId = (runCatching { Classify.tag(clean, images = true) }.getOrNull() ?: clean).associateBy { it.id }
-            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> byId[p.id]?.takeIf { p.picturesPending } ?: p }) }
+            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> byId[p.id]?.takeIf { p.picturesPending }?.let { c -> p.withPictures(c) } ?: p }) }
             // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
             chunk.forEach { pictureQueue.remove(tab.key + it.id) }
         }
     }
 
-    /** For you waits for every source, then ranks the lot; later pages are ranked and appended so nothing jumps. */
+    /**
+     * For you ranks what has arrived after a second (or everything, if that's sooner); sources that answer later are
+     * ranked and appended, as later pages are, so what you're reading doesn't jump.
+     */
     private fun refreshRanked(jobs: List<Job>) = viewModelScope.launch {
         val tab = ForYouTab
         val previous = feed(tab).posts
         learnFromSkipped()
         setFeed(tab) { it.copy(loading = true, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
+        val version = feed(tab).version
         jobsFor[tab.key] = jobs
         val followingLabels = Sources.following(accounts.filter { it.network != Network.Private }, renewed).map { it.first }.toSet()
         forYouFollowing = followingLabels
-        val pages = jobs.map { (label, job) ->
-            async {
+        val arrived = mutableListOf<Pair<String, Page>>()
+        var shown = false
+        // Ranks a source that answered after the first ranking and adds it to the end.
+        suspend fun append(label: String, page: Page) {
+            if (label in followingLabels) page.posts.forEach { forYouInNetwork += it.id }
+            val known = feed(tab).posts.map { it.id }.toSet()
+            val fresh = page.posts.filter { it.id !in known && it.id !in seenIds && it.id !in shownForYou }
+            val ranked = withContext(Dispatchers.Default) { forYou.rank(fresh, shownForYou.toSet(), forYouInNetwork) }
+            setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }, next = page.next?.let { s.next + (label to it) } ?: s.next) }
+        }
+        val running = jobs.map { (label, job) ->
+            launch {
                 try {
-                    label to withContext(Dispatchers.IO) { job(null) }.tagged()
+                    val page = withContext(Dispatchers.IO) { job(null) }.tagged()
+                    if (shown) append(label, page) else arrived += label to page
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     setFeed(tab) { it.copy(errors = it.errors + "$label: ${e.message ?: e::class.simpleName}") }
-                    null
                 }
             }
-        }.awaitAll().filterNotNull()
+        }
+        // Everything, or a second's worth; with nothing yet after a second, the first source to answer.
+        kotlinx.coroutines.withTimeoutOrNull(1_000) { running.joinAll() }
+        while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(50)
         // Fresh posts plus the ones you hadn't reached yet; what you've already scrolled past drops out
         // (as long as enough remains), so every pull brings a different feed.
         // Only posts you haven't seen anywhere: fresh pages plus anything you hadn't reached last time.
         // If that leaves little, the list is short and loading more pages tops it up.
         saveSeen()
+        val pages = arrived.toList()
+        shown = true
         val pool = (pages.flatMap { it.second.posts } + previous).distinctBy { it.id }.filter { it.id !in seenIds && it.id !in shownForYou }
         pages.filter { it.first in followingLabels }.forEach { (_, p) -> p.posts.forEach { forYouInNetwork += it.id } }
         val ranked = withContext(Dispatchers.Default) { forYou.rank(pool, shownForYou.toSet(), forYouInNetwork) }
         setFeed(tab) { it.copy(posts = ranked, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true) }
-        if (ranked.size < 10) loadMore(tab)
         widen(tab)
+        running.joinAll()
+        if (feed(tab).version == version && feed(tab).posts.size < 10) loadMore(tab)
     }
 
     /** Loads the next page from every source that still has one. Called as the list nears its end. */
@@ -408,7 +454,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         setFeed(tab) { s ->
                             s.copy(
-                                posts = (s.posts + page.posts).distinctBy { it.id },
+                                posts = (s.posts + if (tab == ForYouTab) page.posts else inOrder(page.posts)).distinctBy { it.id },
                                 // A source has run out when it stops handing back a new cursor. A page can be empty and still have
                                 // more after it (everything on it was a filtered reply), so emptiness alone doesn't end it.
                                 next = if (page.next != null && page.next != cursor) s.next + (label to page.next) else s.next - label,
@@ -468,6 +514,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateFilter(f: FilterSpec) {
+        // Choosing a different sort is the one time a feed is re-sorted; otherwise new posts only ever go below.
+        if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key) st else st.copy(posts = inOrder(st.posts, f.sort)) }
         filter = f
         save()
     }
@@ -605,14 +653,32 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             discoverRuns[n] = run
             viewModelScope.launch {
                 val a = accounts.firstOrNull { it.network == n }
-                // The page shows as soon as anything arrives and fills in as more servers answer. The language check and
-                // on-device labels (nudity, topics) that filters need follow behind and update the posts as they finish.
+                // The page shows as soon as anything arrives and fills in as more servers answer, without moving what's
+                // already there: sections only grow at the end, and posts appear once labelled (language, nudity,
+                // topics, so filters apply and nothing vanishes later), a dozen at a time, each batch below the last.
                 val done = mutableMapOf<String, Post>()
+                val order = mutableListOf<String>()
                 var latest: DiscoverPage? = null
+                var shownPage = DiscoverPage()
                 var labelling: kotlinx.coroutines.Job? = null
+                fun <T> grow(old: List<T>, new: List<T>, cap: Int, key: (T) -> Any): List<T> {
+                    val fresh = new.associateBy(key)
+                    val kept = old.map { fresh[key(it)] ?: it }
+                    val have = kept.mapTo(HashSet(), key)
+                    return kept + new.filter { key(it) !in have }.take((cap - kept.size).coerceAtLeast(0))
+                }
                 fun show() {
                     if (discoverRuns[n] != run) return // a newer load (e.g. after signing in) took over
-                    latest?.let { pg -> discover = discover + (n to Result.success(pg.copy(posts = pg.posts.map { done[it.id] ?: it }))) }
+                    val pg = latest ?: return
+                    shownPage = DiscoverPage(
+                        topics = grow(shownPage.topics, pg.topics, 15) { it.name.lowercase() },
+                        people = grow(shownPage.people, pg.people, 20) { "${it.network}:${it.id}" },
+                        showcases = grow(shownPage.showcases, pg.showcases, 20) { "${it.network}:${it.kind}:${it.param}" },
+                        links = grow(shownPage.links, pg.links, 12) { it.url },
+                        posts = order.mapNotNull { done[it] },
+                        next = pg.next,
+                    )
+                    discover = discover + (n to Result.success(shownPage))
                 }
                 fun arrived(pg: DiscoverPage) {
                     latest = pg
@@ -620,10 +686,20 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     if (labelling?.isActive == true) return
                     labelling = viewModelScope.launch {
                         while (discoverRuns[n] == run) {
-                            val todo = latest?.posts.orEmpty().filter { it.id !in done }
+                            val todo = latest?.posts.orEmpty().filter { it.id !in done }.take(12)
                             if (todo.isEmpty()) break
-                            labelled(withContext(Dispatchers.Default) { Lang.tag(todo) }).forEach { done[it.id] = it }
+                            val batch = Page(todo, null).tagged().posts
+                            batch.forEach { p -> if (done.put(p.id, p) == null) order += p.id }
                             show()
+                            // Pictures are checked after the posts show (media covered meanwhile), a few at a time.
+                            val pending = batch.filter { it.picturesPending }
+                            if (pending.isNotEmpty()) viewModelScope.launch {
+                                pending.chunked(4).forEach { chunk ->
+                                    runCatching { Classify.tag(chunk.map { it.copy(picturesPending = false) }, images = true) }.getOrNull()
+                                        ?.forEach { r -> done[r.id]?.let { done[r.id] = it.withPictures(r) } }
+                                    show()
+                                }
+                            }
                         }
                     }
                 }

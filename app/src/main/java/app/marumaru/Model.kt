@@ -111,10 +111,12 @@ data class Post(
     val emotion: String? = null,
     val imageLabels: List<String> = emptyList(),
     val nudity: Boolean = false,
-    /** Its pictures haven't been checked on the device yet; treated as sensitive until they are. */
+    /** Its pictures haven't been checked on the device yet; they stay covered until they are. */
     val picturesPending: Boolean = false,
+    /** Found sensitive after it was already on screen: its media stays covered rather than the post disappearing (and the feed jumping). */
+    val covered: Boolean = false,
 ) {
-    val sensitive get() = nsfw || nudity || picturesPending || media.any { it.sensitive }
+    val sensitive get() = nsfw || nudity || media.any { it.sensitive }
 
     /** The author's server, from the handle (`@user@host`), or the Bluesky handle's domain. */
     val authorDomain get() = handle.removePrefix("@").substringAfterLast('@').lowercase()
@@ -347,7 +349,7 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         (f.reposts || p.repostBy == null) &&
         (f.replies || !p.isReply) &&
         (!f.mediaOnly || p.media.isNotEmpty()) &&
-        (f.showSensitive || !p.sensitive || f.trusts(p)) &&
+        (f.showSensitive || !p.sensitive || f.trusts(p) || p.covered) &&
         (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
         !domainBlocked(p.authorDomain, f.blockedDomains) &&
         (p.community == null || !domainBlocked(p.community.substringAfterLast('@'), f.blockedDomains)) &&

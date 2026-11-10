@@ -1,9 +1,9 @@
 package app.marumaru
 
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -47,21 +47,51 @@ object Discover {
 
     /**
      * Asks [n]'s servers in waves: yours, then the big ones, then every other server in [n]'s directory, a dozen at a
-     * time. [ask] gathers what one server has; [after] runs once each group has answered, so the page fills in as it goes.
+     * time. [ask] gathers what one server has; [tick] runs as each server answers, so the page fills in as it goes.
      */
-    private suspend fun waves(n: Network, a: Account?, after: suspend () -> Unit, ask: (String) -> Unit) {
-        val own = yours(n, a)
-        suspend fun group(hosts: List<String>) { fan(hosts, ask); after() }
-        group(own)
-        val (big, rest) = beyond(n, a)
-        group(big)
-        rest.chunked(12).forEach { group(it) }
+    private suspend fun waves(n: Network, a: Account?, tick: Ticker, ask: (String) -> Unit) = kotlinx.coroutines.coroutineScope {
+        // The directory downloads while your server and the big ones are asked.
+        val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
+        // Slow (5 s) or failing servers are left out.
+        suspend fun group(hosts: List<String>) = hosts.map { h ->
+            launch {
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
+                tick()
+            }
+        }.joinAll()
+        group(yours(n, a))
+        group(big(n, a))
+        rest.await().chunked(12).forEach { group(it) }
+        tick.flush()
+    }
+
+    /** Calls [block] at most every 0.4 s (the last call is kept for [flush]), so hundreds of answers don't redraw the screen hundreds of times. */
+    private class Ticker(private val block: suspend () -> Unit) {
+        private val lock = kotlinx.coroutines.sync.Mutex()
+        private var last = 0L
+        private var dirty = false
+
+        suspend operator fun invoke() = lock.withLock {
+            dirty = true
+            if (System.currentTimeMillis() - last >= 400) fire()
+        }
+
+        suspend fun flush() = lock.withLock { if (dirty) fire() }
+
+        private suspend fun fire() {
+            last = System.currentTimeMillis()
+            dirty = false
+            block()
+        }
     }
 
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
     val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed)
 
     private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct()
+
+    /** [n]'s big servers that aren't yours. misskey.io is Japanese: only among them for Japanese. */
+    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && it !in own } }
 
     /** Each network's server directory, fetched once per run of the app. */
     private val directories = java.util.concurrent.ConcurrentHashMap<Network, List<String>>()
@@ -71,9 +101,8 @@ object Discover {
      * a directory that can't be reached just leaves the second list empty.
      */
     fun beyond(n: Network, a: Account?): Pair<List<String>, List<String>> {
-        val seen = yours(n, a).toMutableSet()
-        // misskey.io is Japanese: only among the big ones for Japanese.
-        val big = wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && seen.add(it) }
+        val big = big(n, a)
+        val seen = (yours(n, a) + big).toMutableSet()
         val all = directories[n] ?: runCatching { Servers.directory(n).map { it.domain.lowercase() }.filter { it.isNotBlank() } }.getOrNull()?.also { directories[n] = it }.orEmpty()
         return big to all.filter { seen.add(it) }
     }
@@ -96,13 +125,6 @@ object Discover {
             if (trendingSeen.size > 600) trendingSeen.entries.removeIf { e -> now - e.value.first > 5 * 60_000 }
             trendingSeen[key] = now to it
         }
-    }
-
-    /** Asks every host at once; slow (5 s) or failing ones are left out. */
-    private suspend fun <T> fan(hosts: List<String>, block: (String) -> T): List<Pair<String, T>> = kotlinx.coroutines.coroutineScope {
-        hosts.map { h ->
-            async { kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { h to block(h) } }.getOrNull() } }
-        }.awaitAll().filterNotNull()
     }
 
     /** One copy of each post (the same post trends on many servers), most engaged first. */
@@ -173,118 +195,117 @@ object Discover {
         tags.entries.sortedByDescending { it.value }.take(15).map { (tag, c) -> Topic("#$tag", "$c $unit", n) }
 
     /**
-     * [n]'s Discover page. Mastodon, Misskey and Pixelfed fill in as server after server answers ([waves]): each
-     * time, [emit] gets the page so far, and the finished page is returned. Other networks answer once.
+     * [n]'s Discover page. Every section, and on Mastodon, Misskey and Pixelfed every server ([waves]), lands as soon
+     * as it answers: [emit] gets the page so far (at most every 0.4 s) and the finished page is returned.
      */
     suspend fun page(n: Network, a: Account?, renewed: Renewed = {}, emit: suspend (DiscoverPage) -> Unit = {}): DiscoverPage = kotlinx.coroutines.coroutineScope {
-        fun <T> section(empty: T, load: () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { runCatching(load).getOrDefault(empty) }
-        // A section from your own server that lands while the waves are still going, then shows up in the next emit.
+        var now: () -> DiscoverPage = { DiscoverPage() }
+        val tick = Ticker { emit(now()) }
         val pending = mutableListOf<kotlinx.coroutines.Job>()
-        fun <T> soon(empty: T, load: () -> T) = java.util.concurrent.atomic.AtomicReference(empty).also { ref ->
-            pending += launch(kotlinx.coroutines.Dispatchers.IO) { runCatching(load).getOrNull()?.let(ref::set) }
+        // A section that shows up in the page the moment it answers.
+        fun <T> soon(empty: T, load: suspend () -> T) = java.util.concurrent.atomic.AtomicReference(empty).also { ref ->
+            pending += launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { load() }.getOrNull()?.let { ref.set(it); tick() } }
         }
         fun posts() = java.util.concurrent.ConcurrentLinkedQueue<Post>()
         fun tags() = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        val noPage = Page(emptyList(), null)
         when (n) {
-        Network.Bluesky -> {
-            fun xrpc(path: String) = Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/$path", t) }
-            val trends = section(emptyList()) {
-                xrpc("app.bsky.unspecced.getTrends?limit=12")["trends"].list.mapNotNull { t ->
-                    val name = t["displayName"].str ?: return@mapNotNull null
-                    // A trend links to its own feed: /profile/<did>/feed/<rkey>
-                    val feed = t["link"].str?.let { Regex("""/profile/([^/]+)/feed/([^/?]+)""").find(it) }?.let { m ->
-                        Showcase(n, "feed", "at://${m.groupValues[1]}/app.bsky.feed.generator/${m.groupValues[2]}", "bsky.app", name, "Trending on Bluesky", null)
-                    }
-                    Topic(name, t["postCount"].int?.let { "${compact(it)} posts" }, n, feed)
-                }
-            }
-            val people = section(emptyList()) { xrpc("app.bsky.actor.getSuggestions?limit=15")["actors"].list.map { blueskyPerson(it, a?.key) } }
-            val feeds = section(emptyList()) { xrpc("app.bsky.unspecced.getPopularFeedGenerators?limit=15")["feeds"].list.map(::feedShowcase) }
-            val first = Sources.public(n, a, null, renewed)
-            DiscoverPage(trends.await(), people.await(), feeds.await(), posts = first.posts, next = first.next)
-        }
-        Network.Mastodon -> {
-            val h = a?.host ?: Browse.host(n)
-            val tags = tags()
-            val links = java.util.concurrent.ConcurrentLinkedQueue<NewsLink>()
-            val posts = posts()
-            // The directory of everyone your server knows, not only its own members.
-            val people = soon(emptyList()) { get("https://$h/api/v1/directory?local=false&order=active&limit=20", a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }
-            // More Popular posts: the federated timeline of your server (or the browse server).
-            fun now() = DiscoverPage(
-                topTags(tags, n, "people today"), people.get(),
-                links = links.filter { it.url.isNotBlank() }.distinctBy { it.url.substringBefore('?') }.take(12),
-                posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = "tl:",
-            )
-            // Trends from server after server, merged: what the whole fediverse is talking about.
-            waves(n, a, after = { emit(now()) }) { s ->
-                val t = a?.token.takeIf { a?.host == s }
-                runCatching { countTags(tags, get("https://$s/api/v1/trends/tags?limit=20", t).list, "name") { it["history"][0]["accounts"].str?.toIntOrNull() ?: 0 } }
-                runCatching {
-                    get("https://$s/api/v1/trends/links?limit=8", t).list.forEach { l ->
-                        links += NewsLink(l["url"].str.orEmpty(), l["title"].str.orEmpty(), l["provider_name"].str?.ifBlank { null } ?: cleanHost(l["url"].str.orEmpty()), l["image"].str)
+            Network.Bluesky -> {
+                fun xrpc(path: String) = Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/$path", t) }
+                val trends = soon(emptyList()) {
+                    xrpc("app.bsky.unspecced.getTrends?limit=12")["trends"].list.mapNotNull { t ->
+                        val name = t["displayName"].str ?: return@mapNotNull null
+                        // A trend links to its own feed: /profile/<did>/feed/<rkey>
+                        val feed = t["link"].str?.let { Regex("""/profile/([^/]+)/feed/([^/?]+)""").find(it) }?.let { m ->
+                            Showcase(n, "feed", "at://${m.groupValues[1]}/app.bsky.feed.generator/${m.groupValues[2]}", "bsky.app", name, "Trending on Bluesky", null)
+                        }
+                        Topic(name, t["postCount"].int?.let { "${compact(it)} posts" }, n, feed)
                     }
                 }
-                runCatching { posts += get("https://$s/api/v1/trends/statuses?limit=20", t).list.map { mastodonPost(n, s, it, a?.key.takeIf { _ -> a?.host == s }) } }
+                val people = soon(emptyList()) { xrpc("app.bsky.actor.getSuggestions?limit=15")["actors"].list.map { blueskyPerson(it, a?.key) } }
+                val feeds = soon(emptyList()) { xrpc("app.bsky.unspecced.getPopularFeedGenerators?limit=15")["feeds"].list.map(::feedShowcase) }
+                val first = soon(noPage) { Sources.public(n, a, null, renewed) }
+                now = { DiscoverPage(trends.get(), people.get(), feeds.get(), posts = first.get().posts, next = first.get().next) }
             }
-            pending.joinAll()
-            now()
-        }
-        Network.Pixelfed -> {
-            val posts = posts()
-            fun now(): DiscoverPage {
-                val top = mergeTrending(posts.toList()).take(MAX_POSTS)
-                // Pixelfed has no public people directory; the authors of today's trending photos stand in.
-                return DiscoverPage(people = top.distinctBy { it.handle }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, it.host, via = it.via) }, posts = top, next = "tl:")
-            }
-            waves(n, a, after = { emit(now()) }) { s ->
-                runCatching { posts += get("https://$s/api/pixelfed/v2/discover/posts/trending?range=daily", a?.token.takeIf { a?.host == s }).list.map { mastodonPost(n, s, it, a?.key.takeIf { _ -> a?.host == s }) } }
-            }
-            pending.joinAll()
-            now()
-        }
-        Network.Misskey -> {
-            val h = a?.host ?: Browse.host(n)
-            val i = a?.token
-            val tags = tags()
-            val posts = posts()
-            val people = soon(emptyList()) {
-                post("https://$h/api/users", buildJsonObject { put("sort", "+follower"); put("origin", "combined"); put("limit", 15); i?.let { put("i", it) } }).list.map { misskeyPerson(it, h, a?.key) }
-            }
-            val channels = soon(emptyList()) { post("https://$h/api/channels/featured", buildJsonObject { i?.let { put("i", it) } }).list.map { misskeyChannel(it, h) } }
-            fun now() = DiscoverPage(topTags(tags, n, "people"), people.get(), channels.get(), posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = "tl:")
-            waves(n, a, after = { emit(now()) }) { s ->
-                runCatching { countTags(tags, post("https://$s/api/hashtags/trend", buildJsonObject {}).list, "tag") { it["usersCount"].int ?: 0 } }
-                runCatching {
-                    posts += post("https://$s/api/notes/featured", buildJsonObject { put("limit", 20); if (a?.host == s) i?.let { put("i", it) } }).list.map { misskeyPost(it, s, a?.key.takeIf { _ -> a?.host == s }) }
+            Network.Mastodon -> {
+                val h = a?.host ?: Browse.host(n)
+                val tags = tags()
+                val links = java.util.concurrent.ConcurrentLinkedQueue<NewsLink>()
+                val posts = posts()
+                // The directory of everyone your server knows, not only its own members.
+                val people = soon(emptyList()) { get("https://$h/api/v1/directory?local=false&order=active&limit=20", a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }
+                // More Popular posts: the federated timeline of your server (or the browse server).
+                now = {
+                    DiscoverPage(
+                        topTags(tags, n, "people today"), people.get(),
+                        links = links.filter { it.url.isNotBlank() }.distinctBy { it.url.substringBefore('?') }.take(12),
+                        posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = "tl:",
+                    )
+                }
+                // Trends from server after server, merged: what the whole fediverse is talking about.
+                waves(n, a, tick) { s ->
+                    val t = a?.token.takeIf { a?.host == s }
+                    runCatching { posts += get("https://$s/api/v1/trends/statuses?limit=20", t).list.map { mastodonPost(n, s, it, a?.key.takeIf { _ -> a?.host == s }) } }
+                    runCatching { countTags(tags, get("https://$s/api/v1/trends/tags?limit=20", t).list, "name") { it["history"][0]["accounts"].str?.toIntOrNull() ?: 0 } }
+                    runCatching {
+                        get("https://$s/api/v1/trends/links?limit=8", t).list.forEach { l ->
+                            links += NewsLink(l["url"].str.orEmpty(), l["title"].str.orEmpty(), l["provider_name"].str?.ifBlank { null } ?: cleanHost(l["url"].str.orEmpty()), l["image"].str)
+                        }
+                    }
                 }
             }
-            pending.joinAll()
-            now()
+            Network.Pixelfed -> {
+                val posts = posts()
+                now = {
+                    val top = mergeTrending(posts.toList()).take(MAX_POSTS)
+                    // Pixelfed has no public people directory; the authors of today's trending photos stand in.
+                    DiscoverPage(people = top.distinctBy { it.handle }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, it.host, via = it.via) }, posts = top, next = "tl:")
+                }
+                waves(n, a, tick) { s -> runCatching { posts += trendingOn(n, s, a) } }
+            }
+            Network.Misskey -> {
+                val h = a?.host ?: Browse.host(n)
+                val i = a?.token
+                val tags = tags()
+                val posts = posts()
+                val people = soon(emptyList()) {
+                    post("https://$h/api/users", buildJsonObject { put("sort", "+follower"); put("origin", "combined"); put("limit", 15); i?.let { put("i", it) } }).list.map { misskeyPerson(it, h, a?.key) }
+                }
+                val channels = soon(emptyList()) { post("https://$h/api/channels/featured", buildJsonObject { i?.let { put("i", it) } }).list.map { misskeyChannel(it, h) } }
+                now = { DiscoverPage(topTags(tags, n, "people"), people.get(), channels.get(), posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = "tl:") }
+                waves(n, a, tick) { s ->
+                    runCatching { posts += trendingOn(n, s, a) }
+                    runCatching { countTags(tags, post("https://$s/api/hashtags/trend", buildJsonObject {}).list, "tag") { it["usersCount"].int ?: 0 } }
+                }
+            }
+            Network.Lemmy -> {
+                val h = a?.host ?: Browse.host(n)
+                val communities = soon(emptyList()) { get("https://$h/api/v3/community/list?type_=All&sort=TopMonth&limit=20", a?.token)["communities"].list.map { lemmyCommunity(it, h) } }
+                val first = soon(noPage) { Sources.public(n, a, null) }
+                now = { DiscoverPage(showcases = communities.get(), posts = first.get().posts, next = first.get().next) }
+            }
+            Network.PeerTube -> {
+                val h = a?.host ?: Browse.host(n)
+                // Your server's trending videos show first; Sepia Search, which indexes every PeerTube server (the most
+                // watched of the last few days), takes over when it answers.
+                val local = soon(emptyList()) { get("https://$h/api/v1/videos?sort=-trending&count=25")["data"].list }
+                val since = java.time.Instant.now().minus(java.time.Duration.ofDays(4)).toString()
+                val wide = soon(emptyList()) { get("https://sepiasearch.org/api/v1/search/videos?" + query("count" to "30", "sort" to "-views", "startDate" to since, "nsfw" to "false"))["data"].list }
+                now = {
+                    val raw = wide.get().ifEmpty { local.get() }
+                    // Channels behind today's trending videos, which beats PeerTube's unsorted channel list.
+                    val channels = raw.mapNotNull { it["channel"] }.distinctBy { "${it["name"].str}@${it["host"].str}" }.take(12).map { peertubeChannel(it, h) }
+                    DiscoverPage(showcases = channels, posts = raw.map { v -> (v["account"]["host"].str ?: h).let { vh -> peertubePost(vh, v, a?.key.takeIf { vh == a?.host }) } }, next = raw.size.takeIf { it > 0 }?.toString())
+                }
+            }
+            Network.Private -> error("Private networks aren't in Discover.")
+            Network.Nostr -> {
+                val first = soon(noPage) { Sources.public(n, a, null) }
+                now = { first.get().posts.let { posts -> DiscoverPage(people = posts.distinctBy { it.authorId }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, "relays") }, posts = posts, next = first.get().next) } }
+            }
         }
-        Network.Lemmy -> {
-            val h = a?.host ?: Browse.host(n)
-            val communities = section(emptyList()) { get("https://$h/api/v3/community/list?type_=All&sort=TopMonth&limit=20", a?.token)["communities"].list.map { lemmyCommunity(it, h) } }
-            val first = Sources.public(n, a, null)
-            DiscoverPage(showcases = communities.await(), posts = first.posts, next = first.next)
-        }
-        Network.PeerTube -> {
-            val h = a?.host ?: Browse.host(n)
-            // Sepia Search indexes videos from every PeerTube server: the most watched of the last few days.
-            val since = java.time.Instant.now().minus(java.time.Duration.ofDays(4)).toString()
-            val raw = runCatching { get("https://sepiasearch.org/api/v1/search/videos?" + query("count" to "30", "sort" to "-views", "startDate" to since, "nsfw" to "false"))["data"].list }
-                .getOrNull()?.takeIf { it.isNotEmpty() } ?: get("https://$h/api/v1/videos?sort=-trending&count=25")["data"].list
-            // Channels behind today's trending videos, which beats PeerTube's unsorted channel list.
-            val channels = raw.mapNotNull { it["channel"] }.distinctBy { "${it["name"].str}@${it["host"].str}" }.take(12).map { peertubeChannel(it, h) }
-            DiscoverPage(showcases = channels, posts = raw.map { v -> (v["account"]["host"].str ?: h).let { vh -> peertubePost(vh, v, a?.key.takeIf { vh == a?.host }) } }, next = raw.size.takeIf { it > 0 }?.toString())
-        }
-        Network.Private -> error("Private networks aren't in Discover.")
-        Network.Nostr -> {
-            val first = Sources.public(n, a, null)
-            val posts = first.posts
-            DiscoverPage(people = posts.distinctBy { it.authorId }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, "relays") }, posts = posts, next = first.next)
-        }
-        }
+        pending.joinAll()
+        now()
     }
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
