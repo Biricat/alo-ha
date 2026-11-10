@@ -398,7 +398,6 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
     when {
         people.isEmpty() && loading -> Column {
             Loading()
-            if (kind == Connection.Mutuals) Text("Comparing followers and following…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
         }
         people.isEmpty() -> EmptyScreen(error ?: when (kind) { Connection.Mutuals -> "0 mutuals"; else -> "No one here yet." })
         else -> LazyColumn(Modifier.fillMaxSize(), state) {

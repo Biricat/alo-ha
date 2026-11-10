@@ -38,7 +38,9 @@ import okhttp3.WebSocketListener
 
 class HttpError(val code: Int, val body: String, message: String) : Exception(message)
 
-internal val http: OkHttpClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+// Many requests at once, many to the same server (OkHttp's default is 5 per server): feeds ask servers in parallel.
+internal val http: OkHttpClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS)
+    .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 256; maxRequestsPerHost = 32 }).build()
 internal val json = Json { ignoreUnknownKeys = true }
 
 internal fun get(url: String, token: String? = null) = call(Request.Builder().url(url), token)

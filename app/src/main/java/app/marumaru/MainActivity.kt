@@ -108,7 +108,12 @@ class MainActivity : ComponentActivity() {
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx).components {
                 // Private networks may only serve pictures to signed-in members.
-                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = { okhttp3.OkHttpClient.Builder().addInterceptor(PrivateNet.imageAuth).build() }))
+                // Many pictures at once, and many from the same server (OkHttp's default is 5 per server, which made
+                // checks and scrolling queue behind each other).
+                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
+                    okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = 256; maxRequestsPerHost = 32 })
+                        .addInterceptor(PrivateNet.imageAuth).build()
+                }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }.build()
         }
@@ -466,7 +471,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
         PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab) }, modifier = Modifier.fillMaxSize()) {
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
-            val posts = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
+            val posts = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true).checked() }
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() -> EmptyScreen(
                     "Sign in to see posts from people you follow.",

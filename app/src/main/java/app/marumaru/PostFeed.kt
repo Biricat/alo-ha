@@ -127,8 +127,10 @@ fun PostFeed(
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
-                    // Again when the refreshed posts land: otherwise the list stays on the old top post, now further down.
-                    LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0) state.scrollToItem(0) }
+                    // Fresh posts that land on top are shown when you were at the top; further down, nothing moves.
+                    var atTop by remember { mutableStateOf(true) }
+                    LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40 }.collect { atTop = it } }
+                    LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0 && atTop) state.scrollToItem(0) }
                     // Ask for the next page a few rows before the end, so scrolling doesn't hit a wall.
                     LaunchedEffect(state, posts.size, loadingMore) {
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 12 }
@@ -143,8 +145,10 @@ fun PostFeed(
                 else -> {
                     val state = rememberLazyListState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
-                    // Again when the refreshed posts land: otherwise the list stays on the old top post, now further down.
-                    LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0) state.scrollToItem(0) }
+                    // Fresh posts that land on top are shown when you were at the top; further down, nothing moves.
+                    var atTop by remember { mutableStateOf(true) }
+                    LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40 }.collect { atTop = it } }
+                    LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0 && atTop) state.scrollToItem(0) }
                     // Re-checked after every load too: a page that added nothing visible must still lead to the next one.
                     LaunchedEffect(state, posts.size, loadingMore) {
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 }

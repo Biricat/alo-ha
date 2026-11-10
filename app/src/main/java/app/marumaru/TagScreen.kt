@@ -44,7 +44,7 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
                 EmptyScreen("No recent posts with #$tag.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
             }
             else -> PostFeed(
-                vm, posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true),
+                vm, posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true).checked(),
                 vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done,
             )
         }

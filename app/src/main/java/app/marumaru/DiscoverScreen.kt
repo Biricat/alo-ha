@@ -211,7 +211,7 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
     val env = rememberPostEnv(vm, display, vm.filter.cw)
     // Discover ignores the Home network filter but still honours sensitive content and muted words.
     val all = if (n == null) page.posts else page.posts + vm.discoverMore[n].orEmpty()
-    val posts = all.distinctBy { it.id }.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)
+    val posts = all.distinctBy { it.id }.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true).checked()
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     // Keep loading Popular posts as the list nears its end.
     LaunchedEffect(state, posts.size) {
@@ -466,7 +466,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searc
     HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
         when (page) {
             // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks.
-            0 -> r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true).let { posts ->
+            0 -> r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true).checked().let { posts ->
                 if (posts.isEmpty()) { if (searching) Loading() else EmptyScreen("No posts found.") } else PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching)
             }
             2 -> if (r.feeds.isEmpty()) { if (searching) Loading() else EmptyScreen("No feeds found.") } else LazyColumn(Modifier.fillMaxSize()) {

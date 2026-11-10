@@ -55,7 +55,8 @@ private fun richStyles(): RichStyles {
 fun PostBody(p: Post, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE, style: TextStyle = LocalTextStyle.current, color: Color = Color.Unspecified) {
     val vm = LocalPostEnv.current.vm
     if (vm != null) androidx.compose.runtime.LaunchedEffect(p.id, vm.autoTranslate) { vm.ensureLang(p); vm.autoTranslate(p) }
-    if (vm != null && vm.translations.containsKey(p.id)) return TranslatedBody(p, vm.translations[p.id], modifier, style, color)
+    // Shown translated once the translation exists; until then (or if it failed) as written — never a "translating" state.
+    if (vm != null && vm.translations[p.id]?.isSuccess == true) return TranslatedBody(p, vm.translations[p.id], modifier, style, color)
     val s = richStyles()
     val (text, emoji) = remember(p.id, p.body, p.text, s) { withEmojis(richBody(p, s), emojiResolver(p)) }
     if (text.isBlank()) return
@@ -283,8 +284,7 @@ internal fun markdownImages(src: String): List<String> =
 private fun TranslatedBody(p: Post, r: Result<String>?, modifier: Modifier, style: TextStyle, color: Color) {
     androidx.compose.foundation.layout.Column(modifier) {
         when {
-            r == null -> Text("Translating…", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            r.isSuccess -> {
+            r?.isSuccess == true -> {
                 // Rendered like any post: tags, mentions and links styled, custom emoji drawn.
                 val s = richStyles()
                 val shown = p.copy(body = r.getOrThrow(), text = r.getOrThrow(), format = TextFormat.Markdown, links = emptyList())

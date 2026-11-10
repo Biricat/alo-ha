@@ -343,6 +343,12 @@ val defaultViews = listOf(
 )
 
 /** [keepOrder] leaves the order alone, for feeds that are already ranked (For you). */
+/**
+ * The posts that can be shown: from the top down to the first one whose pictures are still being checked. Checks run
+ * top first, so the list only grows at its end as they finish; nothing appears between posts already on screen.
+ */
+fun List<Post>.checked(): List<Post> = takeWhile { !it.picturesPending }
+
 fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> = filter { p ->
     // Saved filters from before private networks existed don't list them, so private posts always pass this check.
     (p.network in f.networks || p.network == Network.Private) &&

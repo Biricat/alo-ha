@@ -3,6 +3,7 @@ package app.marumaru
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -66,7 +67,7 @@ object Lang {
         posts.map { p ->
             async {
                 val seen = if (detected.containsKey(p.id)) detected[p.id]?.ifEmpty { null }
-                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty() }
+                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty(); saveSoon() }
                 when {
                     seen == null -> p
                     p.lang == null || base(p.lang) != base(seen) -> p.copy(lang = seen)
@@ -76,10 +77,36 @@ object Lang {
         }.awaitAll()
     }
 
-    /** Post id -> detected language ("" for none), so a refresh that brings a post back doesn't detect it again. */
+    /**
+     * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk ([keepIn]) across
+     * launches; the most recently used 20,000.
+     */
     private val detected = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 5000
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 20_000
     })
+    @Volatile private var file: java.io.File? = null
+    private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    @Volatile private var saveQueued = false
+
+    /** Loads what was detected before from [dir] (in the background) and keeps saving there. */
+    fun keepIn(dir: java.io.File) {
+        file = java.io.File(dir, "languages.json")
+        saving.launch {
+            runCatching { json.decodeFromString<Map<String, String>>(file!!.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }
+        }
+    }
+
+    private fun saveSoon() {
+        val f = file ?: return
+        if (saveQueued) return
+        saveQueued = true
+        saving.launch {
+            kotlinx.coroutines.delay(3_000)
+            saveQueued = false
+            val snapshot = synchronized(detected) { LinkedHashMap(detected) }
+            runCatching { f.writeText(json.encodeToString(snapshot)) }
+        }
+    }
 
     fun base(code: String) = code.substringBefore('-').lowercase()
 
@@ -96,6 +123,23 @@ object Lang {
     fun canTranslate(from: String?) = from != null && TranslateLanguage.fromLanguageTag(from.substringBefore('-')) != null && from.substringBefore('-') != target
 
     /** Translates [text] into the device language. The first time for a language pair, ML Kit downloads a ~30 MB model. */
+    /** Languages whose translation model is downloaded (or downloading) into the target language. */
+    private val preparing = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /**
+     * Downloads the model for translating [from] into the target language, in the background, the first time a post
+     * in that language turns up, so later posts in it translate at once.
+     */
+    fun prepare(from: String) {
+        val source = TranslateLanguage.fromLanguageTag(from.substringBefore('-')) ?: return
+        val to = TranslateLanguage.fromLanguageTag(target) ?: TranslateLanguage.ENGLISH
+        if (!preparing.add("$source>$to")) return
+        saving.launch {
+            val t = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(to).build())
+            try { t.downloadModelIfNeeded().await() } catch (e: Exception) { preparing.remove("$source>$to") } finally { t.close() }
+        }
+    }
+
     suspend fun translate(text: String, from: String): String {
         val source = TranslateLanguage.fromLanguageTag(from.substringBefore('-')) ?: error("Can't translate from ${name(from)}.")
         val target = TranslateLanguage.fromLanguageTag(target) ?: TranslateLanguage.ENGLISH

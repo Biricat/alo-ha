@@ -13,6 +13,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -285,10 +286,50 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             kotlinx.coroutines.withTimeoutOrNull(1_000) { running.joinAll() }
             while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(50)
             shown = true
-            if (arrived.isNotEmpty()) setFeed(tab) { it.copy(posts = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id })) }
+            if (arrived.isNotEmpty()) {
+                // The old list stays until the top of the new one has its pictures checked, so the swap shows a full screen.
+                val fresh = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id })
+                val top = topChecked(fresh)
+                // Fresh posts go on top of what's there, so the list never shrinks; what was there stays below.
+                setFeed(tab) { it.copy(posts = (fresh.map { p -> top[p.id] ?: p } + it.posts).distinctBy { p -> p.id }) }
+                prefetchImages(fresh.take(100))
+            }
             if (tab == AllTab) widen(tab)
             running.joinAll()
             setFeed(tab) { it.copy(posts = if (arrived.isEmpty()) emptyList() else it.posts, loading = false, loaded = true) }
+        }
+    }
+
+    /** The first screenful of [posts] with pictures checked (a second and a half at most), by id. */
+    private suspend fun topChecked(posts: List<Post>): Map<String, Post> {
+        val top = posts.take(12).filter { it.picturesPending }
+        if (top.isEmpty()) return emptyMap()
+        return kotlinx.coroutines.withTimeoutOrNull(1_500) { picturesChecked(top) }?.associateBy { it.id }.orEmpty()
+    }
+
+    /** Image URLs already sent to the image cache. */
+    private val prefetched = HashSet<String>()
+
+    /**
+     * The pictures and avatars of [posts] start downloading now, into the image cache, so they're already there when
+     * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
+     */
+    fun prefetchImages(posts: List<Post>) {
+        val ctx = getApplication<Application>()
+        val loader = coil3.SingletonImageLoader.get(ctx)
+        synchronized(prefetched) {
+            if (prefetched.size > 50_000) prefetched.clear()
+            posts.forEach { p ->
+                // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
+                val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
+                val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
+                    listOfNotNull(p.avatar) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
+                urls.forEach { u ->
+                    if (prefetched.add(u)) loader.enqueue(
+                        coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
+                    )
+                }
+            }
         }
     }
 
@@ -303,6 +344,19 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (s.version != version) return@setFeed s
         val known = s.posts.mapTo(HashSet()) { it.id }
         s.copy(posts = s.posts + inOrder(posts.distinctBy { it.id }.filter { it.id !in known }))
+    }
+
+    /**
+     * Waits until the top of the Home tab you're on is ready to show (its pictures checked), four seconds at most, so
+     * the heavy background work (the whole fediverse, Discover) doesn't compete with what you're about to see.
+     */
+    private suspend fun firstScreenReady() {
+        kotlinx.coroutines.withTimeoutOrNull(4_000) {
+            androidx.compose.runtime.snapshotFlow {
+                val posts = homeTabs.getOrNull(homePage)?.let { feed(it).posts }.orEmpty()
+                posts.isNotEmpty() && posts.take(30).none { it.picturesPending }
+            }.first { it }
+        }
     }
 
     /** The background pass of each tab that reaches past your own servers ([widen]). */
@@ -320,6 +374,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         widening.remove(tab.key)?.cancel()
         val version = feed(tab).version
         widening[tab.key] = viewModelScope.launch {
+            firstScreenReady()
             Discover.fediverse.map { n ->
                 launch {
                     var added = 0 // per network, so one chatty network can't crowd out the rest
@@ -358,7 +413,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (!understandPosts || tagged.isEmpty()) return copy(posts = tagged)
         val f = filter
         val done = runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
-        return copy(posts = tagged.map { p -> (done[p.id] ?: p).let { if (understandImages && it.media.isNotEmpty() && !f.trusts(it)) it.copy(picturesPending = true) else it } })
+        pretranslate(tagged)
+        return copy(posts = tagged.map { p -> (done[p.id] ?: p).let { if (understandImages && it.media.isNotEmpty() && !f.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it } })
     }
 
     /**
@@ -372,15 +428,19 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private val pictureQueue = mutableSetOf<String>()
 
     private fun checkPictures(tab: HomeTab, posts: List<Post>) = viewModelScope.launch {
-        // A few at a time, each batch landing as it's done: the top of the feed fills in first.
-        posts.chunked(4).forEach { chunk ->
+        // Every group at once, in order (Classify limits how many pictures load together), each landing as it's done:
+        // the whole feed is checked in the background, the top first, not when you scroll to it.
+        posts.chunked(4).forEach { chunk -> launch {
             val clean = chunk.map { it.copy(picturesPending = false) }
-            // These were on screen while being checked: what turns out sensitive gets covered, not removed.
-            val byId = (runCatching { Classify.tag(clean, images = true) }.getOrNull() ?: clean).associateBy { it.id }
+            // Queued by place: the tab you're on first, top down; other tabs after it.
+            val place = feed(tab).posts.indexOfFirst { it.id == chunk.first().id }.coerceAtLeast(0)
+            val priority = place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000
+            // What turns out sensitive gets covered; a failed check shows the post as it is.
+            val byId = (runCatching { Classify.tag(clean, images = true, priority) }.getOrNull() ?: clean).associateBy { it.id }
             setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> byId[p.id]?.takeIf { p.picturesPending }?.let { c -> p.withPictures(c) } ?: p }) }
             // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
             chunk.forEach { pictureQueue.remove(tab.key + it.id) }
-        }
+        } }
     }
 
     /**
@@ -431,7 +491,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val pool = (pages.flatMap { it.second.posts } + previous).distinctBy { it.id }.filter { it.id !in seenIds && it.id !in shownForYou }
         pages.filter { it.first in followingLabels }.forEach { (_, p) -> p.posts.forEach { forYouInNetwork += it.id } }
         val ranked = withContext(Dispatchers.Default) { forYou.rank(pool, shownForYou.toSet(), forYouInNetwork) }
-        setFeed(tab) { it.copy(posts = ranked, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true) }
+        val top = topChecked(ranked)
+        setFeed(tab) { it.copy(posts = ranked.map { p -> top[p.id] ?: p }, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true) }
+        prefetchImages(ranked.take(100))
         widen(tab)
         running.joinAll()
         if (feed(tab).version == version && feed(tab).posts.size < 10) loadMore(tab)
@@ -486,7 +548,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
-        runCatching { feedDir.mkdirs(); feedFile(key).writeText(json.encodeToString(posts.take(60))) }
+        // Only posts whose pictures were checked, so the next start can show all of them at once.
+        runCatching { feedDir.mkdirs(); feedFile(key).writeText(json.encodeToString(posts.filter { !it.picturesPending }.take(60))) }
     }
 
     // Here, not in the first init: properties initialise top to bottom, and this needs the ones above.
@@ -629,9 +692,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun picturesChecked(posts: List<Post>): List<Post> {
         val pending = posts.filter { it.picturesPending }
         if (pending.isEmpty()) return posts
-        // If the check fails the media stays covered (tap to show), rather than showing unchecked.
-        val byId = runCatching { Classify.tag(pending.map { it.copy(picturesPending = false) }, images = true) }.getOrNull()?.associateBy { it.id } ?: return posts
-        return posts.map { p -> byId[p.id]?.let { p.withPictures(it) } ?: p }
+        // If the check fails the post shows as it is, pictures and all.
+        val byId = runCatching { Classify.tag(pending.map { it.copy(picturesPending = false) }, images = true) }.getOrNull()?.associateBy { it.id }
+        return posts.map { p -> if (!p.picturesPending) p else byId?.get(p.id)?.let { p.withPictures(it) } ?: p.copy(picturesPending = false) }
     }
 
     suspend fun thread(p: Post) = withContext(Dispatchers.IO) { Social.thread(p, Social.accountFor(p, accounts), renewed) }.let { t ->
@@ -740,6 +803,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     discover = discover + (n to Result.success(shownPage))
                 }
                 fun arrived(pg: DiscoverPage) {
+                    prefetchImages(pg.posts.take(100))
                     latest = pg
                     show()
                     if (labelling?.isActive == true) return
@@ -752,10 +816,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                             show()
                             // Pictures are checked after the posts show (media covered meanwhile), a few at a time.
                             val pending = batch.filter { it.picturesPending }
-                            if (pending.isNotEmpty()) viewModelScope.launch {
-                                pending.chunked(4).forEach { chunk ->
-                                    runCatching { Classify.tag(chunk.map { it.copy(picturesPending = false) }, images = true) }.getOrNull()
-                                        ?.forEach { r -> done[r.id]?.let { done[r.id] = it.withPictures(r) } }
+                            // Every group at once, in order; a failed check shows the posts as they are.
+                            pending.chunked(4).forEach { chunk ->
+                                viewModelScope.launch {
+                                    val clean = chunk.map { it.copy(picturesPending = false) }
+                                    (runCatching { Classify.tag(clean, images = true, 200_000 + order.indexOf(chunk.first().id).coerceAtLeast(0)) }.getOrNull() ?: clean)
+                                        .forEach { r -> done[r.id]?.let { done[r.id] = it.withPictures(r) } }
                                     show()
                                 }
                             }
@@ -1256,6 +1322,58 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             // A failed automatic translation just shows the original.
             translations = if (quiet && r.isFailure) translations - p.id else translations + (p.id to r)
             if (!quiet) r.exceptionOrNull()?.let { message = "Couldn't translate: ${it.message}" }
+        }
+    }
+
+    /** Whether auto-translate would translate [p]. */
+    private fun wantsTranslation(p: Post): Boolean {
+        val lang = langOf(p)
+        return autoTranslate && p.id !in originals && Lang.canTranslate(lang) && lang?.substringBefore('-') !in noAutoTranslate &&
+            Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" "))
+    }
+
+    /**
+     * Translates the [posts] auto-translate wants, before they're shown, all at once and from the disk cache when it can
+     * (two seconds at most). What isn't done by then (its language model still downloading) shows as written and isn't
+     * swapped later; the model keeps downloading, so the next posts in that language are translated.
+     */
+    private suspend fun pretranslate(posts: List<Post>) {
+        val todo = withContext(Dispatchers.Main) { posts.filter { wantsTranslation(it) && translations[it.id]?.isSuccess != true } }
+        if (todo.isEmpty()) return
+        withContext(Dispatchers.Main) {
+            kotlinx.coroutines.withTimeoutOrNull(2_000) { todo.map { p -> async { translateNow(p) } }.awaitAll() }
+            todo.filter { translations[it.id]?.isSuccess != true }.forEach { p -> originals += p.id; langOf(p)?.let(Lang::prepare) }
+        }
+    }
+
+    private suspend fun translateNow(p: Post) {
+        val key = "${p.id}|${Lang.target}"
+        savedTranslations[key]?.let { translations = translations + (p.id to Result.success(it)); return }
+        val from = langOf(p) ?: return
+        val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
+        val text = runCatching { Lang.translate(source, from) }.getOrNull() ?: return
+        // Nothing changed: it was already in the target language, so it shows as written.
+        if (text.trim().equals(source.trim(), ignoreCase = true)) { originals += p.id; detectedLangs = detectedLangs + (p.id to Lang.target); return }
+        translations = translations + (p.id to Result.success(text))
+        savedTranslations[key] = text
+        saveTranslationsSoon()
+    }
+
+    /** Translations by post id and target language, kept on disk so nothing is translated twice; the newest 10,000. */
+    private val savedTranslations: MutableMap<String, String> = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 10_000
+    })
+    private val translationsFile get() = java.io.File(getApplication<Application>().filesDir, "translations.json")
+    private var translationsSaveQueued = false
+
+    private fun saveTranslationsSoon() {
+        if (translationsSaveQueued) return
+        translationsSaveQueued = true
+        viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(3_000)
+            translationsSaveQueued = false
+            val snapshot = synchronized(savedTranslations) { LinkedHashMap(savedTranslations) }
+            runCatching { translationsFile.writeText(json.encodeToString(snapshot)) }
         }
     }
 
@@ -1817,5 +1935,18 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         } finally {
             authBusy = false
         }
+    }
+
+    // Last, so every property above is ready. Everything starts as the app opens, before anything is tapped: the saved
+    // labels and languages load, every Home tab and Discover fetch, and their pictures get checked and downloaded.
+    init {
+        Classify.init(getApplication())
+        Classify.warmUp()
+        Lang.keepIn(getApplication<Application>().filesDir)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { json.decodeFromString<Map<String, String>>(translationsFile.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
+        }
+        refresh(ForYouTab)
+        viewModelScope.launch { firstScreenReady(); loadDiscover() }
     }
 }

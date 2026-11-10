@@ -101,15 +101,18 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                 ScaledText(display) {
                     CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id }, key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
+                            // What it answers appears once its pictures are checked (above the post, so nothing below moves).
+                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending }, key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
                             item(key = "focus") {
                                 Box {
-                                    TimelinePost(vm.shown(t.focus))
+                                    // The copy you tapped was already checked; the thread's own copy may still be.
+                                    TimelinePost(vm.shown(if (t.focus.picturesPending) post else t.focus))
                                     FollowPill(vm, t.focus, Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = display.spacing.let { when (it) { Spacing.Compact -> 0.dp; Spacing.Default -> 6.dp; Spacing.Roomy -> 12.dp } }, end = 56.dp))
                                 }
                             }
                             // Each reply says who it answers: the nearest reply above it one level up.
                             val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
+                                .takeWhile { !it.first.picturesPending } // replies show from the top down as their pictures are checked
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             if (r == null) item(key = "loading") { Loading() }
                             if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }

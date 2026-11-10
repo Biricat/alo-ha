@@ -678,7 +678,7 @@ fun mediaAspect(m: Media) = (m.aspect ?: measuredAspect[m.url] ?: 1.5f).coerceIn
 fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, opensViewer: Boolean = true) {
     val env = LocalPostEnv.current
     val key = "media:${p.id}"
-    val hidden = ((m.sensitive || p.nudity) && env.display.blurSensitive || p.picturesPending || p.covered) && key !in env.revealed
+    val hidden = ((m.sensitive || p.nudity) && env.display.blurSensitive || p.covered) && key !in env.revealed
     val index = p.media.indexOf(m).coerceAtLeast(0)
     Box(
         modifier.clip(RoundedCornerShape(0.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
@@ -699,11 +699,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(key) },
                 contentAlignment = Alignment.Center,
-            ) {
-                // Still being checked on the device (not known to be sensitive): it uncovers by itself in a moment.
-                val checking = p.picturesPending && !m.sensitive && !p.nudity && !p.covered
-                Text(if (checking) "Checking…" else "Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge)
-            }
+            ) { Text("Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
         } else if (m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.
