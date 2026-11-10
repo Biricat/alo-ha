@@ -217,8 +217,11 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
     var password by remember { mutableStateOf("") } // deliberately not saved to instance state
     var code by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { vm.needsCode = false }
+    // Closes once an account is added. Counting from when it opened, so a second account on the same network or
+    // server can be added (it used to close at once whenever one was already signed in).
+    val before = remember { vm.accounts.size }
     val count = vm.accounts.size
-    LaunchedEffect(count) { if (vm.accounts.any { it.network == n && (n == Network.Bluesky || n == Network.Nostr || it.host == host) }) onDismiss() }
+    LaunchedEffect(count) { if (count > before) onDismiss() }
 
     val browser = n in browserSignIn
     val ready = when {
