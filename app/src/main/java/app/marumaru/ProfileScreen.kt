@@ -73,7 +73,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
             val profile = r.getOrThrow()
             // Profiles take their network's own shape: a Pixelfed profile is a photo grid.
             val display = vm.view.display.copy(layout = if (ref.network == Network.Pixelfed) Layout.Grid else Layout.Adaptive)
-            PostFeed(vm, profile.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest), keepOrder = true).checked(), display, vm.filter.cw, contentPadding = pad, header = { ProfileHeader(vm, profile.person) })
+            PostFeed(vm, rememberSteady(profile.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest), keepOrder = true)), display, vm.filter.cw, contentPadding = pad, header = { ProfileHeader(vm, profile.person) })
         }
     }
 }

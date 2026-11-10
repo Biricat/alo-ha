@@ -112,7 +112,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             }
                             // Each reply says who it answers: the nearest reply above it one level up.
                             val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
-                                .takeWhile { !it.first.picturesPending } // replies show from the top down as their pictures are checked
+                                .filter { !it.first.picturesPending } // a reply being checked shows when done (four seconds at most)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             if (r == null) item(key = "loading") { Loading() }
                             if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }

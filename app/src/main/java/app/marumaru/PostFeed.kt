@@ -213,3 +213,27 @@ fun Loading(modifier: Modifier = Modifier) {
         )
     }
 }
+
+/**
+ * The posts of [all] that can be shown, in an order that never moves anything already on screen. A post shows as soon
+ * as it's ready (no pictures to check, or checked); one that becomes ready after posts below it are showing joins at
+ * the end instead of pushing in between, and one that comes before everything shown (a refresh) joins at the top.
+ */
+@Composable
+fun rememberSteady(all: List<Post>): List<Post> {
+    val order = remember { mutableListOf<String>() }
+    return remember(all) {
+        val ready = all.filter { !it.picturesPending }
+        val byId = ready.associateBy { it.id }
+        val place = all.withIndex().associate { (i, p) -> p.id to i }
+        order.retainAll { it in byId }
+        val firstShown = order.minOfOrNull { place[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE
+        val known = order.toHashSet()
+        val fresh = ready.filter { it.id !in known }
+        val (above, below) = fresh.partition { (place[it.id] ?: 0) < firstShown && order.isNotEmpty() }
+        order.addAll(0, above.map { it.id })
+        order.addAll(below.map { it.id })
+        order.mapNotNull { byId[it] }
+    }
+}
+

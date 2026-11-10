@@ -116,38 +116,52 @@ object Links {
     }
 
     /** Recent posts with #[tag] from every network that can search tags, newest first. */
-    /** With [only], just that network (Mastodon includes the fediverse-wide FediBuzz timeline). [onSource] gets each source's posts as it answers. */
-    suspend fun tag(tag: String, accounts: List<Account>, renewed: Renewed, only: Network? = null, onSource: suspend (List<Post>) -> Unit = {}): Pair<List<Post>, List<String>> = coroutineScope {
+    /**
+     * With [only], just that network (Mastodon includes the fediverse-wide FediBuzz timeline). [onSource] gets each
+     * source's posts as it answers. With [allServers], Mastodon, Pixelfed and Misskey ask every one of their servers
+     * in waves ([Discover.everyServer]), each server's posts arriving as it answers; otherwise just one server each.
+     */
+    suspend fun tag(tag: String, accounts: List<Account>, renewed: Renewed, only: Network? = null, allServers: Boolean = false, onSource: suspend (List<Post>) -> Unit = {}): Pair<List<Post>, List<String>> = coroutineScope {
         val t = tag.removePrefix("#")
         fun acct(n: Network) = accounts.firstOrNull { it.network == n }
+        // One server's posts with the tag, as [n]; your token only on your own server.
+        fun ask(n: Network, h: String): List<Post> {
+            val a = acct(n)?.takeIf { it.host == h }
+            return when (n) {
+                Network.Misskey -> post("https://$h/api/notes/search-by-tag", buildJsonObject { put("tag", t); put("limit", 30); a?.let { put("i", it.token) } }).list.map { misskeyPost(it, h, a?.key) }
+                else -> get("https://$h/api/v1/timelines/tag/${enc(t)}?limit=30", a?.token).list.map { mastodonPost(n, h, it, a?.key) }
+            }
+        }
+        suspend fun servers(n: Network): List<Post> {
+            if (!allServers) return ask(n, acct(n)?.host ?: Browse.host(n))
+            val found = java.util.concurrent.ConcurrentLinkedQueue<Post>()
+            Discover.everyServer(n, acct(n), { h -> ask(n, h) }) { _, posts -> found += posts; onSource(posts) }
+            return found.toList()
+        }
         val jobs: List<Pair<String, suspend () -> List<Post>>> = listOf(
-            "Mastodon" to suspend {
-                val a = acct(Network.Mastodon); val h = a?.host ?: Browse.host(Network.Mastodon)
-                get("https://$h/api/v1/timelines/tag/${enc(t)}?limit=30", a?.token).list.map { mastodonPost(Network.Mastodon, h, it, a?.key) }
-            },
-            "Pixelfed" to suspend {
-                val a = acct(Network.Pixelfed); val h = a?.host ?: Browse.host(Network.Pixelfed)
-                get("https://$h/api/v1/timelines/tag/${enc(t)}?limit=30", a?.token).list.map { mastodonPost(Network.Pixelfed, h, it, a?.key) }
-            },
+            "Mastodon" to suspend { servers(Network.Mastodon) },
+            "Pixelfed" to suspend { servers(Network.Pixelfed) },
             "Bluesky" to suspend {
                 val a = acct(Network.Bluesky)
                 val path = "app.bsky.feed.searchPosts?${query("q" to "#$t", "limit" to "30", "sort" to "latest")}"
                 (if (a != null) Sources.authed(a, renewed) { tok -> get("https://${a.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path"))["posts"].list.map { blueskyPost(it, a?.key) }
             },
-            "Misskey" to suspend {
-                val a = acct(Network.Misskey); val h = a?.host ?: Browse.host(Network.Misskey)
-                post("https://$h/api/notes/search-by-tag", buildJsonObject { put("tag", t); put("limit", 30); a?.let { put("i", it.token) } }).list.map { misskeyPost(it, h, a?.key) }
-            },
+            "Misskey" to suspend { servers(Network.Misskey) },
+            // Sepia Search indexes every PeerTube server; one server's own search is the fallback.
             "PeerTube" to suspend {
                 val h = acct(Network.PeerTube)?.host ?: Browse.host(Network.PeerTube)
-                get("https://$h/api/v1/search/videos?${query("tagsOneOf" to t, "count" to "20", "sort" to "-publishedAt")}")["data"].list.map { peertubePost(h, it, null) }
+                val q = query("tagsOneOf" to t, "count" to "30", "sort" to "-publishedAt")
+                (runCatching { get("https://sepiasearch.org/api/v1/search/videos?$q")["data"].list }.getOrNull()?.takeIf { it.isNotEmpty() }
+                    ?: get("https://$h/api/v1/search/videos?$q")["data"].list).map { v -> (v["account"]["host"].str ?: h).let { vh -> peertubePost(vh, v, null) } }
             },
             // Every fediverse server's posts with the tag, not only your own server's view.
             "Fediverse" to suspend { FediBuzz.tagPosts(t, acct(Network.Mastodon)?.key) },
             "Nostr" to suspend { nostrFeed("""{"kinds":[1],"#t":[${jsonList(listOf(t.lowercase()))}],"limit":40}""", acct(Network.Nostr)?.key).let { it } },
         )
         val wanted = jobs.filter { (label, _) -> only == null || label == only.label || (label == "Fediverse" && only == Network.Mastodon) }
-        val results = wanted.map { (label, job) -> async(kotlinx.coroutines.Dispatchers.IO) { label to runCatching { job() }.onSuccess { onSource(it) } } }.map { it.await() }
+        // Servers asked one by one have already handed over their posts; the rest hand theirs over when they answer.
+        val streamed = if (allServers) setOf("Mastodon", "Pixelfed", "Misskey") else emptySet()
+        val results = wanted.map { (label, job) -> async(kotlinx.coroutines.Dispatchers.IO) { label to runCatching { job() }.onSuccess { if (label !in streamed) onSource(it) } } }.map { it.await() }
         results.flatMap { it.second.getOrNull().orEmpty() }.distinctBy { it.url ?: it.id }.sortedByDescending { it.createdAt } to
             results.mapNotNull { (l, r) -> r.exceptionOrNull()?.let { "$l: ${it.message}" } }
     }

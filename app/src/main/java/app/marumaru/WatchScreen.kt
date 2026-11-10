@@ -154,7 +154,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                         t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.message}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
-                                .takeWhile { !it.first.picturesPending } // comments show from the top down as their pictures are checked
+                                .filter { !it.first.picturesPending } // a comment being checked shows when done (four seconds at most)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             val replies = shown.list
                             item { Text("Comments · ${replies.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)) }

@@ -85,6 +85,24 @@ object Discover {
         }
     }
 
+    /**
+     * Asks every server of [n] in waves: yours, then the big ones, then the rest of its directory, a dozen at a time,
+     * handing each server's answer to [onEach] the moment it comes. Slow (5 s) or failing servers are skipped.
+     */
+    suspend fun <T> everyServer(n: Network, a: Account?, ask: (String) -> T, onEach: suspend (String, T) -> Unit) = kotlinx.coroutines.coroutineScope {
+        // The directory downloads while your server and the big ones are asked.
+        val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
+        suspend fun group(hosts: List<String>) = hosts.map { h ->
+            launch {
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } }.getOrNull() }
+                    ?.let { onEach(h, it) }
+            }
+        }.joinAll()
+        group(yours(n, a))
+        group(big(n, a))
+        rest.await().chunked(12).forEach { group(it) }
+    }
+
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
     val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed)
 

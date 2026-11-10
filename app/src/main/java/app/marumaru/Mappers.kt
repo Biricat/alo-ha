@@ -24,6 +24,8 @@ internal fun mastodonPost(n: Network, host: String, outer: JsonElement, via: Str
         format = TextFormat.Html,
         emojis = (s["emojis"].list + a["emojis"].list).mapNotNull { e -> e["shortcode"].str?.let { it to (e["url"].str ?: return@mapNotNull null) } }.toMap(),
         cw = s["spoiler_text"].str?.ifBlank { null },
+        // The author marked it sensitive: the whole post, not just its pictures (a warning alone is left to the CW setting).
+        nsfw = s["sensitive"].bool && s["spoiler_text"].str.isNullOrBlank(),
         media = s["media_attachments"].list.map { m ->
             Media(
                 url = m["url"].str ?: m["remote_url"].str.orEmpty(),
@@ -482,6 +484,8 @@ internal fun nostrPost(e: JsonElement, profile: JsonElement?, via: String?): Pos
         createdAt = Instant.ofEpochSecond(e["created_at"].str?.toLongOrNull() ?: 0),
         text = imageUrl.replace(content, "").trim(),
         cw = tags.firstOrNull { it[0].str == "content-warning" }?.let { it[1].str ?: "Content warning" },
+        // NIP-36: the author marked it sensitive.
+        nsfw = tags.any { it[0].str == "content-warning" },
         media = imageUrl.findAll(content).map { Media(it.value, it.value, null) }.toList(),
         url = "https://njump.me/${e["id"].str}",
         isReply = tags.any { it[0].str == "e" },

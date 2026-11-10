@@ -140,24 +140,29 @@ object Lang {
         }
     }
 
+    /**
+     * One translator per language pair, kept for the whole run: making one (and checking its model) for every post was
+     * what made a page of foreign posts miss its translation time.
+     */
+    private val translators = java.util.concurrent.ConcurrentHashMap<String, com.google.mlkit.nl.translate.Translator>()
+    /** Language pairs whose model is known to be on the phone. */
+    private val ready = java.util.Collections.synchronizedSet(HashSet<String>())
+
     suspend fun translate(text: String, from: String): String {
         val source = TranslateLanguage.fromLanguageTag(from.substringBefore('-')) ?: error("Can't translate from ${name(from)}.")
         val target = TranslateLanguage.fromLanguageTag(target) ?: TranslateLanguage.ENGLISH
-        val t = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build())
-        return try {
-            t.downloadModelIfNeeded().await()
-            // Only the words go through the translator; emoji, tags, mentions, links and custom emoji stay exactly as written.
-            buildString {
-                for ((part, translate) in segments(text)) {
-                    val core = part.trim()
-                    if (!translate || core.none { it.isLetter() }) { append(part); continue }
-                    append(part.takeWhile { it.isWhitespace() })
-                    append(t.translate(core).await())
-                    append(part.takeLastWhile { it.isWhitespace() })
-                }
+        val pair = "$source>$target"
+        val t = translators.getOrPut(pair) { Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build()) }
+        if (pair !in ready) { t.downloadModelIfNeeded().await(); ready += pair }
+        // Only the words go through the translator; emoji, tags, mentions, links and custom emoji stay exactly as written.
+        return buildString {
+            for ((part, translate) in segments(text)) {
+                val core = part.trim()
+                if (!translate || core.none { it.isLetter() }) { append(part); continue }
+                append(part.takeWhile { it.isWhitespace() })
+                append(t.translate(core).await())
+                append(part.takeLastWhile { it.isWhitespace() })
             }
-        } finally {
-            t.close()
         }
     }
 

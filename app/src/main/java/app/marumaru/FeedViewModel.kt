@@ -481,16 +481,14 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private fun checkPictures(tab: HomeTab, posts: List<Post>) = viewModelScope.launch {
         // Every group at once, in order (Classify limits how many pictures load together), each landing as it's done:
         // the whole feed is checked in the background, the top first, not when you scroll to it.
-        posts.chunked(4).forEach { chunk -> launch {
-            val clean = chunk.map { it.copy(picturesPending = false) }
-            // Queued by place: the tab you're on first, top down; other tabs after it.
-            val place = feed(tab).posts.indexOfFirst { it.id == chunk.first().id }.coerceAtLeast(0)
-            val priority = place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000
-            // What turns out sensitive gets covered; a failed check shows the post as it is.
-            val byId = (runCatching { Classify.tag(clean, images = true, priority) }.getOrNull() ?: clean).associateBy { it.id }
-            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> byId[p.id]?.takeIf { p.picturesPending }?.let { c -> p.withPictures(c) } ?: p }) }
+        posts.forEach { post -> launch {
+            // Queued by place: the tab you're on first, top down; other tabs after it. Each post lands as soon as it's
+            // done, four seconds at most, so one slow picture never holds the ones after it.
+            val place = feed(tab).posts.indexOfFirst { it.id == post.id }.coerceAtLeast(0)
+            val done = checkOne(post, place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000)
+            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> if (p.id == done.id && p.picturesPending) done else p }) }
             // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
-            chunk.forEach { pictureQueue.remove(tab.key + it.id) }
+            pictureQueue.remove(tab.key + post.id)
         } }
     }
 
@@ -762,13 +760,19 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun quickLabels(posts: List<Post>): List<Post> = Page(posts, null).tagged().posts
 
-    /** [posts] with their pictures checked: media covered where needed, never a change that would hide a post already shown. */
-    suspend fun picturesChecked(posts: List<Post>): List<Post> {
-        val pending = posts.filter { it.picturesPending }
-        if (pending.isEmpty()) return posts
-        // If the check fails the post shows as it is, pictures and all.
-        val byId = runCatching { Classify.tag(pending.map { it.copy(picturesPending = false) }, images = true) }.getOrNull()?.associateBy { it.id }
-        return posts.map { p -> if (!p.picturesPending) p else byId?.get(p.id)?.let { p.withPictures(it) } ?: p.copy(picturesPending = false) }
+    /**
+     * [p] with its pictures checked: media covered where needed, never a change that would hide a post already shown.
+     * Four seconds at most, waiting included; a check that fails or runs over lets the post show as it is.
+     */
+    suspend fun checkOne(p: Post, priority: Int = 0): Post {
+        if (!p.picturesPending) return p
+        val r = kotlinx.coroutines.withTimeoutOrNull(4_000) { runCatching { Classify.tag(listOf(p.copy(picturesPending = false)), images = true, priority) }.getOrNull()?.firstOrNull() }
+        return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false)
+    }
+
+    /** [posts] with their pictures checked, all at once (see [checkOne]): four seconds at most for the lot. */
+    suspend fun picturesChecked(posts: List<Post>): List<Post> = kotlinx.coroutines.coroutineScope {
+        posts.mapIndexed { i, p -> async { checkOne(p, i) } }.awaitAll()
     }
 
     suspend fun thread(p: Post) = withContext(Dispatchers.IO) { Social.thread(p, Social.accountFor(p, accounts), renewed) }.let { t ->
@@ -813,8 +817,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 cur.feeds + parts.flatMap { it.feeds }.distinctBy { "${it.network}:${it.kind}:${it.param}" }.filter { "${it.network}:${it.kind}:${it.param}" !in knownFeeds },
             )
             show(cur)
-            // Pictures are checked once the posts are on screen, in place.
-            if (posts.any { it.picturesPending }) launch { val checked = picturesChecked(posts).associateBy { it.id }; cur = cur.copy(posts = cur.posts.map { checked[it.id] ?: it }); show(cur) }
+            // Pictures are checked post by post, each landing as soon as it's done.
+            posts.filter { it.picturesPending }.forEachIndexed { i, p -> launch { val c = checkOne(p, i); cur = cur.copy(posts = cur.posts.map { if (it.id == c.id) c else it }); show(cur) } }
         }
         val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
         Social.search(q, accounts, renewed, only) { part ->
@@ -890,12 +894,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                             show()
                             // Pictures are checked after the posts show (media covered meanwhile), a few at a time.
                             val pending = batch.filter { it.picturesPending }
-                            // Every group at once, in order; a failed check shows the posts as they are.
-                            pending.chunked(4).forEach { chunk ->
+                            // Each post on its own, landing as soon as it's checked (four seconds at most).
+                            pending.forEach { post ->
                                 viewModelScope.launch {
-                                    val clean = chunk.map { it.copy(picturesPending = false) }
-                                    (runCatching { Classify.tag(clean, images = true, 200_000 + order.indexOf(chunk.first().id).coerceAtLeast(0)) }.getOrNull() ?: clean)
-                                        .forEach { r -> done[r.id]?.let { done[r.id] = it.withPictures(r) } }
+                                    val r = checkOne(post, 200_000 + order.indexOf(post.id).coerceAtLeast(0))
+                                    if (done[r.id]?.picturesPending == true) done[r.id] = r
                                     show()
                                 }
                             }
@@ -1292,11 +1295,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             val fresh = batch.distinctBy { it.url ?: it.id }.filter { (it.url ?: it.id) !in known }.sortedByDescending { it.createdAt }
             list = list + fresh
             show(list)
-            // Pictures are checked once the posts are on screen, in place.
-            if (fresh.any { it.picturesPending }) launch { val checked = picturesChecked(fresh).associateBy { it.id }; list = list.map { checked[it.id] ?: it }; show(list) }
+            // Pictures are checked post by post, each landing as soon as it's done.
+            fresh.filter { it.picturesPending }.forEachIndexed { i, p -> launch { val c = checkOne(p, i); list = list.map { if (it.id == c.id) c else it }; show(list) } }
         }
         val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
-        val errors = Links.tag(tag, accounts, renewed, only) { batch ->
+        val errors = Links.tag(tag, accounts, renewed, only, allServers = true) { batch ->
             val ready = quickLabels(batch)
             withContext(Dispatchers.Main) { if (gathering) early += ready else add(ready) }
         }.second
@@ -1432,6 +1435,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun pretranslate(posts: List<Post>) {
         val todo = withContext(Dispatchers.Main) { posts.filter { wantsTranslation(it) && translations[it.id]?.isSuccess != true } }
         if (todo.isEmpty()) return
+        // Every language seen gets its model downloading now, not after the wait below runs out.
+        todo.mapNotNull { langOf(it) }.distinct().forEach(Lang::prepare)
         withContext(Dispatchers.Main) {
             kotlinx.coroutines.withTimeoutOrNull(2_000) { todo.map { p -> async { translateNow(p) } }.awaitAll() }
             todo.filter { translations[it.id]?.isSuccess != true }.forEach { p -> originals += p.id; langOf(p)?.let(Lang::prepare) }
