@@ -457,7 +457,12 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha(),
             )
         }
-        PullToRefreshBox(isRefreshing = state.loading, onRefresh = { vm.refresh(tab) }, modifier = Modifier.fillMaxSize()) {
+        // The spinner only answers a pull: it shows from the pull until fresh posts are on screen (or nothing comes).
+        // Loading that carries on underneath, and the automatic first load, don't show it.
+        var pulled by remember(tab.key) { mutableStateOf(false) }
+        var postsAtPull by remember(tab.key) { mutableStateOf<List<Post>?>(null) }
+        LaunchedEffect(state.posts, state.loading) { if (pulled && (state.posts !== postsAtPull || !state.loading)) pulled = false }
+        PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab) }, modifier = Modifier.fillMaxSize()) {
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val posts = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
@@ -466,7 +471,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     "Sign in to see posts from people you follow.",
                     actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading -> Unit // the pull-to-refresh spinner shows
+                state.posts.isEmpty() && state.loading -> Unit // the first posts land within about a second
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
                         !state.loaded -> "Pull down to load."
