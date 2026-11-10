@@ -16,6 +16,23 @@ data class CustomSource(val kind: Kind, val value: String) {
         Community("Community", "technology@lemmy.world"),
     }
 
+    companion object {
+        /** What [text] most likely is, whichever kind is picked: #tag, @person, c/community, a server, or [picked]. */
+        fun guess(text: String, picked: Kind): CustomSource {
+            val v = text.trim()
+            return when {
+                v.startsWith("#") -> CustomSource(Kind.Tag, v.removePrefix("#"))
+                v.startsWith("c/") || v.startsWith("!") -> CustomSource(Kind.Community, v)
+                v.startsWith("@") || v.startsWith("npub") -> CustomSource(Kind.Person, v)
+                v.startsWith("http") -> CustomSource(Kind.Server, cleanHost(v))
+                // A bare word can't be a person (they need a server): take it as the tag it most likely is.
+                picked == Kind.Person && '@' !in v && '.' !in v -> CustomSource(Kind.Tag, v)
+                picked == Kind.Tag -> CustomSource(Kind.Tag, v.removePrefix("#").filterNot { it.isWhitespace() })
+                else -> CustomSource(picked, v)
+            }
+        }
+    }
+
     val title get() = when (kind) {
         Kind.Tag -> "#" + value.removePrefix("#")
         Kind.Person -> "@" + value.removePrefix("@")
@@ -24,9 +41,31 @@ data class CustomSource(val kind: Kind, val value: String) {
     }
 }
 
-/** A feed you build from people, hashtags, servers and keywords on any network. */
+/**
+ * A feed you build from people, hashtags, servers and keywords on any network, and where and what to take from them:
+ * [networks] (none = all), [servers] to ask for hashtags and keywords (none = everywhere), [skipServers] whose
+ * people's posts stay out, and what kind of posts to keep.
+ */
 @Serializable
-data class CustomFeed(val id: String, val name: String, val sources: List<CustomSource>) {
+data class CustomFeed(
+    val id: String,
+    val name: String,
+    val sources: List<CustomSource>,
+    val networks: Set<Network> = emptySet(),
+    val servers: List<String> = emptyList(),
+    val skipServers: List<String> = emptyList(),
+    val mediaOnly: Boolean = false,
+    val replies: Boolean = true,
+    val reposts: Boolean = true,
+    val muted: List<String> = emptyList(),
+    val languages: Set<String> = emptySet(),
+) {
+    fun keeps(p: Post) = (networks.isEmpty() || p.network in networks) &&
+        (skipServers.isEmpty() || !domainBlocked(p.authorDomain, skipServers.toSet())) &&
+        (!mediaOnly || p.media.isNotEmpty()) && (replies || !p.isReply) && (reposts || p.repostBy == null) &&
+        (languages.isEmpty() || p.lang == null || p.lang.substringBefore('-') in languages) &&
+        muted.none { w -> p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true }
+
     /** How it rides along as a Home tab. */
     fun asSource() = FeedSource(CUSTOM, Network.Mastodon, "custom", id, name, "${sources.size} sources")
 
@@ -58,7 +97,8 @@ object CustomFeeds {
         val v = value.trim().removePrefix("@")
         return when {
             v.startsWith("npub") || (v.length == 64 && v.all { it.isLetterOrDigit() }) -> Links.profile(Network.Nostr, "relays", v, accounts)
-            '@' !in v -> Links.profile(Network.Bluesky, "bsky.app", v, accounts) // a Bluesky handle is a domain
+            '@' !in v && '.' in v -> Links.profile(Network.Bluesky, "bsky.app", v, accounts) // a Bluesky handle is a domain
+            '@' !in v -> error("Who's \"$v\"? Write @name@server, or a Bluesky handle like name.bsky.social.")
             else -> {
                 val host = v.substringAfter('@')
                 Links.profile(if (host in threadsDomains) null else runCatching { software(host) }.getOrNull(), host, v, accounts)
@@ -68,7 +108,27 @@ object CustomFeeds {
 
     /** One paged job per source, labelled for errors. */
     fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
-        job(s.title) { cursor -> load(s, accounts, renewed, cursor) }
+        job(s.title) { cursor -> load(feed, s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter(feed::keeps)) } }
+    }
+
+    /** The first page of [s] as [feed] would show it: for the editor, to say at once whether a source works. */
+    suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed): List<Post> =
+        load(feed, s, accounts, renewed, null).posts.filter(feed::keeps)
+
+    /** The networks [feed] asks: its picks, or all; [only] narrows a network-wide search to one when there's one pick. */
+    private fun only(feed: CustomFeed) = feed.networks.singleOrNull()
+
+    /** Each chosen server with its software, as the "Network|host" keys [Links.tagPage] takes. */
+    private fun serverKeys(feed: CustomFeed): List<String> = feed.servers.mapNotNull { h ->
+        runCatching { software(cleanHost(h)) }.getOrNull()?.takeIf { feed.networks.isEmpty() || it in feed.networks }?.let { "${it.name}|${cleanHost(h)}" }
+    }
+
+    /** The first page from every key at once, with each one's cursor for the next. */
+    private suspend fun firstPages(keys: List<String>, load: suspend (key: String) -> Page): Page = kotlinx.coroutines.coroutineScope {
+        val pages = keys.map { k -> async(kotlinx.coroutines.Dispatchers.IO) { k to runCatching { load(k) } } }.let { kotlinx.coroutines.awaitAll(*it.toTypedArray()) }
+        if (pages.isNotEmpty() && pages.all { it.second.isFailure }) throw pages.first().second.exceptionOrNull()!!
+        Page(pages.flatMap { it.second.getOrNull()?.posts.orEmpty() }.sortedByDescending { it.createdAt },
+            joinCursors(pages.mapNotNull { (k, r) -> r.getOrNull()?.next?.let { k to it } }.toMap()))
     }
 
     private fun joinCursors(m: Map<String, String>) = m.entries.joinToString("\n") { "${it.key}\t${it.value}" }.ifEmpty { null }
@@ -81,17 +141,35 @@ object CustomFeeds {
         Page(pages.flatMap { it.second?.posts.orEmpty() }.sortedByDescending { it.createdAt }, joinCursors(pages.mapNotNull { (k, p) -> p?.next?.let { k to it } }.toMap()))
     }
 
-    private suspend fun load(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
+    /** A keyword page from [key]: "Network" for its usual search, "Network|host" for that server's. */
+    private suspend fun keyword(key: String, q: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page {
+        val n = Network.valueOf(key.substringBefore('|'))
+        return Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor, key.substringAfter('|', "").ifEmpty { null })
+    }
+
+    private suspend fun load(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
         // Tags and keywords come from several sources at once; the cursor carries each one's own.
-        CustomSource.Kind.Tag -> if (cursor == null) {
-            val next = java.util.concurrent.ConcurrentHashMap<String, String>()
-            val posts = Links.tag(s.value, accounts, renewed) { key, page -> page.next?.let { next[key] = it } }.first
-            Page(posts, joinCursors(next))
-        } else morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, renewed, c) }
-        CustomSource.Kind.Keyword -> if (cursor == null) {
-            val r = Social.search(s.value, accounts, renewed)
-            Page(r.posts, joinCursors(r.next.mapKeys { it.key.name }))
-        } else morePages(cursor) { key, c -> val n = Network.valueOf(key); Social.searchPosts(n, accounts.firstOrNull { it.network == n }, s.value, renewed, c) }
+        CustomSource.Kind.Tag -> when {
+            cursor != null -> morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, renewed, c) }
+            feed.servers.isNotEmpty() -> firstPages(serverKeys(feed).ifEmpty { error("None of those servers answer for ${feed.networks.joinToString { it.label }.ifEmpty { "any network" }}.") }) { key ->
+                Links.tagPage(key, s.value, accounts, renewed, null)
+            }
+            else -> {
+                val next = java.util.concurrent.ConcurrentHashMap<String, String>()
+                val (posts, errors) = Links.tag(s.value, accounts, renewed, only(feed)) { key, page -> page.next?.let { next[key] = it } }
+                if (posts.isEmpty() && errors.isNotEmpty()) error(errors.first())
+                Page(posts, joinCursors(next))
+            }
+        }
+        CustomSource.Kind.Keyword -> when {
+            cursor != null -> morePages(cursor) { key, c -> keyword(key, s.value, accounts, renewed, c) }
+            feed.servers.isNotEmpty() -> firstPages(serverKeys(feed)) { key -> keyword(key, s.value, accounts, renewed, null) }
+            else -> {
+                val r = Social.search(s.value, accounts, renewed, only(feed))
+                if (r.posts.isEmpty() && r.errors.isNotEmpty()) error(r.errors.first())
+                Page(r.posts, joinCursors(r.next.mapKeys { it.key.name }))
+            }
+        }
         CustomSource.Kind.Person -> {
             val ref = resolvePerson(s.value, accounts)
             val a = accounts.firstOrNull { it.network == ref.network && it.host == ref.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
@@ -105,7 +183,10 @@ object CustomFeeds {
         CustomSource.Kind.Server -> {
             val host = cleanHost(s.value)
             when (val n = software(host)) {
-                Network.Mastodon, Network.Pixelfed -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", null, null, cursor)
+                Network.Pixelfed -> accounts.firstOrNull { it.network == n && it.host == host }
+                    ?.let { a -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", a.token, a.key, cursor) }
+                    ?: if (cursor == null) Pixelfed.trending(host) else Page(emptyList(), null)
+                Network.Mastodon -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", null, null, cursor)
                 Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
                 Network.Lemmy -> Paged.lemmy(host, "type_=Local&sort=New", null, null, cursor)
                 Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)

@@ -63,3 +63,16 @@ internal object Paged {
         return Page(posts, posts.minOfOrNull { it.createdAt.epochSecond }?.let { (it - 1).toString() })
     }
 }
+
+/** What Pixelfed shows people who aren't signed in: its own API refuses them, its discover pages don't. */
+internal object Pixelfed {
+    fun tagPage(host: String, tag: String, cursor: String?): Page {
+        val page = cursor?.toIntOrNull() ?: 1
+        val list = get("https://$host/api/pixelfed/v2/discover/tag?${query("hashtag" to tag, "page" to "$page")}")["tags"].list.mapNotNull { it["status"] }
+        return Page(list.map { mastodonPost(Network.Pixelfed, host, it, null) }, if (list.isEmpty()) null else (page + 1).toString())
+    }
+
+    /** The server's popular posts today: the closest a signed-out app gets to its timeline. */
+    fun trending(host: String): Page =
+        Page(get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily").list.map { mastodonPost(Network.Pixelfed, host, it, null) }, null)
+}

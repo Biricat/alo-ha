@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -442,24 +443,29 @@ private fun Removable(text: String, action: String, note: String? = null, networ
 
 // ---------------- custom feed editor ----------------
 
-/** Name a feed and list what goes in it; saving pins it to Home. */
+/**
+ * Name a feed, say what goes in it (people, hashtags, keywords, communities, servers), where to look (networks,
+ * particular servers, servers to leave out) and what to keep. Each source says at once what it brings, or why
+ * nothing. Saving pins it to Home.
+ */
 @Composable
 fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     val existing = vm.customFeeds.firstOrNull { it.id == id }
-    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
-    var sources by remember { mutableStateOf(existing?.sources.orEmpty()) }
-    var kind by rememberSaveable { mutableStateOf(CustomSource.Kind.Person) }
+    var draft by remember { mutableStateOf(existing ?: CustomFeed(java.util.UUID.randomUUID().toString(), "", emptyList())) }
+    var kind by rememberSaveable { mutableStateOf(CustomSource.Kind.Tag) }
     var value by rememberSaveable { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
     val add = {
-        val v = value.trim()
-        if (v.isNotEmpty()) sources = (sources + CustomSource(kind, if (kind == CustomSource.Kind.Tag) v.removePrefix("#") else v)).distinct()
+        if (value.isNotBlank()) draft = draft.copy(sources = (draft.sources + CustomSource.guess(value, kind)).distinct())
         value = ""
     }
+    // What each source brings with the current where/what settings (the name doesn't matter).
+    val scope = draft.copy(name = "")
+    val previews = remember { mutableStateMapOf<Pair<CustomSource, CustomFeed>, Result<List<Post>>>() }
     Scaffold(topBar = { AppBar(title = if (existing == null) "New custom feed" else "Edit feed", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
+                OutlinedTextField(draft.name, { draft = draft.copy(name = it) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
             }
             item { PreferenceGroupHeader("Add") }
             item {
@@ -474,37 +480,84 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
                     )
                     TextButton(enabled = value.isNotBlank(), onClick = add) { Text("Add") }
                 }
-                Text(
+                Note(
                     when (kind) {
-                        CustomSource.Kind.Person -> "Their recent posts, from whichever network they're on."
-                        CustomSource.Kind.Tag -> "Recent posts with this tag on every network that can search tags."
+                        CustomSource.Kind.Person -> "Their recent posts, from whichever network they're on: @name@server, a Bluesky handle, or an npub."
+                        CustomSource.Kind.Tag -> "Posts with this tag, on every network that has tags, or only on the servers you pick below."
                         CustomSource.Kind.Server -> "Everything posted on that server: Mastodon, Pixelfed, Misskey, Lemmy or PeerTube."
-                        CustomSource.Kind.Keyword -> "Posts matching these words in each network's search."
+                        CustomSource.Kind.Keyword -> "Posts matching these words in each network's search, or only on the servers you pick below."
                         CustomSource.Kind.Community -> "A Lemmy community, as name@server."
-                    },
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha(),
+                    } + " Starting with # or @ picks the kind for you.",
                 )
             }
-            item { PreferenceGroupHeader("In this feed · ${sources.size}") }
-            if (sources.isEmpty()) item { Note("Nothing yet.") }
-            sources.forEach { s ->
+            item { PreferenceGroupHeader("In this feed · ${draft.sources.size}") }
+            if (draft.sources.isEmpty()) item { Note("Nothing yet.") }
+            draft.sources.forEach { s ->
                 item(key = "s:${s.kind}:${s.value}") {
-                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(s.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(s.kind.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { sources = sources - s }) { Icon(Ix.Close.vec(), "Remove ${s.title}", Modifier.size(20.dp)) }
+                    val key = s to scope
+                    LaunchedEffect(key) { if (key !in previews) previews[key] = vm.previewCustom(scope, s) }
+                    val r = previews[key]
+                    Removable(
+                        s.title, "Remove",
+                        note = s.kind.label + when {
+                            r == null -> ""
+                            r.isFailure -> " · " + (r.exceptionOrNull()?.message ?: "Doesn't answer.")
+                            r.getOrNull().isNullOrEmpty() -> " · Nothing here with these settings."
+                            else -> " · ${r.getOrNull()!!.size} recent posts" + r.getOrNull()!!.map { it.network }.distinct().let { ns -> if (ns.size <= 3) " from " + ns.joinToString { it.label } else "" }
+                        },
+                    ) { draft = draft.copy(sources = draft.sources - s) }
+                }
+            }
+
+            item { PreferenceGroupHeader("Networks") }
+            item {
+                Note(if (draft.networks.isEmpty()) "All of them. Pick some to keep only those." else "Only " + draft.networks.joinToString { it.label } + ".")
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    publicNetworks.forEach { n ->
+                        androidx.compose.material3.FilterChip(
+                            selected = n in draft.networks,
+                            onClick = { draft = draft.copy(networks = if (n in draft.networks) draft.networks - n else draft.networks + n) },
+                            label = { Text(n.label) },
+                            leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
+                        )
                     }
                 }
             }
+            item { PreferenceGroupHeader("Only these servers") }
+            item { Note("Hashtags and keywords are looked up on these servers only, e.g. pixelfed.social and pixelfed.de. None: everywhere.") }
+            item { HostList(draft.servers, "pixelfed.social") { draft = draft.copy(servers = it) } }
+            item { PreferenceGroupHeader("Leave out servers") }
+            item { Note("Posts by people on these servers stay out, whatever brought them in.") }
+            item { HostList(draft.skipServers, "lemmy.world") { draft = draft.copy(skipServers = it) } }
+
+            item { PreferenceGroupHeader("Keep") }
+            item { app.marumaru.mihon.SwitchPreferenceWidget(title = "Only posts with pictures or video", checked = draft.mediaOnly, onCheckedChanged = { draft = draft.copy(mediaOnly = it) }) }
+            item { app.marumaru.mihon.SwitchPreferenceWidget(title = "Replies", checked = draft.replies, onCheckedChanged = { draft = draft.copy(replies = it) }) }
+            item { app.marumaru.mihon.SwitchPreferenceWidget(title = "Reposts and boosts", checked = draft.reposts, onCheckedChanged = { draft = draft.copy(reposts = it) }) }
+            item { PreferenceGroupHeader("Languages") }
+            item {
+                Note(if (draft.languages.isEmpty()) "Any language. Pick some to keep only those." else "Only " + draft.languages.joinToString { Lang.name(it) } + ".")
+                androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (listOf(Lang.device.substringBefore('-')) + listOf("en", "ja", "es", "de", "fr", "pt", "ko", "zh", "it", "nl", "pl", "ru", "tr", "ar", "id", "hi")).distinct().forEach { code ->
+                        androidx.compose.material3.FilterChip(
+                            selected = code in draft.languages,
+                            onClick = { draft = draft.copy(languages = if (code in draft.languages) draft.languages - code else draft.languages + code) },
+                            label = { Text(Lang.name(code)) },
+                        )
+                    }
+                }
+            }
+            item { PreferenceGroupHeader("Muted words") }
+            item { Note("Posts containing any of these stay out of this feed.") }
+            item { HostList(draft.muted, "spoilers", clean = { it.trim() }) { draft = draft.copy(muted = it) } }
+
             item {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.Button(
-                        enabled = name.isNotBlank() && sources.isNotEmpty(),
+                        enabled = draft.name.isNotBlank() && draft.sources.isNotEmpty(),
                         onClick = {
-                            vm.saveCustomFeed(CustomFeed(existing?.id ?: java.util.UUID.randomUUID().toString(), name.trim(), sources))
-                            vm.message = "\"${name.trim()}\" is on Home."
+                            vm.saveCustomFeed(draft.copy(name = draft.name.trim()))
+                            vm.message = "\"${draft.name.trim()}\" is on Home."
                             vm.pop()
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -516,6 +569,24 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     }
     if (confirmDelete && existing != null) ConfirmDialog("Delete \"${existing.name}\"?", "It's removed from Home too.", "Delete", { confirmDelete = false }) {
         vm.deleteCustomFeed(existing); vm.pop()
+    }
+}
+
+/** A list of servers (or words) with a field to add more. */
+@Composable
+private fun HostList(items: List<String>, hint: String, clean: (String) -> String = ::cleanHost, onChange: (List<String>) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val add = { clean(text).takeIf { it.isNotBlank() }?.let { onChange((items + it).distinct()) }; text = "" }
+    Column {
+        items.forEach { h -> Removable(h, "Remove") { onChange(items - h) } }
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                text, { text = it }, singleLine = true, placeholder = { Text(hint) }, modifier = Modifier.weight(1f),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+            )
+            TextButton(enabled = text.isNotBlank(), onClick = add) { Text("Add") }
+        }
     }
 }
 

@@ -131,7 +131,9 @@ object Links {
             "Mastodon", "Pixelfed" -> {
                 val n = Network.valueOf(name)
                 val mine = acct(n)?.takeIf { it.host == host }
-                Paged.mastodon(n, host, "/api/v1/timelines/tag/${enc(t)}?limit=30", mine?.token, mine?.key, cursor)
+                // Signed out, Pixelfed only answers tags through its discover page (numbered pages).
+                if (n == Network.Pixelfed && mine == null) Pixelfed.tagPage(host, t, cursor)
+                else Paged.mastodon(n, host, "/api/v1/timelines/tag/${enc(t)}?limit=30", mine?.token, mine?.key, cursor)
             }
             "Misskey" -> {
                 val mine = acct(Network.Misskey)?.takeIf { it.host == host }

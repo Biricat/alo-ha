@@ -350,7 +350,7 @@ object Social {
                 // Its own scope, so a failed request ends just this attempt and the handle lookup below can still run.
                 suspend fun load(id: String): Profile = kotlinx.coroutines.coroutineScope {
                     fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
-                    val person = io { mastodonPerson(ref.network, ref.host, get("$h/api/v1/accounts/$id", t), via) }
+                    val person = io { mastodonPerson(ref.network, ref.host, get("$h/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/$id", t), via) }
                     val following = io { runCatching { t?.let { get("$h/api/v1/accounts/relationships?${query("id[]" to id)}", it)[0]["following"].bool } }.getOrNull() }
                     val posts = io { if (!withPosts) noPosts else profilePosts(ref.copy(id = id), a, renewed, null) }
                     Profile(person.await().copy(isFollowing = following.await()), posts.await().posts, posts.await().next)
@@ -415,7 +415,8 @@ object Social {
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
-            Network.Mastodon, Network.Pixelfed -> Paged.mastodon(ref.network, ref.host, "/api/v1/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
+            // Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1.
+            Network.Mastodon, Network.Pixelfed -> Paged.mastodon(ref.network, ref.host, "/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val path = "app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}"
@@ -507,12 +508,22 @@ object Social {
     }
 
     /** One page of posts matching [q] on [n]; [cursor] is the previous page's [Page.next]. */
-    suspend fun searchPosts(n: Network, a: Account?, q: String, renewed: Renewed, cursor: String?): Page = when (n) {
+    suspend fun searchPosts(n: Network, a0: Account?, q: String, renewed: Renewed, cursor: String?, host: String? = null): Page {
+        // [host]: search that server instead of yours (your account only counts there if it lives there).
+        val a = a0?.takeIf { host == null || it.host == host }
+        fun Account?.hostOr(n: Network) = host ?: this?.host ?: Browse.host(n)
+        return searchOn(n, a, q, renewed, cursor) { hostOr(it) }
+    }
+
+    private suspend fun searchOn(n: Network, a: Account?, q: String, renewed: Renewed, cursor: String?, hostFor: Account?.(Network) -> String): Page = when (n) {
         Network.Mastodon, Network.Pixelfed -> {
-            val h = a?.host ?: Browse.host(n)
-            val offset = cursor?.toIntOrNull() ?: 0
-            val list = get("https://$h/api/v2/search?${query("q" to q, "type" to "statuses", "limit" to "20", "offset" to "$offset", "resolve" to (a != null && offset == 0).toString())}", a?.token)["statuses"].list
-            Page(list.map { mastodonPost(n, h, it, a?.key) }, if (list.isEmpty()) null else (offset + list.size).toString())
+            val h = a.hostFor(n)
+            // Pixelfed won't search for signed-out apps; the words as a tag is the nearest it answers.
+            if (n == Network.Pixelfed && a == null) Pixelfed.tagPage(h, q.filter { it.isLetterOrDigit() }, cursor) else {
+                val offset = cursor?.toIntOrNull() ?: 0
+                val list = get("https://$h/api/v2/search?${query("q" to q, "type" to "statuses", "limit" to "20", "offset" to "$offset", "resolve" to (a != null && offset == 0).toString())}", a?.token)["statuses"].list
+                Page(list.map { mastodonPost(n, h, it, a?.key) }, if (list.isEmpty()) null else (offset + list.size).toString())
+            }
         }
         // Post search is closed to signed-out apps.
         Network.Bluesky -> a?.let {
@@ -523,17 +534,17 @@ object Social {
             }
         } ?: Page(emptyList(), null)
         Network.Misskey -> {
-            val h = a?.host ?: Browse.host(n)
+            val h = a.hostFor(n)
             Paged.misskey(h, "notes/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }, a?.key, cursor)
         }
         Network.Lemmy -> {
-            val h = a?.host ?: Browse.host(n)
+            val h = a.hostFor(n)
             val page = cursor?.toIntOrNull() ?: 1
             val list = get("https://$h/api/v3/search?${query("q" to q, "type_" to "Posts", "limit" to "20", "page" to "$page")}", a?.token)["posts"].list
             Page(list.map { lemmyPost(it, h, a?.key) }, if (list.isEmpty()) null else (page + 1).toString())
         }
         Network.PeerTube -> {
-            val h = a?.host ?: Browse.host(n)
+            val h = a.hostFor(n)
             val start = cursor?.toIntOrNull() ?: 0
             val list = get("https://$h/api/v1/search/videos?${query("search" to q, "count" to "20", "start" to "$start")}")["data"].list
             Page(list.map { peertubePost(h, it, a?.key) }, if (list.isEmpty()) null else (start + list.size).toString())

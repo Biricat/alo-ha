@@ -154,6 +154,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     var customFeeds by mutableStateOf(prefs.getString("customFeeds", null)?.let { runCatching { json.decodeFromString<List<CustomFeed>>(it) }.getOrNull() }.orEmpty())
         private set
 
+    /** What [s] brings into [feed] right now, for the editor (failure: why it brings nothing). */
+    suspend fun previewCustom(feed: CustomFeed, s: CustomSource): Result<List<Post>> =
+        withContext(Dispatchers.IO) { runCatching { CustomFeeds.preview(feed, s, accounts, renewed) } }
+
     /** Saves [f] (new or edited) and keeps it pinned on Home under its current name. */
     fun saveCustomFeed(f: CustomFeed) {
         customFeeds = customFeeds.filterNot { it.id == f.id } + f
@@ -162,6 +166,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         pinned = if (pinned.any { it.key == src.key }) pinned.map { if (it.key == src.key) src else it } else pinned + src
         save()
         feeds = feeds - src.key
+        // Start loading now, so the tab is full by the time you get to it.
+        allTabs.firstOrNull { it.key == src.key }?.let(::refresh)
     }
 
     /** Adds [s] to an existing custom feed, or starts a new one called [newName]. */
