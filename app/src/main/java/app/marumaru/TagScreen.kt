@@ -14,18 +14,22 @@ import androidx.compose.ui.Modifier
 import app.marumaru.mihon.AppBar
 import app.marumaru.mihon.EmptyScreen
 import app.marumaru.mihon.EmptyScreenAction
+import kotlinx.coroutines.launch
 
 /** Everything recent with a hashtag, from every network that can look tags up. */
 @Composable
 fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
     var attempt by remember { mutableIntStateOf(0) }
-    // Posts show as each network answers; [done] once they all have.
+    // Posts show as each server and network answers; [done] once they all have. Older pages load as you scroll.
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
     var done by remember { mutableStateOf(false) }
-    LaunchedEffect(tag, attempt) {
+    var loadingMore by remember { mutableStateOf(false) }
+    val load = remember(tag, only, attempt) { vm.tagLoad(tag, only) { posts = it } }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(load) {
         posts = emptyList()
         done = false
-        runCatching { vm.tagPosts(tag, only) { posts = it } }
+        runCatching { load.start() }
         done = true
     }
     var adding by remember { mutableStateOf(false) }
@@ -45,7 +49,13 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
             }
             else -> PostFeed(
                 vm, rememberSteady(posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)),
-                vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done,
+                vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done || loadingMore,
+                onLoadMore = {
+                    if (!loadingMore && load.hasMore) {
+                        loadingMore = true
+                        scope.launch { runCatching { load.more() }; loadingMore = false }
+                    }
+                },
             )
         }
     }

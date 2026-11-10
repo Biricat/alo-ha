@@ -18,7 +18,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 data class Thread(val ancestors: List<Post>, val focus: Post, val replies: List<Pair<Post, Int>>)
 /** [handle]: @user@server when known, to find them by name when [id] belongs to another server (posts relayed by FediBuzz). */
 data class ProfileRef(val network: Network, val host: String, val id: String, val via: String?, val handle: String? = null)
-data class Profile(val person: Person, val posts: List<Post>)
+/** [next]: the cursor for their older posts ([Social.profilePosts]); null when there are no more. */
+data class Profile(val person: Person, val posts: List<Post>, val next: String? = null)
 data class SearchResults(val posts: List<Post>, val people: List<Person>, val errors: List<String>, val feeds: List<Showcase> = emptyList())
 class ImageAttachment(val bytes: ByteArray, val alt: String)
 
@@ -316,17 +317,18 @@ object Social {
         val sameHost = a != null && a.host == ref.host
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
-        fun <T> io(load: () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
+        fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
+        val noPosts = Page(emptyList(), null)
         when (ref.network) {
             Network.Mastodon, Network.Pixelfed -> {
                 val h = "https://${ref.host}"
                 // Its own scope, so a failed request ends just this attempt and the handle lookup below can still run.
                 suspend fun load(id: String): Profile = kotlinx.coroutines.coroutineScope {
-                    fun <T> io(load: () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
+                    fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
                     val person = io { mastodonPerson(ref.network, ref.host, get("$h/api/v1/accounts/$id", t), via) }
                     val following = io { runCatching { t?.let { get("$h/api/v1/accounts/relationships?${query("id[]" to id)}", it)[0]["following"].bool } }.getOrNull() }
-                    val posts = io { if (!withPosts) emptyList() else get("$h/api/v1/accounts/$id/statuses?limit=30&exclude_replies=true", t).list.map { mastodonPost(ref.network, ref.host, it, via) } }
-                    Profile(person.await().copy(isFollowing = following.await()), posts.await())
+                    val posts = io { if (!withPosts) noPosts else profilePosts(ref.copy(id = id), a, renewed, null) }
+                    Profile(person.await().copy(isFollowing = following.await()), posts.await().posts, posts.await().next)
                 }
                 try {
                     load(ref.id)
@@ -341,19 +343,20 @@ object Social {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val fetch = { path: String -> if (bsky != null) Sources.authed(bsky, renewed) { tok -> get("https://${bsky.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path") }
                 val person = io { blueskyPerson(fetch("app.bsky.actor.getProfile?${query("actor" to ref.id)}"), bsky?.key) }
-                val posts = io { if (!withPosts) emptyList() else fetch("app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}")["feed"].list.map { blueskyPost(it, bsky?.key) } }
-                Profile(person.await(), posts.await())
+                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
+                Profile(person.await(), posts.await().posts, posts.await().next)
             }
             Network.Misskey -> {
                 val h = "https://${ref.host}"
                 val body = buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }
                 val person = io { misskeyPerson(post("$h/api/users/show", body), ref.host, via) }
-                val posts = io { if (!withPosts) emptyList() else post("$h/api/users/notes", body).list.map { misskeyPost(it, ref.host, via) } }
-                Profile(person.await(), posts.await())
+                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
+                Profile(person.await(), posts.await().posts, posts.await().next)
             }
             Network.Lemmy -> {
                 val r = get("https://${ref.host}/api/v3/user?${query("username" to ref.id, "limit" to "30", "sort" to "New")}", t)
-                Profile(lemmyPerson(r["person_view"], ref.host, via), r["posts"].list.map { lemmyPost(it, ref.host, via) })
+                val posts = r["posts"].list.map { lemmyPost(it, ref.host, via) }
+                Profile(lemmyPerson(r["person_view"], ref.host, via), posts, if (posts.isEmpty()) null else "2")
             }
             Network.PeerTube -> {
                 // Channels and accounts share a shape; your own profile is an account, people you browse are channels.
@@ -367,13 +370,53 @@ object Social {
                 }
                 val (who, videos) = if (found != null) found to channelVideos.await().getOrThrow()
                     else "$base/accounts/${enc(ref.id)}".let { h -> io { get(h) }.let { p -> io { get("$h/videos?count=20&sort=-publishedAt") }.let { v -> p.await() to v.await() } } }
-                Profile(peertubeChannel(who, ref.host, via), videos["data"].list.map { peertubePost(ref.host, it, via) })
+                val posts = videos["data"].list.map { peertubePost(ref.host, it, via) }
+                Profile(peertubeChannel(who, ref.host, via), posts, if (posts.isEmpty()) null else "${if (found != null) "channel" else "account"}:${posts.size}")
             }
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
             Network.Nostr -> {
-                val posts = async { nostrFeed("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""") }
-                Profile(nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]), posts.await())
+                val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
+                Profile(nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]), posts.await().posts, posts.await().next)
             }
+        }
+    }
+
+    /**
+     * A page of [ref]'s posts: the newest with [cursor] null, then each older page from the one before's [Page.next].
+     * For Mastodon, [ref] holds the id the profile resolved to (it can differ from the one a relayed post carried).
+     */
+    suspend fun profilePosts(ref: ProfileRef, a: Account?, renewed: Renewed, cursor: String?): Page {
+        val sameHost = a != null && a.host == ref.host
+        val t = a?.token.takeIf { sameHost }
+        val via = ref.via ?: a?.key.takeIf { sameHost }
+        return when (ref.network) {
+            Network.Mastodon, Network.Pixelfed -> Paged.mastodon(ref.network, ref.host, "/api/v1/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
+            Network.Bluesky -> {
+                val bsky = a?.takeIf { it.network == Network.Bluesky }
+                val path = "app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}"
+                if (bsky != null) Sources.authed(bsky, renewed) { tok -> Paged.bluesky("https://${bsky.host}", path, tok, bsky.key, cursor) }
+                else Paged.bluesky("https://public.api.bsky.app", path, null, null, cursor)
+            }
+            Network.Misskey -> Paged.misskey(ref.host, "users/notes", buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }, via, cursor)
+            Network.Lemmy -> {
+                val page = cursor?.toIntOrNull() ?: 1
+                val list = get("https://${ref.host}/api/v3/user?${query("username" to ref.id, "limit" to "30", "sort" to "New", "page" to page.toString())}", t)["posts"].list
+                Page(list.map { lemmyPost(it, ref.host, via) }, if (list.isEmpty()) null else (page + 1).toString())
+            }
+            Network.PeerTube -> {
+                // "channel:<offset>" or "account:<offset>": a profile is a channel unless it turned out to be an account.
+                val kind = cursor?.substringBefore(':') ?: "channel"
+                val start = cursor?.substringAfter(':')?.toIntOrNull() ?: 0
+                val path = "${if (kind == "account") "accounts" else "video-channels"}/${enc(ref.id)}/videos?count=20&sort=-publishedAt&start=$start"
+                val list = try {
+                    get("https://${ref.host}/api/v1/$path")["data"].list
+                } catch (e: HttpError) {
+                    if (cursor == null && e.code == 404) return profilePosts(ref, a, renewed, "account:0") else throw e
+                }
+                Page(list.map { peertubePost(ref.host, it, via) }, if (list.isEmpty()) null else "$kind:${start + list.size}")
+            }
+            Network.Nostr -> Paged.nostr("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""", via, false, cursor)
+            Network.Private -> Page(emptyList(), null)
         }
     }
 

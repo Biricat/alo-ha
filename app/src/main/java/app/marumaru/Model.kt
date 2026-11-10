@@ -355,7 +355,8 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         (f.reposts || p.repostBy == null) &&
         (f.replies || !p.isReply) &&
         (!f.mediaOnly || p.media.isNotEmpty()) &&
-        (f.showSensitive || !p.sensitive || f.trusts(p) || p.covered) &&
+        // Marked sensitive by its author (the post or any picture): hidden. Only what the device's own check found is shown covered.
+        (f.showSensitive || f.trusts(p) || !(p.nsfw || p.media.any { it.sensitive }) && (!p.nudity || p.covered)) &&
         (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
         !domainBlocked(p.authorDomain, f.blockedDomains) &&
         (p.community == null || !domainBlocked(p.community.substringAfterLast('@'), f.blockedDomains)) &&

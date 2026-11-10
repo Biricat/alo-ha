@@ -73,7 +73,26 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
             val profile = r.getOrThrow()
             // Profiles take their network's own shape: a Pixelfed profile is a photo grid.
             val display = vm.view.display.copy(layout = if (ref.network == Network.Pixelfed) Layout.Grid else Layout.Adaptive)
-            PostFeed(vm, rememberSteady(profile.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest), keepOrder = true)), display, vm.filter.cw, contentPadding = pad, header = { ProfileHeader(vm, profile.person) })
+            // Older posts load as you near the end, page after page.
+            var loadingMore by remember(ref) { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            PostFeed(
+                vm, rememberSteady(profile.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest), keepOrder = true)),
+                display, vm.filter.cw, contentPadding = pad, header = { ProfileHeader(vm, profile.person) },
+                loadingMore = loadingMore,
+                onLoadMore = {
+                    if (!loadingMore && profile.next != null) {
+                        loadingMore = true
+                        scope.launch {
+                            runCatching { vm.profileMore(ref, profile) }.onSuccess { page ->
+                                val known = profile.posts.mapTo(HashSet()) { it.id }
+                                result = Result.success(profile.copy(posts = profile.posts + page.posts.filter { it.id !in known }, next = page.next?.takeIf { it != profile.next }))
+                            }.onFailure { result = Result.success(profile.copy(next = null)) }
+                            loadingMore = false
+                        }
+                    }
+                },
+            )
         }
     }
 }

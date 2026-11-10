@@ -65,10 +65,13 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     val aspect = (m?.aspect ?: (16f / 9f)).coerceIn(1f, 2.39f)
     val video = m?.let { rememberVideoPlayer(vm, post, it, loop = false) }
     // Leaving the app while watching shrinks the video into a floating window; it stops when that window closes.
-    DisposableEffect(aspect) {
-        Pip.aspect = aspect
+    val covered = LocalCovered.current
+    DisposableEffect(aspect, covered) {
+        Pip.aspect = aspect.takeIf { !covered }
         onDispose { Pip.aspect = null }
     }
+    // Under a picture you opened from here: stay quiet until you come back.
+    LaunchedEffect(covered, video) { if (covered) video?.first?.pause() }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, video) {
         val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) video?.first?.pause() }

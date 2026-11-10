@@ -23,6 +23,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -280,10 +281,13 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
 
             // Pushed screens cover the tabs, like Mihon's manga and reader screens.
-            if (top != null) {
+            // Screens under the top one stay alive (hidden, nothing plays), so coming back keeps their posts and scroll.
+            vm.stack.toList().forEachIndexed { i, top ->
+                val covered = i < vm.stack.lastIndex
+                // A YouTube page can't be told to stay quiet, so it's rebuilt when you come back to it.
+                if (!covered || top !is Route.YouTube) key(i, top) { androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides covered) {
                 // imePadding: screens opened over the tabs shrink above the keyboard, so the focused field stays visible.
-                Surface(Modifier.fillMaxSize().imePadding()) {
-                    key(vm.stack.size, top) {
+                Surface(Modifier.fillMaxSize().imePadding().then(if (covered) Modifier.graphicsLayer { alpha = 0f } else Modifier)) {
                         when (top) {
                             is Route.ThreadOf -> ThreadScreen(vm, top.post)
                             is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
@@ -327,8 +331,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             is Route.ServerOf -> ServerScreen(vm, top.network, top.host)
                             is Route.SignUp -> SignUpScreen(vm, top.network, top.host)
                         }
-                    }
                 }
+                } }
             }
 
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 88.dp))

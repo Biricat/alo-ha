@@ -283,10 +283,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** One job per person followed on this device: their latest posts, with or without an account. */
     private fun localJobs(): List<Job> = localFollows.map { f ->
         job("@${f.handle.removePrefix("@")}") { cursor ->
-            if (cursor != null) Page(emptyList(), null) else {
-                val a = accounts.firstOrNull { it.network == f.network && it.host == f.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && f.network == Network.Bluesky }
-                Page(Social.profile(f.ref, a, renewed).posts, null)
-            }
+            // Page after page, like any timeline.
+            val a = accounts.firstOrNull { it.network == f.network && it.host == f.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && f.network == Network.Bluesky }
+            Social.profilePosts(f.ref, a, renewed, cursor)
         }
     }
 
@@ -791,6 +790,16 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed)
     }.let { it.copy(posts = quickLabels(it.posts)) }
 
+    /** [profile]'s next page of posts, labelled like any feed (see [Social.profilePosts]). */
+    suspend fun profileMore(ref: ProfileRef, profile: Profile): Page {
+        val cursor = profile.next ?: return Page(emptyList(), null)
+        // Mastodon pages by the id the profile resolved to (a relayed post can carry another server's).
+        val at = if (ref.network == Network.Mastodon || ref.network == Network.Pixelfed) ref.copy(id = profile.person.id) else ref
+        val a = accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
+            ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
+        return withContext(Dispatchers.IO) { Social.profilePosts(at, a, renewed, cursor) }.let { it.copy(posts = quickLabels(it.posts)) }
+    }
+
     /** Just who someone is and whether you follow them: no posts, so it's one quick request (a follow button, an edit form). */
     suspend fun person(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
@@ -1283,29 +1292,53 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun webArticle(url: String) = withContext(Dispatchers.IO) { Web.article(url) }
 
     /**
-     * Recent posts with #[tag], a source at a time: [show] gets the list so far each time it grows. What arrives in
-     * the first second is sorted together; later sources go below, and nothing already shown moves. Returns the errors.
+     * Recent posts with #[tag] from every server and network, a source at a time ([show] gets the list so far each time
+     * it grows), and older pages from every source that has more when [more] is called. What arrives in the first
+     * second is sorted together; everything later goes below, so nothing already shown moves.
      */
-    suspend fun tagPosts(tag: String, only: Network? = null, show: (List<Post>) -> Unit): List<String> = kotlinx.coroutines.coroutineScope {
-        var list = emptyList<Post>()
-        val early = mutableListOf<Post>()
-        var gathering = true
-        fun add(batch: List<Post>) {
+    inner class TagLoad(private val tag: String, private val only: Network?, private val show: (List<Post>) -> Unit) {
+        private var list = emptyList<Post>()
+        /** Each source's cursor for its next page; a source with no more pages drops out. */
+        private val next = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val hasMore get() = next.isNotEmpty()
+
+        private fun add(scope: kotlinx.coroutines.CoroutineScope, batch: List<Post>) {
             val known = list.mapTo(HashSet()) { it.url ?: it.id }
             val fresh = batch.distinctBy { it.url ?: it.id }.filter { (it.url ?: it.id) !in known }.sortedByDescending { it.createdAt }
+            if (fresh.isEmpty()) return
             list = list + fresh
             show(list)
             // Pictures are checked post by post, each landing as soon as it's done.
-            fresh.filter { it.picturesPending }.forEachIndexed { i, p -> launch { val c = checkOne(p, i); list = list.map { if (it.id == c.id) c else it }; show(list) } }
+            fresh.filter { it.picturesPending }.forEachIndexed { i, p -> scope.launch { val c = checkOne(p, i); list = list.map { if (it.id == c.id) c else it }; show(list) } }
         }
-        val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
-        val errors = Links.tag(tag, accounts, renewed, only, allServers = true) { batch ->
-            val ready = quickLabels(batch)
-            withContext(Dispatchers.Main) { if (gathering) early += ready else add(ready) }
-        }.second
-        if (gathering) { window.cancel(); gathering = false; add(early.toList()); early.clear() }
-        errors
+
+        /** The first page from every source. Returns the errors. */
+        suspend fun start(): List<String> = kotlinx.coroutines.coroutineScope {
+            val early = mutableListOf<Post>()
+            var gathering = true
+            val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
+            val errors = Links.tag(tag, accounts, renewed, only, allServers = true) { key, page ->
+                page.next?.let { next[key] = it }
+                val ready = quickLabels(page.posts)
+                withContext(Dispatchers.Main) { if (gathering) early += ready else add(this@coroutineScope, ready) }
+            }.second
+            if (gathering) { window.cancel(); gathering = false; add(this, early.toList()); early.clear() }
+            errors
+        }
+
+        /** The next page from every source that has one, each landing below as it answers. */
+        suspend fun more() = kotlinx.coroutines.coroutineScope {
+            next.toMap().map { (key, cursor) ->
+                launch(Dispatchers.IO) {
+                    val page = runCatching { Links.tagPage(key, tag, accounts, renewed, cursor) }.getOrNull()
+                    if (page?.next == null || page.next == cursor) next.remove(key) else next[key] = page.next
+                    if (page != null) { val ready = quickLabels(page.posts); withContext(Dispatchers.Main) { add(this@coroutineScope, ready) } }
+                }
+            }.joinAll()
+        }
     }
+
+    fun tagLoad(tag: String, only: Network?, show: (List<Post>) -> Unit) = TagLoad(tag, only, show)
 
     // ---------- moderation ----------
 

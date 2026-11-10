@@ -371,8 +371,15 @@ object FediBuzz {
     private val mastodonUrl = Regex("""^https://([^/]+)/@[^/]+/(\d+)$""")
 
     /** Recent public posts with #[tag] from every server FediBuzz sees. */
-    fun tagPosts(tag: String, via: String? = null): List<Post> =
-        get("https://fedi.buzz/api/v1/timelines/tag/${enc(tag.removePrefix("#"))}?limit=40").list.map { s ->
+    fun tagPosts(tag: String, via: String? = null): List<Post> = tagPage(tag, via, null).posts
+
+    /** A page of [tagPosts]: [cursor] null for the newest, then each page's [Page.next] (FediBuzz's own ids). */
+    fun tagPage(tag: String, via: String?, cursor: String?): Page {
+        val raw = get("https://fedi.buzz/api/v1/timelines/tag/${enc(tag.removePrefix("#"))}?limit=40" + (cursor?.let { "&max_id=${enc(it)}" } ?: "")).list
+        return Page(raw.map { s -> fromBuzz(s, via) }, raw.lastOrNull()?.get("id").str)
+    }
+
+    private fun fromBuzz(s: kotlinx.serialization.json.JsonElement, via: String?): Post = s.let { s ->
             // Point each post at its own server (and its id there) so threads and actions work; others stay on FediBuzz.
             val m = mastodonUrl.find(s["url"].str.orEmpty())
             if (m != null) {
