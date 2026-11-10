@@ -54,6 +54,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import kotlin.math.roundToInt
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -99,6 +100,7 @@ class PostEnv(
     val openProfile: (Post) -> Unit = {},
     val reply: (Post) -> Unit = {},
     val like: (Post) -> Unit = {},
+    val downvote: (Post) -> Unit = {},
     val repost: (Post) -> Unit = {},
     val share: (Post) -> Unit = {},
     val openUrl: (String) -> Unit = {},
@@ -603,7 +605,19 @@ internal fun Counts(p: Post) {
     if (!LocalPostEnv.current.display.counts) return
     val env = LocalPostEnv.current
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.offset(x = (-8).dp)) {
-        Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
+        if (p.network == Network.Lemmy) {
+            // Lemmy: up and down votes, each with its count, and what share of the votes are up.
+            Stat(Ix.ArrowUp.vec(), p.upvotes ?: p.appreciations, "upvotes", p.liked, "Upvote", upvoteColor) { env.like(p) }
+            Stat(Ix.ArrowDown.vec(), p.downvotes, "downvotes", p.disliked, "Downvote", downvoteColor) { env.downvote(p) }
+            val up = p.upvotes ?: 0
+            val total = up + (p.downvotes ?: 0)
+            if (total > 0) Text(
+                "${(up * 100f / total).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp)
+                    .semantics { contentDescription = "${(up * 100f / total).roundToInt()} percent upvoted" },
+            )
+        } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
         Stat(Ix.Message.vec(), p.replies, "replies", false, "Reply") { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
         val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey) ||
@@ -633,6 +647,8 @@ internal fun Counts(p: Post) {
 
 /** One action: icon plus count, tinted when it's yours. The whole pill is the touch target. */
 private val likeColor = Color(0xFFFF3040)
+private val upvoteColor = Color(0xFFFF6A2C)
+private val downvoteColor = Color(0xFF6C8CFF)
 
 @Composable
 private fun Stat(icon: ImageVector, n: Int?, noun: String, active: Boolean, action: String, activeColor: Color? = null, onClick: () -> Unit) {

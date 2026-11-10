@@ -686,8 +686,26 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun shown(p: Post) = overrides[p.id] ?: p
 
-    fun toggleLike(p0: Post) = also { if (!shown(p0).liked) learn(p0, ForYou.Action.Like) }.act(p0, { p -> p.copy(liked = !p.liked, appreciations = p.appreciations?.plus(if (p.liked) -1 else 1)) }) { a, p ->
+    fun toggleLike(p0: Post) = also { if (!shown(p0).liked) learn(p0, ForYou.Action.Like) }.act(p0, { p ->
+        if (p.network == Network.Lemmy) lemmyVote(p, if (p.liked) 0 else 1) else p.copy(liked = !p.liked, appreciations = p.appreciations?.plus(if (p.liked) -1 else 1))
+    }) { a, p ->
         Social.setLiked(a, p, !p.liked, renewed)
+    }
+
+    /** Lemmy's downvote; For you takes it as "less like this". */
+    fun toggleDownvote(p0: Post) = also { if (!shown(p0).disliked) learn(p0, ForYou.Action.NotInterested) }.act(p0, { p -> lemmyVote(p, if (p.disliked) 0 else -1) }) { a, p ->
+        Social.setVote(a, p, if (p.disliked) 0 else -1, renewed)
+    }
+
+    /** [p] with your Lemmy vote set to up (1), down (-1) or none (0), its counts and score moving to match. */
+    private fun lemmyVote(p: Post, vote: Int): Post {
+        val was = if (p.liked) 1 else if (p.disliked) -1 else 0
+        fun Int?.moved(on: Boolean, before: Boolean) = this?.plus((if (on) 1 else 0) - (if (before) 1 else 0))?.coerceAtLeast(0)
+        return p.copy(
+            liked = vote == 1, disliked = vote == -1,
+            upvotes = p.upvotes.moved(vote == 1, was == 1), downvotes = p.downvotes.moved(vote == -1, was == -1),
+            appreciations = p.appreciations?.plus(vote - was),
+        )
     }
 
     /** Reposts go out from an account whose network has them (a Lemmy post is boosted from Mastodon, say). */

@@ -101,6 +101,13 @@ object Social {
 
     // ================= actions =================
 
+    /** Lemmy: votes [p] up (1), down (-1) or takes the vote back (0). */
+    fun setVote(a: Account, p: Post, score: Int, renewed: Renewed) = Sources.authed(a, renewed) { t ->
+        val comment = p.id.startsWith("lemmy-c:")
+        post("https://${a.host}/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", score) }, t)
+        p
+    }
+
     fun setLiked(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {

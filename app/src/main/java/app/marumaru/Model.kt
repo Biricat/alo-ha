@@ -62,6 +62,11 @@ data class Post(
     val replies: Int? = null,
     val forwards: Int? = null,
     val appreciations: Int? = null,
+    /** Lemmy keeps up and down votes apart ([appreciations] is the score, up minus down). */
+    val upvotes: Int? = null,
+    val downvotes: Int? = null,
+    /** You voted it down (Lemmy). */
+    val disliked: Boolean = false,
     val repostBy: String? = null,
     val isReply: Boolean = false,
     val community: String? = null,
