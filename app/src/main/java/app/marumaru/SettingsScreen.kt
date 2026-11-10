@@ -269,6 +269,14 @@ fun SettingsScreen(vm: FeedViewModel) {
             }
             item {
                 TextPreferenceWidget(
+                    title = "Report a bug",
+                    subtitle = "Open an issue on GitLab",
+                    icon = Ix.Flag.vec(),
+                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/issues/new") } },
+                )
+            }
+            item {
+                TextPreferenceWidget(
                     title = "Support MaruMaru",
                     subtitle = "ko-fi.com/2d2cat",
                     icon = Ix.Heart.vec(),
