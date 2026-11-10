@@ -355,15 +355,15 @@ object Social {
             val a = accounts.firstOrNull { it.network == n }
             n.label to suspend { searchOne(n, a, q, renewed) }
         }
-        val feeds = async(kotlinx.coroutines.Dispatchers.IO) {
-            if (only == null || only == Network.Bluesky) runCatching { Discover.searchFeeds(q, accounts.firstOrNull { it.network == Network.Bluesky }, renewed) }.getOrDefault(emptyList()) else emptyList()
+        val feeds = publicNetworks.filter { only == null || it == only }.map { n ->
+            async(kotlinx.coroutines.Dispatchers.IO) { runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }, renewed) }.getOrDefault(emptyList()) }
         }
         val results = jobs.map { (label, job) -> async(kotlinx.coroutines.Dispatchers.IO) { label to runCatching { job() } } }.map { it.await() }
         SearchResults(
             posts = results.flatMap { it.second.getOrNull()?.first.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
             people = results.flatMap { it.second.getOrNull()?.second.orEmpty() },
             errors = results.mapNotNull { (label, r) -> r.exceptionOrNull()?.let { "$label: ${it.message}" } },
-            feeds = feeds.await(),
+            feeds = feeds.flatMap { it.await() },
         )
     }
 

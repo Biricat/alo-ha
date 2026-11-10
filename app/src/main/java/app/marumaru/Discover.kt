@@ -74,9 +74,40 @@ object Discover {
         f["avatar"].str,
     )
 
-    /** Bluesky feeds whose name or description matches [q], most liked first. */
-    fun searchFeeds(q: String, a: Account?, renewed: Renewed): List<Showcase> = Sources.bsky(a, renewed) { base, t ->
-        get("$base/xrpc/app.bsky.unspecced.getPopularFeedGenerators?${query("query" to q, "limit" to "25")}", t)["feeds"].list.map(::feedShowcase)
+    /** A Lemmy community view, as seen from server [h]. */
+    private fun lemmyCommunity(cv: kotlinx.serialization.json.JsonElement, h: String): Showcase {
+        val c = cv["community"]
+        val name = "${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}"
+        return Showcase(
+            Network.Lemmy, "community", c["id"].str.orEmpty(), h, c["title"].str ?: c["name"].str.orEmpty(),
+            listOfNotNull("c/$name", cv["counts"]["subscribers"].int?.let { "${compact(it)} subscribers" }).joinToString(" · "),
+            c["icon"].str, name,
+        )
+    }
+
+    private fun misskeyChannel(c: kotlinx.serialization.json.JsonElement, h: String) = Showcase(
+        Network.Misskey, "channel", c["id"].str.orEmpty(), h, c["name"].str.orEmpty(),
+        listOfNotNull(c["usersCount"].int?.let { "${compact(it)} members" }, h).joinToString(" · "), c["bannerUrl"].str,
+    )
+
+    private fun peertubeChannel(ch: kotlinx.serialization.json.JsonElement, h: String) = Showcase(
+        Network.PeerTube, "channel", "${ch["name"].str}@${ch["host"].str}", h, ch["displayName"].str.orEmpty(), "@${ch["name"].str}@${ch["host"].str}",
+        ch["avatars"].list.firstOrNull()?.let { it["fileUrl"].str ?: ("https://$h" + it["path"].str) },
+    )
+
+    /** [n]'s feeds, communities or channels matching [q] (from your own server where you have one); empty where it has none. */
+    fun searchFeeds(n: Network, q: String, a: Account?, renewed: Renewed): List<Showcase> {
+        val h = a?.host ?: Browse.host(n)
+        return when (n) {
+            Network.Bluesky -> Sources.bsky(a, renewed) { base, t ->
+                get("$base/xrpc/app.bsky.unspecced.getPopularFeedGenerators?${query("query" to q, "limit" to "25")}", t)["feeds"].list.map(::feedShowcase)
+            }
+            Network.Lemmy -> get("https://$h/api/v3/search?${query("q" to q, "type_" to "Communities", "sort" to "TopAll", "limit" to "20")}", a?.token)["communities"].list
+                .sortedByDescending { it["counts"]["subscribers"].int ?: 0 }.map { lemmyCommunity(it, h) }
+            Network.Misskey -> post("https://$h/api/channels/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyChannel(it, h) }
+            Network.PeerTube -> get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "15")}")["data"].list.map { peertubeChannel(it, h) }
+            else -> emptyList()
+        }
     }
 
     /** Every section of a network's page is fetched at the same time; one that fails is just left empty. */
@@ -144,11 +175,7 @@ object Discover {
             val people = section(emptyList()) {
                 post("https://$h/api/users", buildJsonObject { put("sort", "+follower"); put("origin", "combined"); put("limit", 15); i?.let { put("i", it) } }).list.map { misskeyPerson(it, h, a?.key) }
             }
-            val channels = section(emptyList()) {
-                post("https://$h/api/channels/featured", buildJsonObject { i?.let { put("i", it) } }).list.map { c ->
-                    Showcase(n, "channel", c["id"].str.orEmpty(), h, c["name"].str.orEmpty(), listOfNotNull(c["usersCount"].int?.let { "${compact(it)} members" }, h).joinToString(" · "), c["bannerUrl"].str)
-                }
-            }
+            val channels = section(emptyList()) { post("https://$h/api/channels/featured", buildJsonObject { i?.let { put("i", it) } }).list.map { misskeyChannel(it, h) } }
             val posts = async {
                 fan(hosts) { s ->
                     post("https://$s/api/notes/featured", buildJsonObject { put("limit", 20); if (a?.host == s) i?.let { put("i", it) } }).list.map { misskeyPost(it, s, a?.key.takeIf { _ -> a?.host == s }) }
@@ -158,17 +185,7 @@ object Discover {
         }
         Network.Lemmy -> {
             val h = a?.host ?: Browse.host(n)
-            val communities = section(emptyList()) {
-                get("https://$h/api/v3/community/list?type_=All&sort=TopMonth&limit=20", a?.token)["communities"].list.map { cv ->
-                    val c = cv["community"]
-                    val name = "${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}"
-                    Showcase(
-                        n, "community", c["id"].str.orEmpty(), h, c["title"].str ?: c["name"].str.orEmpty(),
-                        listOfNotNull("c/$name", cv["counts"]["subscribers"].int?.let { "${compact(it)} subscribers" }).joinToString(" · "),
-                        c["icon"].str, name,
-                    )
-                }
-            }
+            val communities = section(emptyList()) { get("https://$h/api/v3/community/list?type_=All&sort=TopMonth&limit=20", a?.token)["communities"].list.map { lemmyCommunity(it, h) } }
             val first = Sources.public(n, a, null)
             DiscoverPage(showcases = communities.await(), posts = first.posts, next = first.next)
         }
@@ -179,12 +196,7 @@ object Discover {
             val raw = runCatching { get("https://sepiasearch.org/api/v1/search/videos?" + query("count" to "30", "sort" to "-views", "startDate" to since, "nsfw" to "false"))["data"].list }
                 .getOrNull()?.takeIf { it.isNotEmpty() } ?: get("https://$h/api/v1/videos?sort=-trending&count=25")["data"].list
             // Channels behind today's trending videos, which beats PeerTube's unsorted channel list.
-            val channels = raw.mapNotNull { it["channel"] }.distinctBy { "${it["name"].str}@${it["host"].str}" }.take(12).map { ch ->
-                Showcase(
-                    n, "channel", "${ch["name"].str}@${ch["host"].str}", h, ch["displayName"].str.orEmpty(), "@${ch["name"].str}@${ch["host"].str}",
-                    ch["avatars"].list.firstOrNull()?.let { it["fileUrl"].str ?: ("https://$h" + it["path"].str) },
-                )
-            }
+            val channels = raw.mapNotNull { it["channel"] }.distinctBy { "${it["name"].str}@${it["host"].str}" }.take(12).map { peertubeChannel(it, h) }
             DiscoverPage(showcases = channels, posts = raw.map { v -> (v["account"]["host"].str ?: h).let { vh -> peertubePost(vh, v, a?.key.takeIf { vh == a?.host }) } }, next = raw.size.takeIf { it > 0 }?.toString())
         }
         Network.Private -> error("Private networks aren't in Discover.")
