@@ -53,8 +53,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -252,7 +250,6 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 bottomBar = {
                     NavBar(
                         current = tab,
-                        homeCustomised = vm.filter != FilterSpec(),
                         onTap = { t -> if (t == tab && t == Tab.Home) scrollToTop++ else tab = t },
                         onLongPress = { t ->
                             tab = t
@@ -349,7 +346,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NavBar(current: Tab, homeCustomised: Boolean, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
+fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     val haptics = LocalHapticFeedback.current
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp)) {
@@ -375,14 +372,12 @@ fun NavBar(current: Tab, homeCustomised: Boolean, onTap: (Tab) -> Unit, onLongPr
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    BadgedBox(badge = { if (t == Tab.Home && homeCustomised) Badge(containerColor = MaterialTheme.colorScheme.tertiary) }) {
-                        Icon(
-                            (if (selected) t.selectedIcon else t.icon).vec(),
-                            contentDescription = t.label,
-                            modifier = Modifier.size(26.dp),
-                            tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Icon(
+                        (if (selected) t.selectedIcon else t.icon).vec(),
+                        contentDescription = t.label,
+                        modifier = Modifier.size(26.dp),
+                        tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
