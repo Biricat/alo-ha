@@ -15,12 +15,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Threads, profiles, search, notifications, actions and publishing for every network. All blocking or suspend; run off the main thread. */
 
-data class Thread(val ancestors: List<Post>, val focus: Post, val replies: List<Pair<Post, Int>>)
+/** [next]: the cursor for more replies ([Social.moreReplies]); null when there are no more. */
+data class Thread(val ancestors: List<Post>, val focus: Post, val replies: List<Pair<Post, Int>>, val next: String? = null)
 /** [handle]: @user@server when known, to find them by name when [id] belongs to another server (posts relayed by FediBuzz). */
 data class ProfileRef(val network: Network, val host: String, val id: String, val via: String?, val handle: String? = null)
 /** [next]: the cursor for their older posts ([Social.profilePosts]); null when there are no more. */
 data class Profile(val person: Person, val posts: List<Post>, val next: String? = null)
-data class SearchResults(val posts: List<Post>, val people: List<Person>, val errors: List<String>, val feeds: List<Showcase> = emptyList())
+/** [next]: each network's cursor for more posts; a network with no more drops out. */
+data class SearchResults(val posts: List<Post>, val people: List<Person>, val errors: List<String>, val feeds: List<Showcase> = emptyList(), val next: Map<Network, String> = emptyMap())
 class ImageAttachment(val bytes: ByteArray, val alt: String)
 
 /** A video to upload (PeerTube), streamed from the picker so it never sits in memory. */
@@ -285,25 +287,48 @@ object Social {
                 val i = a?.token.takeIf { sameHost }
                 val body = { extra: Map<String, Any> -> buildJsonObject { put("noteId", p.nativeId); put("limit", 30); i?.let { put("i", it) } } }
                 val up = post("https://${p.host}/api/notes/conversation", body(emptyMap())).list.map { misskeyPost(it, p.host, p.via) }.reversed()
-                val down = post("https://${p.host}/api/notes/children", body(emptyMap())).list.map { misskeyPost(it, p.host, p.via) to 1 }
-                Thread(up, p, down)
+                val (down, next) = moreReplies(p, a, null)
+                Thread(up, p, down, next)
+            }
+            Network.Lemmy, Network.PeerTube, Network.Nostr -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
+            Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
+        }
+    }
+
+    /** One page of replies to [p] on the networks that page them; [cursor] is the previous page's [Thread.next]. */
+    suspend fun moreReplies(p: Post, a: Account?, cursor: String?): Pair<List<Pair<Post, Int>>, String?> {
+        val t = a?.token.takeIf { a != null && a.host == p.host }
+        return when (p.network) {
+            Network.Misskey -> {
+                val body = buildJsonObject { put("noteId", p.nativeId); put("limit", 30); t?.let { put("i", it) }; cursor?.let { put("untilId", it) } }
+                val list = post("https://${p.host}/api/notes/children", body).list
+                list.map { misskeyPost(it, p.host, p.via) to 1 } to list.lastOrNull()?.get("id").str
             }
             Network.Lemmy -> {
+                // Numbered pages of 50, each with its comments' answers to eight levels.
                 val comment = p.id.startsWith("lemmy-c:")
+                val page = cursor?.toIntOrNull() ?: 1
                 val q = if (comment) "parent_id=${p.nativeId}" else "post_id=${p.nativeId}"
-                val list = get("https://${p.host}/api/v3/comment/list?$q&sort=Top&max_depth=8&type_=All&limit=50", a?.token.takeIf { sameHost })["comments"].list
-                val base = if (comment) list.firstOrNull()?.let { (it["comment"]["path"].str ?: "").count { c -> c == '.' } - 1 } ?: 0 else 0
-                Thread(emptyList(), p, list.filter { it["comment"]["id"].str != p.nativeId }.map {
-                    lemmyComment(it, p.host, p.via) to ((it["comment"]["path"].str ?: "0.0").count { c -> c == '.' } - base).coerceAtLeast(1)
-                })
+                val list = get("https://${p.host}/api/v3/comment/list?$q&sort=Top&max_depth=8&type_=All&limit=50&page=$page", t)["comments"].list
+                fun depth(c: JsonElement) = (c["comment"]["path"].str ?: "0.0").count { it == '.' }
+                // Depth 1 = answers to [p]: below the comment itself when it's listed, else one above the shallowest listed.
+                val base = if (!comment) 0 else list.firstOrNull { it["comment"]["id"].str == p.nativeId }?.let(::depth) ?: ((list.minOfOrNull(::depth) ?: 1) - 1)
+                list.filter { it["comment"]["id"].str != p.nativeId }.map {
+                    lemmyComment(it, p.host, p.via) to (depth(it) - base).coerceAtLeast(1)
+                } to if (list.isEmpty()) null else (page + 1).toString()
             }
-            Network.PeerTube -> Thread(
-                emptyList(), p,
-                get("https://${p.host}/api/v1/videos/${p.nativeId}/comment-threads?count=30&sort=-createdAt")["data"].list
-                    .filterNot { it["isDeleted"].bool }.map { peertubeComment(it, p.host, p.via) to 1 },
-            )
-            Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
-            Network.Nostr -> Thread(emptyList(), p, nostrFeed("""{"kinds":[1],"#e":["${p.nativeId}"],"limit":50}""").sortedBy { it.createdAt }.map { it to 1 })
+            Network.PeerTube -> {
+                val start = cursor?.toIntOrNull() ?: 0
+                val list = get("https://${p.host}/api/v1/videos/${p.nativeId}/comment-threads?count=30&start=$start&sort=-createdAt")["data"].list
+                list.filterNot { it["isDeleted"].bool }.map { peertubeComment(it, p.host, p.via) to 1 } to if (list.isEmpty()) null else (start + list.size).toString()
+            }
+            Network.Nostr -> {
+                // Oldest first on screen, but fetched newest first: the next page is the older replies.
+                val until = cursor?.let { ",\"until\":$it" }.orEmpty()
+                val notes = nostrFeed("""{"kinds":[1],"#e":["${p.nativeId}"],"limit":50$until}""")
+                notes.sortedBy { it.createdAt }.map { it to 1 } to notes.minOfOrNull { it.createdAt.epochSecond }?.let { (it - 1).toString() }
+            }
+            else -> emptyList<Pair<Post, Int>>() to null
         }
     }
 
@@ -426,9 +451,9 @@ object Social {
     /** Searches every network, or only [only] (a trend tapped on that network's Discover tab). */
     /** [onPart] gets each network's results (and each network's feeds) as they answer. */
     suspend fun search(q: String, accounts: List<Account>, renewed: Renewed, only: Network? = null, onPart: suspend (SearchResults) -> Unit = {}): SearchResults = kotlinx.coroutines.coroutineScope {
-        val jobs: List<Pair<String, suspend () -> Pair<List<Post>, List<Person>>>> = publicNetworks.filter { only == null || it == only }.map { n ->
+        val jobs: List<Pair<Network, suspend () -> Pair<Page, List<Person>>>> = publicNetworks.filter { only == null || it == only }.map { n ->
             val a = accounts.firstOrNull { it.network == n }
-            n.label to suspend { searchOne(n, a, q, renewed) }
+            n to suspend { searchOne(n, a, q, renewed) }
         }
         val feeds = publicNetworks.filter { only == null || it == only }.map { n ->
             async(kotlinx.coroutines.Dispatchers.IO) {
@@ -436,53 +461,91 @@ object Social {
                     .also { if (it.isNotEmpty()) onPart(SearchResults(emptyList(), emptyList(), emptyList(), it)) }
             }
         }
-        val results = jobs.map { (label, job) ->
+        val results = jobs.map { (n, job) ->
             async(kotlinx.coroutines.Dispatchers.IO) {
-                (label to runCatching { job() }).also { (l, r) ->
-                    onPart(SearchResults(r.getOrNull()?.first.orEmpty(), r.getOrNull()?.second.orEmpty(), listOfNotNull(r.exceptionOrNull()?.let { "$l: ${it.message}" })))
+                (n to runCatching { job() }).also { (n, r) ->
+                    val page = r.getOrNull()?.first
+                    onPart(SearchResults(page?.posts.orEmpty(), r.getOrNull()?.second.orEmpty(), listOfNotNull(r.exceptionOrNull()?.let { "${n.label}: ${it.message}" }),
+                        next = page?.next?.let { mapOf(n to it) }.orEmpty()))
                 }
             }
         }.map { it.await() }
         SearchResults(
-            posts = results.flatMap { it.second.getOrNull()?.first.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
+            posts = results.flatMap { it.second.getOrNull()?.first?.posts.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
             people = results.flatMap { it.second.getOrNull()?.second.orEmpty() },
-            errors = results.mapNotNull { (label, r) -> r.exceptionOrNull()?.let { "$label: ${it.message}" } },
+            errors = results.mapNotNull { (n, r) -> r.exceptionOrNull()?.let { "${n.label}: ${it.message}" } },
             feeds = feeds.flatMap { it.await() },
+            next = results.mapNotNull { (n, r) -> r.getOrNull()?.first?.next?.let { n to it } }.toMap(),
         )
     }
 
-    private suspend fun searchOne(n: Network, a: Account?, q: String, renewed: Renewed): Pair<List<Post>, List<Person>> = when (n) {
+    /** Posts and people at once; the posts come with the cursor for [searchPosts]. */
+    private suspend fun searchOne(n: Network, a: Account?, q: String, renewed: Renewed): Pair<Page, List<Person>> = kotlinx.coroutines.coroutineScope {
+        val people = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { searchPeople(n, a, q, renewed) }.getOrDefault(emptyList()) }
+        searchPosts(n, a, q, renewed, null) to people.await()
+    }
+
+    private fun searchPeople(n: Network, a: Account?, q: String, renewed: Renewed): List<Person> = when (n) {
         Network.Mastodon, Network.Pixelfed -> {
             val h = a?.host ?: Browse.host(n)
-            val r = get("https://$h/api/v2/search?${query("q" to q, "limit" to "20", "resolve" to (a != null).toString())}", a?.token)
-            r["statuses"].list.map { mastodonPost(n, h, it, a?.key) } to r["accounts"].list.map { mastodonPerson(n, h, it, a?.key) }
+            get("https://$h/api/v2/search?${query("q" to q, "type" to "accounts", "limit" to "20", "resolve" to (a != null).toString())}", a?.token)["accounts"].list.map { mastodonPerson(n, h, it, a?.key) }
         }
-        Network.Bluesky -> {
-            val people = Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}", t) }["actors"].list.map { blueskyPerson(it, a?.key) }
-            // Post search is closed to signed-out apps.
-            val posts = a?.let { Sources.authed(it, renewed) { t -> get("https://${it.host}/xrpc/app.bsky.feed.searchPosts?${query("q" to q, "limit" to "25")}", t)["posts"].list.map { p -> blueskyPost(p, it.key) } } }.orEmpty()
-            posts to people
-        }
+        Network.Bluesky -> Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}", t) }["actors"].list.map { blueskyPerson(it, a?.key) }
         Network.Misskey -> {
             val h = a?.host ?: Browse.host(n)
-            val body = buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }
-            post("https://$h/api/notes/search", body).list.map { misskeyPost(it, h, a?.key) } to post("https://$h/api/users/search", body).list.map { misskeyPerson(it, h, a?.key) }
+            post("https://$h/api/users/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyPerson(it, h, a?.key) }
         }
         Network.Lemmy -> {
             val h = a?.host ?: Browse.host(n)
-            val r = get("https://$h/api/v3/search?${query("q" to q, "type_" to "All", "limit" to "20")}", a?.token)
-            r["posts"].list.map { lemmyPost(it, h, a?.key) } to r["users"].list.map { lemmyPerson(it, h, a?.key) }
+            get("https://$h/api/v3/search?${query("q" to q, "type_" to "Users", "limit" to "20")}", a?.token)["users"].list.map { lemmyPerson(it, h, a?.key) }
         }
         Network.PeerTube -> {
             val h = a?.host ?: Browse.host(n)
-            get("https://$h/api/v1/search/videos?${query("search" to q, "count" to "20")}")["data"].list.map { peertubePost(h, it, a?.key) } to
-                get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "10")}")["data"].list.map { peertubeChannel(it, h, a?.key) }
+            get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "10")}")["data"].list.map { peertubeChannel(it, h, a?.key) }
         }
+        Network.Nostr, Network.Private -> emptyList()
+    }
+
+    /** One page of posts matching [q] on [n]; [cursor] is the previous page's [Page.next]. */
+    suspend fun searchPosts(n: Network, a: Account?, q: String, renewed: Renewed, cursor: String?): Page = when (n) {
+        Network.Mastodon, Network.Pixelfed -> {
+            val h = a?.host ?: Browse.host(n)
+            val offset = cursor?.toIntOrNull() ?: 0
+            val list = get("https://$h/api/v2/search?${query("q" to q, "type" to "statuses", "limit" to "20", "offset" to "$offset", "resolve" to (a != null && offset == 0).toString())}", a?.token)["statuses"].list
+            Page(list.map { mastodonPost(n, h, it, a?.key) }, if (list.isEmpty()) null else (offset + list.size).toString())
+        }
+        // Post search is closed to signed-out apps.
+        Network.Bluesky -> a?.let {
+            Sources.authed(it, renewed) { t ->
+                val r = get("https://${it.host}/xrpc/app.bsky.feed.searchPosts?${query("q" to q, "limit" to "25")}" + (cursor?.let { c -> "&cursor=${enc(c)}" } ?: ""), t)
+                val posts = r["posts"].list
+                Page(posts.map { p -> blueskyPost(p, it.key) }, r["cursor"].str?.takeIf { posts.isNotEmpty() })
+            }
+        } ?: Page(emptyList(), null)
+        Network.Misskey -> {
+            val h = a?.host ?: Browse.host(n)
+            Paged.misskey(h, "notes/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }, a?.key, cursor)
+        }
+        Network.Lemmy -> {
+            val h = a?.host ?: Browse.host(n)
+            val page = cursor?.toIntOrNull() ?: 1
+            val list = get("https://$h/api/v3/search?${query("q" to q, "type_" to "Posts", "limit" to "20", "page" to "$page")}", a?.token)["posts"].list
+            Page(list.map { lemmyPost(it, h, a?.key) }, if (list.isEmpty()) null else (page + 1).toString())
+        }
+        Network.PeerTube -> {
+            val h = a?.host ?: Browse.host(n)
+            val start = cursor?.toIntOrNull() ?: 0
+            val list = get("https://$h/api/v1/search/videos?${query("search" to q, "count" to "20", "start" to "$start")}")["data"].list
+            Page(list.map { peertubePost(h, it, a?.key) }, if (list.isEmpty()) null else (start + list.size).toString())
+        }
+        Network.Private -> Page(emptyList(), null)
         // NIP-50 search needs a relay that supports it.
-        Network.Private -> emptyList<Post>() to emptyList()
-        Network.Nostr -> nostrQuery("""{"kinds":[1],"search":${jsonList(listOf(q)).removeSurrounding("[", "]")},"limit":20}""", listOf("wss://relay.nostr.band")).let { notes ->
+        Network.Nostr -> {
+            val until = cursor?.let { ""","until":$it""" }.orEmpty()
+            val notes = nostrQuery("""{"kinds":[1],"search":${jsonList(listOf(q)).removeSurrounding("[", "]")},"limit":20$until}""", listOf("wss://relay.nostr.band"))
             val profiles = nostrProfiles(notes.mapNotNull { it["pubkey"].str }.toSet())
-            notes.map { nostrPost(it, profiles[it["pubkey"].str], null) } to emptyList()
+            val posts = notes.map { nostrPost(it, profiles[it["pubkey"].str], null) }
+            Page(posts, posts.minOfOrNull { it.createdAt.epochSecond }?.let { (it - 1).toString() })
         }
     }
 

@@ -776,13 +776,23 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun thread(p: Post) = withContext(Dispatchers.IO) { Social.thread(p, Social.accountFor(p, accounts), renewed) }.let { t ->
         val all = quickLabels(t.ancestors + t.focus + t.replies.map { it.first }).associateBy { it.id }
-        Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d })
+        Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d }, t.next)
+    }
+
+    /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
+    suspend fun moreReplies(t: Thread): Thread {
+        val cursor = t.next ?: return t
+        val (more, next) = withContext(Dispatchers.IO) { runCatching { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) }.getOrNull() } ?: return t
+        val known = t.replies.mapTo(HashSet()) { it.first.id }
+        val fresh = more.filter { it.first.id !in known }
+        val checked = picturesChecked(quickLabels(fresh.map { it.first })).associateBy { it.id }
+        return t.copy(replies = t.replies + fresh.map { (r, d) -> (checked[r.id] ?: r) to d }, next = next?.takeIf { it != cursor && fresh.isNotEmpty() })
     }
 
     /** [t] with its pictures checked (see [picturesChecked]). */
     suspend fun picturesChecked(t: Thread): Thread {
         val all = picturesChecked(t.ancestors + t.focus + t.replies.map { it.first }).associateBy { it.id }
-        return Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d })
+        return Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d }, t.next)
     }
 
     suspend fun profile(ref: ProfileRef) = withContext(Dispatchers.IO) {
@@ -810,11 +820,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * Search, network by network: [show] gets the results so far each time they grow, with the same labels as feeds
      * so filters apply. What arrives in the first second is sorted together; later results go below, nothing moves.
      */
-    suspend fun search(q: String, only: Network? = null, show: (SearchResults) -> Unit): SearchResults = kotlinx.coroutines.coroutineScope {
-        var cur = SearchResults(emptyList(), emptyList(), emptyList())
-        val early = mutableListOf<SearchResults>()
-        var gathering = true
-        fun add(parts: List<SearchResults>) {
+    /** A search across networks: [start] gets every network's first page, [more] the next page from each that has one. */
+    inner class SearchLoad(private val q: String, private val only: Network?, private val show: (SearchResults) -> Unit) {
+        private var cur = SearchResults(emptyList(), emptyList(), emptyList())
+        val hasMore get() = cur.next.isNotEmpty()
+
+        private fun add(scope: kotlinx.coroutines.CoroutineScope, parts: List<SearchResults>) {
             val knownPosts = cur.posts.mapTo(HashSet()) { it.id }
             val knownPeople = cur.people.mapTo(HashSet()) { "${it.network}:${it.host}:${it.id}" }
             val knownFeeds = cur.feeds.mapTo(HashSet()) { "${it.network}:${it.kind}:${it.param}" }
@@ -824,19 +835,41 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 cur.people + parts.flatMap { it.people }.distinctBy { "${it.network}:${it.host}:${it.id}" }.filter { "${it.network}:${it.host}:${it.id}" !in knownPeople },
                 cur.errors + parts.flatMap { it.errors },
                 cur.feeds + parts.flatMap { it.feeds }.distinctBy { "${it.network}:${it.kind}:${it.param}" }.filter { "${it.network}:${it.kind}:${it.param}" !in knownFeeds },
+                cur.next + parts.fold(emptyMap()) { m, r -> m + r.next },
             )
             show(cur)
             // Pictures are checked post by post, each landing as soon as it's done.
-            posts.filter { it.picturesPending }.forEachIndexed { i, p -> launch { val c = checkOne(p, i); cur = cur.copy(posts = cur.posts.map { if (it.id == c.id) c else it }); show(cur) } }
+            posts.filter { it.picturesPending }.forEachIndexed { i, p -> scope.launch { val c = checkOne(p, i); cur = cur.copy(posts = cur.posts.map { if (it.id == c.id) c else it }); show(cur) } }
         }
-        val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
-        Social.search(q, accounts, renewed, only) { part ->
-            val ready = part.copy(posts = quickLabels(part.posts))
-            withContext(Dispatchers.Main) { if (gathering) early += ready else add(listOf(ready)) }
+
+        suspend fun start() = kotlinx.coroutines.coroutineScope {
+            val early = mutableListOf<SearchResults>()
+            var gathering = true
+            val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
+            Social.search(q, accounts, renewed, only) { part ->
+                val ready = part.copy(posts = quickLabels(part.posts))
+                withContext(Dispatchers.Main) { if (gathering) early += ready else add(this@coroutineScope, listOf(ready)) }
+            }
+            if (gathering) { window.cancel(); gathering = false; add(this, early.toList()); early.clear() }
         }
-        if (gathering) { window.cancel(); gathering = false; add(early.toList()); early.clear() }
-        cur
+
+        /** The next page from every network that has one, each landing below as it answers. */
+        suspend fun more() = kotlinx.coroutines.coroutineScope {
+            cur.next.map { (n, cursor) ->
+                launch(Dispatchers.IO) {
+                    val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor) }.getOrNull()
+                    val ready = page?.let { quickLabels(it.posts) }.orEmpty()
+                    withContext(Dispatchers.Main) {
+                        val next = page?.next?.takeIf { it != cursor }
+                        cur = cur.copy(next = if (next == null) cur.next - n else cur.next + (n to next))
+                        add(this@coroutineScope, listOf(SearchResults(ready, emptyList(), emptyList())))
+                    }
+                }
+            }.joinAll()
+        }
     }
+
+    fun searchLoad(q: String, only: Network?, show: (SearchResults) -> Unit) = SearchLoad(q, only, show)
 
     // ---------- discover ----------
 

@@ -166,6 +166,11 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             items(replies, key = { "c:" + it.first.id }) { (p, depth) ->
                                 Box(Modifier.padding(start = (24 * (depth - 1).coerceIn(0, 4)).dp)) { TimelinePost(vm.shown(p)) }
                             }
+                            val loaded = t.getOrNull()
+                            if (loaded?.next != null) item(key = "more:${loaded.next}") {
+                                LaunchedEffect(loaded.next) { val more = vm.moreReplies(loaded); if (thread?.getOrNull()?.next == loaded.next) thread = Result.success(more) }
+                                Loading()
+                            }
                         }
                     }
                 }

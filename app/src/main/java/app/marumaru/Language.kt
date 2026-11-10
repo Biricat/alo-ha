@@ -13,6 +13,7 @@ import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.withLock
 
 /** Language identification and translation with Google ML Kit, entirely on the device. */
 object Lang {
@@ -135,8 +136,7 @@ object Lang {
         val to = TranslateLanguage.fromLanguageTag(target) ?: TranslateLanguage.ENGLISH
         if (!preparing.add("$source>$to")) return
         saving.launch {
-            val t = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(to).build())
-            try { t.downloadModelIfNeeded().await() } catch (e: Exception) { preparing.remove("$source>$to") } finally { t.close() }
+            try { warm(translatorFor("$source>$to", source, to), "$source>$to") } catch (e: Exception) { preparing.remove("$source>$to") }
         }
     }
 
@@ -148,12 +148,32 @@ object Lang {
     /** Language pairs whose model is known to be on the phone. */
     private val ready = java.util.Collections.synchronizedSet(HashSet<String>())
 
+    private fun translatorFor(pair: String, source: String, target: String) =
+        translators.getOrPut(pair) { Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build()) }
+
+    /**
+     * ML Kit's native code aborts the whole app if two translators (or the language identifier) start up at the same
+     * moment, so each pair's first download and first translation happen one at a time, after the identifier's.
+     */
+    private val starting = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun warm(t: com.google.mlkit.nl.translate.Translator, pair: String) {
+        if (pair in ready) return
+        starting.withLock {
+            if (pair in ready) return
+            runCatching { identifier.identifyLanguage("hello there").await() }
+            t.downloadModelIfNeeded().await()
+            t.translate("hello").await()
+            ready += pair
+        }
+    }
+
     suspend fun translate(text: String, from: String): String {
         val source = TranslateLanguage.fromLanguageTag(from.substringBefore('-')) ?: error("Can't translate from ${name(from)}.")
         val target = TranslateLanguage.fromLanguageTag(target) ?: TranslateLanguage.ENGLISH
         val pair = "$source>$target"
-        val t = translators.getOrPut(pair) { Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build()) }
-        if (pair !in ready) { t.downloadModelIfNeeded().await(); ready += pair }
+        val t = translatorFor(pair, source, target)
+        warm(t, pair)
         // Only the words go through the translator; emoji, tags, mentions, links and custom emoji stay exactly as written.
         return buildString {
             for ((part, translate) in segments(text)) {

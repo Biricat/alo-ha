@@ -142,6 +142,11 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                                     else ShowReplies(r.hidden) { opened = opened + r.key }
                                 }
                             }
+                            // Near the end, the next page of replies (networks that page them).
+                            if (t.next != null) item(key = "more:${t.next}") {
+                                LaunchedEffect(t.next) { val more = vm.moreReplies(t); if (result?.getOrNull()?.next == t.next) result = Result.success(more) }
+                                Loading()
+                            }
                         }
                     }
                 }

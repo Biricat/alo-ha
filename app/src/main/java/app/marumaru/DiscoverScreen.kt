@@ -80,11 +80,12 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
     // Results show as each network answers; [searching] until they all have.
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadDiscover() }
-    LaunchedEffect(submitted, scope) {
+    val load = remember(submitted, scope) { submitted?.takeIf { it.isNotBlank() }?.let { q -> vm.searchLoad(q, scope) { results = it } } }
+    LaunchedEffect(load) {
         results = null
-        submitted?.takeIf { it.isNotBlank() }?.let { q ->
+        load?.let {
             searching = true
-            try { vm.search(q, scope) { results = it } } finally { searching = false }
+            try { it.start() } finally { searching = false }
         }
     }
     val search: (String) -> Unit = { q -> query = q; scope = null; submitted = q.trim() }
@@ -102,7 +103,7 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
             when {
                 submitted.isNullOrBlank() -> Browse(vm, onTopic = { t -> t.feed?.let { vm.push(Route.ShowcaseOf(it)) } ?: if (t.name.startsWith("#")) vm.push(Route.Tag(t.name.removePrefix("#"), t.network)) else run { query = t.name; scope = t.network; submitted = t.name } })
                 results == null -> Loading()
-                else -> Results(vm, results!!, "$submitted|$scope", searching)
+                else -> Results(vm, results!!, "$submitted|$scope", searching, load)
             }
         }
     }
@@ -428,7 +429,8 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
 }
 
 @Composable
-private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searching: Boolean) {
+private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searching: Boolean, load: FeedViewModel.SearchLoad?) {
+    var loadingMore by remember(load) { mutableStateOf(false) }
     // Narrows what's already found to one network, without searching again (kept while more results arrive).
     var only by remember(search) { mutableStateOf<Network?>(null) }
     val found = (all.posts.map { it.network } + all.people.map { it.network } + all.feeds.map { it.network }).toSet()
@@ -468,7 +470,10 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searc
         when (page) {
             // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks.
             0 -> rememberSteady(r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)).let { posts ->
-                if (posts.isEmpty()) { if (searching) Loading() else EmptyScreen("No posts found.") } else PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching)
+                if (posts.isEmpty()) { if (searching) Loading() else EmptyScreen("No posts found.") } else PostFeed(
+                    vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
+                    onLoadMore = { if (!loadingMore && load?.hasMore == true) { loadingMore = true; scope.launch { runCatching { load.more() }; loadingMore = false } } },
+                )
             }
             2 -> if (r.feeds.isEmpty()) { if (searching) Loading() else EmptyScreen("No feeds found.") } else LazyColumn(Modifier.fillMaxSize()) {
                 items(r.feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }

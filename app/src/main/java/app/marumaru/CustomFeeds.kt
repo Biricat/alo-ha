@@ -1,5 +1,6 @@
 package app.marumaru
 
+import kotlinx.coroutines.async
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -70,13 +71,31 @@ object CustomFeeds {
         job(s.title) { cursor -> load(s, accounts, renewed, cursor) }
     }
 
+    private fun joinCursors(m: Map<String, String>) = m.entries.joinToString("\n") { "${it.key}\t${it.value}" }.ifEmpty { null }
+
+    /** The next page from every source in [cursor] at once; sources that run out drop out. */
+    private suspend fun morePages(cursor: String, load: suspend (key: String, cursor: String) -> Page): Page = kotlinx.coroutines.coroutineScope {
+        val pages = cursor.lines().mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 } }.map { (key, c) ->
+            async(kotlinx.coroutines.Dispatchers.IO) { key to runCatching { load(key, c) }.getOrNull()?.takeIf { it.next != c } }
+        }.let { kotlinx.coroutines.awaitAll(*it.toTypedArray()) }
+        Page(pages.flatMap { it.second?.posts.orEmpty() }.sortedByDescending { it.createdAt }, joinCursors(pages.mapNotNull { (k, p) -> p?.next?.let { k to it } }.toMap()))
+    }
+
     private suspend fun load(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
-        CustomSource.Kind.Tag -> if (cursor != null) Page(emptyList(), null) else Page(Links.tag(s.value, accounts, renewed).first, null)
-        CustomSource.Kind.Keyword -> if (cursor != null) Page(emptyList(), null) else Page(Social.search(s.value, accounts, renewed).posts, null)
-        CustomSource.Kind.Person -> if (cursor != null) Page(emptyList(), null) else {
+        // Tags and keywords come from several sources at once; the cursor carries each one's own.
+        CustomSource.Kind.Tag -> if (cursor == null) {
+            val next = java.util.concurrent.ConcurrentHashMap<String, String>()
+            val posts = Links.tag(s.value, accounts, renewed) { key, page -> page.next?.let { next[key] = it } }.first
+            Page(posts, joinCursors(next))
+        } else morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, renewed, c) }
+        CustomSource.Kind.Keyword -> if (cursor == null) {
+            val r = Social.search(s.value, accounts, renewed)
+            Page(r.posts, joinCursors(r.next.mapKeys { it.key.name }))
+        } else morePages(cursor) { key, c -> val n = Network.valueOf(key); Social.searchPosts(n, accounts.firstOrNull { it.network == n }, s.value, renewed, c) }
+        CustomSource.Kind.Person -> {
             val ref = resolvePerson(s.value, accounts)
             val a = accounts.firstOrNull { it.network == ref.network && it.host == ref.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
-            Page(Social.profile(ref, a, renewed).posts, null)
+            Social.profilePosts(ref, a, renewed, cursor)
         }
         CustomSource.Kind.Community -> {
             val name = s.value.removePrefix("c/").removePrefix("!")
