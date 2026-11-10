@@ -559,20 +559,45 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             discover = discover + (n to null)
             discoverMore = discoverMore - n
             discoverNext.remove(n)
+            val run = (discoverRuns[n] ?: 0) + 1
+            discoverRuns[n] = run
             viewModelScope.launch {
                 val a = accounts.firstOrNull { it.network == n }
-                val r = try {
-                    // Same language check and on-device labels (nudity, topics) as feeds, so filters apply here too.
-                    Result.success(withContext(Dispatchers.IO) { Discover.page(n, a, renewed) }.let { pg -> pg.copy(posts = labelled(withContext(Dispatchers.Default) { Lang.tag(pg.posts) })) })
+                // The page shows as soon as anything arrives and fills in as more servers answer. The language check and
+                // on-device labels (nudity, topics) that filters need follow behind and update the posts as they finish.
+                val done = mutableMapOf<String, Post>()
+                var latest: DiscoverPage? = null
+                var labelling: kotlinx.coroutines.Job? = null
+                fun show() {
+                    if (discoverRuns[n] != run) return // a newer load (e.g. after signing in) took over
+                    latest?.let { pg -> discover = discover + (n to Result.success(pg.copy(posts = pg.posts.map { done[it.id] ?: it }))) }
+                }
+                fun arrived(pg: DiscoverPage) {
+                    latest = pg
+                    show()
+                    if (labelling?.isActive == true) return
+                    labelling = viewModelScope.launch {
+                        while (discoverRuns[n] == run) {
+                            val todo = latest?.posts.orEmpty().filter { it.id !in done }
+                            if (todo.isEmpty()) break
+                            labelled(withContext(Dispatchers.Default) { Lang.tag(todo) }).forEach { done[it.id] = it }
+                            show()
+                        }
+                    }
+                }
+                try {
+                    arrived(withContext(Dispatchers.IO) { Discover.page(n, a, renewed) { pg -> withContext(Dispatchers.Main) { arrived(pg) } } })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Result.failure(e)
+                    if (latest == null && discoverRuns[n] == run) discover = discover + (n to Result.failure(e))
                 }
-                discover = discover + (n to r)
             }
         }
     }
+
+    /** Which load of each network's Discover page is current; an older one still answering is ignored. */
+    private val discoverRuns = mutableMapOf<Network, Int>()
 
     /** Drops [n]'s Discover page once it has loaded, so it's fetched again as whoever is now signed in there. */
     private fun forgetDiscover(n: Network) {
