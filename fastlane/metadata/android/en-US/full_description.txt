@@ -1,0 +1,39 @@
+<p>MaruMaru brings the open social web into one app. Read, post and reply on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube and Nostr side by side, with one account per network or none at all.</p>
+
+<p><b>One home for every network</b></p>
+<ul>
+<li><b>Following</b>: the people you follow, from every account you've signed in to, in one timeline.</li>
+<li><b>For you</b>: posts picked for you, learned on your phone from what you like and skip. Nothing leaves the device.</li>
+<li><b>All</b>: public posts from every network, so you can look around before signing up anywhere.</li>
+<li>Add your own Home tabs for a person, hashtag, server, keyword, Lemmy community, Bluesky feed or list.</li>
+</ul>
+
+<p><b>Hide what you don't want</b></p>
+<ul>
+<li>Filter posts by topic (politics, crypto and more), by tone (hostile posts) and by language.</li>
+<li>Posts are understood on the device. Nothing is sent to a server to decide what you see.</li>
+<li>Set rules for replies under your own posts and let MaruMaru tidy them up.</li>
+</ul>
+
+<p><b>Discover</b></p>
+<ul>
+<li>Trending hashtags, popular posts, people to follow, feeds, communities and channels for each network.</li>
+<li>Search people, posts and tags across networks.</li>
+</ul>
+
+<p><b>Everything else</b></p>
+<ul>
+<li>Direct messages on networks that have them.</li>
+<li>Translate posts on the device.</li>
+<li>Read linked articles in a clean reader and watch videos in the app.</li>
+<li>Lists, blocks, mutes and reports, per network.</li>
+<li>Private networks: run a small network for friends, family or a team and use it next to the rest. It is never federated, listed or shared.</li>
+<li>Optional AI features with your own API key (Anthropic, OpenAI, Google Gemini, OpenRouter and others). Keys are stored encrypted with the Android Keystore. AI is off until you add a key.</li>
+<li>Light, dark and black (AMOLED) themes, adjustable text size.</li>
+</ul>
+
+<p><b>Notes</b></p>
+<ul>
+<li>Translation, language detection and image labels use Google ML Kit, which needs Google Play Services on the phone.</li>
+<li>Free and open source under the Apache 2.0 license.</li>
+</ul>
