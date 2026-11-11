@@ -1,0 +1,1 @@
+- Fixed Shorts playing a second video's sound underneath: only the video on screen plays now.
