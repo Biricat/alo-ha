@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -98,6 +100,29 @@ internal fun call(b: Request.Builder, token: String?): JsonElement {
     }
 }
 
+/** What went wrong, in words for people: never raw JSON, HTML or exception names. The app's own error("…") texts pass through. */
+internal val Throwable.friendly: String get() = when (this) {
+    is HttpError -> when (code) {
+        401 -> "Sign in to see this."
+        404, 410 -> "This isn't there anymore."
+        429 -> "The server is busy. Try again in a minute."
+        in 500..599 -> "The server is having trouble right now. Try again later."
+        else -> message?.let(::humane)?.takeIf(::readable) ?: "The server turned this down."
+    }
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Couldn't reach the server. Check your connection."
+    is java.io.InterruptedIOException -> "The server took too long to answer."
+    is javax.net.ssl.SSLException -> "Couldn't connect to the server securely."
+    is kotlinx.serialization.SerializationException -> "The server answered with something MaruMaru can't read."
+    is java.io.IOException -> "Couldn't reach the server."
+    is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException -> message?.takeIf(::readable) ?: "Something went wrong."
+    else -> "Something went wrong."
+}
+
+/** Lemmy answers with codes ("couldnt_find_community"): as words. */
+private fun humane(m: String) = if (Regex("[a-z0-9_]+").matches(m)) m.replace('_', ' ').replaceFirstChar { it.uppercase() } + "." else m
+
+private fun readable(m: String) = m.isNotBlank() && m.length < 160 && m.none { it == '<' || it == '{' } && !m.startsWith("HTTP ") && "xception" !in m && "JSON" !in m
+
 /** A token as its Authorization header: Bearer, except Hubzilla's password sign-in, which is stored as a whole Basic header. */
 private fun auth(token: String) = if (token.startsWith("Basic ")) token else "Bearer $token"
 
@@ -132,6 +157,21 @@ internal suspend fun nostrQuery(filter: String, relays: List<String> = nostrRela
     }
     launch { asking.joinAll(); first.completeExceptionally(last ?: IllegalStateException("no relay answered")) }
     try { first.await() } finally { coroutineContext[kotlinx.coroutines.Job]?.cancelChildren() }
+}
+
+/** Every relay's answer to [filter], merged; for reading what you're about to replace. Fails only if no relay answered. */
+internal suspend fun nostrQueryAll(filter: String, relays: List<String> = nostrRelays): List<JsonElement> = kotlinx.coroutines.coroutineScope {
+    val answers = relays.map { relay -> async { runCatching { nostrQueryOne(relay, filter) } } }.awaitAll()
+    answers.firstOrNull { it.isSuccess } ?: throw answers.firstNotNullOfOrNull { it.exceptionOrNull() } ?: IllegalStateException("No relay answered.")
+    answers.flatMap { it.getOrDefault(emptyList()) }
+}
+
+/**
+ * [block]'s answer, or null only when the server says the thing doesn't exist (Bluesky's RecordNotFound, a 404).
+ * Any other failure throws: a record about to be rewritten must never be mistaken for an empty one.
+ */
+internal fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: HttpError) {
+    if (e.code == 404 || "RecordNotFound" in e.body) null else throw e
 }
 
 private suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement> {

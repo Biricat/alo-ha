@@ -6,12 +6,8 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.toBitmap
-import com.google.android.gms.tasks.Tasks
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.label.ImageLabeling
-import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -29,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 
 /**
@@ -36,8 +33,8 @@ import org.tensorflow.lite.Interpreter
  *
  * - Text: the Universal Sentence Encoder (also used by For you) turns it into a vector. Topics are the nearest
  *   [Topics] by example sentences; emotion comes from a small layer trained on Google's GoEmotions dataset.
- * - Pictures: ML Kit names what's in them (those names also count toward topics), and an open MobileNet model
- *   (GantMan/nsfw_model, MIT) spots nudity.
+ * - Pictures: EfficientNet-Lite0 (Apache-2.0, ImageNet classes) names what's in them (those names also count toward
+ *   topics), and an open MobileNet model (GantMan/nsfw_model, MIT) spots nudity.
  */
 object Classify {
     @Serializable
@@ -104,12 +101,11 @@ object Classify {
 
     // ---------- pictures ----------
 
-    private val labeler by lazy { ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(0.75f).build()) }
-
-    private val nsfwModel by lazy {
-        val fd = app.assets.openFd("nsfw_mobilenet.tflite")
+    private fun mapped(asset: String) = app.assets.openFd(asset).let { fd ->
         FileInputStream(fd.fileDescriptor).channel.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
     }
+
+    private val imagenet by lazy { app.assets.open("imagenet_labels.txt").bufferedReader().readLines() }
 
     private val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
 
@@ -145,20 +141,26 @@ object Classify {
     /** Pictures going through the models at once: one per processor core. */
     private val models = Semaphore(cores)
 
-    /** NSFW interpreters, one per core at most: an interpreter can't be shared between threads, so each check borrows one. */
-    private val nsfwPool = java.util.concurrent.LinkedBlockingQueue<Interpreter>()
-    private val nsfwMade = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Interpreters for one model, one per core at most: an interpreter can't be shared between threads, so each check borrows one. */
+    private class Pool(asset: String) {
+        private val model by lazy { mapped(asset) }
+        private val free = java.util.concurrent.LinkedBlockingQueue<Interpreter>()
+        private val made = java.util.concurrent.atomic.AtomicInteger(0)
 
-    private fun <T> withNsfw(block: (Interpreter) -> T): T {
-        val i = nsfwPool.poll() ?: if (nsfwMade.incrementAndGet() <= cores) {
-            // XNNPACK hits SIGILL on the arm64 emulator (ranchu), so plain kernels there.
-            Interpreter(nsfwModel, Interpreter.Options().setNumThreads(1).setUseXNNPACK(android.os.Build.HARDWARE != "ranchu"))
-        } else {
-            nsfwMade.decrementAndGet()
-            nsfwPool.take()
+        fun <T> use(block: (Interpreter) -> T): T {
+            val i = free.poll() ?: if (made.incrementAndGet() <= cores) {
+                // XNNPACK hits SIGILL on the arm64 emulator (ranchu), so plain kernels there.
+                Interpreter(model, Interpreter.Options().setNumThreads(1).setUseXNNPACK(android.os.Build.HARDWARE != "ranchu"))
+            } else {
+                made.decrementAndGet()
+                free.take()
+            }
+            try { return block(i) } finally { free.put(i) }
         }
-        try { return block(i) } finally { nsfwPool.put(i) }
     }
+
+    private val nsfwPool = Pool("nsfw_mobilenet.tflite")
+    private val labelPool = Pool("efficientnet_lite0.tflite")
 
     data class Picture(val labels: List<String>, val nudity: Boolean)
 
@@ -171,10 +173,35 @@ object Classify {
             }
         } ?: return null
         return models.withPermit { withContext(Dispatchers.Default) {
-            // Play Services' labeler can wait forever (e.g. its model not downloaded yet); a picture isn't worth stalling a feed.
-            val labels = runCatching { Tasks.await(labeler.process(InputImage.fromBitmap(bmp, 0)), 5, java.util.concurrent.TimeUnit.SECONDS).map { it.text } }.getOrDefault(emptyList())
+            val labels = runCatching { labels(bmp) }.getOrDefault(emptyList())
             Picture(labels, runCatching { nudity(bmp) }.getOrDefault(false))
         } }
+    }
+
+    /** Up to three ImageNet classes the model is fairly sure of, most likely first. */
+    private fun labels(src: Bitmap): List<String> = labelPool.use { i ->
+        val inT = i.getInputTensor(0)
+        val (h, w) = inT.shape().let { it[1] to it[2] }
+        val quantized = inT.dataType() == DataType.UINT8
+        val px = IntArray(w * h).also { Bitmap.createScaledBitmap(src, w, h, true).getPixels(it, 0, w, 0, 0, w, h) }
+        val input = ByteBuffer.allocateDirect(w * h * 3 * (if (quantized) 1 else 4)).order(ByteOrder.nativeOrder())
+        for (c in px) for (shift in intArrayOf(16, 8, 0)) {
+            val v = c shr shift and 0xFF
+            if (quantized) input.put(v.toByte()) else input.putFloat((v - 127f) / 128f)
+        }
+        input.rewind()
+        val outT = i.getOutputTensor(0)
+        val n = outT.shape().last()
+        val p = if (outT.dataType() == DataType.UINT8) {
+            val o = ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder())
+            i.run(input, o)
+            val q = outT.quantizationParams()
+            FloatArray(n) { ((o.get(it).toInt() and 0xFF) - q.zeroPoint) * q.scale }
+        } else {
+            Array(1) { FloatArray(n) }.also { i.run(input, it) }[0]
+        }
+        val skip = n - imagenet.size // some exports add a "background" class first
+        p.indices.filter { it >= skip && p[it] >= LABEL_MIN }.sortedByDescending { p[it] }.take(3).map { imagenet[it - skip] }
     }
 
     /** GantMan's classes: drawings, hentai, neutral, porn, sexy. */
@@ -187,7 +214,7 @@ object Classify {
         }
         input.rewind()
         val out = Array(1) { FloatArray(5) }
-        withNsfw { it.run(input, out) }
+        nsfwPool.use { it.run(input, out) }
         val (_, hentai, _, porn, sexy) = out[0].toList()
         return isNude(hentai, porn, sexy)
     }
@@ -255,4 +282,5 @@ object Classify {
 
     private const val TOPIC_MIN = 0.35
     private const val EMOTION_MIN = 0.55
+    private const val LABEL_MIN = 0.3f
 }

@@ -297,8 +297,13 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     vm.langOf(p).let { it == null || Lang.canTranslate(it) } && Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" ")) ->
                         item(vm.langOf(p)?.let { "Translate from ${Lang.name(it)}" } ?: "Translate", Ix.Translate) { vm.translate(p) }()
                 }
-                if (actors.any { it.network in PostActions.canBookmark }) item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) { vm.toggleBookmark(p) }()
-                if (vm.accounts.any { Social.canQuote(it, p) }) item("Quote", Ix.QuoteUp) { vm.push(Route.Compose(null, quote = p)) }()
+                // Always offered: without an account that can, tapping says which one to add.
+                item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
+                    if (actors.any { it.network in PostActions.canBookmark }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
+                }()
+                item("Quote", Ix.QuoteUp) {
+                    if (vm.accounts.any { Social.canQuote(it, p) }) vm.push(Route.Compose(null, quote = p)) else vm.needAccount = "Quote with a ${p.sourceName} account."
+                }()
             }
             if (p.network != Network.Private) item("Share", Ix.Send) { env.share(p) }()
             p.url?.let { url -> item("Copy link", Ix.Link) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }() }
@@ -331,7 +336,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                         item("Ban ${p.handle} from $name", Ix.Forbidden, danger = true) { dialog = "modban" }()
                     }
                     if (vm.groupOwner(p) != null) item("Remove from group", Ix.Trash, danger = true) { vm.unshare(p) }()
-                    if (p.network == Network.Lemmy && p.community != null && vm.accounts.any { it.network == Network.Lemmy }) item("Block ${p.community.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
+                    if (p.network == Network.Lemmy && p.community != null) item("Block ${p.community.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
                     item("Report", Ix.Flag, danger = true) { dialog = "report" }()
                 }
             }

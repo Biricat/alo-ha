@@ -139,10 +139,11 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
     var choosing by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(s.param, from) { from?.let { state = vm.joined(s, it) } }
+    // Unknown (the check failed): offered as not joined, so the button still works.
+    LaunchedEffect(s.param, from) { from?.let { state = vm.joined(s, it) ?: Groups.Joined.No } }
     IconButton(onClick = { vm.postIn(s) }) { Icon(Ix.Edit.vec(), "Post in ${s.title}") }
     if (vm.runs(s)) IconButton(onClick = { vm.push(Route.GroupAdmin(s)) }) { Icon(Ix.Setting.vec(), "Manage ${s.title}") }
-    val a = from ?: return
+    val a = from
     val on = state == Groups.Joined.Yes || state == Groups.Joined.Requested
     Box {
         Text(
@@ -151,7 +152,7 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
             color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(10.dp))
                 .then(if (on) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)) else Modifier.background(MaterialTheme.colorScheme.primary))
-                .clickable(enabled = state != null) { if (on) leaving = true else if (joiners.size > 1) choosing = true else scope.launch { vm.join(s, a, true)?.let { state = it } } }
+                .clickable(enabled = a == null || state != null) { if (a == null) vm.needAccount = "Join with a ${Groups.joinableFrom(s)} account." else if (on) leaving = true else if (joiners.size > 1) choosing = true else scope.launch { vm.join(s, a, true)?.let { state = it } } }
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         )
         DropdownMenu(choosing, { choosing = false }) {
@@ -167,8 +168,8 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
         title = { Text("Leave ${s.title}?") },
-        text = { Text("${a.handle} leaves the group, and its tab comes off Home.") },
-        confirmButton = { TextButton(onClick = { leaving = false; scope.launch { vm.join(s, a, false)?.let { state = it } } }) { Text("Leave") } },
+        text = { Text("${a?.handle} leaves the group, and its tab comes off Home.") },
+        confirmButton = { TextButton(onClick = { leaving = false; a?.let { scope.launch { vm.join(s, it, false)?.let { r -> state = r } } } }) { Text("Leave") } },
         dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
     )
 }
@@ -211,23 +212,31 @@ private fun LemmyAdmin(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
     }
 }
 
-/** Loads [load] when shown and again after [reload]; null while loading. */
+/** What [loaded] gives: the value (null while loading or after a failure), how to load again, and why it failed. */
+private data class Loaded<T>(val value: T?, val reload: () -> Unit, val error: String?)
+
+/** Loads [load] (off the main thread) when shown and again after reload; a failure is kept to be shown, not spun on. */
 @Composable
-private fun <T> loaded(key: Any, load: suspend () -> T?): Pair<T?, () -> Unit> {
+private fun <T> loaded(key: Any, load: () -> T): Loaded<T> {
     var attempt by remember { mutableIntStateOf(0) }
     var value by remember(key) { mutableStateOf<T?>(null) }
-    LaunchedEffect(key, attempt) { value = load() }
-    return value to { attempt++ }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(key, attempt) {
+        error = null
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() } }
+            .onSuccess { value = it }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it.friendly }
+    }
+    return Loaded(value, { attempt++ }, error)
 }
 
 @Composable
 private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
-    val (reports, reload) = loaded(m) { vm.io { Groups.reports(a, m.id) } }
+    val (reports, reload, failed) = loaded(m) { Groups.reports(a, m.id) }
     val scope = rememberCoroutineScope()
     var done by remember { mutableStateOf(setOf<Int>()) }
     val open = reports?.filterNot { it.id in done }
     when {
-        open == null -> Loading()
+        open == null -> if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading()
         open.isEmpty() -> EmptyScreen("No open reports.")
         else -> LazyColumn(Modifier.fillMaxSize()) {
             items(open, key = { "${it.isComment}:${it.id}" }) { r ->
@@ -255,8 +264,8 @@ private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
 
 @Composable
 private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
-    val (community, _) = loaded(m) { vm.io { Groups.community(a, m.id) } }
-    val c = community ?: return Loading()
+    val (community, retry, failed) = loaded(m) { Groups.community(a, m.id) }
+    val c = community ?: return if (failed != null) NothingHere(vm, "", listOf(failed), retry) else Loading()
     var title by remember(c) { mutableStateOf(c.settings.title) }
     var about by remember(c) { mutableStateOf(c.settings.description) }
     var nsfw by remember(c) { mutableStateOf(c.settings.nsfw) }
@@ -280,14 +289,14 @@ private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated
 /** Moderators, or banned people, with a field to add one. */
 @Composable
 private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: Boolean) {
-    val (community, reload) = loaded(m to banned) { vm.io { Groups.community(a, m.id) } }
+    val (community, reload, failed) = loaded(m to banned) { Groups.community(a, m.id) }
     var adding by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun change(handle: String, on: Boolean) = scope.launch {
         val done = vm.io { if (banned) Groups.ban(a, m.id, handle, on) else Groups.setModerator(a, m.id, handle, on) }
         if (done != null) { adding = ""; reload() }
     }
-    val c = community ?: return Loading()
+    val c = community ?: return if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading()
     val list = if (banned) c.banned else c.moderators
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -309,7 +318,7 @@ private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: B
 
 @Composable
 private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
-    val (members, reload) = loaded(group.key) { vm.io { Groups.members(group) } }
+    val (members, reload, failed) = loaded(group.key) { Groups.members(group) }
     val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -327,7 +336,7 @@ private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
             PreferenceGroupHeader("Members")
         }
         val list = members
-        if (list == null) item { Loading() } else items(list, key = { it.id }) { p ->
+        if (list == null) item { if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading() } else items(list, key = { it.id }) { p ->
             ListItem(
                 modifier = Modifier.clickable { vm.openProfile(p) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),

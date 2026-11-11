@@ -93,14 +93,13 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
-    // On-device ML: language identification, translation, and text embeddings for the For you feed.
-    implementation("com.google.mlkit:language-id:17.0.6")
-    implementation("com.google.mlkit:translate:17.0.3")
+    // On-device ML, all open source. Text embeddings for For you (MediaPipe, Apache-2.0); LiteRT (Apache-2.0) runs the
+    // picture models. Translation (Bergamot) and language ID (fastText) are native: see native/bergamot.
     implementation("com.google.mediapipe:tasks-text:1.2.2")
-    // On-device image understanding: ML Kit labels what's in a picture (model supplied by Play services, not bundled);
-    // LiteRT runs the open NSFW model.
-    implementation("com.google.android.gms:play-services-mlkit-image-labeling:16.0.8")
-    implementation("com.google.ai.edge.litert:litert:2.3.2")
+    implementation("com.google.ai.edge.litert:litert:2.3.2") {
+        // Play's model delivery (closed source, pulls in Play services); only for Play-hosted models, which we don't use.
+        exclude(group = "com.google.android.play", module = "ai-delivery")
+    }
     // Nostr signing (Schnorr over secp256k1).
     implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
 

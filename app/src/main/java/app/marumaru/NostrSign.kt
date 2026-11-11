@@ -58,8 +58,8 @@ object NostrSign {
 
     /** Sends [event] to every relay; succeeds if at least one accepts it. */
     suspend fun publish(event: JsonObject, relays: List<String> = nostrRelays) {
-        val results = coroutineScope { relays.map { r -> async { runCatching { publishOne(r, event) }.getOrElse { it.message ?: "failed" } } }.map { it.await() } }
-        if (results.none { it == null }) error("No relay accepted it: ${results.filterNotNull().firstOrNull()}")
+        val results = coroutineScope { relays.map { r -> async { runCatching { publishOne(r, event) }.getOrElse { it.friendly } } }.map { it.await() } }
+        if (results.none { it == null }) error("No Nostr relay accepted it. ${results.filterNotNull().firstOrNull().orEmpty()} Check your relays in Settings.")
     }
 
     /** null on success, else the relay's reason. */
@@ -110,7 +110,8 @@ object NostrSign {
 
     /** The newest replaceable event of [kind] by [pubkey] (contact list, mute list, ...). */
     suspend fun latest(pubkey: String, kind: Int): JsonElement? =
-        nostrQuery("""{"kinds":[$kind],"authors":["$pubkey"],"limit":1}""").maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 }
+        // Every relay, newest wins: the first to answer may not have it, and a missing list would be replaced by an empty one.
+        nostrQueryAll("""{"kinds":[$kind],"authors":["$pubkey"],"limit":1}""").maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 }
 
     /** Republishes a replaceable list event with [change] applied to its tags. */
     suspend fun updateList(secret: String, kind: Int, change: (List<List<String>>) -> List<List<String>>) {

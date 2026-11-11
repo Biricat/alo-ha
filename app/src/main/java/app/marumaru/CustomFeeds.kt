@@ -389,7 +389,7 @@ object CustomFeeds {
                 Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
                 Network.Lemmy -> Paged.lemmy(host, "type_=Local&sort=New", null, null, cursor)
                 Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)
-                else -> Page(emptyList(), null)
+                else -> error("$host isn't a server MaruMaru can read a timeline from.")
             }
         }
     }

@@ -192,7 +192,7 @@ private fun ServerBlocks(vm: FeedViewModel, a: Account) {
     val r = result
     when {
         r == null -> Loading()
-        r.isFailure -> Text("Couldn't load: ${r.exceptionOrNull()?.message}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+        r.isFailure -> Text("Couldn't load: ${r.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
         r.getOrThrow().isEmpty() -> Text("Nothing muted or blocked.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha())
         else -> r.getOrThrow().groupBy { it.kind }.forEach { (kind, list) ->
             Text(kind.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
@@ -214,7 +214,7 @@ fun LanguagesScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Posts in languages you switch off are hidden everywhere. When a network doesn't say a post's language, MaruMaru detects it on your device with ML Kit; nothing is sent anywhere.\n\nTo read a post in another language, choose Translate from its ⋯ menu. Translation also runs on your device into ${Lang.name(Lang.device)}; the first time for each language it downloads a model of about 30 MB.",
+                    "Posts in languages you switch off are hidden everywhere. When a network doesn't say a post's language, MaruMaru detects it on your device; nothing is sent anywhere.\n\nTo read a post in another language, choose Translate from its ⋯ menu. Translation also runs on your device into ${Lang.name(Lang.device)}; the first time for each language it downloads a model of about 40 MB.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
@@ -309,7 +309,7 @@ fun TranslationScreen(vm: FeedViewModel) {
             item { TextButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Add language") } }
             item {
                 Text(
-                    "Translation runs on your phone with Google ML Kit. The first time for each language pair it downloads a model of about 30 MB.",
+                    "Translation runs on your phone. The first time for each language it downloads a model of about 40 MB from Mozilla.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }

@@ -128,16 +128,27 @@ internal object Ap {
      */
     suspend fun friendicaGroup(actorUrl: String): Page = coroutineScope {
         val own = async(Dispatchers.IO) { runCatching { outbox(actorUrl, Network.Friendica, null).posts }.getOrDefault(emptyList()) }
-        val feedUrl = "https://${host(actorUrl)}/feed/${actorUrl.trimEnd('/').substringAfterLast('/')}/activity"
+        val shared = atomPosts("https://${host(actorUrl)}/feed/${nick(actorUrl)}/activity", actorUrl, Network.Friendica, handle(actor(actorUrl), actorUrl).removePrefix("@"))
+        Page((own.await() + shared).distinctBy { it.nativeId }.sortedByDescending { it.createdAt }, null)
+    }
+
+    /** A Hubzilla forum: its ActivityPub outbox when the hub speaks it, else its public Atom feed. */
+    suspend fun hubzillaForum(actorUrl: String, cursor: String?): Page =
+        runCatching { outbox(actorUrl, Network.Hubzilla, cursor) }.getOrNull()?.takeIf { it.posts.isNotEmpty() || cursor != null }
+            ?: Page(atomPosts("https://${host(actorUrl)}/feed/${nick(actorUrl)}", actorUrl, Network.Hubzilla, "${nick(actorUrl)}@${host(actorUrl)}").filter { !it.isReply }, null)
+                .also { if (it.posts.isEmpty()) error("Members only.") }
+
+    private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
+
+    private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
         val xml = runInterruptible(Dispatchers.IO) { http.newCall(Request.Builder().url(feedUrl).header("User-Agent", "MaruMaru/0.1 (Android)").build()).execute().use { it.body.string() } }
-        val group = handle(actor(actorUrl), actorUrl).removePrefix("@")
-        val shared = atomEntries(xml).map { e ->
+        atomEntries(xml).map { e ->
             async(Dispatchers.IO) {
                 // Atom has no pictures or handles; the author's ActivityPub profile does (asked once per author).
                 val a = e.author?.let { u -> withTimeoutOrNull(5_000) { runInterruptible { runCatching { actor(u) }.getOrNull() } } }
                 val handle = e.author?.let { handle(a, it) } ?: "@$group"
                 Post(
-                    id = "${Network.Friendica.name}:${e.id}", network = Network.Friendica,
+                    id = "${n.name}:${e.id}", network = n,
                     author = a["name"].str?.ifBlank { null } ?: e.name ?: handle, handle = handle, avatar = href(a["icon"]),
                     createdAt = time(e.published), text = html(e.content), body = e.content, format = TextFormat.Html,
                     url = e.id, isReply = e.inReplyTo != null, nativeId = e.id, host = host(e.id), authorId = e.author.orEmpty(),
@@ -145,7 +156,6 @@ internal object Ap {
                 )
             }
         }.awaitAll()
-        Page((own.await() + shared).distinctBy { it.nativeId }.sortedByDescending { it.createdAt }, null)
     }
 
     internal data class AtomEntry(val id: String, val author: String?, val name: String?, val content: String, val published: String?, val inReplyTo: String?)
@@ -158,12 +168,13 @@ internal object Ap {
 
     /** The entries of an Atom feed (Friendica's), with what a post needs. */
     internal fun atomEntries(xml: String): List<AtomEntry> = entry.findAll(xml).mapNotNull { m ->
-        val e = m.value
-        val author = tag(e, "author")
+        // Hubzilla puts the author (and the forum's owner) first, each with an <id> of its own.
+        val author = tag(m.value, "author")
+        val e = m.value.replace(Regex("""<(author|zot:owner)>.*?</\1>""", RegexOption.DOT_MATCHES_ALL), "")
         AtomEntry(
-            id = tag(e, "id") ?: return@mapNotNull null,
+            id = tag(e, "id")?.removePrefix("X-ZOT:") ?: return@mapNotNull null,
             author = author?.let { tag(it, "uri") },
-            name = author?.let { tag(it, "name") }?.let(::unescape),
+            name = author?.let { tag(it, "poco:displayName") ?: tag(it, "name") }?.let(::unescape),
             content = unescape(tag(e, "content").orEmpty()),
             published = tag(e, "published"),
             inReplyTo = Regex("""<thr:in-reply-to[^>]*?\sref="([^"]+)"""").find(e)?.groupValues?.get(1),

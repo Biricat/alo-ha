@@ -21,8 +21,9 @@ object Sources {
     private const val TL = "tl:"
 
     /** A timeline page whose cursor keeps the "tl:" prefix; a server that won't share its timeline just ends the feed. */
-    private suspend fun timeline(load: suspend () -> Page): Page =
-        runCatching { load() }.getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else Page(emptyList(), null) }
+    private suspend fun timeline(first: Boolean = false, load: suspend () -> Page): Page =
+        // After trends it just ends the list; as the first page, the reason (sign-in needed, say) is passed on.
+        runCatching { load() }.getOrElse { if (it is kotlinx.coroutines.CancellationException || first) throw it else Page(emptyList(), null) }
             .let { p -> p.copy(next = p.next?.let { TL + it }) }
 
     /** Bluesky's API as [a] when signed in (so results carry your likes and follows), else the public AppView. */
@@ -36,7 +37,7 @@ object Sources {
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
         Network.Mastodon, Network.Friendica -> (a?.host ?: Browse.host(n)).let { h ->
             if (cursor?.startsWith(TL) == true) timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
-            else Paged.mastodonOffset(n, h, "/api/v1/trends/statuses?limit=30", a?.token, a?.key, cursor).let { p -> if (p.posts.isEmpty()) timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, null) } else p }
+            else Paged.mastodonOffset(n, h, "/api/v1/trends/statuses?limit=30", a?.token, a?.key, cursor).let { p -> if (p.posts.isEmpty()) timeline(first = cursor == null) { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, null) } else p }
         }
         Network.Pixelfed -> (a?.host ?: Browse.host(n)).let { h ->
             if (cursor == null) {
@@ -78,7 +79,7 @@ object Sources {
         Network.Private -> PrivateNet.feed(a, cursor)
         Network.Nostr -> {
             val follows = nostrFollows(a.token)
-            if (follows.isEmpty()) error("this key doesn't follow anyone yet")
+            if (follows.isEmpty()) error("Couldn't find who this key follows on your relays. Follow someone, or add the relays you use in Settings.")
             // shortcut: newest 250 follows only, to keep the relay filter small; page through the rest later.
             Paged.nostr("""{"kinds":[1],"authors":${jsonList(follows.take(250))},"limit":50}""", a.key, skipBots = false, cursor)
         }

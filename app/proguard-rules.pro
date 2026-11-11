@@ -9,13 +9,15 @@
 -keep class com.google.common.flogger.** { *; }
 -dontwarn com.google.common.flogger.**
 
-# ML Kit's native language-ID and translation code looks Java classes up by name; renaming them makes
-# detection quietly return "undetermined" in release builds.
--keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.internal.mlkit_** { *; }
--dontwarn com.google.mlkit.**
+# libmarumaru_bergamot.so and libmarumaru_lid.so bind these by name (Java_app_marumaru_*).
+-keep class app.marumaru.FastText { native <methods>; }
+-keep class app.marumaru.Bergamot { native <methods>; }
 
 # LiteRT (TensorFlow Lite) binds its Java classes from native code.
 -keep class org.tensorflow.lite.** { *; }
 -keep class com.google.ai.edge.litert.** { *; }
 -dontwarn org.tensorflow.lite.**
+
+# LiteRT's AiPackModelProvider (Play-delivered models) needs Play services, which the app leaves out; it's never used.
+-dontwarn com.google.android.gms.tasks.**
+-dontwarn com.google.android.play.core.aipacks.**

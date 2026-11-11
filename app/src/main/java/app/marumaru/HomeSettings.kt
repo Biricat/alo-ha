@@ -194,7 +194,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
             }
             found?.let { f ->
                 when {
-                    f.isFailure -> Note("Search failed: ${f.exceptionOrNull()?.message}")
+                    f.isFailure -> Note("Search failed: ${f.exceptionOrNull()?.friendly}")
                     f.getOrThrow().isEmpty() -> Note("No feeds match \"$query\".")
                     else -> f.getOrThrow().forEach { row(it) }
                 }
@@ -204,7 +204,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
         val r = result
         when {
             r == null -> Loading()
-            r.isFailure -> Note("Couldn't load feeds: ${r.exceptionOrNull()?.message}")
+            r.isFailure -> Note("Couldn't load feeds: ${r.exceptionOrNull()?.friendly}")
             r.getOrThrow().isEmpty() -> Note("Nothing to add from this account yet.")
             else -> r.getOrThrow().forEach { row(it) }
         }
@@ -548,7 +548,7 @@ private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep,
                 found?.let { r ->
                     val n = r.getOrNull()?.size ?: 0
                     Text(
-                        when { r.isFailure -> r.exceptionOrNull()?.message ?: "Doesn't answer."; n == 0 -> "Nothing right now with these steps."; else -> "$n recent posts" },
+                        when { r.isFailure -> r.exceptionOrNull()?.friendly ?: "Doesn't answer."; n == 0 -> "Nothing right now with these steps."; else -> "$n recent posts" },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (r.isFailure || n == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -227,6 +227,9 @@ data class FilterSpec(
     val trustedPeople: Set<String> = emptySet(),
     val trustedServers: Set<String> = emptySet(),
 ) {
+    /** With sensitive content off, [p] is left out: marked sensitive by its author or network, or found so on the device. */
+    fun hidesSensitive(p: Post) = !showSensitive && !trusts(p) && (p.nsfw || p.nudity || p.media.any { it.sensitive })
+
     fun trusts(p: Post) = personKey(p.network, p.handle) in trustedPeople ||
         (if (p.network == Network.Private) p.host in trustedServers else domainBlocked(p.authorDomain, trustedServers))
 }
@@ -362,8 +365,9 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         (f.reposts || p.repostBy == null) &&
         (f.replies || !p.isReply) &&
         (!f.mediaOnly || p.media.isNotEmpty()) &&
-        // Marked sensitive by its author (the post or any picture): hidden. Only what the device's own check found is shown covered.
-        (f.showSensitive || f.trusts(p) || !(p.nsfw || p.media.any { it.sensitive }) && (!p.nudity || p.covered)) &&
+        // Marked sensitive by its author (the post or any picture), or found so on the device: hidden. Posts with pictures
+        // only appear once checked, so this never takes away a post already on screen.
+        !f.hidesSensitive(p) &&
         (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
         !domainBlocked(p.authorDomain, f.blockedDomains) &&
         (p.community == null || !domainBlocked(p.community.substringAfterLast('@'), f.blockedDomains)) &&

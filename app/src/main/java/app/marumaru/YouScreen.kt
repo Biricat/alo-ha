@@ -106,7 +106,7 @@ private fun OwnProfile(vm: FeedViewModel, a: Account) {
     val r = ref
     when {
         r == null -> Loading()
-        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.message ?: "Couldn't load your profile.")
+        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.")
         // Your handle and saved avatar show at once; the rest of the profile loads underneath.
         else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, vm.avatars[a.key], me.host, via = a.key)) }
     }

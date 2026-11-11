@@ -245,6 +245,15 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 vm.message = null
             }
         }
+        vm.needAccount?.let { why ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { vm.needAccount = null },
+                title = { Text("Sign in") },
+                text = { Text(why) },
+                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text("Add account") } },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
+            )
+        }
         BackHandler(enabled = top != null) { vm.pop() }
         BackHandler(enabled = top == null && tab != Tab.Home) { tab = Tab.Home }
 
@@ -425,7 +434,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { vm.refresh(tab) }, enabled = !vm.feed(tab).loading) { Icon(Ix.Refresh.vec(), "Refresh") }
+                    IconButton(onClick = { vm.refresh(tab, force = true) }) { Icon(Ix.Refresh.vec(), "Refresh") }
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
@@ -463,9 +472,9 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
     // Pinned feeds load the first time their tab is shown.
     LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {
-        if (state.errors.isNotEmpty()) {
+        if (state.errors.isNotEmpty() && state.posts.isNotEmpty()) {
             Text(
-                "Couldn't load " + state.errors.joinToString(", ") { it.substringBefore(':') },
+                "Couldn't load " + state.errors.joinToString("; "),
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha(),
             )
@@ -475,7 +484,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
         var pulled by remember(tab.key) { mutableStateOf(false) }
         var postsAtPull by remember(tab.key) { mutableStateOf<List<Post>?>(null) }
         LaunchedEffect(state.posts, state.loading) { if (pulled && (state.posts !== postsAtPull || !state.loading)) pulled = false }
-        PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab) }, modifier = Modifier.fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) }, modifier = Modifier.fillMaxSize()) {
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val posts = rememberSteady(remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) })
@@ -485,13 +494,14 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd.vec()) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts.vec(), onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading -> Unit // the first posts land within about a second
+                state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
                         !state.loaded -> "Pull down to load."
                         tab == ForYouTab -> "You're all caught up. Pull to refresh for more."
                         else -> "Nothing here yet."
                     },
-                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { vm.refresh(tab) }),
+                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { vm.refresh(tab, force = true) }),
                 )
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",

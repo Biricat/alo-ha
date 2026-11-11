@@ -279,7 +279,7 @@ internal fun plainMarkdown(src: String): String =
 internal fun markdownImages(src: String): List<String> =
     Regex("""!\[[^\]]*]\((https?://[^)\s]+)[^)]*\)""").findAll(src).map { it.groupValues[1] }.toList()
 
-/** A translated post body (ML Kit, on the device), labelled so it's never mistaken for the author's own words. */
+/** A translated post body (Bergamot, on the device), labelled so it's never mistaken for the author's own words. */
 @Composable
 private fun TranslatedBody(p: Post, r: Result<String>?, modifier: Modifier, style: TextStyle, color: Color) {
     androidx.compose.foundation.layout.Column(modifier) {

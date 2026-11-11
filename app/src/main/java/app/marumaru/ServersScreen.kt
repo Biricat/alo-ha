@@ -90,7 +90,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
             val r = result
             when {
                 r == null -> item { Loading() }
-                r.isFailure -> item { EmptyItem("Couldn't load the directory: ${r.exceptionOrNull()?.message}", "Retry") { attempt++ } }
+                r.isFailure -> item { EmptyItem("Couldn't load the directory: ${r.exceptionOrNull()?.friendly}", "Retry") { attempt++ } }
                 else -> {
                     val q = query.trim().lowercase()
                     val all = r.getOrThrow()
@@ -144,7 +144,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.message}", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
+                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
             }
             else -> {
                 val d = r.getOrThrow()

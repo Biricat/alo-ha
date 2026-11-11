@@ -27,4 +27,20 @@ class HubzillaTest {
         assertEquals("https://f.de/objects/0", e[0].inReplyTo)
         assertEquals(null, e[1].inReplyTo)
     }
+
+    @Test fun atomEntriesFromHubzilla() {
+        val xml = """<feed><entry><author><id>https://h.de/channel/a</id><name>a</name><uri>https://h.de/channel/a</uri><poco:displayName>Ann</poco:displayName></author>
+            <zot:owner><id>https://h.de/channel/forum</id></zot:owner><content type="html">x</content><id>X-ZOT:https://h.de/item/1</id></entry></feed>"""
+        val e = Ap.atomEntries(xml).single()
+        assertEquals("https://h.de/item/1", e.id)
+        assertEquals("Ann", e.name)
+        assertEquals("https://h.de/channel/a", e.author)
+    }
+
+    @Test fun friendlyErrors() {
+        assertEquals("The server answered with something MaruMaru can't read.", runCatching { json.parseToJsonElement("<!DOCTYPE html >") }.exceptionOrNull()!!.friendly)
+        assertEquals("This isn't there anymore.", HttpError(404, "", "HTTP 404").friendly)
+        assertEquals("Only members can read this.", IllegalStateException("Only members can read this.").friendly)
+        assertEquals("Something went wrong.", NullPointerException("x").friendly)
+    }
 }

@@ -228,7 +228,12 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
 private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
     var all by remember { mutableStateOf<List<ServerInfo>?>(null) }
     var lang by rememberSaveable { mutableStateOf<String?>(Lang.device) }
-    LaunchedEffect(Unit) { all = runCatching { vm.serverDirectory(Network.Mastodon) }.getOrDefault(emptyList()).filter { it.open != false } }
+    var failed by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(attempt) {
+        failed = null
+        all = runCatching { vm.serverDirectory(Network.Mastodon) }.onFailure { failed = it.friendly }.getOrNull()?.filter { it.open != false }
+    }
     Page(title = "Pick a server") {
         val langs = all.orEmpty().flatMap { it.languages }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
         if (langs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,7 +241,10 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
             langs.forEach { l -> Pill(Lang.name(l), lang == l) { lang = l } }
         }
         val list = all
-        if (list == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp) }
+        failed?.let { why ->
+            Text("Couldn't load the list of servers. $why", color = Muted, fontSize = 14.sp)
+            Tile(onClick = { attempt++ }) { Text("Try again", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
+        } ?: if (list == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp) }
         else list.filter { lang == null || lang in it.languages || it.languages.isEmpty() }.take(30).forEach { s ->
             Tile(onClick = { onPick(s.domain) }) {
                 Column(Modifier.weight(1f)) {

@@ -89,7 +89,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
         when {
             r?.isFailure == true -> Box(Modifier.padding(pad)) {
                 EmptyScreen(
-                    r.exceptionOrNull()?.message ?: "Couldn't load this thread.",
+                    r.exceptionOrNull()?.friendly ?: "Couldn't load this thread.",
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }),
                 )
             }
@@ -102,17 +102,21 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                     CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                             // What it answers appears once its pictures are checked (above the post, so nothing below moves).
-                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending }, key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
+                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending && !vm.filter.hidesSensitive(it) }, key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
                             item(key = "focus") {
                                 Box {
                                     // The copy you tapped was already checked; the thread's own copy may still be.
-                                    TimelinePost(vm.shown(if (t.focus.picturesPending) post else t.focus))
+                                    val f = if (t.focus.picturesPending) post else t.focus
+                                    if (vm.filter.hidesSensitive(f) || vm.filter.hidesSensitive(post)) Text(
+                                        "Hidden: sensitive.",
+                                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha(),
+                                    ) else TimelinePost(vm.shown(f))
                                     FollowPill(vm, t.focus, Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = display.spacing.let { when (it) { Spacing.Compact -> 0.dp; Spacing.Default -> 6.dp; Spacing.Roomy -> 12.dp } }, end = 56.dp))
                                 }
                             }
                             // Each reply says who it answers: the nearest reply above it one level up.
                             val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
-                                .filter { !it.first.picturesPending } // a reply being checked shows when done (four seconds at most)
+                                .filter { !it.first.picturesPending && !vm.filter.hidesSensitive(it.first) } // a reply being checked shows when done
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             if (r == null) item(key = "loading") { Loading() }
                             if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
@@ -238,7 +242,18 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
     val account = remember(target, vm.accounts) { Social.accountFor(target, vm.accounts) }
     var text by remember(target.id) { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
-    if (account == null) return
+    if (account == null) {
+        // No account can answer here: say so where the reply box would be, with the way to add one.
+        Text(
+            "Sign in to reply",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .clickable { vm.needAccount = "Reply with a ${target.sourceName} account." }
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        )
+        return
+    }
     androidx.compose.material3.Surface(
         // The pushed-screen container already lifts this above the keyboard (imePadding there).
         Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -370,7 +385,8 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
     var person by remember(key) { mutableStateOf<Person?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    suspend fun load() = person ?: runCatching { vm.person(ProfileRef(p.network, p.host, p.authorId, p.via)) }.getOrNull()?.also { person = it }
+    suspend fun load(say: Boolean = false) = person ?: runCatching { vm.person(ProfileRef(p.network, p.host, p.authorId, p.via)) }
+        .onFailure { if (say) vm.message = "Couldn't follow ${p.handle}: ${it.friendly}" }.getOrNull()?.also { person = it }
     var already by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) { load()?.isFollowing?.let { vm.followKnown[key] = it; already = it } }
     if (already) return
@@ -378,7 +394,7 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
     val toggle: () -> Unit = {
         busy = true
         scope.launch {
-            load()?.let { who -> vm.follow(who, !following)?.let { person = it; vm.followKnown[key] = it.isFollowing ?: !following } }
+            load(say = true)?.let { who -> vm.follow(who, !following)?.let { person = it; vm.followKnown[key] = it.isFollowing ?: !following } }
             busy = false
         }
     }

@@ -46,6 +46,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,7 +66,9 @@ import app.marumaru.mihon.EmptyScreen
 import app.marumaru.mihon.TabText
 import app.marumaru.mihon.secondaryItemAlpha
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Discover: one search across every network, then a tab per network with what that network offers —
@@ -77,6 +80,8 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
     var submitted by rememberSaveable { mutableStateOf<String?>(null) }
     // A trend tapped on one network's tab searches that network only.
     var scope by rememberSaveable { mutableStateOf<Network?>(null) }
+    // The network tab you're on: searching from it searches that network, and it's where you come back to.
+    var tab by rememberSaveable { mutableStateOf<Network?>(null) }
     var results by remember { mutableStateOf<SearchResults?>(null) }
     // Results show as each network answers; [searching] until they all have.
     var searching by remember { mutableStateOf(false) }
@@ -89,29 +94,31 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
             try { it.start() } finally { searching = false }
         }
     }
-    val search: (String) -> Unit = { q -> query = q; scope = null; submitted = q.trim() }
+    // A search starts on the tab you're on; the chips in the results change what it searches.
+    val search: (String) -> Unit = { q -> query = q; scope = tab; submitted = q.trim() }
 
     Scaffold(
         modifier = Modifier.padding(bottom),
         topBar = {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 if (submitted == null) Text("Discover", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
-                SearchField(query, { query = it }, onSearch = search, onClear = { query = ""; submitted = null }, active = submitted != null)
+                SearchField(query, { query = it }, onSearch = search, onClear = { query = ""; submitted = null }, active = submitted != null, scope = if (submitted == null) tab else null)
             }
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            when {
-                submitted.isNullOrBlank() -> Browse(vm, onTopic = { t -> t.feed?.let { vm.push(Route.ShowcaseOf(it)) } ?: if (t.name.startsWith("#")) vm.push(Route.Tag(t.name.removePrefix("#"), t.network)) else run { query = t.name; scope = t.network; submitted = t.name } })
-                results == null -> Loading()
-                else -> Results(vm, results!!, "$submitted|$scope", searching, hasMore = { load?.hasMore == true }) { load?.more() }
+            if (submitted.isNullOrBlank()) {
+                Browse(vm, tab, { tab = it }, onTopic = { t -> t.feed?.let { vm.push(Route.ShowcaseOf(it)) } ?: if (t.name.startsWith("#")) vm.push(Route.Tag(t.name.removePrefix("#"), t.network)) else run { query = t.name; scope = t.network; submitted = t.name } })
+                return@Column
             }
+            // The chips stay while a new search loads (each list shows its own spinner).
+            Results(vm, results ?: SearchResults(emptyList(), emptyList(), emptyList()), "$submitted|$scope", scope, { scope = it }, searching || results == null, hasMore = { load?.hasMore == true }) { load?.more() }
         }
     }
 }
 
 @Composable
-private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (String) -> Unit, onClear: () -> Unit, active: Boolean) {
+private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (String) -> Unit, onClear: () -> Unit, active: Boolean, scope: Network?) {
     val focus = LocalFocusManager.current
     Row(
         Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 12.dp),
@@ -120,7 +127,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
     ) {
         Icon(Ix.Search.vec(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Search people, posts, tags, groups",color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (value.isEmpty()) Text(scope?.let { "Search ${it.label}" } ?: "Search people, posts, tags, groups", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(
                 value, onChange,
                 singleLine = true,
@@ -139,9 +146,10 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
 
 /** "All" plus one tab per network, each a page of sections. */
 @Composable
-private fun Browse(vm: FeedViewModel, onTopic: (Topic) -> Unit) {
+private fun Browse(vm: FeedViewModel, tab: Network?, onTab: (Network?) -> Unit, onTopic: (Topic) -> Unit) {
     val tabs: List<Network?> = listOf(null) + publicNetworks
-    val pager = rememberPagerState { tabs.size }
+    val pager = rememberPagerState(initialPage = tabs.indexOf(tab).coerceAtLeast(0)) { tabs.size }
+    LaunchedEffect(pager.currentPage) { onTab(tabs[pager.currentPage]) }
     val scope = rememberCoroutineScope()
     PrimaryScrollableTabRow(
         selectedTabIndex = pager.currentPage,
@@ -168,7 +176,8 @@ private fun Browse(vm: FeedViewModel, onTopic: (Topic) -> Unit) {
         val page = if (n == null) mixed(vm) else vm.discover[n]?.getOrNull()
         val failed = n != null && vm.discover[n]?.isFailure == true
         when {
-            failed -> EmptyScreen("${n!!.label} didn't answer: ${vm.discover[n]?.exceptionOrNull()?.message}")
+            failed -> NothingHere(vm, "", listOf("${n!!.label}: ${vm.discover[n]?.exceptionOrNull()?.friendly}")) { vm.retryDiscover(n) }
+            n == null && page != null && page.isEmpty -> NothingHere(vm, "", publicNetworks.mapNotNull { m -> vm.discover[m]?.exceptionOrNull()?.let { "${m.label}: ${it.friendly}" } }) { publicNetworks.forEach(vm::retryDiscover) }
             page == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
             else -> DiscoverPageView(vm, page, n, onTopic)
         }
@@ -182,7 +191,8 @@ private fun Browse(vm: FeedViewModel, onTopic: (Topic) -> Unit) {
 @Composable
 private fun mixed(vm: FeedViewModel): DiscoverPage? {
     val pages = publicNetworks.mapNotNull { vm.discover[it]?.getOrNull() }
-    if (pages.isEmpty()) return null
+    // Every network failed: an empty page, which says so (see DiscoverPageView), instead of a spinner forever.
+    if (pages.isEmpty()) return if (publicNetworks.all { vm.discover[it]?.isFailure == true }) DiscoverPage() else null
     val seen = remember { mutableMapOf<String, LinkedHashSet<Any>>() }
     fun <T> steady(section: String, items: List<T>, key: (T) -> Any): List<T> {
         val order = seen.getOrPut(section) { LinkedHashSet() }
@@ -335,9 +345,14 @@ internal fun ShowcaseRow(s: Showcase, onClick: () -> Unit) {
             AsyncImage(s.image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(s.network.tint.copy(alpha = 0.25f)))
             NetworkBadge(s.network, Modifier.align(Alignment.BottomEnd))
         }
+        // Private groups are marked as soon as their profile says so (looked up in the background, then cached).
+        val locked by produceState(Groups.lockedKnown(s), s.param) { if (!value && s.kind == "group") value = withContext(Dispatchers.IO) { Groups.isLocked(s) } }
         Column(Modifier.weight(1f)) {
-            Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text((if (s.locked) "Private · " else "") + s.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (locked) Icon(Ix.Lock.vec(), "Private", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text((if (locked) "Private · " else "") + s.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Ix.ArrowRight.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -370,7 +385,7 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
         scope.launch {
             runCatching { vm.showcasePosts(s, cursor) }
                 .onSuccess { p -> posts = (posts + p.posts).distinctBy { it.id }; next = p.next?.takeIf { it != cursor } }
-                .onFailure { error = it.message; next = null }
+                .onFailure { error = it.friendly; next = null }
             loading = false
         }
     }
@@ -385,7 +400,7 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
                 IconButton(onClick = { vm.pop() }) { Icon(Ix.ArrowLeft.vec(), "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(shown.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (shown.locked) "Private · " else "") + shown.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (s.network == Network.Lemmy) s.name.ifBlank { s.param.takeIf { '@' in it } }?.let { name ->
                     var adding by remember { mutableStateOf(false) }
@@ -413,7 +428,7 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
     ) { pad ->
         when {
             posts.isEmpty() && loading -> Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
-            posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(error ?: "Nothing here yet.") }
+            posts.isEmpty() -> Box(Modifier.padding(pad)) { NothingHere(vm, "Nothing here yet.", listOfNotNull(error)) { load(null) } }
             else -> PostFeed(
                 vm, posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest)),
                 vm.view.display.copy(layout = if (s.network == Network.PeerTube) Layout.Adaptive else Layout.Timeline), vm.filter.cw,
@@ -427,23 +442,21 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
 
 @Composable
 // The loader comes as two functions: an inner class as a parameter crashes Compose's release build (no $stable).
-private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searching: Boolean, hasMore: () -> Boolean, more: suspend () -> Unit) {
+private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope: Network?, onScope: (Network?) -> Unit, searching: Boolean, hasMore: () -> Boolean, more: suspend () -> Unit) {
     var loadingMore by remember(search) { mutableStateOf(false) }
-    // Narrows what's already found to one network, without searching again (kept while more results arrive).
-    var only by remember(search) { mutableStateOf<Network?>(null) }
-    val found = (all.posts.map { it.network } + all.people.map { it.network } + all.feeds.map { it.network }).toSet()
-    val r = only?.let { n -> all.copy(posts = all.posts.filter { it.network == n }, people = all.people.filter { it.network == n }, feeds = all.feeds.filter { it.network == n }) } ?: all
-    if (found.size > 1) {
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { FilterChip(selected = only == null, onClick = { only = null }, label = { Text("All") }) }
-            items(publicNetworks.filter { it in found }) { n ->
-                FilterChip(
-                    selected = only == n,
-                    onClick = { only = if (only == n) null else n },
-                    label = { Text(n.label) },
-                    leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
-                )
-            }
+    // Each chip searches that network; All searches every network.
+    val r = all
+    // Fixed order (nothing moves when you tap); opens scrolled to the chip that's on.
+    val chips = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = publicNetworks.indexOf(scope) + 1)
+    LazyRow(state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { FilterChip(selected = scope == null, onClick = { onScope(null) }, label = { Text("All") }) }
+        items(publicNetworks) { n ->
+            FilterChip(
+                selected = scope == n,
+                onClick = { onScope(n) },
+                label = { Text(n.label) },
+                leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
+            )
         }
     }
     // Groups (Lemmy communities, Friendica groups, Hubzilla forums) get their own tab; Feeds keeps feeds and channels.
@@ -473,18 +486,18 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searc
         when (titles[page].first) {
             // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks.
             "Posts" -> rememberSteady(r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)).let { posts ->
-                if (posts.isEmpty()) { if (searching) Loading() else EmptyScreen("No posts found.") } else PostFeed(
+                if (posts.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No posts found.", all.errors) } else PostFeed(
                     vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
                     onLoadMore = { if (!loadingMore && hasMore()) { loadingMore = true; scope.launch { runCatching { more() }; loadingMore = false } } },
                 )
             }
-            "Groups" -> if (groups.isEmpty()) { if (searching) Loading() else EmptyScreen("No groups found.") } else LazyColumn(Modifier.fillMaxSize()) {
+            "Groups" -> if (groups.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No groups found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
                 items(groups, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
-            "Feeds" -> if (feeds.isEmpty()) { if (searching) Loading() else EmptyScreen("No feeds found.") } else LazyColumn(Modifier.fillMaxSize()) {
+            "Feeds" -> if (feeds.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No feeds found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
                 items(feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
-            else -> if (r.people.isEmpty()) { if (searching) Loading() else EmptyScreen("No people found.") } else LazyColumn(Modifier.fillMaxSize()) {
+            else -> if (r.people.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No people found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
                 items(r.people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { vm.openProfile(p) }.padding(horizontal = 16.dp, vertical = 10.dp),

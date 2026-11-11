@@ -91,11 +91,18 @@ fun InlineVideo(p: Post, m: Media, modifier: Modifier) {
 
 /** An ExoPlayer for [m], following the app-wide mute setting, resuming where you left off and remembering where you stop. */
 @Composable
-fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): Pair<ExoPlayer, String?> {
+fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): Triple<ExoPlayer, String?, String?> {
     val ctx = LocalContext.current
     var url by remember(m.url) { mutableStateOf<String?>(null) }
-    LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(p, m) }.getOrNull() }
+    // Why it can't play (the address couldn't be found, or the player gave up), instead of a spinner forever.
+    var failed by remember(m.url) { mutableStateOf<String?>(null) }
+    LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(p, m) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = "Couldn't play this video. ${it.friendly}" }.getOrNull() }
     val player = remember { ExoPlayer.Builder(ctx).build().apply { if (loop) repeatMode = Player.REPEAT_MODE_ONE } }
+    DisposableEffect(player) {
+        val l = object : Player.Listener { override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = "Couldn't play this video (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})." } }
+        player.addListener(l)
+        onDispose { player.removeListener(l) }
+    }
     DisposableEffect(Unit) {
         onDispose {
             vm.saveVideoPosition(m.url, player.currentPosition, player.duration)
@@ -110,7 +117,7 @@ fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): Pa
             player.playWhenReady = true
         }
     }
-    return player to url
+    return Triple(player, url, failed)
 }
 
 @Composable

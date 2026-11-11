@@ -7,7 +7,7 @@ An Android app for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, 
 - **F-Droid:** add the repository `https://2d2cat.gitlab.io/marumaru/repo` in an F-Droid client.
 - **APK:** download it from [Releases](https://gitlab.com/2d2cat/marumaru/-/releases), or track that page with Obtainium.
 
-Requires Android 8.0 or later. Translation, language detection and image labels need Google Play Services.
+Requires Android 8.0 or later. Translation needs a 64-bit phone. No Google Play Services needed.
 
 ## Build
 
@@ -18,6 +18,8 @@ Requires JDK 17 and the Android SDK.
 ```
 
 A release build is signed with the key named in `keystore.properties`, which isn't in the repository.
+
+Translation (Mozilla's Bergamot) and language detection (fastText) are native libraries in `app/src/main/jniLibs`. To rebuild them from source, with the Android NDK and CMake from the SDK installed, run `native/bergamot/build.sh`.
 
 ## Docs
 

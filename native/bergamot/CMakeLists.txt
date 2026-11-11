@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.18)
+project(marumaru_bergamot CXX C)
+set(CMAKE_CXX_STANDARD 17)
+
+# Per-ABI flags from build.sh. Marian rewrites CMAKE_CXX_FLAGS, so they go in as directory options instead.
+separate_arguments(EXTRA_FLAGS)
+add_compile_options(${EXTRA_FLAGS})
+
+# fastText (facebookresearch/fastText, MIT), fetched by build.sh; prediction only.
+file(GLOB FASTTEXT_SOURCES ${FASTTEXT_SRC}/src/*.cc)
+list(FILTER FASTTEXT_SOURCES EXCLUDE REGEX "main\\.cc$")
+add_library(fasttext STATIC ${FASTTEXT_SOURCES})
+target_include_directories(fasttext PUBLIC ${FASTTEXT_SRC}/src)
+
+add_library(marumaru_lid SHARED lid.cpp)
+target_link_libraries(marumaru_lid fasttext)
+target_link_options(marumaru_lid PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+
+# Mozilla's inference engine (mozilla/translations, inference/), fetched by build.sh. Its ARM code is AArch64-only.
+if(NOT ANDROID_ABI STREQUAL "armeabi-v7a")
+  add_subdirectory(${BERGAMOT_SRC} bergamot EXCLUDE_FROM_ALL)
+  add_library(marumaru_bergamot SHARED jni.cpp)
+  target_link_libraries(marumaru_bergamot bergamot-translator-source log)
+  target_link_options(marumaru_bergamot PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+endif()

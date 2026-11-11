@@ -1,25 +1,12 @@
 package app.marumaru
 
-import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
-import com.google.mlkit.nl.languageid.LanguageIdentification
-import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.Translation
-import com.google.mlkit.nl.translate.TranslatorOptions
 import java.util.Locale
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.withLock
 
-/** Language identification and translation with Google ML Kit, entirely on the device. */
+/** Language identification (fastText) and translation (Bergamot), entirely on the device. */
 object Lang {
-    private val identifier by lazy {
-        LanguageIdentification.getClient(LanguageIdentificationOptions.Builder().setConfidenceThreshold(0.3f).build())
-    }
 
     /** ISO 639 code, or null when the text is too short or mixed to tell. */
     suspend fun detect(text: String): String? {
@@ -27,17 +14,14 @@ object Lang {
         val words = wordsOf(text)
         if (words.count { it.isLetter() } < 3) return null
         val t = (if (words.count { it.isUpperCase() } > words.count { it.isLowerCase() }) words.lowercase() else words).take(500)
-        val ml = try {
-            identifier.identifyLanguage(t).await().takeIf { it != "und" }
-        } catch (e: Exception) {
-            android.util.Log.w("MaruMaru", "ML Kit language detection failed", e)
-            null
-        }
-        return ml ?: byScript(t)
+        val guess = FastText.detect(t)?.takeIf { it.second >= DETECT_MIN }?.first
+        return guess ?: byScript(t)
     }
 
+    private const val DETECT_MIN = 0.4f
+
     /**
-     * Fallback when ML Kit can't say: languages that have their own script. Kana means Japanese even when
+     * Fallback when fastText can't say: languages that have their own script. Kana means Japanese even when
      * mixed with kanji; Han alone is taken as Chinese.
      */
     internal fun byScript(text: String): String? {
@@ -89,9 +73,11 @@ object Lang {
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     @Volatile private var saveQueued = false
 
-    /** Loads what was detected before from [dir] (in the background) and keeps saving there. */
-    fun keepIn(dir: java.io.File) {
-        file = java.io.File(dir, "languages.json")
+    /** Loads what was detected before (in the background) and keeps saving it; readies the on-device models. */
+    fun keepIn(ctx: android.content.Context) {
+        FastText.init(ctx)
+        Bergamot.init(ctx)
+        file = java.io.File(ctx.filesDir, "languages.json")
         saving.launch {
             runCatching { json.decodeFromString<Map<String, String>>(file!!.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }
         }
@@ -118,69 +104,40 @@ object Lang {
     /** The language translations are written in; set from Settings (defaults to the phone's). */
     @Volatile var target: String = Locale.getDefault().language
 
-    /** Every language ML Kit can translate, which is also the list offered for filtering. */
-    val all: List<String> get() = TranslateLanguage.getAllLanguages().sortedBy { name(it) }
+    /** Languages offered for filtering and posting. */
+    val all: List<String> by lazy {
+        (Bergamot.languages + listOf("cy", "eo", "ga", "ht", "ka", "mk", "mt", "sw")).sortedBy { name(it) }
+    }
 
-    fun canTranslate(from: String?) = from != null && TranslateLanguage.fromLanguageTag(from.substringBefore('-')) != null && from.substringBefore('-') != target
+    fun canTranslate(from: String?) = from != null && base(from) != base(target) && Bergamot.supports(from) && Bergamot.supports(target)
 
-    /** Translates [text] into the device language. The first time for a language pair, ML Kit downloads a ~30 MB model. */
-    /** Languages whose translation model is downloaded (or downloading) into the target language. */
+    /** Language pairs whose models are downloaded (or downloading) into the target language. */
     private val preparing = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /**
-     * Downloads the model for translating [from] into the target language, in the background, the first time a post
+     * Downloads the models for translating [from] into the target language, in the background, the first time a post
      * in that language turns up, so later posts in it translate at once.
      */
     fun prepare(from: String) {
-        val source = TranslateLanguage.fromLanguageTag(from.substringBefore('-')) ?: return
-        val to = TranslateLanguage.fromLanguageTag(target) ?: TranslateLanguage.ENGLISH
-        if (!preparing.add("$source>$to")) return
+        if (!canTranslate(from)) return
+        val pair = "${base(from)}>$target"
+        if (!preparing.add(pair)) return
         saving.launch {
-            try { warm(translatorFor("$source>$to", source, to), "$source>$to") } catch (e: Exception) { preparing.remove("$source>$to") }
-        }
-    }
-
-    /**
-     * One translator per language pair, kept for the whole run: making one (and checking its model) for every post was
-     * what made a page of foreign posts miss its translation time.
-     */
-    private val translators = java.util.concurrent.ConcurrentHashMap<String, com.google.mlkit.nl.translate.Translator>()
-    /** Language pairs whose model is known to be on the phone. */
-    private val ready = java.util.Collections.synchronizedSet(HashSet<String>())
-
-    private fun translatorFor(pair: String, source: String, target: String) =
-        translators.getOrPut(pair) { Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build()) }
-
-    /**
-     * ML Kit's native code aborts the whole app if two translators (or the language identifier) start up at the same
-     * moment, so each pair's first download and first translation happen one at a time, after the identifier's.
-     */
-    private val starting = kotlinx.coroutines.sync.Mutex()
-
-    private suspend fun warm(t: com.google.mlkit.nl.translate.Translator, pair: String) {
-        if (pair in ready) return
-        starting.withLock {
-            if (pair in ready) return
-            runCatching { identifier.identifyLanguage("hello there").await() }
-            t.downloadModelIfNeeded().await()
-            t.translate("hello").await()
-            ready += pair
+            try { Bergamot.prepare(from, target) } catch (e: Exception) { preparing.remove(pair) }
         }
     }
 
     suspend fun translate(text: String, from: String): String {
-        val source = TranslateLanguage.fromLanguageTag(from.substringBefore('-')) ?: error("Can't translate from ${name(from)}.")
-        val target = TranslateLanguage.fromLanguageTag(target) ?: TranslateLanguage.ENGLISH
-        val pair = "$source>$target"
-        val t = translatorFor(pair, source, target)
-        warm(t, pair)
+        if (!canTranslate(from)) error("Can't translate from ${name(from)}.")
         // Only the words go through the translator; emoji, tags, mentions, links and custom emoji stay exactly as written.
+        val parts = segments(text)
+        val todo = parts.filter { (part, translate) -> translate && part.any { it.isLetter() } }.map { it.first.trim() }
+        val done = Bergamot.translate(todo, from, target).iterator()
         return buildString {
-            for ((part, translate) in segments(text)) {
-                val core = part.trim()
-                if (!translate || core.none { it.isLetter() }) { append(part); continue }
+            for ((part, translate) in parts) {
+                if (!translate || part.none { it.isLetter() }) { append(part); continue }
                 append(part.takeWhile { it.isWhitespace() })
-                append(t.translate(core).await())
+                append(done.next())
                 append(part.takeLastWhile { it.isWhitespace() })
             }
         }
@@ -217,10 +174,4 @@ object Lang {
         if (at < text.length) out += text.substring(at) to true
         return out
     }
-}
-
-suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { c ->
-    addOnSuccessListener { c.resume(it) }
-    addOnFailureListener { c.resumeWithException(it) }
-    addOnCanceledListener { c.cancel() }
 }

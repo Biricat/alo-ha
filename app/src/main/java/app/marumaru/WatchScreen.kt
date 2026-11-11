@@ -93,8 +93,9 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
             Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
                 if (video != null) {
-                    val (player, url) = video
-                    if (url != null) AndroidView(
+                    val (player, url, failed) = video
+                    if (failed != null) Text(failed, color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                    else if (url != null) AndroidView(
                         factory = { PlayerView(it).apply { this.player = player; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },
                         modifier = Modifier.fillMaxSize(),
                     ) else Loading(Modifier.align(Alignment.Center))
@@ -154,7 +155,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     val t = thread
                     when {
                         t == null -> item { Loading() }
-                        t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.message}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
+                        t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
                                 .filter { !it.first.picturesPending } // a comment being checked shows when done (four seconds at most)

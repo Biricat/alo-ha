@@ -89,7 +89,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't read the site's feed: ${r.exceptionOrNull()?.message}", actions = listOf(EmptyScreenAction("Open in browser", Ix.Open.vec()) { runCatching { browser.openUri(url) } }))
+                EmptyScreen("Couldn't read the site's feed: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Open in browser", Ix.Open.vec()) { runCatching { browser.openUri(url) } }))
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 val item = reading
@@ -146,7 +146,7 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
         val r = result
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
-            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.message ?: "Couldn't load the article.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
+            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load the article.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

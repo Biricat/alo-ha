@@ -22,9 +22,9 @@ object AccountTools {
             Network.Misskey -> post("$h/api/i/update", buildJsonObject { put("i", t); put("name", name); put("description", bio) })
             Network.Bluesky -> {
                 // Keep the avatar and banner: rewrite the profile record with only the text changed.
-                val old = runCatching {
+                val old = unlessMissing {
                     get("$h/xrpc/com.atproto.repo.getRecord?${query("repo" to a.extra.orEmpty(), "collection" to "app.bsky.actor.profile", "rkey" to "self")}", t)["value"] as? JsonObject
-                }.getOrNull() ?: JsonObject(emptyMap())
+                } ?: JsonObject(emptyMap())
                 val record = JsonObject(old + mapOf("\$type" to JsonPrimitive("app.bsky.actor.profile"), "displayName" to JsonPrimitive(name), "description" to JsonPrimitive(bio)))
                 post("$h/xrpc/com.atproto.repo.putRecord", buildJsonObject {
                     put("repo", a.extra); put("collection", "app.bsky.actor.profile"); put("rkey", "self"); put("record", record)
@@ -42,7 +42,7 @@ object AccountTools {
             Network.Private -> PrivateNet.updateProfile(a, name, bio)
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
-                val old = runCatching { json.parseToJsonElement(NostrSign.latest(a.token, 0)["content"].str.orEmpty()) as JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+                val old = NostrSign.latest(a.token, 0)?.let { e -> runCatching { json.parseToJsonElement(e["content"].str.orEmpty()) as JsonObject }.getOrNull() ?: error("Couldn't read your current Nostr profile, so it was left as it is.") } ?: JsonObject(emptyMap())
                 val content = JsonObject(old + mapOf("name" to JsonPrimitive(name), "display_name" to JsonPrimitive(name), "about" to JsonPrimitive(bio)))
                 NostrSign.publish(NostrSign.event(key, 0, content.toString()))
             }
@@ -77,9 +77,9 @@ object AccountTools {
             }
             Network.Bluesky -> {
                 fun blob(b: ByteArray) = postBytes("$h/xrpc/com.atproto.repo.uploadBlob", b, "image/jpeg", t)["blob"]!!
-                val old = runCatching {
+                val old = unlessMissing {
                     get("$h/xrpc/com.atproto.repo.getRecord?${query("repo" to a.extra.orEmpty(), "collection" to "app.bsky.actor.profile", "rkey" to "self")}", t)["value"] as? JsonObject
-                }.getOrNull() ?: JsonObject(mapOf("\$type" to JsonPrimitive("app.bsky.actor.profile")))
+                } ?: JsonObject(mapOf("\$type" to JsonPrimitive("app.bsky.actor.profile")))
                 val record = JsonObject(old + listOfNotNull(avatar?.let { "avatar" to blob(it) }, banner?.let { "banner" to blob(it) }))
                 post("$h/xrpc/com.atproto.repo.putRecord", buildJsonObject { put("repo", a.extra); put("collection", "app.bsky.actor.profile"); put("rkey", "self"); put("record", record) }, t)
             }
@@ -104,7 +104,7 @@ object AccountTools {
     /** Nostr profile pictures are links; this sets them in the profile event. */
     fun setNostrImages(a: Account, picture: String, banner: String) = kotlinx.coroutines.runBlocking {
         val key = a.nostrSecret()
-        val old = runCatching { json.parseToJsonElement(NostrSign.latest(a.token, 0)["content"].str.orEmpty()) as JsonObject }.getOrNull() ?: JsonObject(emptyMap())
+        val old = NostrSign.latest(a.token, 0)?.let { e -> runCatching { json.parseToJsonElement(e["content"].str.orEmpty()) as JsonObject }.getOrNull() ?: error("Couldn't read your current Nostr profile, so it was left as it is.") } ?: JsonObject(emptyMap())
         val content = JsonObject(old + mapOf("picture" to JsonPrimitive(picture), "banner" to JsonPrimitive(banner)))
         NostrSign.publish(NostrSign.event(key, 0, content.toString()))
     }

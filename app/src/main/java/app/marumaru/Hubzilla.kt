@@ -2,6 +2,12 @@ package app.marumaru
 
 import android.util.Base64
 import kotlinx.serialization.json.JsonElement
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /**
  * Hubzilla has no Mastodon API. Signed in, its own API (api/z/1.0) is used with the channel's name and password;
@@ -18,6 +24,41 @@ internal object Hubzilla {
         val nick = me["channel_address"].str ?: user.trim().substringBefore('@')
         return Account(Network.Hubzilla, host, "@$nick@$host", token, extra = nick)
     }
+
+    // ---------- connecting (joining forums and groups) ----------
+
+    private val sessions = java.util.concurrent.ConcurrentHashMap<String, OkHttpClient>()
+
+    /** Hubzilla's API can't connect to anyone; its web pages can, signed in there with the same channel name and password. */
+    private fun web(a: Account): OkHttpClient = sessions.getOrPut(a.key) {
+        val jar = object : CookieJar {
+            val kept = mutableListOf<Cookie>()
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(kept) { kept.removeAll { k -> cookies.any { it.name == k.name } }; kept += cookies; Unit }
+            override fun loadForRequest(url: HttpUrl) = synchronized(kept) { kept.toList() }
+        }
+        val client = http.newBuilder().cookieJar(jar).build()
+        val (user, password) = String(Base64.decode(a.token.removePrefix("Basic "), Base64.NO_WRAP)).split(':', limit = 2)
+        client.newCall(Request.Builder().url("https://${a.host}/login").post(
+            FormBody.Builder().add("auth-params", "login").add("main_login_username", user).add("main_login_password", password).add("main_login_remember", "1").build()
+        ).build()).execute().close()
+        client
+    }
+
+    private fun webGet(a: Account, path: String): String = web(a).newCall(Request.Builder().url("https://${a.host}$path").build()).execute().use { it.body.string() }
+
+    /** Your connection to [url] or [addr] (user@host), if you have one: its abook id. */
+    fun connection(a: Account, url: String, addr: String): String? = get("https://${a.host}/api/z/1.0/abook", a.token).list
+        .firstOrNull { it["xchan_url"].str == url || it["xchan_addr"].str.equals(addr, ignoreCase = true) }?.get("abook_id").str
+
+    /** Connects to [addr] (a forum, group or person anywhere your hub reaches). */
+    fun connect(a: Account, addr: String) {
+        val r = runCatching { json.parseToJsonElement(webGet(a, "/follow?${query("url" to addr, "interactive" to "0")}")) }.getOrNull()
+        if (r == null) { sessions.remove(a.key); error("${a.host} refused. Try again.") }
+        if (!r["success"].bool) error(r["message"].str?.ifBlank { null } ?: "${a.host} couldn't connect to $addr.")
+    }
+
+    /** Drops your connection [abookId]. */
+    fun disconnect(a: Account, abookId: String) { webGet(a, "/connedit/$abookId/drop") }
 
     /** Your network stream, newest first, 30 items a page; [cursor] is how many were already shown. */
     fun home(a: Account, cursor: String?): Page {

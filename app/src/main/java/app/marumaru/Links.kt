@@ -129,6 +129,11 @@ object Links {
         val name = key.substringBefore('|')
         val host = key.substringAfter('|', "")
         return when (name) {
+            "Friendica" -> {
+                // Friendica shows tags only to people signed in there.
+                val mine = acct(Network.Friendica)?.takeIf { it.host == host } ?: error("Sign in to see #$t on Friendica servers.")
+                Paged.mastodon(Network.Friendica, host, "/api/v1/timelines/tag/${enc(t)}?limit=30", mine.token, mine.key, cursor)
+            }
             "Mastodon", "Pixelfed" -> {
                 val n = Network.valueOf(name)
                 val mine = acct(n)?.takeIf { it.host == host }
@@ -175,7 +180,7 @@ object Links {
         val found = java.util.concurrent.ConcurrentLinkedQueue<Post>()
         val errors = java.util.concurrent.ConcurrentLinkedQueue<String>()
         suspend fun from(key: String) = runCatching { tagPage(key, tag, accounts, renewed, null) }
-            .onSuccess { found += it.posts; onPage(key, it) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; errors += "${key.substringBefore('|')}: ${it.message}" }
+            .onSuccess { found += it.posts; onPage(key, it) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; errors += "${key.substringBefore('|')}: ${it.friendly}" }
         suspend fun servers(n: Network) {
             if (!allServers) return from("${n.name}|${acct(n)?.host ?: Browse.host(n)}").let { }
             // Each server's request runs inside everyServer's five seconds, so a slow one holds nothing up.
@@ -193,8 +198,11 @@ object Links {
             // Every fediverse server's posts with the tag, not only your own server's view.
             "Fediverse" to suspend { from("Fediverse").let { } },
             "Nostr" to suspend { from("Nostr").let { } },
+            "Friendica" to suspend { from("Friendica|${acct(Network.Friendica)?.host.orEmpty()}").let { } },
         )
-        sources.filter { (label, _) -> only == null || label == only.label || (label == "Fediverse" && only == Network.Mastodon) }
+        // The whole fediverse's posts with the tag (Friendica's among them) also answer for Mastodon and Friendica.
+        sources.filter { (label, _) -> label != "Friendica" || only == Network.Friendica || acct(Network.Friendica) != null }
+            .filter { (label, _) -> only == null || label == only.label || (label == "Fediverse" && only in setOf(Network.Mastodon, Network.Friendica)) }
             .map { (_, run) -> async(kotlinx.coroutines.Dispatchers.IO) { run() } }.awaitAll()
         found.distinctBy { it.url ?: it.id }.sortedByDescending { it.createdAt } to errors.toList()
     }

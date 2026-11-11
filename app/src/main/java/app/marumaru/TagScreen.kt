@@ -23,13 +23,14 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
     // Posts show as each server and network answers; [done] once they all have. Older pages load as you scroll.
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
     var done by remember { mutableStateOf(false) }
+    var errors by remember { mutableStateOf(emptyList<String>()) }
     var loadingMore by remember { mutableStateOf(false) }
     val load = remember(tag, only, attempt) { vm.tagLoad(tag, only) { posts = it } }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(load) {
         posts = emptyList()
         done = false
-        runCatching { load.start() }
+        errors = runCatching { load.start() }.getOrElse { listOf(it.friendly) }
         done = true
     }
     var adding by remember { mutableStateOf(false) }
@@ -45,7 +46,7 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
         when {
             posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
             posts.isEmpty() -> Box(Modifier.padding(pad)) {
-                EmptyScreen("No recent posts with #$tag.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
+                NothingHere(vm, "No recent posts with #$tag.", errors) { attempt++ }
             }
             else -> PostFeed(
                 vm, rememberSteady(posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)),

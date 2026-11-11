@@ -221,7 +221,7 @@ fun ComposeScreen(
                     )
                 }
             } catch (e: Exception) {
-                vm.message = "Couldn't read that file: ${e.message}"
+                vm.message = "Couldn't read that file: ${e.friendly}"
                 sending = false
                 return@launch
             }

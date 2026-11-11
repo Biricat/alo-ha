@@ -70,7 +70,7 @@ private fun <T> Gradual(load: suspend ((List<T>) -> Unit) -> List<String>, conte
     var done by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) {
         done = false
-        errors = runCatching { load { items = it } }.getOrElse { listOf(it.message.orEmpty()) }
+        errors = runCatching { load { items = it } }.getOrElse { listOf(it.friendly) }
         done = true
     }
     content(items, errors, done) { attempt++ }
@@ -85,7 +85,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
     val r = result
     when {
         r == null -> Box(Modifier.padding(pad)) { Loading() }
-        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.message ?: "Couldn't load.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
+        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
         else -> content(r.getOrThrow()) { attempt++ }
     }
 }
@@ -107,7 +107,7 @@ fun MessagesScreen(vm: FeedViewModel) {
             PullToRefreshBox(isRefreshing = false, onRefresh = retry, modifier = Modifier.fillMaxSize().padding(pad)) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (errors.isNotEmpty()) item { Text("Couldn't load " + errors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
-                    if (convs.isEmpty()) item { EmptyItem("No conversations yet. Start one from someone's profile.") }
+                    if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem("No conversations yet. Start one from someone's profile.") }
                     items(convs.distinctBy { it.account + it.ref }, key = { it.account + it.ref }) { c ->
                         ListItem(
                             modifier = Modifier.clickable(onClickLabel = "Open conversation") { vm.push(Route.ChatOf(c)) },
@@ -385,7 +385,7 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
             // Mutuals show as they're found, while both lists are still being paged through.
             runCatching { if (kind == Connection.Mutuals) vm.mutuals(ref) { people = it } to null else vm.connections(ref, kind, cursor) }
                 .onSuccess { (list, n) -> people = (people + list).distinctBy { it.handle }; next = n?.takeIf { it != cursor } }
-                .onFailure { error = it.message; next = null }
+                .onFailure { error = it.friendly; next = null }
             loading = false
         }
     }

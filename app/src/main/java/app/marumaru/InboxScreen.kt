@@ -110,12 +110,14 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)))
                 else -> {
                     if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
-                    if (vm.inboxErrors.isNotEmpty()) {
-                        Text("Couldn't load " + vm.inboxErrors.joinToString(", ") { it.substringBefore(':') }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
+                    if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
+                        Text("Couldn't load " + vm.inboxErrors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
                     }
                     val shown = vm.notices.filter { it.kind in vm.inboxKinds }
                     PullToRefreshBox(isRefreshing = false, onRefresh = vm::refreshInbox, modifier = Modifier.fillMaxSize()) {
-                        if (shown.isEmpty() && !vm.inboxLoading) {
+                        if (vm.notices.isEmpty() && !vm.inboxLoading && vm.inboxErrors.isNotEmpty()) {
+                            NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
+                        } else if (shown.isEmpty() && !vm.inboxLoading) {
                             EmptyScreen(if (filtered) "Nothing matches the inbox filter." else "No notifications yet.")
                         } else {
                             val list = androidx.compose.foundation.lazy.rememberLazyListState()

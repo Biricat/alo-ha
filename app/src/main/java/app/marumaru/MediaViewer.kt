@@ -148,7 +148,7 @@ private fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean)
         when {
             url == null -> CircularProgressIndicator()
             url!!.isFailure -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(url!!.exceptionOrNull()?.message ?: "Couldn't play this video.", color = Color.White)
+                Text(url!!.exceptionOrNull()?.friendly ?: "Couldn't play this video.", color = Color.White)
             }
             else -> AndroidView(
                 factory = { PlayerView(it).apply { this.player = player; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },

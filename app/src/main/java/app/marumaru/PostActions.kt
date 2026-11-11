@@ -51,9 +51,9 @@ object PostActions {
         when (a.network) {
             Network.Bluesky -> {
                 val rkey = root.nativeId.substringAfterLast('/')
-                val old = runCatching {
+                val old = unlessMissing {
                     get("$h/xrpc/com.atproto.repo.getRecord?${query("repo" to a.extra.orEmpty(), "collection" to "app.bsky.feed.threadgate", "rkey" to rkey)}", t)["value"] as? kotlinx.serialization.json.JsonObject
-                }.getOrNull()
+                }
                 val hidden = (old?.get("hiddenReplies").list.mapNotNull { it.str } + reply.nativeId).distinct()
                 // No "allow" in a new gate means anyone can still reply; an existing gate keeps its own.
                 val record = kotlinx.serialization.json.JsonObject(

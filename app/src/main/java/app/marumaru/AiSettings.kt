@@ -166,7 +166,7 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
                     scope.launch {
                         runCatching { vm.listAiModels(c) }
                             .onSuccess { models = it; pick = true; status = "Key works · ${it.size} models" }
-                            .onFailure { status = "Couldn't connect: ${it.message}" }
+                            .onFailure { status = "Couldn't connect: ${it.friendly}" }
                         checking = false
                     }
                 },

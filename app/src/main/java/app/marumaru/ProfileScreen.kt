@@ -67,7 +67,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
         r == null && known != null -> PostFeed(vm, emptyList(), vm.view.display, vm.filter.cw, contentPadding = pad, loadingMore = true, header = { ProfileHeader(vm, known) })
         r == null -> Box(Modifier.padding(pad)) { Loading() }
         r.isFailure -> Box(Modifier.padding(pad)) {
-            EmptyScreen(r.exceptionOrNull()?.message ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
+            EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
         }
         else -> {
             val profile = r.getOrThrow()
@@ -84,10 +84,13 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
                     if (!loadingMore && profile.next != null) {
                         loadingMore = true
                         scope.launch {
-                            runCatching { vm.profileMore(ref, profile) }.onSuccess { page ->
-                                val known = profile.posts.mapTo(HashSet()) { it.id }
-                                result = Result.success(profile.copy(posts = profile.posts + page.posts.filter { it.id !in known }, next = page.next?.takeIf { it != profile.next }))
-                            }.onFailure { result = Result.success(profile.copy(next = null)) }
+                            val page = runCatching { vm.profileMore(ref, profile) }
+                            // Merge into what's on screen now: pictures checked while the page loaded must stay checked.
+                            val now = result?.getOrNull() ?: profile
+                            result = Result.success(page.fold({ pg ->
+                                val known = now.posts.mapTo(HashSet()) { it.id }
+                                now.copy(posts = now.posts + pg.posts.filter { it.id !in known }, next = pg.next?.takeIf { it != profile.next })
+                            }, { now.copy(next = null) }))
                             loadingMore = false
                         }
                     }
@@ -164,7 +167,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
                     if (following) OutlinedButton(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Following") }
                     else Button(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Follow") }
                 }
-                if (Messages.supported(person.network) && vm.accounts.any { it.network == person.network }) {
+                if (Messages.supported(person.network)) {
                     OutlinedButton(onClick = { vm.messagePerson(person) }, modifier = Modifier.weight(1f)) { Text("Message") }
                 }
                 ProfileMenu(vm, person)
@@ -183,7 +186,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
     androidx.compose.foundation.layout.Box {
         androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More.vec(), "More options for ${person.handle}") }
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
-            if (Lists.supported(person.network) && vm.accounts.any { it.network == person.network }) {
+            if (Lists.supported(person.network)) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Add to list") }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
             }
             androidx.compose.material3.DropdownMenuItem(text = { Text("Add to custom feed") }, onClick = { open = false; dialog = "custom" })

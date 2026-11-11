@@ -44,8 +44,9 @@ object Groups {
     /** Hubzilla's public forums whose name or keywords match [q]; with [q] null, the forums the directory lists first. */
     fun hubzilla(q: String?, page: Int = 1): List<Showcase> {
         val filters = if (q == null) listOf("") else listOf("name=${enc(q)}&", "keywords=${enc(q)}&")
+        var failed: Throwable? = null
         for (h in hubDirectories) {
-            val found = runCatching { filters.flatMap { f -> get("https://$h/dirsearch?${f}pubforums=1&n=30&p=$page")["results"].list } }.getOrNull() ?: continue
+            val found = runCatching { filters.flatMap { f -> get("https://$h/dirsearch?${f}pubforums=1&n=30&p=$page")["results"].list } }.onFailure { failed = it }.getOrNull() ?: continue
             return found.filter { it["public_forum"].int == 1 && it["censored"].int != 1 }.mapNotNull { r ->
                 val url = r["url"].str ?: return@mapNotNull null
                 val addr = r["address"].str.orEmpty()
@@ -53,7 +54,8 @@ object Groups {
                     listOf("@$addr", r["description"].str.orEmpty().take(80)).filter { it.isNotBlank() }.joinToString(" · "), r["photo_l"].str ?: r["photo"].str, addr)
             }.distinctBy { it.param }
         }
-        return emptyList()
+        // Every directory failed: say why rather than "no forums".
+        throw failed ?: return emptyList()
     }
 
     /** Public posts on Hubzilla, which has no public timeline: the newest from its busiest public forums. */
@@ -61,7 +63,7 @@ object Groups {
         val page = cursor?.toIntOrNull() ?: 1
         val forums = hubzilla(null, page).take(12)
         val posts: List<Post> = forums.map { f ->
-            async(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.withTimeoutOrNull(8_000) { runCatching { Ap.outbox(f.param, Network.Hubzilla, null).posts.take(8) }.getOrNull() }.orEmpty() }
+            async(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.withTimeoutOrNull(8_000) { runCatching { Ap.hubzillaForum(f.param, null).posts.take(8) }.getOrNull() }.orEmpty() }
         }.flatMap { it.await() }
         Page(posts.sortedByDescending { it.createdAt }, (page + 1).toString().takeIf { forums.isNotEmpty() })
     }
@@ -80,9 +82,26 @@ object Groups {
 
     // ---------- joining ----------
 
+    private val lockedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /** Known without asking: whether [s] is private, if it was looked up already. */
+    fun lockedKnown(s: Showcase): Boolean = s.locked || lockedCache[s.param] == true
+
+    /**
+     * Whether [s] is private (its admins approve who joins). Directories don't say; the group's own profile does:
+     * ActivityPub's manuallyApprovesFollowers, or a Hubzilla forum's channel role. Blocking; cached.
+     */
+    fun isLocked(s: Showcase): Boolean = s.locked || (s.kind == "group" && lockedCache.getOrPut(s.param) {
+        runCatching { Ap.actor(s.param)["manuallyApprovesFollowers"].bool }.getOrDefault(false) ||
+            (s.network == Network.Hubzilla && runCatching {
+                call(Request.Builder().url(s.param).header("Accept", "application/x-zot+json"), null)["channel_role"].str.orEmpty().let { "restricted" in it || "private" in it }
+            }.getOrDefault(false))
+    })
+
     /** Accounts that can join [s], best first: one on the group's own server, then its network, then any that follows groups. */
     fun joiners(s: Showcase, accounts: List<Account>): List<Account> = accounts
-        .filter { it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey) || (it.network == Network.Lemmy && s.network == Network.Lemmy) }
+        .filter { it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey) || (it.network == Network.Lemmy && s.network == Network.Lemmy) ||
+            (it.network == Network.Hubzilla && s.kind == "group") }
         .sortedWith(compareBy({ it.host != s.host }, { it.network != s.network }))
 
     private fun mastodonId(a: Account, s: Showcase): String {
@@ -110,8 +129,13 @@ object Groups {
         Network.Lemmy -> get("https://${a.host}/api/v3/community?${query("name" to lemmyName(s))}", a.token)["community_view"]["subscribed"].str.let {
             when (it) { "Subscribed" -> Joined.Yes; "Pending" -> Joined.Requested; else -> Joined.No }
         }
+        Network.Hubzilla -> if (Hubzilla.connection(a, s.param, s.name) != null) Joined.Yes else Joined.No
         else -> Joined.No
     }
+
+    /** Which accounts can join [s], in words: "a Mastodon, Friendica, Misskey or Hubzilla account". */
+    fun joinableFrom(s: Showcase): String = listOfNotNull("Mastodon", "Friendica", "Misskey", "Lemmy".takeIf { s.network == Network.Lemmy }, "Hubzilla".takeIf { s.kind == "group" })
+        .let { it.dropLast(1).joinToString(", ") + " or " + it.last() }
 
     /** Joins (or leaves) [s] as [a]. Closed groups first have to accept you: then it's [Joined.Requested]. */
     fun join(a: Account, s: Showcase, on: Boolean): Joined = when (a.network) {
@@ -124,7 +148,14 @@ object Groups {
             if (on) Joined.Yes else Joined.No
         }
         Network.Lemmy -> { Social.followCommunity(a, lemmyName(s), on); if (on) Joined.Yes else Joined.No }
-        else -> error("Join ${s.title} from a Mastodon, Friendica, Misskey or Lemmy account.")
+        Network.Hubzilla -> {
+            val have = Hubzilla.connection(a, s.param, s.name)
+            if (on && have == null) Hubzilla.connect(a, s.name.ifBlank { s.param })
+            if (!on && have != null) Hubzilla.disconnect(a, have)
+            // A private forum's admins still have to accept you; Hubzilla's API doesn't say when they have.
+            if (!on) Joined.No else if (have == null && isLocked(s)) Joined.Requested else Joined.Yes
+        }
+        else -> error("Join ${s.title} from a ${joinableFrom(s)} account.")
     }
 
     /** How to post in [s]: Lemmy takes a community; Friendica groups and Hubzilla forums share posts that mention them. */

@@ -98,6 +98,10 @@ sealed interface Route {
 }
 
 class FeedViewModel(app: Application) : AndroidViewModel(app) {
+    // Declared first: init code further down already loads tabs.
+    /** Each tab's load in progress, so a pull can start it over. */
+    private val refreshing = mutableMapOf<String, kotlinx.coroutines.Job>()
+
     private val prefs = app.getSharedPreferences("home", 0)
     private val json = Json { ignoreUnknownKeys = true }
     private val store = AccountStore(app)
@@ -239,7 +243,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Fills in a group's picture and name, for one opened from a post. */
-    suspend fun groupDetails(s: Showcase): Showcase = if (s.kind != "group" || s.image != null) s else withContext(Dispatchers.IO) { runCatching { Ap.group(s.param, s.network) }.getOrDefault(s) }
+    suspend fun groupDetails(s: Showcase): Showcase = if (s.kind != "group") s else withContext(Dispatchers.IO) {
+        (if (s.image != null) s else runCatching { Ap.group(s.param, s.network) }.getOrDefault(s)).let { it.copy(locked = Groups.isLocked(it)) }
+    }
 
     suspend fun joined(s: Showcase, a: Account): Groups.Joined? = withContext(Dispatchers.IO) { runCatching { Groups.joined(a, s) }.getOrNull() }
 
@@ -258,8 +264,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Starts a post in [s]: Lemmy gets the community, others a mention, from the accounts that can reach it. */
     fun postIn(s: Showcase) {
-        val from = Groups.joiners(s, accounts) + accounts.filter { it.network == Network.Hubzilla && s.network == Network.Hubzilla }
-        if (from.isEmpty()) { message = "Add a Mastodon, Friendica, Misskey or Lemmy account to post in groups."; return }
+        val from = Groups.joiners(s, accounts)
+        if (from.isEmpty()) { needAccount = "Post with a ${Groups.joinableFrom(s)} account."; return }
         val lemmy = s.network == Network.Lemmy
         push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", only = from.filter { !lemmy || it.network == Network.Lemmy }.map { it.key }.toSet()))
     }
@@ -292,8 +298,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun modAct(p: Post, done: String, act: (Account) -> Unit) {
-        val m = moderating(p) ?: return
-        val a = accounts.firstOrNull { it.key == m.account } ?: return
+        val m = moderating(p) ?: return run { message = "You don't moderate this community from any of your accounts." }
+        val a = accounts.firstOrNull { it.key == m.account } ?: return run { needAccount = "The account you moderate this community from isn't signed in any more." }
         viewModelScope.launch { io { act(a) }?.let { message = done } }
     }
 
@@ -323,7 +329,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         accounts.firstOrNull { it.network == Network.Lemmy }?.let { a -> withContext(Dispatchers.IO) { runCatching { Social.communityFollowed(a, name) }.getOrNull() } }
 
     suspend fun followCommunity(name: String, on: Boolean): Boolean {
-        val a = accounts.firstOrNull { it.network == Network.Lemmy } ?: return run { message = "Add a Lemmy account to follow communities."; false }
+        val a = accounts.firstOrNull { it.network == Network.Lemmy } ?: return run { needAccount = "Add a Lemmy account to follow communities."; false }
         return io { Social.followCommunity(a, name, on) }?.let { message = if (on) "Following $name." else "Left $name."; refresh(FollowingTab); true } ?: false
     }
 
@@ -355,6 +361,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /** One-line feedback shown as a snackbar. */
     var message by mutableStateOf<String?>(null)
+
+    /** Why an action needs an account you don't have yet; shown with a way to add one. */
+    var needAccount by mutableStateOf<String?>(null)
 
     val stack = mutableStateListOf<Route>()
 
@@ -416,7 +425,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         setLocalFollow(person(ref), true)
         null
     } catch (e: Exception) {
-        e.message ?: "Couldn't find them."
+        e.friendly
     }
 
     fun unfollowLocally(f: LocalFollow) = setLocalFollow(f.person(), false)
@@ -431,6 +440,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        // Before the first feed loads: its posts' languages are detected as they arrive.
+        Lang.keepIn(getApplication())
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) InboxWorker.schedule(app, true)
@@ -439,8 +450,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         refreshAvatars()
     }
 
-    fun refresh(tab: HomeTab) {
-        if (feed(tab).loading) return
+    /** Loads [tab]. An automatic load waits for one already running; a pull ([force]) starts over. */
+    fun refresh(tab: HomeTab, force: Boolean = false) {
+        if (feed(tab).loading && !force) return
+        refreshing.remove(tab.key)?.cancel()
         val src = tab.source
         val jobs: List<Job> = when {
             tab == FollowingTab -> Sources.following(accounts, renewed) + localJobs()
@@ -453,8 +466,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             src != null -> accounts.firstOrNull { it.key == src.account }?.let { a -> listOf(job(src.title) { c -> Feeds.fetch(src, a, renewed, c) }) }.orEmpty()
             else -> emptyList()
         }
-        if (tab == ForYouTab) { refreshRanked(jobs); return }
-        viewModelScope.launch {
+        if (tab == ForYouTab) { refreshing[tab.key] = refreshRanked(jobs); return }
+        refreshing[tab.key] = viewModelScope.launch {
             setFeed(tab) { it.copy(loading = true, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
             val version = feed(tab).version
             jobsFor[tab.key] = jobs
@@ -471,7 +484,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        setFeed(tab) { it.copy(errors = it.errors + "$label: ${e.message ?: e::class.simpleName}") }
+                        setFeed(tab) { it.copy(errors = it.errors + "$label: ${e.friendly}") }
                     }
                 }
             }
@@ -489,7 +502,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             if (tab == AllTab) widen(tab)
             customFor(tab)?.let { widenCustom(tab, it) }
             running.joinAll()
-            setFeed(tab) { it.copy(posts = if (arrived.isEmpty()) emptyList() else it.posts, loading = false, loaded = true) }
+            // Nothing arrived because everything failed (offline, say): what was there stays.
+            setFeed(tab) { it.copy(posts = if (arrived.isEmpty() && it.errors.isEmpty()) emptyList() else it.posts, loading = false, loaded = true) }
         }
     }
 
@@ -709,7 +723,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    setFeed(tab) { it.copy(errors = it.errors + "$label: ${e.message ?: e::class.simpleName}") }
+                    setFeed(tab) { it.copy(errors = it.errors + "$label: ${e.friendly}") }
                 }
             }
         }
@@ -763,7 +777,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        setFeed(tab) { it.copy(next = it.next - label) }
+                        // That source stops here; the line above the feed says why (pull to refresh tries again).
+                        setFeed(tab) { it.copy(next = it.next - label, errors = (it.errors + "$label: ${e.friendly}").distinct()) }
                     }
                 }
             }.joinAll()
@@ -904,7 +919,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private fun act(p0: Post, optimistic: (Post) -> Post, pick: (Post) -> Account? = { Social.accountFor(it, accounts) }, send: (Account, Post) -> Post) {
         val p = shown(p0)
         val a = pick(p) ?: run {
-            message = "Add a ${p.sourceName} account to do that."
+            needAccount = "Add a ${p.sourceName} account to do that."
             return
         }
         val guess = optimistic(p)
@@ -915,7 +930,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 overrides = overrides + (p.id to guess.copy(likeRef = confirmed.likeRef, repostRef = confirmed.repostRef, poll = confirmed.poll ?: guess.poll, reactions = confirmed.reactions))
             } catch (e: Exception) {
                 overrides = overrides + (p.id to p)
-                message = e.message ?: "That didn't go through."
+                if (e is HttpError && e.code == 401) needAccount = "${a.handle} is signed out. Sign in again."
+                else message = e.friendly
             }
         }
     }
@@ -934,7 +950,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         return try {
             withContext(Dispatchers.IO) { Social.setFollowing(a, person, on, renewed) }
         } catch (e: Exception) {
-            message = e.message ?: "That didn't go through."
+            message = e.friendly
             null
         }
     }
@@ -949,11 +965,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * [p] with its pictures checked: media covered where needed, never a change that would hide a post already shown.
-     * Four seconds at most, waiting included; a check that fails or runs over lets the post show as it is.
+     * Four seconds at most, waiting included; a check that fails or runs over lets the post show as it is. With
+     * sensitive content off there's no time limit: an unchecked picture never shows, the post just lands when it's done.
      */
     suspend fun checkOne(p: Post, priority: Int = 0): Post {
         if (!p.picturesPending) return p
-        val r = kotlinx.coroutines.withTimeoutOrNull(4_000) { runCatching { Classify.tag(listOf(p.copy(picturesPending = false)), images = true, priority) }.getOrNull()?.firstOrNull() }
+        val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching { Classify.tag(listOf(p.copy(picturesPending = false)), images = true, priority) }.getOrNull()?.firstOrNull() }
         return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false)
     }
 
@@ -970,7 +987,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
     suspend fun moreReplies(t: Thread): Thread {
         val cursor = t.next ?: return t
-        val (more, next) = withContext(Dispatchers.IO) { runCatching { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) }.getOrNull() } ?: return t
+        val (more, next) = withContext(Dispatchers.IO) { runCatching { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) } }
+            .getOrElse { if (it is CancellationException) throw it; message = "Couldn't load more replies: ${it.friendly}"; return t.copy(next = null) }
         val known = t.replies.mapTo(HashSet()) { it.first.id }
         val fresh = more.filter { it.first.id !in known }
         val checked = picturesChecked(quickLabels(fresh.map { it.first })).associateBy { it.id }
@@ -1047,7 +1065,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun more() = kotlinx.coroutines.coroutineScope {
             cur.next.map { (n, cursor) ->
                 launch(Dispatchers.IO) {
-                    val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor) }.getOrNull()
+                    val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor) }
+                        .onFailure { if (it !is CancellationException) withContext(Dispatchers.Main) { message = "Couldn't load more from ${n.label}: ${it.friendly}" } }.getOrNull()
                     val ready = page?.let { quickLabels(it.posts) }.orEmpty()
                     withContext(Dispatchers.Main) {
                         val next = page?.next?.takeIf { it != cursor }
@@ -1070,6 +1089,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Hashtags trending across the whole fediverse (FediBuzz), for Discover's All tab. */
     var fediverseTrends by mutableStateOf<List<Topic>>(emptyList())
         private set
+
+    /** Loads [n]'s Discover page again (after it failed). */
+    fun retryDiscover(n: Network) { discover = discover - n; loadDiscover() }
 
     fun loadDiscover(force: Boolean = false) {
         if (force || fediverseTrends.isEmpty()) viewModelScope.launch {
@@ -1142,7 +1164,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (latest == null && discoverRuns[n] == run) discover = discover + (n to Result.failure(e))
+                    if ((latest == null || latest!!.isEmpty) && discoverRuns[n] == run) discover = discover + (n to Result.failure(e))
                 }
             }
         }
@@ -1184,6 +1206,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     throw e
                 } catch (e: Exception) {
                     discoverNext[net] = null
+                    message = "Couldn't load more from ${net.label}: ${e.friendly}"
                 } finally {
                     discoverLoading = discoverLoading - net
                 }
@@ -1202,11 +1225,14 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             return true
         }
         val a = accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }
-            ?: run { message = "Add a ${s.network.label} account to pin this."; return false }
+            ?: run { needAccount = "Add a ${s.network.label} account to pin this."; return false }
         val src = try {
             withContext(Dispatchers.IO) { Discover.pinnable(s, a) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            null
+            message = "Couldn't pin this: ${e.friendly}"
+            return false
         } ?: run { message = "Couldn't find this on ${a.host}."; return false }
         setPinned(src, true)
         message = "Pinned \"${s.title}\" to Home."
@@ -1244,7 +1270,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        inboxErrors = inboxErrors + "${networkName(a.network, a.host)}: ${e.message}"
+                        inboxErrors = inboxErrors + "${networkName(a.network, a.host)}: ${e.friendly}"
                     }
                 }
             }.joinAll()
@@ -1310,7 +1336,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: Exception) {
-                failed[a.key] = e.message ?: "Failed"
+                failed[a.key] = e.friendly
             }
         }
         if (failed.size < to.size) {
@@ -1463,13 +1489,15 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * where you came from). Returns an error to show when it can't be opened here.
      */
     suspend fun resolveLink(route: Route.OpenLink): String? {
+        var why: String? = null
         val next: Route? = when (val target = Links.parse(route.url)) {
             is Links.Target.User -> io { Links.profile(target.network, target.host, target.handle, accounts) }?.let { Route.ProfileOf(it) }
-            is Links.Target.PostAt -> linkedPost(target.url)?.let { learn(it, ForYou.Action.Open); Route.ThreadOf(it) }
+            is Links.Target.PostAt -> (linkedPost(target.url) ?: runCatching { withContext(Dispatchers.IO) { Links.post(target.url) } }.onFailure { if (it is CancellationException) throw it; why = it.friendly }.getOrNull())
+                ?.let { learn(it, ForYou.Action.Open); Route.ThreadOf(it) }
             else -> null
         }
         val i = stack.lastIndexOf(route)
-        if (next == null) return if (i >= 0) "Couldn't open that here." else null
+        if (next == null) return if (i >= 0) listOfNotNull("Couldn't open that here.", why).joinToString(" ") else null
         if (i >= 0) stack[i] = next
         return null
     }
@@ -1580,13 +1608,14 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        message = e.message ?: "That didn't go through."
+        if (e is HttpError && e.code == 401) needAccount = "Signed out. Sign in again."
+        else message = e.friendly
         null
     }
 
     suspend fun report(x: Target, reason: ReportReason, comment: String, forward: Boolean): Boolean {
         val a = x.post?.let { Social.accountFor(it, accounts) } ?: accountOn(x.network, x.host)
-            ?: run { message = "Add a ${x.network.label} account to report."; return false }
+            ?: run { needAccount = "Add a ${x.network.label} account to report."; return false }
         return io { Moderation.report(a, x, reason, comment, forward, renewed) }?.let { message = "Reported. Thanks for keeping it safe."; true } ?: false
     }
 
@@ -1621,7 +1650,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun blockCommunity(p: Post) {
         val name = p.community ?: return
-        val a = Social.accountFor(p, accounts) ?: return run { message = "Add a Lemmy account to block communities." }
+        val a = Social.accountFor(p, accounts) ?: return run { needAccount = "Add a Lemmy account to block communities." }
         viewModelScope.launch { io { Moderation.blockCommunity(a, name, true, renewed) }?.let { message = "Blocked $name."; refresh(FollowingTab) } }
     }
 
@@ -1678,7 +1707,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             }
             // A failed automatic translation just shows the original.
             translations = if (quiet && r.isFailure) translations - p.id else translations + (p.id to r)
-            if (!quiet) r.exceptionOrNull()?.let { message = "Couldn't translate: ${it.message}" }
+            if (!quiet) r.exceptionOrNull()?.let { message = "Couldn't translate: ${it.friendly}" }
         }
     }
 
@@ -2037,7 +2066,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             launch {
                 runCatching { withContext(Dispatchers.IO) { load(s) } }
                     .onSuccess { if (gathering) early += it else add(it) }
-                    .onFailure { if (it is CancellationException) throw it; errors += "${label(s)}: ${it.message}" }
+                    .onFailure { if (it is CancellationException) throw it; errors += "${label(s)}: ${it.friendly}" }
             }
         }.joinAll()
         window.cancel()
@@ -2081,7 +2110,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Opens a chat with [person] from your account on their network. */
     fun messagePerson(person: Person) {
         val a = accountOn(person.network, person.host)?.takeIf { Messages.supported(it.network) }
-            ?: return run { message = "Add a ${networkName(person.network, person.host)} account to send messages." }
+            ?: return run { needAccount = "Add a ${networkName(person.network, person.host)} account to send messages." }
         viewModelScope.launch { io { Messages.start(a, person, renewed) }?.let { push(Route.ChatOf(it)) } }
     }
 
@@ -2091,7 +2120,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun listMembers(a: Account, l: UserList) = withContext(Dispatchers.IO) { Lists.members(a, l, renewed) }
     suspend fun removeFromList(a: Account, l: UserList, ref: String) = io { Lists.remove(a, l, ref, renewed) } != null
     suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person, renewed) }?.let { message = "Added to ${l.title}."; true } } ?: false
-    suspend fun listsFor(person: Person) = accountOn(person.network)?.takeIf { Lists.supported(it.network) }?.let { io { Lists.lists(it, renewed) } }.orEmpty()
+    suspend fun listsFor(person: Person) = accountOn(person.network)?.takeIf { Lists.supported(it.network) }?.let { io { Lists.lists(it, renewed) } }
+        ?: run { needAccount = "Lists need a ${networkName(person.network, person.host)} account."; null }
 
     suspend fun followRequests(a: Account) = withContext(Dispatchers.IO) { AccountTools.followRequests(a, renewed) }
     suspend fun answerRequest(a: Account, p: Person, accept: Boolean) = io { AccountTools.answer(a, p, accept, renewed) } != null
@@ -2272,7 +2302,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             tabOrder = listOf(src.key) + allTabs.map { it.key }.filter { it != src.key }
             prefs.edit { putString("tabOrder", tabOrder.joinToString("\n")) }
             homePage = 0
-        }
+        }.onFailure { message = "Signed in, but couldn't add its Home tab: ${it.friendly}" }
         refreshAvatars()
         store.save(accounts)
         authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."
@@ -2291,7 +2321,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         return try {
             withContext(Dispatchers.IO) { block() }
         } catch (e: Exception) {
-            authMessage = e.message ?: "Sign-in failed."
+            authMessage = if (e is HttpError && e.code == 401) "Wrong username or password." else e.friendly
             null
         } finally {
             authBusy = false
@@ -2303,7 +2333,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     init {
         Classify.init(getApplication())
         Classify.warmUp()
-        Lang.keepIn(getApplication<Application>().filesDir)
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { json.decodeFromString<Map<String, String>>(translationsFile.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }

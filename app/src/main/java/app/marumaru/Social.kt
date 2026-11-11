@@ -487,7 +487,7 @@ object Social {
             async(kotlinx.coroutines.Dispatchers.IO) {
                 (n to runCatching { job() }).also { (n, r) ->
                     val page = r.getOrNull()?.first
-                    onPart(SearchResults(page?.posts.orEmpty(), r.getOrNull()?.second.orEmpty(), listOfNotNull(r.exceptionOrNull()?.let { "${n.label}: ${it.message}" }),
+                    onPart(SearchResults(page?.posts.orEmpty(), r.getOrNull()?.second.orEmpty(), listOfNotNull(r.exceptionOrNull()?.let { "${n.label}: ${it.friendly}" }),
                         next = page?.next?.let { mapOf(n to it) }.orEmpty()))
                 }
             }
@@ -495,7 +495,7 @@ object Social {
         SearchResults(
             posts = results.flatMap { it.second.getOrNull()?.first?.posts.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
             people = results.flatMap { it.second.getOrNull()?.second.orEmpty() },
-            errors = results.mapNotNull { (n, r) -> r.exceptionOrNull()?.let { "${n.label}: ${it.message}" } },
+            errors = results.mapNotNull { (n, r) -> r.exceptionOrNull()?.let { "${n.label}: ${it.friendly}" } },
             feeds = feeds.flatMap { it.await() },
             next = results.mapNotNull { (n, r) -> r.getOrNull()?.first?.next?.let { n to it } }.toMap(),
         )

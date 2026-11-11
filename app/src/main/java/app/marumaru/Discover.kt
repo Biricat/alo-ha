@@ -35,7 +35,9 @@ data class DiscoverPage(
     val posts: List<Post> = emptyList(),
     /** Cursor for more Popular posts (see [Sources.public]); null when there's nothing more. */
     val next: String? = null,
-)
+) {
+    val isEmpty get() = topics.isEmpty() && people.isEmpty() && showcases.isEmpty() && links.isEmpty() && posts.isEmpty()
+}
 
 /** What each network offers for discovery, without needing an account (your own server is used when you have one). */
 object Discover {
@@ -224,10 +226,11 @@ object Discover {
     suspend fun page(n: Network, a: Account?, renewed: Renewed = {}, emit: suspend (DiscoverPage) -> Unit = {}): DiscoverPage = kotlinx.coroutines.coroutineScope {
         var now: () -> DiscoverPage = { DiscoverPage() }
         val tick = Ticker { emit(now()) }
+        val failures = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
         val pending = mutableListOf<kotlinx.coroutines.Job>()
         // A section that shows up in the page the moment it answers.
         fun <T> soon(empty: T, load: suspend () -> T) = java.util.concurrent.atomic.AtomicReference(empty).also { ref ->
-            pending += launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { load() }.getOrNull()?.let { ref.set(it); tick() } }
+            pending += launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { load() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }.getOrNull()?.let { ref.set(it); tick() } }
         }
         fun posts() = java.util.concurrent.ConcurrentLinkedQueue<Post>()
         fun tags() = java.util.concurrent.ConcurrentHashMap<String, Int>()
@@ -336,11 +339,12 @@ object Discover {
             }
         }
         pending.joinAll()
-        now()
+        // Nothing came at all and something failed: say why, rather than an empty page.
+        now().also { if (it.isEmpty) failures.firstOrNull()?.let { e -> throw e } }
     }
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
-    suspend fun posts(s: Showcase, a: Account?, cursor: String?, renewed: Renewed = {}): Page = if (s.kind == "group") { if (s.network == Network.Friendica) Ap.friendicaGroup(s.param) else Ap.outbox(s.param, s.network, cursor) } else when (s.network) {
+    suspend fun posts(s: Showcase, a: Account?, cursor: String?, renewed: Renewed = {}): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> Ap.friendicaGroup(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else when (s.network) {
         Network.Bluesky -> Sources.bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
         // A community is either an id on s.host or its name@server (from a post), which any Lemmy server can look up.
