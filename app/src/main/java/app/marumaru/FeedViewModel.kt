@@ -266,10 +266,21 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Starts a post in [s]: Lemmy gets the community, others a mention, from the accounts that can reach it. */
     fun postIn(s: Showcase) {
-        val from = Groups.joiners(s, accounts)
-        if (from.isEmpty()) { needAccount = "Post with a ${Groups.joinableFrom(s)} account."; return }
         val lemmy = s.network == Network.Lemmy
-        push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", only = from.filter { !lemmy || it.network == Network.Lemmy }.map { it.key }.toSet()))
+        // Only Lemmy accounts post in a Lemmy community; other accounts can join one but not post a thread in it.
+        val from = Groups.joiners(s, accounts).filter { !lemmy || it.network == Network.Lemmy }
+        if (from.isEmpty()) { needAccount = "Post with a ${if (lemmy) "Lemmy" else Groups.joinableFrom(s)} account."; return }
+        push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", only = from.map { it.key }.toSet()))
+    }
+
+    /** Groups you can post in from the new post screen: Lemmy communities, Friendica groups and Hubzilla forums. */
+    val postableGroupNetworks = listOf(Network.Lemmy, Network.Friendica, Network.Hubzilla)
+
+    /** Groups matching [q] on every network that has them, biggest Lemmy ones first; a network that fails is left out. */
+    suspend fun searchGroups(q: String): List<Showcase> = kotlinx.coroutines.coroutineScope {
+        postableGroupNetworks.map { n ->
+            async(Dispatchers.IO) { runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }, renewed) }.getOrDefault(emptyList()) }
+        }.flatMap { it.await() }
     }
 
     /** Your groups on [n]: the ones on Home (joined or pinned), then the communities you moderate. */

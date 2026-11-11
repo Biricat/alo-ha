@@ -142,12 +142,31 @@ fun ComposeScreen(
     var cw by rememberSaveable { mutableStateOf(editing?.cw.orEmpty()) }
     var title by rememberSaveable { mutableStateOf(editing?.title.orEmpty()) }
     var community by rememberSaveable { mutableStateOf(startCommunity) }
+    // A new post goes out from all your accounts that can post.
+    val everywhere = choices.filter { it.network != Network.PeerTube && (it.network != Network.Nostr || it.secret != null) }.map { it.key }.toSet().ifEmpty { choices.take(1).map { it.key }.toSet() }
     var selected by rememberSaveable {
-        // A reply or quote goes out from one account (the best match); a new post from all of them.
-        mutableStateOf(
-            if (replyTo != null || quote != null || only != null) choices.take(1).map { it.key }.toSet()
-            else choices.filter { it.network != Network.PeerTube && (it.network != Network.Nostr || it.secret != null) }.map { it.key }.toSet().ifEmpty { choices.take(1).map { it.key }.toSet() },
-        )
+        // A reply or quote goes out from one account (the best match).
+        mutableStateOf(if (replyTo != null || quote != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere)
+    }
+    // The group it's posted in, picked here: a Lemmy community, or a Friendica group or Hubzilla forum it mentions.
+    var group by remember { mutableStateOf<Showcase?>(null) }
+    var pickingGroup by remember { mutableStateOf(false) }
+    val leaveGroup = {
+        group?.let { g -> text = text.removePrefix(Groups.mention(g)) }
+        if (group != null || community.isNotBlank()) selected = everywhere
+        group = null; community = ""
+    }
+    val enterGroup: (Showcase) -> Unit = { s ->
+        val lemmy = s.network == Network.Lemmy
+        val from = Groups.joiners(s, choices).filter { !lemmy || it.network == Network.Lemmy }
+        if (from.isEmpty()) vm.needAccount = "Post with a ${if (lemmy) "Lemmy" else Groups.joinableFrom(s)} account."
+        else {
+            leaveGroup()
+            group = s
+            if (lemmy) community = s.name.ifBlank { s.param } else text = Groups.mention(s) + text
+            selected = from.map { it.key }.toSet()
+        }
+        pickingGroup = false
     }
     val images = remember { mutableStateListOf<PickedImage>() }
     // More posts after this one, each replying to the last: a thread.
@@ -338,8 +357,17 @@ fun ComposeScreen(
                     if (needsTitle) {
                         Plain(title, { title = it }, "Title", MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
-                    if (replyTo == null && editing == null && targets.any { it.network == Network.Lemmy }) {
-                        Plain(community, { community = it }, "Community, e.g. kotlin@programming.dev", MaterialTheme.typography.bodyMedium)
+                    if (replyTo == null && editing == null && quote == null) {
+                        val chosen = group?.title ?: community.ifBlank { null }
+                        Row(
+                            Modifier.clip(CircleShape).border(0.5.dp, if (chosen != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
+                                .clickable(onClickLabel = "Choose group") { pickingGroup = true }.padding(start = 10.dp, end = if (chosen != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Ix.People.vec(), null, Modifier.size(14.dp))
+                            Text(chosen ?: "Group", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (chosen != null) Icon(Ix.Close.vec(), "Leave group", Modifier.size(18.dp).clip(CircleShape).clickable { leaveGroup() })
+                        }
                     }
                     if (cwOn) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -527,6 +555,8 @@ fun ComposeScreen(
         }
     }
 
+    if (pickingGroup) GroupPicker(vm, onPick = enterGroup, onDismiss = { pickingGroup = false })
+
     if (showDrafts) {
         AlertDialog(
             onDismissRequest = { showDrafts = false },
@@ -555,6 +585,47 @@ fun ComposeScreen(
             },
             confirmButton = { TextButton(onClick = { showDrafts = false }) { Text("Close") } },
         )
+    }
+}
+
+/** Where a new post goes: your groups first; typing searches every Lemmy, Friendica and Hubzilla group. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss: () -> Unit) {
+    var q by rememberSaveable { mutableStateOf("") }
+    val mine = remember { vm.postableGroupNetworks.flatMap { vm.myGroups(it) } }
+    var found by remember { mutableStateOf<List<Showcase>?>(null) }
+    LaunchedEffect(q) {
+        found = null
+        if (q.isBlank()) return@LaunchedEffect
+        delay(400)
+        val term = q.trim().removePrefix("!").removePrefix("c/").removePrefix("@")
+        val results = vm.searchGroups(term)
+        // A community typed in full (name@server) can be posted to even when search doesn't know it yet.
+        val typed = term.takeIf { Regex("""[\w.-]+@[\w.-]+\.\w+""").matches(it) && results.none { r -> r.name.equals(it, true) } }
+            ?.let { Showcase(Network.Lemmy, "community", it, it.substringAfter('@'), it, "c/$it", null, it) }
+        found = listOfNotNull(typed) + results
+    }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().imePadding()) {
+            OutlinedTextField(
+                q, { q = it }, singleLine = true, placeholder = { Text("Search") },
+                leadingIcon = { Icon(Ix.Search.vec(), null, Modifier.size(20.dp)) },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            val list = if (q.isBlank()) mine else found
+            when {
+                list == null -> Loading(Modifier.fillMaxWidth().padding(24.dp))
+                list.isEmpty() -> Text(
+                    if (q.isBlank()) "Search for a group." else "No groups found.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(24.dp),
+                )
+                else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
+                    items(list.size, key = { "${list[it].network}:${list[it].param}" }) { i -> ShowcaseRow(list[i]) { onPick(list[i]) } }
+                }
+            }
+        }
     }
 }
 

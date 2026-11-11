@@ -46,9 +46,10 @@ android {
     packaging { jniLibs { excludes += "**/libmediapipe_tasks_textgenai_jni.so" } }
 
     // One APK per CPU type: the native ML libraries are large, and a phone only needs its own.
+    // Not for the Play bundle: Play splits it per phone itself, and AGP refuses bundles with ABI splits on.
     splits {
         abi {
-            isEnable = true
+            isEnable = gradle.startParameter.taskNames.none { "bundle" in it.lowercase() }
             reset()
             include("arm64-v8a", "armeabi-v7a", "x86_64")
             isUniversalApk = false
