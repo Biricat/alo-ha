@@ -1,0 +1,4 @@
+- New network: Loops, the open short-video app. Sign in, watch For you and Following, browse trending tags, like, comment, follow and post videos.
+- Loops tags and profiles open as full-screen Shorts.
+- Upright videos keep their shape instead of being cropped wide.
+- Video comments use the same reply layout as the rest of the app.
