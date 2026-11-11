@@ -36,6 +36,7 @@ object PostActions {
                 post("$h/api/v3/post/delete", buildJsonObject { put("post_id", Social.localId(a, p).toInt()); put("deleted", true) }, t)
             }
             Network.PeerTube -> if (p.id.startsWith("tube-c:")) delete("$h/api/v1/videos/${p.threadId}/comments/${p.nativeId}", t) else delete("$h/api/v1/videos/${p.nativeId}", t)
+            Network.Loops -> Loops.delete(a.copy(token = t), p)
             Network.Hubzilla -> error("Delete it on ${a.host}.")
             Network.Private -> PrivateNet.delete(a, p)
             Network.Nostr -> kotlinx.coroutines.runBlocking { NostrSign.publish(NostrSign.event(a.nostrSecret(), 5, "", listOf(listOf("e", p.nativeId)))) }

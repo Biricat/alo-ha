@@ -22,6 +22,7 @@ object AccountSync {
             Network.Misskey -> Sources.authed(a, renewed) { t -> misskey(h, t) }
             Network.Lemmy -> Sources.authed(a, renewed) { t -> lemmy(h, t) }
             Network.PeerTube -> Sources.authed(a, renewed) { t -> peertube(h, t) }
+            Network.Loops -> Sources.authed(a, renewed) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
             else -> null
         }
     }

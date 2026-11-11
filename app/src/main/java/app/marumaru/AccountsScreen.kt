@@ -46,7 +46,7 @@ import app.marumaru.mihon.HeadingItem
 import app.marumaru.mihon.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
-private val browserSignIn = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
+private val browserSignIn = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Loops)
 
 private fun howToSignIn(n: Network) = when (n) {
     Network.Misskey -> "Misskey, Sharkey, Iceshrimp, CherryPick and other forks"

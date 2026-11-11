@@ -133,22 +133,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                                     )
                                 }
                             }
-                            val sorted = shown.list
-                            val answered = sorted.mapIndexed { i, (p, d) ->
-                                val parent = if (d <= 1) null else sorted.subList(0, i).lastOrNull { it.second == d - 1 }?.first
-                                p.copy(replyingTo = parent?.handle) to d
-                            }
-                            // Replies three deep fold under "Show replies" until opened.
-                            val rows = commentRows(answered.map { it.first to (it.second - 1).coerceIn(0, 3) }, opened)
-                            val lines = threadLines(rows.map { it.level })
-                            val spacing = display.spacing
-                            items(rows.size, key = { rows[it].key }) { i ->
-                                val r = rows[i]
-                                Box(Modifier.fillMaxWidth().threadLines(r.level, lines[i], spacing).padding(start = ThreadIndent * r.level)) {
-                                    if (r.post != null) TimelinePost(vm.shown(r.post), divider = rows.getOrNull(i + 1)?.level?.let { it == 0 } ?: true)
-                                    else ShowReplies(r.hidden) { opened = opened + r.key }
-                                }
-                            }
+                            comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                             // Near the end, the next page of replies (networks that page them).
                             if (t.next != null) item(key = "more:${t.next}") {
                                 LaunchedEffect(t.next) { val more = vm.moreReplies(t); if (result?.getOrNull()?.next == t.next) result = Result.success(more) }
@@ -162,9 +147,31 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
     }
 }
 
+/**
+ * Replies as every thread shows them: each says who it answers, lines join them to what they answer, and replies
+ * three deep fold under "Show replies" until [onOpen] opens them. [sorted] is (reply, depth from 1) in order.
+ */
+internal fun androidx.compose.foundation.lazy.LazyListScope.comments(
+    vm: FeedViewModel, sorted: List<Pair<Post, Int>>, opened: Set<String>, spacing: Spacing, onOpen: (String) -> Unit,
+) {
+    val answered = sorted.mapIndexed { i, (p, d) ->
+        val parent = if (d <= 1) null else sorted.subList(0, i).lastOrNull { it.second == d - 1 }?.first
+        p.copy(replyingTo = parent?.handle) to d
+    }
+    val rows = commentRows(answered.map { it.first to (it.second - 1).coerceIn(0, 3) }, opened)
+    val lines = threadLines(rows.map { it.level })
+    items(rows.size, key = { rows[it].key }) { i ->
+        val r = rows[i]
+        Box(Modifier.fillMaxWidth().threadLines(r.level, lines[i], spacing).padding(start = ThreadIndent * r.level)) {
+            if (r.post != null) TimelinePost(vm.shown(r.post), divider = rows.getOrNull(i + 1)?.level?.let { it == 0 } ?: true)
+            else ShowReplies(r.hidden) { onOpen(r.key) }
+        }
+    }
+}
+
 /** "12 replies" and how they're ordered. */
 @Composable
-private fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Unit) {
+internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Unit) {
     var open by remember { mutableStateOf(false) }
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),

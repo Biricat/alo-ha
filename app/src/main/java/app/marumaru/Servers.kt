@@ -64,6 +64,7 @@ object Browse {
         Network.Nostr -> "relays"
         Network.Friendica -> "friendica.world"
         Network.Hubzilla -> "hub.netzgemeinde.eu"
+        Network.Loops -> "loops.video"
     }
 }
 
@@ -131,6 +132,7 @@ object Servers {
         Network.Bluesky -> listOf(ServerInfo(n, "bsky.social", "Bluesky", "The main Bluesky server, run by Bluesky Social PBC. Accounts on other servers (PDSes) sign in the same way.", null, true))
         Network.Friendica -> forkServers("friendica", 5, n).sortedByDescending { it.users ?: 0 }
         Network.Hubzilla -> forkServers("hubzilla", 3, n).sortedByDescending { it.users ?: 0 }
+        Network.Loops -> forkServers("loops", 2, n).sortedByDescending { it.users ?: 0 }
         Network.Private -> emptyList()
         Network.Nostr -> emptyList()
     }
@@ -138,7 +140,7 @@ object Servers {
     fun details(n: Network, host: String): ServerDetails {
         val h = "https://$host"
         return when (n) {
-            Network.Hubzilla -> {
+            Network.Hubzilla, Network.Loops -> {
                 val info = get("$h/nodeinfo/2.0")
                 ServerDetails(
                     ServerInfo(n, host, info["metadata"]["nodeName"].str ?: host, "", info["usage"]["users"]["total"].int, info["openRegistrations"].bool),
@@ -216,6 +218,7 @@ object Servers {
         Network.Bluesky -> "https://bsky.app/"
         Network.Lemmy -> "https://$host/signup"
         Network.PeerTube -> "https://$host/signup"
+        Network.Loops -> "https://$host/register"
         Network.Private -> error("Private networks are joined by their address.")
         Network.Nostr -> error("Nostr accounts are created on the device.")
     }

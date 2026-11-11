@@ -1,4 +1,4 @@
-<p>MaruMaru brings the open social web into one app. Read, post and reply on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube and Nostr side by side, with one account per network or none at all.</p>
+<p>MaruMaru brings the open social web into one app. Read, post and reply on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr side by side, with one account per network or none at all.</p>
 
 <p><b>One home for every network</b></p>
 <ul>

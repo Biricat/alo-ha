@@ -24,6 +24,8 @@ enum class Network(
     Nostr("Nostr", "N", 0xFF9B4FD6, Layout.Timeline, "reposts", "zaps"),
     Friendica("Friendica", "F", 0xFF1872A2, Layout.Timeline, "shares", "likes"),
     Hubzilla("Hubzilla", "H", 0xFF43488A, Layout.Timeline, "shares", "likes"),
+    /** Short vertical video, TikTok-style, from Pixelfed's maker; federated over ActivityPub. */
+    Loops("Loops", "Lo", 0xFFF0285A, Layout.Shorts, "shares", "likes"),
     /** Someone's own network, added by address ([PrivateNet]). */
     Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes");
 

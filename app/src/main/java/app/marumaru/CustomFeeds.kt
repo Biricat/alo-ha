@@ -235,6 +235,7 @@ object CustomFeeds {
             name in setOf("misskey", "sharkey", "firefish", "iceshrimp", "cherrypick", "foundkey", "calckey") -> Network.Misskey
             name == "lemmy" -> Network.Lemmy
             name == "peertube" -> Network.PeerTube
+            name == "loops" -> Network.Loops
             name == "pixelfed" -> Network.Pixelfed
             name == "friendica" -> Network.Friendica
             name == "hubzilla" -> Network.Hubzilla

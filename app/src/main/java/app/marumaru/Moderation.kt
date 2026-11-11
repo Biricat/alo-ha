@@ -105,6 +105,16 @@ object Moderation {
                     put("reason", text)
                 }, t)
             }
+            Network.Loops -> post("$h/api/v1/report", buildJsonObject {
+                val p = x.post
+                put("type", when { p == null -> "profile"; p.id.startsWith("loops-c:") -> if (p.replyRoot != null) "reply" else "comment"; else -> "video" })
+                put("id", p?.let { Social.localId(a, it) } ?: x.authorId)
+                put("key", when (reason) {
+                    ReportReason.Spam -> 1019; ReportReason.Harassment -> 1012; ReportReason.Sexual -> 1016; ReportReason.Violence -> 1011
+                    ReportReason.Illegal -> 1020; ReportReason.Misleading -> 1018; ReportReason.Other -> 1026
+                })
+                comment.trim().takeIf { it.isNotEmpty() }?.let { put("comment", it.take(500)) }
+            }, t)
             Network.PeerTube -> post("$h/api/v1/abuses", buildJsonObject {
                 put("reason", text.padEnd(2, '.'))
                 putJsonArray("predefinedReasons") { add(JsonPrimitive(reason.peertube)) }
@@ -141,6 +151,7 @@ object Moderation {
                 if (on) post("$h/api/v1/users/me/blocklist/accounts", buildJsonObject { put("accountName", acct) }, t)
                 else delete("$h/api/v1/users/me/blocklist/accounts/${enc(acct)}", t)
             }
+            Network.Loops -> if (x.host == a.host) Loops.block(a.copy(token = t), x.authorId, on) else error("Block people from other servers on ${a.host}.")
             // Nostr has no blocks; a mute list entry is the closest thing.
             Network.Private, Network.Hubzilla -> error("Block people on ${a.host}.")
             Network.Nostr -> mute(a, x, on, renewed)
@@ -257,6 +268,9 @@ object Moderation {
                 BlockEntry(BlockKind.Blocked, acc["displayName"].str ?: name, "@$name") { delete("$h/api/v1/users/me/blocklist/accounts/${enc(name)}", t) }
             } + get("$h/api/v1/users/me/blocklist/servers?count=100", t)["data"].list.mapNotNull { it["blockedServer"]["host"].str }.map { d ->
                 BlockEntry(BlockKind.Server, d, "") { delete("$h/api/v1/users/me/blocklist/servers/${enc(d)}", t) }
+            }
+            Network.Loops -> Loops.blocked(a.copy(token = t)).map { p ->
+                BlockEntry(BlockKind.Blocked, p.name, p.handle) { Loops.block(a.copy(token = t), p.id, false) }
             }
             Network.Private, Network.Hubzilla -> emptyList()
             Network.Nostr -> kotlinx.coroutines.runBlocking {

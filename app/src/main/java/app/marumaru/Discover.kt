@@ -332,6 +332,13 @@ object Discover {
                     DiscoverPage(showcases = channels, posts = raw.map { v -> (v["account"]["host"].str ?: h).let { vh -> peertubePost(vh, v, a?.key.takeIf { vh == a?.host }) } }, next = raw.size.takeIf { it > 0 }?.toString())
                 }
             }
+            Network.Loops -> {
+                val h = a?.host ?: Browse.host(n)
+                // Signed in: your For you on Loops. Signed out, Loops only shows a few popular videos, plus its trending tags.
+                val tags = soon(emptyList()) { Loops.trendingTags(h) }
+                val first = soon(noPage) { Loops.public(h, a?.takeIf { it.network == Network.Loops }, null) }
+                now = { DiscoverPage(topics = tags.get(), posts = first.get().posts, next = first.get().next) }
+            }
             Network.Private -> error("Private networks aren't in Discover.")
             Network.Nostr -> {
                 val first = soon(noPage) { Sources.public(n, a, null) }

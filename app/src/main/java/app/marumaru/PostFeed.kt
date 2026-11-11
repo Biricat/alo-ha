@@ -127,7 +127,7 @@ fun PostFeed(
         val autoplay = remember { AutoplayFocus() }
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides autoplay) {
             when (display.layout) {
-                Layout.Shorts -> ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell)
+                Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell) }
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }

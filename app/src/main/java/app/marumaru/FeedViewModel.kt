@@ -2273,7 +2273,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun browserSignInUrl(n: Network, host: String): String? = auth("Opening ${cleanHost(host)}…") {
         val h = cleanHost(host)
-        if (n == Network.Misskey) Sources.misskeyAuthorizeUrl(h, store) else Sources.mastodonAuthorizeUrl(n, h, store)
+        when (n) {
+            Network.Misskey -> Sources.misskeyAuthorizeUrl(h, store)
+            Network.Loops -> Sources.loopsAuthorizeUrl(h, store)
+            else -> Sources.mastodonAuthorizeUrl(n, h, store)
+        }
     }?.also { authMessage = "Finish signing in in your browser." }
 
     /** Called when the browser redirects back to marumaru://auth. */

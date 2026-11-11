@@ -48,16 +48,17 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
             posts.isEmpty() -> Box(Modifier.padding(pad)) {
                 NothingHere(vm, "No recent posts with #$tag.", errors) { attempt++ }
             }
-            else -> PostFeed(
+            // A tag on Loops is short vertical video: it opens as the full-screen Shorts swiper.
+            else -> Box(if (only == Network.Loops) Modifier.padding(pad) else Modifier) { PostFeed(
                 vm, rememberSteady(posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)),
-                vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done || loadingMore,
+                vm.view.display.copy(layout = if (only == Network.Loops) Layout.Shorts else Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done || loadingMore,
                 onLoadMore = {
                     if (!loadingMore && load.hasMore) {
                         loadingMore = true
                         scope.launch { runCatching { load.more() }; loadingMore = false }
                     }
                 },
-            )
+            ) }
         }
     }
 }

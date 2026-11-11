@@ -63,6 +63,11 @@ object Feeds {
                     }
                 }
             }
+            Network.Loops -> buildList {
+                add(src("foryou", "", "For you", "Picked for you on ${a.host}"))
+                add(src("local", "", "Local", "Newest on ${a.host}"))
+                runCatching { Loops.trendingTags(a.host) }.getOrDefault(emptyList()).forEach { add(src("tag", it.name.removePrefix("#"), it.name, it.detail.orEmpty())) }
+            }
             Network.Hubzilla -> emptyList()
             Network.Private -> listOf(FeedSource(a.key, a.network, "network", "", PrivateNet.of(a).name, "Everything on ${PrivateNet.of(a).name}, newest first"))
             Network.Nostr -> listOf(src("global", "", "Global", "Latest notes on public relays"))
@@ -122,6 +127,14 @@ object Feeds {
                 },
                 null, a.key, cursor,
             )
+            Network.Loops -> Sources.authed(a, renewed) { t ->
+                val me = a.copy(token = t)
+                when (f.kind) {
+                    "foryou" -> Loops.public(h, me, cursor)
+                    "local" -> Loops.local(me, cursor)
+                    else -> Loops.tag(h, f.param, me, cursor)
+                }
+            }
             Network.Hubzilla -> Hubzilla.home(a, cursor)
             Network.Private -> if (f.kind == "network") PrivateNet.everything(a, cursor) else PrivateNet.feed(a, cursor)
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", a.key, skipBots = true, cursor)
@@ -137,6 +150,7 @@ object Feeds {
             Network.Private -> PrivateNet.me(a).id
             Network.Nostr -> a.token
             Network.Lemmy, Network.PeerTube -> a.handle.removePrefix("@")
+            Network.Loops -> a.extra?.split('\n')?.getOrNull(2) ?: Loops.me(a.host, a.token)["id"].str.orEmpty()
             Network.Hubzilla -> "https://${a.host}/channel/${a.extra}"
         }
         return ProfileRef(a.network, if (a.network == Network.Bluesky) "bsky.app" else a.host, id, a.key)
@@ -144,6 +158,7 @@ object Feeds {
 
     /** A playable stream for [m]. PeerTube media point at the watch page, so ask the server for its HLS playlist or MP4. */
     fun playableUrl(p: Post, m: Media): String {
+        if (p.network == Network.Loops) return if (m.url == p.url) Loops.stream(p) else m.url
         if (p.network != Network.PeerTube) return m.url
         val v: JsonElement = get("https://${p.host}/api/v1/videos/${p.nativeId}")
         return v["streamingPlaylists"][0]["playlistUrl"].str

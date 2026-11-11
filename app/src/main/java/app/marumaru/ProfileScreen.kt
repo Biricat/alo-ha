@@ -72,13 +72,17 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
         else -> {
             val profile = r.getOrThrow()
             // Profiles take their network's own shape: a Pixelfed profile is a photo grid.
-            val display = vm.view.display.copy(layout = if (ref.network == Network.Pixelfed) Layout.Grid else Layout.Adaptive)
+            // A Loops profile is its videos in the Shorts swiper, under who it is (so Follow stays at hand).
+            val shorts = ref.network == Network.Loops
+            val display = vm.view.display.copy(layout = when (ref.network) { Network.Pixelfed -> Layout.Grid; Network.Loops -> Layout.Shorts; else -> Layout.Adaptive })
             // Older posts load as you near the end, page after page.
             var loadingMore by remember(ref) { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
+            androidx.compose.foundation.layout.Column(if (shorts) Modifier.padding(pad) else Modifier) {
+            if (shorts) ProfileHeader(vm, profile.person)
             PostFeed(
                 vm, rememberSteady(profile.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest), keepOrder = true)),
-                display, vm.filter.cw, contentPadding = pad, header = { ProfileHeader(vm, profile.person) },
+                display, vm.filter.cw, Modifier.weight(1f), contentPadding = if (shorts) PaddingValues() else pad, header = { ProfileHeader(vm, profile.person) },
                 loadingMore = loadingMore,
                 onLoadMore = {
                     if (!loadingMore && profile.next != null) {
@@ -96,6 +100,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
                     }
                 },
             )
+            }
         }
     }
 }

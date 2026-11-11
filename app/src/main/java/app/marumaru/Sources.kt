@@ -57,6 +57,7 @@ object Sources {
         }
         Network.Lemmy -> Paged.lemmy(a?.host ?: Browse.host(n), "sort=Hot&type_=All", a?.token, a?.key, cursor)
         Network.PeerTube -> Paged.peertube(a?.host ?: Browse.host(n), "videos?sort=-trending", null, a?.key, cursor)
+        Network.Loops -> Loops.public(a?.host ?: Browse.host(n), a, cursor)
         Network.Hubzilla -> Groups.hubzillaPublic(cursor)
         Network.Private -> Page(emptyList(), null)
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
@@ -75,6 +76,7 @@ object Sources {
             }
         }
         Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
+        Network.Loops -> authed(a, onRefreshed) { t -> Loops.following(a.copy(token = t), cursor) }
         Network.Hubzilla -> Hubzilla.home(a, cursor)
         Network.Private -> PrivateNet.feed(a, cursor)
         Network.Nostr -> {
@@ -99,6 +101,7 @@ object Sources {
         val renew: ((Account) -> Account)? = when (a.network) {
             Network.Bluesky -> ::refreshBluesky
             Network.PeerTube -> ::refreshPeerTube
+            Network.Loops -> ::refreshLoops
             else -> null
         }
         return try {
@@ -126,6 +129,15 @@ object Sources {
         return a.copy(token = t["access_token"].str ?: error("Sign in to PeerTube again."), refresh = t["refresh_token"].str ?: a.refresh)
     }
 
+    private fun refreshLoops(a: Account): Account {
+        val (id, secret) = a.extra?.split('\n')?.takeIf { it.size >= 2 } ?: error("Sign in to Loops again.")
+        val t = postForm(
+            "https://${a.host}/oauth/token",
+            "client_id" to id, "client_secret" to secret, "grant_type" to "refresh_token", "refresh_token" to a.refresh.orEmpty(), "scope" to Loops.SCOPES,
+        )
+        return a.copy(token = t["access_token"].str ?: error("Sign in to Loops again."), refresh = t["refresh_token"].str ?: a.refresh)
+    }
+
     // ================= sign-in =================
 
     /** Mastodon and Pixelfed: register this app on the server, then send the person to its authorize page. */
@@ -139,6 +151,19 @@ object Sources {
         return "https://$host/oauth/authorize?" + query(
             "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code",
             "scope" to "read write follow", "state" to state,
+        )
+    }
+
+    /** Loops: Laravel Passport OAuth. Apps register with a JSON list of redirect addresses. */
+    fun loopsAuthorizeUrl(host: String, store: AccountStore): String {
+        val app = post("https://$host/api/v1/apps", buildJsonObject {
+            put("client_name", "MaruMaru")
+            put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(REDIRECT_URI)) })
+        })
+        val state = newState()
+        store.pending = PendingAuth(Network.Loops, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
+        return "https://$host/oauth/authorize?" + query(
+            "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code", "scope" to Loops.SCOPES, "state" to state,
         )
     }
 
@@ -163,6 +188,20 @@ object Sources {
             val r = post("https://${p.host}/api/miauth/${p.state}/check", buildJsonObject {})
             require(r["ok"].bool) { "${p.host} didn't approve the sign-in." }
             Account(Network.Misskey, p.host, "@${r["user"]["username"].str}@${p.host}", r["token"].str!!, extra = r["user"]["id"].str)
+        }
+        Network.Loops -> {
+            uri.getQueryParameter("error")?.let { error(uri.getQueryParameter("error_description") ?: "Sign-in was cancelled.") }
+            require(uri.getQueryParameter("state") == p.state) { "That sign-in link doesn't match. Start again." }
+            val code = uri.getQueryParameter("code") ?: error("${p.host} didn't send a sign-in code.")
+            val t = postForm(
+                "https://${p.host}/oauth/token",
+                "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
+                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI,
+            )
+            val token = t["access_token"].str ?: error("${p.host} didn't issue a token.")
+            val me = Loops.me(p.host, token)
+            // extra: client id and secret (to renew the token), then the account id.
+            Account(Network.Loops, p.host, "@${me["username"].str}@${p.host}", token, t["refresh_token"].str, "${p.clientId}\n${p.clientSecret.orEmpty()}\n${me["id"].str}")
         }
         else -> {
             uri.getQueryParameter("error")?.let { error(uri.getQueryParameter("error_description") ?: "Sign-in was cancelled.") }

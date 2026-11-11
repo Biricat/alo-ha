@@ -90,6 +90,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     }
     BackHandler { vm.pop() }
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
+    var opened by remember(post.id) { mutableStateOf(setOf<String>()) }
     val env = rememberPostEnv(vm, display, vm.filter.cw, op = post, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -162,13 +163,11 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
-                            val replies = shown.list
-                            item { Text("Comments · ${replies.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)) }
-                            if (all.isNotEmpty()) item { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
-                            if (replies.isEmpty()) item { Text("No comments yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
-                            items(replies, key = { "c:" + it.first.id }) { (p, depth) ->
-                                Box(Modifier.padding(start = (24 * (depth - 1).coerceIn(0, 4)).dp)) { TimelinePost(vm.shown(p)) }
-                            }
+                            // The same replies layout as every other thread.
+                            if (all.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
+                            if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
+                            if (all.isEmpty()) item { Text("No replies yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
+                            comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                             val loaded = t.getOrNull()
                             if (loaded?.next != null) item(key = "more:${loaded.next}") {
                                 LaunchedEffect(loaded.next) { val more = vm.moreReplies(loaded); if (thread?.getOrNull()?.next == loaded.next) thread = Result.success(more) }

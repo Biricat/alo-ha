@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
  * server's NodeInfo in the background the first time it turns up, and kept on disk.
  */
 object HomeSoftware {
-    private val fediverse = setOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica, Network.Lemmy, Network.PeerTube, Network.Hubzilla)
+    private val fediverse = setOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica, Network.Lemmy, Network.PeerTube, Network.Hubzilla, Network.Loops)
 
     /** Server → software. Compose state, so badges update as answers come in. */
     private val known = mutableStateMapOf<String, Network>()

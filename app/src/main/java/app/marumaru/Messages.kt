@@ -13,7 +13,7 @@ data class Message(val id: String, val mine: Boolean, val text: String, val at: 
 
 /** Direct messages on every network that has them. Blocking; run on Dispatchers.IO. */
 object Messages {
-    fun supported(n: Network) = n != Network.PeerTube
+    fun supported(n: Network) = n != Network.PeerTube && n != Network.Loops
 
     private const val BSKY_CHAT = "did:web:api.bsky.chat#bsky_chat"
 
@@ -62,7 +62,7 @@ object Messages {
                         Instant.ofEpochSecond(newest["created_at"].str?.toLongOrNull() ?: 0), false)
                 }.sortedByDescending { it.at }
             }
-            Network.PeerTube, Network.Hubzilla -> emptyList()
+            Network.PeerTube, Network.Hubzilla, Network.Loops -> emptyList()
         }
     }
 
@@ -102,7 +102,7 @@ object Messages {
                         Instant.ofEpochSecond(e["created_at"].str?.toLongOrNull() ?: 0))
                 }.sortedBy { it.at }
             }
-            Network.PeerTube, Network.Hubzilla -> emptyList()
+            Network.PeerTube, Network.Hubzilla, Network.Loops -> emptyList()
         }
     }
 
@@ -126,6 +126,7 @@ object Messages {
                 NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, c.ref, text), listOf(listOf("p", c.ref))))
             }
             Network.PeerTube -> error("PeerTube has no direct messages.")
+            Network.Loops -> error("Loops messages aren't supported yet.")
             Network.Hubzilla -> error("Send Hubzilla messages on ${a.host}.")
         }
         Unit
@@ -142,7 +143,7 @@ object Messages {
             Network.Lemmy -> get("https://${a.host}/api/v3/user?${query("username" to person.handle.removePrefix("@"))}", t)["person_view"]["person"]["id"].str
             Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
             Network.Nostr -> person.id
-            Network.PeerTube, Network.Hubzilla -> null
+            Network.PeerTube, Network.Hubzilla, Network.Loops -> null
         } ?: error("Can't message ${person.handle} from ${a.host}.")
         Conversation(a.key, a.network, ref, listOf(person), "", Instant.now(), false)
     }

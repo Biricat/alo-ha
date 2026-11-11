@@ -91,6 +91,7 @@ object Links {
             Network.Misskey -> misskey()
             Network.Lemmy -> ProfileRef(Network.Lemmy, host, if ('@' in h) h else "$h@$host", via(Network.Lemmy))
             Network.PeerTube -> ProfileRef(Network.PeerTube, host, if ('@' in h) h else "$h@$host", via(Network.PeerTube))
+            Network.Loops -> ProfileRef(Network.Loops, host, if ('@' in h) h else "$h@$host", via(Network.Loops), handle = "@" + (if ('@' in h) h else "$h@$host"))
             Network.Hubzilla -> ProfileRef(Network.Hubzilla, host, "https://$host/channel/${h.substringBefore('@')}", null)
             Network.Private -> null ?: error("Open private profiles from their posts.")
             Network.Nostr -> ProfileRef(Network.Nostr, "relays", nostrPubkeyHex(h) ?: h, null)
@@ -160,6 +161,8 @@ object Links {
                     ?: get("https://$h/api/v1/search/videos?$q")["data"].list
                 Page(list.map { v -> (v["account"]["host"].str ?: h).let { vh -> peertubePost(vh, v, null) } }, if (list.isEmpty()) null else (start + list.size).toString())
             }
+            // Loops only has feeds for its trending tags; any other tag is simply not there.
+            "Loops" -> acct(Network.Loops).let { mine -> unlessMissing { Loops.tag(mine?.host ?: Browse.host(Network.Loops), t.lowercase(), mine, cursor) } ?: Page(emptyList(), null) }
             "Fediverse" -> FediBuzz.tagPage(t, acct(Network.Mastodon)?.key, cursor)
             "Nostr" -> Paged.nostr("""{"kinds":[1],"#t":[${jsonList(listOf(t.lowercase()))}],"limit":40}""", acct(Network.Nostr)?.key, false, cursor)
             else -> Page(emptyList(), null)
@@ -195,6 +198,7 @@ object Links {
             "Bluesky" to suspend { from("Bluesky").let { } },
             "Misskey" to suspend { servers(Network.Misskey) },
             "PeerTube" to suspend { from("PeerTube").let { } },
+            "Loops" to suspend { from("Loops").let { } },
             // Every fediverse server's posts with the tag, not only your own server's view.
             "Fediverse" to suspend { from("Fediverse").let { } },
             "Nostr" to suspend { from("Nostr").let { } },

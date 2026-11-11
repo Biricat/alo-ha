@@ -38,6 +38,7 @@ object AccountTools {
                 "$h/api/v1/users/me", "PUT",
                 buildJsonObject { put("displayName", name); put("description", bio) }.toString().toRequestBody("application/json".toMediaType()), t,
             )
+            Network.Loops -> post("$h/api/v1/account/settings/profile-bio", buildJsonObject { put("name", name); put("bio", bio) }, t)
             Network.Hubzilla -> error("Edit your Hubzilla profile on ${a.host}.")
             Network.Private -> PrivateNet.updateProfile(a, name, bio)
             Network.Nostr -> kotlinx.coroutines.runBlocking {
@@ -52,7 +53,7 @@ object AccountTools {
 
     /** Networks where a new picture/banner can be uploaded from the phone (Nostr takes image URLs instead). */
     fun canUploadImages(n: Network) = n != Network.Nostr
-    fun hasBanner(n: Network) = n != Network.PeerTube
+    fun hasBanner(n: Network) = n != Network.PeerTube && n != Network.Loops
 
     /** Uploads a new profile picture and/or banner (JPEG bytes). */
     fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
@@ -91,6 +92,7 @@ object AccountTools {
                 }.toString().toRequestBody("application/json".toMediaType()), t)
             }
             Network.PeerTube -> avatar?.let { postMultipart("$h/api/v1/users/me/avatar/pick", emptyList(), it, "avatar.jpg", t, fileField = "avatarfile") }
+            Network.Loops -> avatar?.let { postMultipart("$h/api/v1/account/settings/update-avatar", emptyList(), it, "avatar.jpg", t, fileField = "avatar") }
             Network.Private -> {
                 if (banner != null) error("${PrivateNet.of(a).name} doesn't have banners.")
                 avatar?.let { PrivateNet.uploadAvatar(a, it) }

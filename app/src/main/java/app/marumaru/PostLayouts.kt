@@ -211,6 +211,7 @@ fun NetworkLogo(n: Network, modifier: Modifier = Modifier, tint: Color = n.tint)
         Network.Pixelfed -> R.drawable.ic_net_pixelfed
         Network.Lemmy -> R.drawable.ic_net_lemmy
         Network.PeerTube -> R.drawable.ic_net_peertube
+        Network.Loops -> R.drawable.ic_net_loops
         Network.Private -> Ix.Lock
         Network.Nostr -> null
         Network.Friendica -> R.drawable.ic_net_friendica
@@ -369,15 +370,25 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
  * YouTube-style: a full-width 16:9 thumbnail with its duration, then the channel's avatar beside the title
  * and "channel · views · age". Tapping the thumbnail plays it; tapping the rest opens the post and its comments.
  */
+/** How tall an upright video stands in a list: most of a phone screen, leaving its title and the next one in view. */
+private val TALL_VIDEO = 520.dp
+
 @Composable
 fun VideoCard(p: Post) {
     val env = LocalPostEnv.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).padding(bottom = env.display.spacing.vertical + 4.dp)) {
         val first = p.media.firstOrNull()
+        // Each video in its own shape (known before it loads, so nothing jumps): an upright one stays upright, centred
+        // on black and no taller than [TALL_VIDEO], instead of being cropped to a wide frame.
+        val aspect = first?.aspect?.coerceIn(9f / 16f, 21f / 9f) ?: (16f / 9f)
         when {
-            first?.video == true -> InlineVideo(p, first, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-            first != null -> MediaImage(p, first, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            first != null && aspect < 1f -> Box(Modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
+                val frame = Modifier.height(TALL_VIDEO).aspectRatio(aspect, matchHeightConstraintsFirst = true)
+                if (first.video) InlineVideo(p, first, frame) else MediaImage(p, first, frame)
+            }
+            first?.video == true -> InlineVideo(p, first, Modifier.fillMaxWidth().aspectRatio(aspect))
+            first != null -> MediaImage(p, first, Modifier.fillMaxWidth().aspectRatio(aspect))
             else -> QuoteCard(p, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         }
         Row(Modifier.padding(start = 12.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A plain loop (infinity) mark drawn for MaruMaru; Loops has no logo in an open icon set. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M12 12C10.2 9.3 8.6 7.5 6.5 7.5 4 7.5 2.5 9.6 2.5 12s1.5 4.5 4 4.5c2.1 0 3.7-1.8 5.5-4.5s3.4-4.5 5.5-4.5c2.5 0 4 2.1 4 4.5s-1.5 4.5-4 4.5c-2.1 0-3.7-1.8-5.5-4.5z" />
+</vector>

@@ -70,7 +70,7 @@ object Social {
             ?: actors(p, accounts).firstOrNull()
 
     /** ActivityPub networks: their posts can be looked up, liked, boosted and replied to from any of them. */
-    val fediverse = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Hubzilla, Network.Misskey, Network.Lemmy, Network.PeerTube)
+    val fediverse = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Hubzilla, Network.Misskey, Network.Lemmy, Network.PeerTube, Network.Loops)
 
     /** Accounts whose servers can fetch any fediverse post by its link, best first. */
     private val crossActors = listOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed)
@@ -136,6 +136,7 @@ object Social {
                 val comment = p.id.startsWith("lemmy-c:")
                 post("$h/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", if (on) 1 else 0) }, t)
             }
+            Network.Loops -> Loops.like(a.copy(token = t), p, on)
             Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toRequestBody("application/json".toMediaType()), t)
             Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
             Network.Private -> PrivateNet.setLiked(a, p, on)
@@ -222,6 +223,7 @@ object Social {
                 } ?: error("${a.host} couldn't find ${person.handle}.")
                 post("$h/api/following/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", id) })
             }
+            Network.Loops -> Loops.follow(a.copy(token = t), person, on)
             Network.PeerTube -> if (on) {
                 post("$h/api/v1/users/me/subscriptions", buildJsonObject { put("uri", person.id) }, t)
             } else {
@@ -312,7 +314,7 @@ object Social {
                 val (down, next) = moreReplies(p, a, null)
                 Thread(up, p, down, next)
             }
-            Network.Lemmy, Network.PeerTube, Network.Nostr -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
+            Network.Lemmy, Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
             Network.Hubzilla -> Thread(emptyList(), p, emptyList())
             Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
         }
@@ -340,6 +342,7 @@ object Social {
                     lemmyComment(it, p.host, p.via) to (depth(it) - base).coerceAtLeast(1)
                 } to if (list.isEmpty()) null else (page + 1).toString()
             }
+            Network.Loops -> Loops.comments(p, cursor)
             Network.PeerTube -> {
                 val start = cursor?.toIntOrNull() ?: 0
                 val list = get("https://${p.host}/api/v1/videos/${p.nativeId}/comment-threads?count=30&start=$start&sort=-createdAt")["data"].list
@@ -408,6 +411,7 @@ object Social {
                 val posts = r["posts"].list.map { lemmyPost(it, ref.host, via) }
                 Profile(lemmyPerson(r["person_view"], ref.host, via), posts, if (posts.isEmpty()) null else "2")
             }
+            Network.Loops -> Loops.profile(ref, a, withPosts)
             Network.PeerTube -> {
                 // Channels and accounts share a shape; your own profile is an account, people you browse are channels.
                 val base = "https://${ref.host}/api/v1"
@@ -469,6 +473,7 @@ object Social {
                 Page(list.map { peertubePost(ref.host, it, via) }, if (list.isEmpty()) null else "$kind:${start + list.size}")
             }
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""", via, false, cursor)
+            Network.Loops -> Loops.profilePosts(ref, a, cursor)
             Network.Private, Network.Hubzilla -> Page(emptyList(), null)
         }
     }
@@ -531,6 +536,7 @@ object Social {
             val h = a?.host ?: Browse.host(n)
             get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "10")}")["data"].list.map { peertubeChannel(it, h, a?.key) }
         }
+        Network.Loops -> Loops.searchPeople(a?.host ?: Browse.host(n), a?.takeIf { it.network == Network.Loops }, q)
         Network.Nostr, Network.Private, Network.Hubzilla -> emptyList()
     }
 
@@ -576,6 +582,7 @@ object Social {
             val list = get("https://$h/api/v1/search/videos?${query("search" to q, "count" to "20", "start" to "$start")}")["data"].list
             Page(list.map { peertubePost(h, it, a?.key) }, if (list.isEmpty()) null else (start + list.size).toString())
         }
+        Network.Loops -> Loops.searchVideos(a.hostFor(n), a?.takeIf { it.network == Network.Loops }, q, cursor)
         Network.Private, Network.Hubzilla -> Page(emptyList(), null)
         // NIP-50 search needs a relay that supports it.
         Network.Nostr -> {
@@ -662,6 +669,20 @@ object Social {
                     )
                 }
             }
+            // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
+            Network.Loops -> if (older != null) emptyList() else Sources.authed(a, renewed) { t ->
+                get("$h/api/v1/account/notifications", t)["data"].list.mapNotNull { n ->
+                    val type = n["type"].str ?: return@mapNotNull null
+                    val kind = when {
+                        type == "new_follower" -> NoticeKind.Follow
+                        type.endsWith("like") -> NoticeKind.Reaction
+                        type.endsWith("share") -> NoticeKind.Repost
+                        "comment" in type || "reply" in type -> NoticeKind.Reply
+                        else -> NoticeKind.Other
+                    }
+                    Notice("${a.key}:${n["id"].str}", a.network, kind, n["actor"]?.let { Loops.person(it, a.host, a.key) }, "", time(n["created_at"].str))
+                }
+            }
             Network.Hubzilla -> emptyList()
             Network.Private -> PrivateNet.notifications(a, older?.at)
             Network.Nostr -> {
@@ -704,7 +725,7 @@ object Social {
         a.network == Network.Nostr && d.images.isNotEmpty() -> "Photos can't be attached to Nostr notes yet"
         d.editing != null -> when (a.network) {
             Network.Bluesky -> "Bluesky posts can't be edited"
-            Network.Nostr, Network.PeerTube, Network.Pixelfed -> "${networkName(a.network, a.host)} posts can't be edited from here"
+            Network.Nostr, Network.PeerTube, Network.Pixelfed, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
             else -> if (d.text.isBlank()) "Write something first" else null
         }
         d.poll != null && a.network !in setOf(Network.Mastodon, Network.Misskey) -> "${networkName(a.network, a.host)} doesn't support polls"
@@ -714,6 +735,9 @@ object Social {
         a.network == Network.PeerTube && d.video == null -> "PeerTube needs a video"
         a.network == Network.PeerTube && d.title.isNullOrBlank() -> "PeerTube needs a title"
         a.network == Network.PeerTube -> null
+        a.network == Network.Loops && d.video == null -> "Loops needs a video"
+        a.network == Network.Loops && length(d.text) > 200 -> "Too long for Loops"
+        a.network == Network.Loops -> null
         a.network == Network.Pixelfed && d.images.isEmpty() -> "Pixelfed needs a photo"
         a.network == Network.Hubzilla && d.images.size > 1 -> "Hubzilla takes one picture per post from apps"
         a.network == Network.Lemmy && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "Lemmy needs a title and community"
@@ -865,6 +889,12 @@ object Social {
                         d.lang?.let { "language" to it }, d.cw?.takeIf { it.isNotBlank() }?.let { "nsfw" to "true" }),
                     v.body, v.name, t, fileField = "videofile",
                 )
+                null
+            }
+            Network.Loops -> {
+                val me = a.copy(token = t)
+                if (d.replyTo != null) Loops.comment(me, d.replyTo, d.text)
+                else d.video!!.let { v -> Loops.upload(me, v.body, v.name, d.text, d.cw?.isNotBlank() == true, d.lang) }
                 null
             }
             Network.Hubzilla -> { Hubzilla.publish(a, d, d.replyTo); null }
