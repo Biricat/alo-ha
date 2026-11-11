@@ -333,11 +333,15 @@ object Discover {
                 }
             }
             Network.Loops -> {
-                val h = a?.host ?: Browse.host(n)
-                // Signed in: your For you on Loops. Signed out, Loops only shows a few popular videos, plus its trending tags.
-                val tags = soon(emptyList()) { Loops.trendingTags(h) }
-                val first = soon(noPage) { Loops.public(h, a?.takeIf { it.network == Network.Loops }, null) }
-                now = { DiscoverPage(topics = tags.get(), posts = first.get().posts, next = first.get().next) }
+                val mine = a?.takeIf { it.network == Network.Loops }
+                val tags = tags()
+                val posts = posts()
+                // Every Loops server's trending tags and popular videos, merged; more come from your own For you.
+                now = { DiscoverPage(topTags(tags, n, "videos"), posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = mine?.let { "" }) }
+                waves(n, a, tick) { s ->
+                    runCatching { posts += Loops.public(s, mine?.takeIf { it.host == s }, null).posts }
+                    runCatching { countTags(tags, get("https://$s/api/v1/explore/tags")["data"].list, "name") { it["count"].int ?: 0 } }
+                }
             }
             Network.Private -> error("Private networks aren't in Discover.")
             Network.Nostr -> {

@@ -27,14 +27,25 @@ object Loops {
 
     /** What anyone can watch: signed in, the server's For you; signed out, its short public showcase. */
     fun public(host: String, a: Account?, cursor: String?): Page =
-        if (a?.network == Network.Loops && a.host == host) page(host, "/v0/feed/recommended?limit=20", a.token, a.key, cursor)
+        if (a?.network == Network.Loops && a.host == host) page(host, "/v0/feed/recommended?limit=20", a.token, a.key, cursor?.ifEmpty { null })
         else if (cursor == null) page(host, "/web/feed", null, null, null).copy(next = null)
         else Page(emptyList(), null)
 
     fun following(a: Account, cursor: String?) = page(a.host, "/v1/feed/following", a.token, a.key, cursor)
     fun local(a: Account, cursor: String?) = page(a.host, "/v1/feed/local", a.token, a.key, cursor)
-    fun tag(host: String, tag: String, a: Account?, cursor: String?) =
-        page(host, "/v1/explore/tag-feed/${enc(tag)}?limit=20", a?.token.takeIf { a?.host == host }, a?.key.takeIf { a?.host == host }, cursor)
+    /**
+     * #[tag] on [host]. Loops only has feeds for the tags trending there, found by their exact spelling ("Cat", not
+     * "cat"), so the server's own spelling is looked up first; a tag it doesn't trend is simply empty.
+     */
+    fun tag(host: String, tag: String, a: Account?, cursor: String?): Page {
+        val name = trending(host).firstOrNull { it.equals(tag, ignoreCase = true) } ?: return Page(emptyList(), null)
+        return page(host, "/v1/explore/tag-feed/${enc(name)}?limit=20", a?.token.takeIf { a?.host == host }, a?.key.takeIf { a?.host == host }, cursor)
+    }
+
+    /** Each server's trending tag names, kept ten minutes. */
+    private val trendingCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
+    private fun trending(host: String): List<String> = trendingCache[host]?.takeIf { System.currentTimeMillis() - it.first < 600_000 }?.second
+        ?: get("${base(host)}/v1/explore/tags")["data"].list.mapNotNull { it["name"].str }.also { trendingCache[host] = System.currentTimeMillis() to it }
 
     /** The server's trending tags, busiest first. */
     fun trendingTags(host: String): List<Topic> = get("${base(host)}/v1/explore/tags")["data"].list.mapNotNull { t ->
