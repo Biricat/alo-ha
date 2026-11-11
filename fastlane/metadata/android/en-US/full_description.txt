@@ -34,6 +34,6 @@
 
 <p><b>Notes</b></p>
 <ul>
-<li>Translation, language detection and image labels use Google ML Kit, which needs Google Play Services on the phone.</li>
+<li>Translation, language detection and image labels run on your phone with open-source models. Translation models download from Mozilla the first time you need a language. Translation needs a 64-bit phone.</li>
 <li>Free and open source under the Apache 2.0 license.</li>
 </ul>
