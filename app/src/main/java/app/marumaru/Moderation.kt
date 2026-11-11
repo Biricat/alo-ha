@@ -37,8 +37,8 @@ class BlockEntry(val kind: BlockKind, val label: String, val detail: String, val
 object Moderation {
 
     fun canReport(n: Network, post: Boolean) = n != Network.Lemmy || post
-    fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube)
-    fun canBlockServer(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Misskey, Network.Lemmy, Network.PeerTube)
+    fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube)
+    fun canBlockServer(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
 
     // ---------- resolving ids on your own server ----------
 
@@ -66,7 +66,7 @@ object Moderation {
         val h = "https://${a.host}"
         val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> postForm(
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm(
                 "$h/api/v1/reports",
                 *listOfNotNull(
                     "account_id" to mastodonId(a, t, x),
@@ -115,7 +115,7 @@ object Moderation {
                     else -> putJsonObject("video") { put("id", p.nativeId) }
                 }
             }, t)
-            Network.Private -> error("Report it on ${a.host}.")
+            Network.Private, Network.Hubzilla -> error("Report it on ${a.host}.")
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val tags = listOfNotNull(listOf("p", x.authorId, reason.nostr), x.post?.let { listOf("e", it.nativeId, reason.nostr) })
                 NostrSign.publish(NostrSign.event(a.nostrSecret(), 1984, comment.trim(), tags))
@@ -128,7 +128,7 @@ object Moderation {
     fun block(a: Account, x: Target, on: Boolean, renewed: Renewed) = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "block" else "unblock"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "block" else "unblock"}", token = t)
             Network.Bluesky -> if (on) {
                 Social.bskyCreate(a, t, "app.bsky.graph.block", buildJsonObject { put("subject", x.authorId) })
             } else {
@@ -142,7 +142,7 @@ object Moderation {
                 else delete("$h/api/v1/users/me/blocklist/accounts/${enc(acct)}", t)
             }
             // Nostr has no blocks; a mute list entry is the closest thing.
-            Network.Private -> error("Block people on ${a.host}.")
+            Network.Private, Network.Hubzilla -> error("Block people on ${a.host}.")
             Network.Nostr -> mute(a, x, on, renewed)
         }
     }
@@ -150,7 +150,7 @@ object Moderation {
     fun mute(a: Account, x: Target, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "mute" else "unmute"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "mute" else "unmute"}", token = t)
             Network.Bluesky -> post("$h/xrpc/app.bsky.graph.${if (on) "muteActor" else "unmuteActor"}", buildJsonObject { put("actor", x.authorId) }, t)
             Network.Misskey -> post("$h/api/mute/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
             Network.Nostr -> kotlinx.coroutines.runBlocking {
@@ -166,7 +166,7 @@ object Moderation {
     fun blockServer(a: Account, domain: String, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> if (on) postForm("$h/api/v1/domain_blocks", "domain" to domain, token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> if (on) postForm("$h/api/v1/domain_blocks", "domain" to domain, token = t)
                 else send("$h/api/v1/domain_blocks", "DELETE", okhttp3.FormBody.Builder().add("domain", domain).build(), t)
             Network.Misskey -> {
                 val current = post("$h/api/i", buildJsonObject { put("i", t) })["mutedInstances"].list.mapNotNull { it.str }
@@ -197,7 +197,7 @@ object Moderation {
         val h = "https://${a.host}"
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val people = { path: String, kind: BlockKind, undo: String ->
                     get("$h/api/v1/$path?limit=80", t).list.map { p ->
                         BlockEntry(kind, p["display_name"].str?.ifBlank { null } ?: p["username"].str.orEmpty(), "@" + p["acct"].str) {
@@ -258,7 +258,7 @@ object Moderation {
             } + get("$h/api/v1/users/me/blocklist/servers?count=100", t)["data"].list.mapNotNull { it["blockedServer"]["host"].str }.map { d ->
                 BlockEntry(BlockKind.Server, d, "") { delete("$h/api/v1/users/me/blocklist/servers/${enc(d)}", t) }
             }
-            Network.Private -> emptyList()
+            Network.Private, Network.Hubzilla -> emptyList()
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val list = NostrSign.latest(a.token, 10000)["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }
                 val profiles = runCatching { nostrProfiles(list) }.getOrDefault(emptyMap())

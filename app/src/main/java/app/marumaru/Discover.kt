@@ -21,6 +21,8 @@ data class Showcase(
     val subtitle: String,
     val image: String?,
     val name: String = "", // Lemmy community name@host, used to find it on your own server when pinning
+    /** A group that has to accept you before you're in. */
+    val locked: Boolean = false,
 )
 
 data class NewsLink(val url: String, val title: String, val source: String, val image: String?)
@@ -104,7 +106,7 @@ object Discover {
     }
 
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
-    val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed)
+    val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
 
     private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct()
 
@@ -134,7 +136,7 @@ object Discover {
         val key = "$n|$host|${mine?.key}"
         trendingSeen[key]?.takeIf { System.currentTimeMillis() - it.first < 5 * 60_000 }?.let { return it.second }
         return when (n) {
-            Network.Mastodon -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
+            Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Misskey -> post("https://$host/api/notes/featured", buildJsonObject { put("limit", 20); mine?.let { put("i", it.token) } }).list.map { misskeyPost(it, host, mine?.key) }
             else -> emptyList()
@@ -155,6 +157,7 @@ object Discover {
         Network.Bluesky -> "Popular feeds"
         Network.Lemmy -> "Communities"
         Network.Misskey, Network.PeerTube -> "Channels"
+        Network.Friendica, Network.Hubzilla -> "Groups"
         else -> "Feeds"
     }
 
@@ -172,7 +175,7 @@ object Discover {
         return Showcase(
             Network.Lemmy, "community", c["id"].str.orEmpty(), h, c["title"].str ?: c["name"].str.orEmpty(),
             listOfNotNull("c/$name", cv["counts"]["subscribers"].int?.let { "${compact(it)} subscribers" }).joinToString(" · "),
-            c["icon"].str, name,
+            c["icon"].str, name, locked = c["visibility"].str == "Private",
         )
     }
 
@@ -197,6 +200,8 @@ object Discover {
                 .sortedByDescending { it["counts"]["subscribers"].int ?: 0 }.map { lemmyCommunity(it, h) }
             Network.Misskey -> post("https://$h/api/channels/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyChannel(it, h) }
             Network.PeerTube -> get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "15")}")["data"].list.map { peertubeChannel(it, h) }
+            Network.Friendica -> Groups.friendica(q)
+            Network.Hubzilla -> Groups.hubzilla(q)
             else -> emptyList()
         }
     }
@@ -245,8 +250,10 @@ object Discover {
                 val first = soon(noPage) { Sources.public(n, a, null, renewed) }
                 now = { DiscoverPage(trends.get(), people.get(), feeds.get(), posts = first.get().posts, next = first.get().next) }
             }
-            Network.Mastodon -> {
+            Network.Mastodon, Network.Friendica -> {
                 val h = a?.host ?: Browse.host(n)
+                // Friendica's groups, from its directory; Mastodon has none to list.
+                val groups = soon(emptyList()) { if (n == Network.Friendica) Groups.friendicaListed() else emptyList() }
                 val tags = tags()
                 val links = java.util.concurrent.ConcurrentLinkedQueue<NewsLink>()
                 val posts = posts()
@@ -255,7 +262,7 @@ object Discover {
                 // More Popular posts: the federated timeline of your server (or the browse server).
                 now = {
                     DiscoverPage(
-                        topTags(tags, n, "people today"), people.get(),
+                        topTags(tags, n, "people today"), people.get(), groups.get(),
                         links = links.filter { it.url.isNotBlank() }.distinctBy { it.url.substringBefore('?') }.take(12),
                         posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = "tl:",
                     )
@@ -302,6 +309,12 @@ object Discover {
                 val first = soon(noPage) { Sources.public(n, a, null) }
                 now = { DiscoverPage(showcases = communities.get(), posts = first.get().posts, next = first.get().next) }
             }
+            Network.Hubzilla -> {
+                // Hubzilla has no public timeline or trends: its public forums, and their newest posts.
+                val forums = soon(emptyList()) { Groups.hubzilla(null) }
+                val first = soon(noPage) { Groups.hubzillaPublic(null) }
+                now = { DiscoverPage(showcases = forums.get(), posts = first.get().posts, next = first.get().next) }
+            }
             Network.PeerTube -> {
                 val h = a?.host ?: Browse.host(n)
                 // Your server's trending videos show first; Sepia Search, which indexes every PeerTube server (the most
@@ -327,7 +340,7 @@ object Discover {
     }
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
-    suspend fun posts(s: Showcase, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (s.network) {
+    suspend fun posts(s: Showcase, a: Account?, cursor: String?, renewed: Renewed = {}): Page = if (s.kind == "group") { if (s.network == Network.Friendica) Ap.friendicaGroup(s.param) else Ap.outbox(s.param, s.network, cursor) } else when (s.network) {
         Network.Bluesky -> Sources.bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
         // A community is either an id on s.host or its name@server (from a post), which any Lemmy server can look up.

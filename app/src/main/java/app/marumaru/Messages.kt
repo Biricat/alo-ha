@@ -23,7 +23,7 @@ object Messages {
     fun conversations(a: Account, renewed: Renewed): List<Conversation> = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> get("$h/api/v1/conversations?limit=40", t).list.map { c ->
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/conversations?limit=40", t).list.map { c ->
                 Conversation(a.key, a.network, c["id"].str.orEmpty(), c["accounts"].list.map { mastodonPerson(a.network, a.host, it, a.key) },
                     html(c["last_status"]["content"].str), time(c["last_status"]["created_at"].str), c["unread"].bool)
             }
@@ -62,14 +62,14 @@ object Messages {
                         Instant.ofEpochSecond(newest["created_at"].str?.toLongOrNull() ?: 0), false)
                 }.sortedByDescending { it.at }
             }
-            Network.PeerTube -> emptyList()
+            Network.PeerTube, Network.Hubzilla -> emptyList()
         }
     }
 
     fun messages(a: Account, c: Conversation, renewed: Renewed): List<Message> = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val conv = get("$h/api/v1/conversations?limit=40", t).list.firstOrNull { it["id"].str == c.ref } ?: return@authed emptyList()
                 val last = conv["last_status"]
                 val ctx = get("$h/api/v1/statuses/${last["id"].str}/context", t)
@@ -102,14 +102,14 @@ object Messages {
                         Instant.ofEpochSecond(e["created_at"].str?.toLongOrNull() ?: 0))
                 }.sortedBy { it.at }
             }
-            Network.PeerTube -> emptyList()
+            Network.PeerTube, Network.Hubzilla -> emptyList()
         }
     }
 
     fun send(a: Account, c: Conversation, text: String, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val last = get("$h/api/v1/conversations?limit=40", t).list.firstOrNull { it["id"].str == c.ref }?.get("last_status")
                 // A direct message reaches whoever it mentions.
                 val mentions = c.people.joinToString(" ") { it.handle }
@@ -126,6 +126,7 @@ object Messages {
                 NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, c.ref, text), listOf(listOf("p", c.ref))))
             }
             Network.PeerTube -> error("PeerTube has no direct messages.")
+            Network.Hubzilla -> error("Send Hubzilla messages on ${a.host}.")
         }
         Unit
     }
@@ -134,14 +135,14 @@ object Messages {
     fun start(a: Account, person: Person, renewed: Renewed): Conversation = Sources.authed(a, renewed) { t ->
         val ref = when (a.network) {
             Network.Bluesky -> chatGet(a, t, "chat.bsky.convo.getConvoForMembers?${query("members" to person.id)}")["convo"]["id"].str
-            Network.Mastodon, Network.Pixelfed -> "new"
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> "new"
             Network.Misskey -> if (person.host == a.host) person.id else person.handle.removePrefix("@").split('@').let { parts ->
                 post("https://${a.host}/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.takeIf { it != a.host }?.let { put("host", it) } })["id"].str
             }
             Network.Lemmy -> get("https://${a.host}/api/v3/user?${query("username" to person.handle.removePrefix("@"))}", t)["person_view"]["person"]["id"].str
             Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
             Network.Nostr -> person.id
-            Network.PeerTube -> null
+            Network.PeerTube, Network.Hubzilla -> null
         } ?: error("Can't message ${person.handle} from ${a.host}.")
         Conversation(a.key, a.network, ref, listOf(person), "", Instant.now(), false)
     }

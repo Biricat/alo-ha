@@ -34,7 +34,7 @@ object Sources {
         Network.Bluesky -> bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
         // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
-        Network.Mastodon -> (a?.host ?: Browse.host(n)).let { h ->
+        Network.Mastodon, Network.Friendica -> (a?.host ?: Browse.host(n)).let { h ->
             if (cursor?.startsWith(TL) == true) timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
             else Paged.mastodonOffset(n, h, "/api/v1/trends/statuses?limit=30", a?.token, a?.key, cursor).let { p -> if (p.posts.isEmpty()) timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, null) } else p }
         }
@@ -56,12 +56,13 @@ object Sources {
         }
         Network.Lemmy -> Paged.lemmy(a?.host ?: Browse.host(n), "sort=Hot&type_=All", a?.token, a?.key, cursor)
         Network.PeerTube -> Paged.peertube(a?.host ?: Browse.host(n), "videos?sort=-trending", null, a?.key, cursor)
+        Network.Hubzilla -> Groups.hubzillaPublic(cursor)
         Network.Private -> Page(emptyList(), null)
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
     }
 
     private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?): Page = when (a.network) {
-        Network.Mastodon, Network.Pixelfed -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor)
+        Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor)
         Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor)
         Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor)
         Network.Bluesky -> authed(a, onRefreshed) { t ->
@@ -73,6 +74,7 @@ object Sources {
             }
         }
         Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
+        Network.Hubzilla -> Hubzilla.home(a, cursor)
         Network.Private -> PrivateNet.feed(a, cursor)
         Network.Nostr -> {
             val follows = nostrFollows(a.token)

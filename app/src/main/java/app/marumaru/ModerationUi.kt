@@ -67,7 +67,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     var forward by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
     val account = x.post?.let { Social.accountFor(it, vm.accounts) } ?: vm.accounts.firstOrNull { it.network == x.network }
-    val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed)
+    val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Ix.Flag.vec(), null) },

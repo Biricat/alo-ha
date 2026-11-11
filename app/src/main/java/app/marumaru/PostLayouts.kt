@@ -213,6 +213,8 @@ fun NetworkLogo(n: Network, modifier: Modifier = Modifier, tint: Color = n.tint)
         Network.PeerTube -> R.drawable.ic_net_peertube
         Network.Private -> Ix.Lock
         Network.Nostr -> null
+        Network.Friendica -> R.drawable.ic_net_friendica
+        Network.Hubzilla -> R.drawable.ic_net_hubzilla
     }
     if (res == null) Icon(Ix.FlashBold.vec(), n.label, modifier, tint) else Icon(painterResource(res), n.label, modifier, tint)
 }
@@ -246,7 +248,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                             if ('@' in full) withStyle(androidx.compose.ui.text.SpanStyle(color = muted, fontWeight = FontWeight.Normal)) { append("@" + full.substringAfter('@')) }
                         },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "Open community $full") { env.vm?.openCommunity(full) },
+                        modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "Open $full") { env.vm?.openGroupOf(p) },
                     )
                 }
                 if (env.display.marker == Marker.Name) Text(p.sourceName, color = p.network.tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -318,6 +320,17 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     p.authorDomain.takeIf { '.' in it && p.network != Network.Bluesky && p.network != Network.Nostr }?.let { d ->
                         item("Block $d", Ix.Global, danger = true) { dialog = "server:$d" }()
                     }
+                    vm.moderating(p)?.let { m ->
+                        HorizontalDivider(thickness = 0.5.dp)
+                        val name = m.name.substringBefore('@')
+                        if (!p.id.startsWith("lemmy-c:")) {
+                            item(if (p.featured) "Unpin in $name" else "Pin in $name", Ix.Star) { vm.modFeature(p, !p.featured) }()
+                            item(if (p.locked) "Unlock comments" else "Lock comments", Ix.Lock) { vm.modLock(p, !p.locked) }()
+                        }
+                        item("Remove from $name", Ix.Trash, danger = true) { dialog = "modremove" }()
+                        item("Ban ${p.handle} from $name", Ix.Forbidden, danger = true) { dialog = "modban" }()
+                    }
+                    if (vm.groupOwner(p) != null) item("Remove from group", Ix.Trash, danger = true) { vm.unshare(p) }()
                     if (p.network == Network.Lemmy && p.community != null && vm.accounts.any { it.network == Network.Lemmy }) item("Block ${p.community.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
                     item("Report", Ix.Flag, danger = true) { dialog = "report" }()
                 }
@@ -328,6 +341,8 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     if (vm != null && d != null) {
         when {
             d == "report" -> ReportDialog(vm, p.target()) { dialog = null }
+            d == "modremove" -> ConfirmDialog("Remove this from the community?", "Members won't see it any more.", "Remove", { dialog = null }) { vm.modRemove(p, true) }
+            d == "modban" -> ConfirmDialog("Ban ${p.handle}?", "They can't post or comment in the community any more, and what they posted there is removed.", "Ban", { dialog = null }) { vm.modBan(p, removeData = true) }
             d == "delete" -> ConfirmDialog("Delete this post?", "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
                 "Block ${p.handle}?",
@@ -512,7 +527,7 @@ private fun Modifier.postActions(p: Post): Modifier {
     val actions = buildList {
         add(CustomAccessibilityAction(if (p.liked) "Undo ${p.network.appreciations.removeSuffix("s")}" else p.network.appreciations.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.like(p); true })
         add(CustomAccessibilityAction("Reply") { env.reply(p); true })
-        if (p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey)) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
+        if (p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey)) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
         env.vm?.takeIf { p.network in PostActions.canBookmark }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) "Remove bookmark" else "Bookmark") { vm.toggleBookmark(p); true }) }
         add(CustomAccessibilityAction("Open profile") { env.openProfile(p); true })
         if (p.network != Network.Private) add(CustomAccessibilityAction("Share") { env.share(p); true })
@@ -624,8 +639,8 @@ internal fun Counts(p: Post) {
         } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
         Stat(Ix.Message.vec(), p.replies, "replies", false, "Reply") { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
-        val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey) ||
-            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Misskey, Network.Pixelfed) } == true)
+        val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
+            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
         val quotable = p.network != Network.Private && env.vm != null
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }

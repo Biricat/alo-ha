@@ -34,6 +34,15 @@ data class CustomSource(
             val v = text.trim()
             if (v.isEmpty()) return emptyList()
             val word = v.removePrefix("#").filter { it.isLetterOrDigit() || it == '_' }
+            // Several at once, comma-separated: one entry that brings posts with any of them.
+            val parts = v.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.size > 1) {
+                val tags = parts.map { p -> p.removePrefix("#").filter { it.isLetterOrDigit() || it == '_' } }.filter { it.isNotEmpty() }.distinct()
+                return listOfNotNull(
+                    CustomSource(Kind.Keyword, parts.map { it.removePrefix("#") }.distinct().joinToString(", ")).takeIf { parts.none { it.startsWith("#") } },
+                    tags.takeIf { it.size > 1 }?.let { CustomSource(Kind.Tag, it.joinToString(", ")) },
+                )
+            }
             return when {
                 v.startsWith("#") -> listOf(CustomSource(Kind.Tag, word))
                 v.startsWith("c/") || v.startsWith("!") -> listOf(CustomSource(Kind.Community, v.removePrefix("c/").removePrefix("!")))
@@ -46,11 +55,14 @@ data class CustomSource(
         }
     }
 
+    /** A keyword or hashtag entry can hold several, comma-separated; posts with any of them come through. */
+    val words get() = value.split(',').map { it.trim().removePrefix("#") }.filter { it.isNotEmpty() }
+
     val title get() = when (kind) {
-        Kind.Tag -> "#" + value.removePrefix("#")
+        Kind.Tag -> words.joinToString(" or ") { "#$it" }
         Kind.Person -> "@" + value.removePrefix("@")
         Kind.Community -> "c/" + value.removePrefix("c/").removePrefix("!")
-        Kind.Keyword -> "\u201c$value\u201d"
+        Kind.Keyword -> words.joinToString(" or ") { "\u201c$it\u201d" }
         Kind.Server -> value
     }
 
@@ -69,14 +81,86 @@ data class CustomSource(
 }
 
 /**
- * A feed you build: what it shows ([sources], each with its own limits) and what it never shows, whatever brought it
- * in: networks, servers, people, hashtags and words, replies, reposts, posts without pictures, other languages.
+ * One step of a custom feed. Steps run top to bottom: [Type.Bring] adds posts from a source; [Type.Leave] drops the
+ * posts above it that match; [Type.Keep] drops the ones that don't; [Type.Sort] sets the order. A source only goes
+ * through the steps below it, so a later Bring can add back something an earlier Leave out dropped.
  */
+@Serializable
+data class FeedStep(
+    val type: Type,
+    val source: CustomSource? = null,
+    val field: Field = Field.Words,
+    val values: List<String> = emptyList(),
+    val order: Order = Order.Newest,
+) {
+    enum class Type(val label: String) { Bring("Bring in"), Leave("Leave out"), Keep("Keep only"), Sort("Order") }
+
+    enum class Field(val label: String, val hint: String) {
+        Words("Words", "a word or phrase"),
+        Tags("Hashtags", "#hashtag"),
+        People("People", "@name@server or a Bluesky handle"),
+        Servers("Servers", "server.social"),
+        Links("Link sites", "news-site.com"),
+        Networks("Networks", ""),
+        Languages("Languages", ""),
+        Kinds("Kinds of post", ""),
+    }
+
+    enum class Order(val label: String) { Newest("Newest first"), Active("Most liked first") }
+
+    companion object {
+        /** Values a [Field.Kinds] step picks from. */
+        val kinds = listOf("replies" to "Replies", "reposts" to "Reposts and boosts", "text" to "Without pictures or video", "media" to "With pictures or video", "sensitive" to "Marked sensitive")
+        private val href = Regex("""href="https?://([^/"]+)""")
+    }
+
+    /** Where [p] links to: its link card and the links in its text. */
+    private fun linkHosts(p: Post) = (listOfNotNull(p.card?.url?.let(::cleanHost)) + href.findAll(p.body).map { it.groupValues[1].lowercase().removePrefix("www.") }).toSet()
+
+    fun matches(p: Post): Boolean = when (field) {
+        Field.Words -> values.any { w -> p.text.contains(w, true) || p.title?.contains(w, true) == true }
+        Field.Tags -> values.any { t -> Regex("(?i)(?<![\\w])#${Regex.escape(t.removePrefix("#"))}(?![\\w])").containsMatchIn(p.text) }
+        Field.People -> values.any { personKey(p.network, it) == personKey(p.network, p.handle) || p.handle.removePrefix("@").equals(it.removePrefix("@"), ignoreCase = true) }
+        Field.Servers -> domainBlocked(p.authorDomain, values.toSet())
+        Field.Links -> linkHosts(p).any { domainBlocked(it, values.toSet()) }
+        Field.Networks -> p.network.name in values
+        Field.Languages -> p.lang?.substringBefore('-') in values
+        Field.Kinds -> values.any { k ->
+            when (k) { "replies" -> p.isReply; "reposts" -> p.repostBy != null; "text" -> p.media.isEmpty(); "media" -> p.media.isNotEmpty(); "sensitive" -> p.sensitive; else -> false }
+        }
+    }
+
+    /** Whether [p] gets past this step. A post whose language isn't known passes a language step. */
+    fun passes(p: Post) = when (type) {
+        Type.Leave -> values.isEmpty() || !matches(p)
+        Type.Keep -> values.isEmpty() || matches(p) || (field == Field.Languages && p.lang == null)
+        else -> true
+    }
+
+    /** What it does, in a few words, for the step's header. */
+    val summary get() = when (type) {
+        Type.Bring -> source?.let { s -> s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " · $it" }.orEmpty() } ?: ""
+        Type.Sort -> order.label
+        else -> field.label + if (values.isEmpty()) "" else ": " + values.joinToString(", ") { v ->
+            when (field) {
+                Field.Networks -> runCatching { Network.valueOf(v).label }.getOrDefault(v)
+                Field.Languages -> Lang.name(v)
+                Field.Kinds -> kinds.firstOrNull { it.first == v }?.second ?: v
+                Field.Tags -> "#$v"
+                else -> v
+            }
+        }
+    }
+}
+
+/** A feed you build from [steps]. Feeds saved before steps existed are turned into steps by [migrated]. */
 @Serializable
 data class CustomFeed(
     val id: String,
     val name: String,
-    val sources: List<CustomSource>,
+    val steps: List<FeedStep> = emptyList(),
+    // From earlier versions; [migrated] turns them into steps.
+    @kotlinx.serialization.SerialName("sources") val oldSources: List<CustomSource> = emptyList(),
     val hideNetworks: Set<Network> = emptySet(),
     val skipServers: List<String> = emptyList(),
     val hidePeople: List<String> = emptyList(),
@@ -86,28 +170,50 @@ data class CustomFeed(
     val reposts: Boolean = true,
     val textPosts: Boolean = true,
     val languages: Set<String> = emptySet(),
-    // From the first version, where these applied to the whole feed; [migrated] moves them onto each source.
     val networks: Set<Network> = emptySet(),
     val servers: List<String> = emptyList(),
     val mediaOnly: Boolean = false,
 ) {
-    fun keeps(p: Post) = p.network !in hideNetworks &&
-        (skipServers.isEmpty() || !domainBlocked(p.authorDomain, skipServers.toSet())) &&
-        hidePeople.none { personKey(p.network, it) == personKey(p.network, p.handle) || p.handle.removePrefix("@").equals(it.removePrefix("@"), ignoreCase = true) } &&
-        (hideTags.isEmpty() || hideTags.none { t -> Regex("(?i)(?<![\\w])#${Regex.escape(t.removePrefix("#"))}(?![\\w])").containsMatchIn(p.text) }) &&
-        (textPosts || p.media.isNotEmpty()) && (replies || !p.isReply) && (reposts || p.repostBy == null) &&
-        (languages.isEmpty() || p.lang == null || p.lang.substringBefore('-') in languages) &&
-        muted.none { w -> p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true }
+    /** Everything it brings in, in step order. */
+    val sources get() = steps.mapNotNull { it.source.takeIf { _ -> it.type == FeedStep.Type.Bring } }
 
-    /** The first version's feed-wide limits, moved onto each source where they belong now. */
-    fun migrated() = if (networks.isEmpty() && servers.isEmpty() && !mediaOnly) this else copy(
-        sources = sources.map { it.copy(networks = it.networks + networks, servers = (it.servers + servers).distinct(), mediaOnly = it.mediaOnly || mediaOnly) },
-        networks = emptySet(), servers = emptyList(), mediaOnly = false,
-    )
+    /** The filters [s]'s posts go through: every Leave out and Keep only step below where it's brought in. */
+    fun filtersFor(s: CustomSource): List<FeedStep> {
+        val at = steps.indexOfFirst { it.type == FeedStep.Type.Bring && it.source?.key == s.key }
+        return steps.drop(at + 1).filter { it.type == FeedStep.Type.Leave || it.type == FeedStep.Type.Keep }
+    }
 
-    /** How many things it hides, for the editor's summary. */
-    val hiding get() = hideNetworks.size + skipServers.size + hidePeople.size + hideTags.size + muted.size +
-        listOf(replies, reposts, textPosts).count { !it } + (if (languages.isEmpty()) 0 else 1)
+    /** Whether [p], brought in by [s], makes it into the feed. */
+    fun keeps(s: CustomSource, p: Post) = s.keeps(p) && filtersFor(s).all { it.passes(p) }
+
+    /** Adds [value] to a Leave out step for [field] at the bottom, starting one if the last step isn't. */
+    fun leaveOut(field: FeedStep.Field, value: String): CustomFeed {
+        val last = steps.lastOrNull()
+        return if (last?.type == FeedStep.Type.Leave && last.field == field) copy(steps = steps.dropLast(1) + last.copy(values = (last.values + value).distinct()))
+            else copy(steps = steps + FeedStep(FeedStep.Type.Leave, field = field, values = listOf(value)))
+    }
+
+    /** The order the last Order step asks for. */
+    val order get() = steps.lastOrNull { it.type == FeedStep.Type.Sort }?.order ?: FeedStep.Order.Newest
+
+    /** An earlier version's feed as steps: what it showed, then what it hid. */
+    fun migrated(): CustomFeed {
+        if (steps.isNotEmpty() || oldSources.isEmpty()) return this
+        fun leave(f: FeedStep.Field, v: List<String>) = v.takeIf { it.isNotEmpty() }?.let { FeedStep(FeedStep.Type.Leave, field = f, values = it) }
+        val kinds = listOfNotNull("replies".takeIf { !replies }, "reposts".takeIf { !reposts }, "text".takeIf { !textPosts })
+        val steps = oldSources.map { s ->
+            FeedStep(FeedStep.Type.Bring, s.copy(networks = s.networks + networks, servers = (s.servers + servers).distinct(), mediaOnly = s.mediaOnly || mediaOnly))
+        } + listOfNotNull(
+            leave(FeedStep.Field.Networks, hideNetworks.map { it.name }),
+            leave(FeedStep.Field.Servers, skipServers),
+            leave(FeedStep.Field.People, hidePeople),
+            leave(FeedStep.Field.Tags, hideTags),
+            leave(FeedStep.Field.Words, muted),
+            leave(FeedStep.Field.Kinds, kinds),
+            languages.takeIf { it.isNotEmpty() }?.let { FeedStep(FeedStep.Type.Keep, field = FeedStep.Field.Languages, values = it.toList()) },
+        )
+        return CustomFeed(id, name, steps)
+    }
 
     /** How it rides along as a Home tab. */
     fun asSource() = FeedSource(CUSTOM, Network.Mastodon, "custom", id, name, "${sources.size} sources")
@@ -130,7 +236,9 @@ object CustomFeeds {
             name == "lemmy" -> Network.Lemmy
             name == "peertube" -> Network.PeerTube
             name == "pixelfed" -> Network.Pixelfed
-            name in setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "friendica", "snac") -> Network.Mastodon
+            name == "friendica" -> Network.Friendica
+            name == "hubzilla" -> Network.Hubzilla
+            name in setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "snac") -> Network.Mastodon
             else -> error("$host runs ${name.ifBlank { "something" }} MaruMaru can't read yet.")
         }
     }
@@ -151,12 +259,12 @@ object CustomFeeds {
 
     /** One paged job per source, labelled for errors. */
     fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
-        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { s.keeps(it) && feed.keeps(it) }) } }
+        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) } }
     }
 
     /** The first page of [s] as [feed] would show it: for the editor, to say at once whether a source works. */
     suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed): List<Post> =
-        load(s, accounts, renewed, null).posts.filter { s.keeps(it) && feed.keeps(it) }
+        load(s, accounts, renewed, null).posts.filter { feed.keeps(s, it) }
 
     /**
      * The networks whose every server [s] should be asked, beyond the first page's one per network: hashtags and
@@ -165,17 +273,40 @@ object CustomFeeds {
     fun everyServerOf(feed: CustomFeed, s: CustomSource): List<Network> {
         if (s.servers.isNotEmpty()) return emptyList()
         val nets = when (s.kind) {
-            CustomSource.Kind.Tag -> listOf(Network.Mastodon, Network.Pixelfed, Network.Misskey)
-            CustomSource.Kind.Keyword -> listOf(Network.Mastodon, Network.Pixelfed, Network.Misskey, Network.Lemmy, Network.PeerTube)
+            CustomSource.Kind.Tag -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
+            CustomSource.Kind.Keyword -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
             else -> emptyList()
         }
-        return nets.filter { (s.networks.isEmpty() || it in s.networks) && it !in feed.hideNetworks }
+        // Networks a step below drops (or doesn't keep) aren't asked at all.
+        val nets2 = feed.filtersFor(s).filter { it.field == FeedStep.Field.Networks && it.values.isNotEmpty() }
+        return nets.filter { n -> (s.networks.isEmpty() || n in s.networks) && nets2.all { f -> (n.name in f.values) == (f.type == FeedStep.Type.Keep) } }
     }
 
     /** One page of [s] from one server, [host] running [n], already filtered as [feed] shows it. */
     suspend fun serverPage(feed: CustomFeed, s: CustomSource, n: Network, host: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
-        (if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", s.value, accounts, renewed, cursor) else keyword("${n.name}|$host", s.value, accounts, renewed, cursor))
-            .let { p -> p.copy(posts = p.posts.filter { s.keeps(it) && feed.keeps(it) }) }
+        eachWord(s, cursor) { w, c -> if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", w.value, accounts, renewed, c) else keyword("${n.name}|$host", w.value, accounts, renewed, c) }
+            .let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
+
+    /**
+     * Several words or tags in one entry: each is looked up on its own and the pages merge; the cursor carries each
+     * word's own cursor (packed, since those hold line breaks and tabs themselves).
+     */
+    internal suspend fun eachWord(s: CustomSource, cursor: String?, load: suspend (CustomSource, String?) -> Page): Page {
+        val words = s.words
+        if (words.size <= 1) return load(s.copy(value = words.firstOrNull() ?: s.value), cursor)
+        val todo = if (cursor == null) words.map { it to null } else cursor.lines().mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to unpack(it[1]) } }
+        return kotlinx.coroutines.coroutineScope {
+            val pages = todo.map { (w, c) -> async(kotlinx.coroutines.Dispatchers.IO) { w to runCatching { load(s.copy(value = w), c) } } }.let { kotlinx.coroutines.awaitAll(*it.toTypedArray()) }
+            if (cursor == null && pages.all { it.second.isFailure }) throw pages.first().second.exceptionOrNull()!!
+            Page(
+                pages.flatMap { it.second.getOrNull()?.posts.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
+                pages.mapNotNull { (w, r) -> r.getOrNull()?.next?.let { "$w\t${pack(it)}" } }.joinToString("\n").ifEmpty { null },
+            )
+        }
+    }
+
+    internal fun pack(c: String) = c.replace('\n', '\u0002').replace('\t', '\u0003')
+    internal fun unpack(c: String) = c.replace('\u0002', '\n').replace('\u0003', '\t')
 
     /** With one network picked, network-wide lookups ask only that one. */
     private fun only(s: CustomSource) = s.networks.singleOrNull()
@@ -209,7 +340,11 @@ object CustomFeeds {
         return Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor, key.substringAfter('|', "").ifEmpty { null })
     }
 
-    private suspend fun load(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
+    private suspend fun load(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
+        if ((s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) && s.words.size > 1) eachWord(s, cursor) { w, c -> loadOne(w, accounts, renewed, c) }
+        else loadOne(s, accounts, renewed, cursor)
+
+    private suspend fun loadOne(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
         // Tags and keywords come from several sources at once; the cursor carries each one's own.
         CustomSource.Kind.Tag -> when {
             cursor != null -> morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, renewed, c) }
@@ -248,7 +383,9 @@ object CustomFeeds {
                 Network.Pixelfed -> accounts.firstOrNull { it.network == n && it.host == host }
                     ?.let { a -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", a.token, a.key, cursor) }
                     ?: if (cursor == null) Pixelfed.trending(host) else Page(emptyList(), null)
-                Network.Mastodon -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", null, null, cursor)
+                Network.Mastodon, Network.Friendica -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", null, null, cursor)
+                // Hubzilla has no public timeline; its public forums stand in for the hub.
+                Network.Hubzilla -> if (cursor == null) Groups.hubzillaPublic(null).let { p -> p.copy(posts = p.posts.filter { it.host == host }, next = null) } else Page(emptyList(), null)
                 Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
                 Network.Lemmy -> Paged.lemmy(host, "type_=Local&sort=New", null, null, cursor)
                 Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)

@@ -27,7 +27,7 @@ object PostActions {
     fun delete(a: Account, p: Post, renewed: Renewed) = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> delete("$h/api/v1/statuses/${Social.localId(a, p)}", t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> delete("$h/api/v1/statuses/${Social.localId(a, p)}", t)
             Network.Bluesky -> Social.bskyDelete(a, t, p.nativeId)
             Network.Misskey -> post("$h/api/notes/delete", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)) })
             Network.Lemmy -> if (p.id.startsWith("lemmy-c:")) {
@@ -36,6 +36,7 @@ object PostActions {
                 post("$h/api/v3/post/delete", buildJsonObject { put("post_id", Social.localId(a, p).toInt()); put("deleted", true) }, t)
             }
             Network.PeerTube -> if (p.id.startsWith("tube-c:")) delete("$h/api/v1/videos/${p.threadId}/comments/${p.nativeId}", t) else delete("$h/api/v1/videos/${p.nativeId}", t)
+            Network.Hubzilla -> error("Delete it on ${a.host}.")
             Network.Private -> PrivateNet.delete(a, p)
             Network.Nostr -> kotlinx.coroutines.runBlocking { NostrSign.publish(NostrSign.event(a.nostrSecret(), 5, "", listOf(listOf("e", p.nativeId)))) }
         }
@@ -74,12 +75,12 @@ object PostActions {
         }
     }
 
-    val canBookmark = setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey, Network.Lemmy)
+    val canBookmark = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Lemmy)
 
     fun setBookmarked(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> postForm("$h/api/v1/statuses/${Social.localId(a, p)}/${if (on) "bookmark" else "unbookmark"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${Social.localId(a, p)}/${if (on) "bookmark" else "unbookmark"}", token = t)
             Network.Bluesky -> if (on) {
                 post("$h/xrpc/app.bsky.bookmark.createBookmark", buildJsonObject { put("uri", p.nativeId); put("cid", p.cid) }, t)
             } else {
@@ -104,7 +105,7 @@ object PostActions {
     fun bookmarks(a: Account, renewed: Renewed): List<Post> = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> get("$h/api/v1/bookmarks?limit=40", t).list.map { mastodonPost(a.network, a.host, it, a.key) }
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/bookmarks?limit=40", t).list.map { mastodonPost(a.network, a.host, it, a.key) }
             Network.Bluesky -> get("$h/xrpc/app.bsky.bookmark.getBookmarks?limit=50", t)["bookmarks"].list.mapNotNull { b -> b["item"]?.takeIf { it["uri"] != null && it["author"] != null }?.let { blueskyPost(it, a.key) } }
             Network.Misskey -> post("$h/api/i/favorites", buildJsonObject { put("i", t); put("limit", 50) }).list.mapNotNull { f -> f["note"]?.let { misskeyPost(it, a.host, a.key) } }
             Network.Lemmy -> get("$h/api/v3/post/list?saved_only=true&limit=50", t)["posts"].list.map { lemmyPost(it, a.host, a.key) } +
@@ -117,7 +118,7 @@ object PostActions {
         val h = "https://${a.host}"
         val poll = p.poll ?: error("No poll here.")
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 // The poll id differs per server, so look the post up on yours first.
                 val pollId = if (p.host == a.host) poll.id else get("$h/api/v1/statuses/${Social.localId(a, p)}", t)["poll"]["id"].str ?: error("No poll here.")
                 val r = post("$h/api/v1/polls/$pollId/votes", buildJsonObject { putJsonArray("choices") { choices.forEach { add(JsonPrimitive(it.toString())) } } }, t)

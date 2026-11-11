@@ -121,6 +121,10 @@ fun ComposeScreen(
     onAddAccount: () -> Unit,
     /** After a successful post from the Post tab: go to the feed to see it. */
     onPosted: (() -> Unit)? = null,
+    /** A post in a group starts with its mention or community, from only the accounts that can reach it. */
+    startText: String = "",
+    startCommunity: String = "",
+    only: Set<String>? = null,
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -129,18 +133,19 @@ fun ComposeScreen(
         // Any account that can reach the post: its own network's, or another fediverse account through federation.
         replyTo != null -> (listOfNotNull(Social.accountFor(replyTo, vm.accounts)) + Social.actors(replyTo, vm.accounts)).distinctBy { it.key }
         quote != null -> Social.quoters(quote, vm.accounts)
+        only != null -> vm.accounts.filter { it.key in only }
         else -> vm.accounts
     }
 
-    var text by rememberSaveable { mutableStateOf(editing?.text.orEmpty()) }
+    var text by rememberSaveable { mutableStateOf(editing?.text ?: startText) }
     var cwOn by rememberSaveable { mutableStateOf(editing?.cw != null) }
     var cw by rememberSaveable { mutableStateOf(editing?.cw.orEmpty()) }
     var title by rememberSaveable { mutableStateOf(editing?.title.orEmpty()) }
-    var community by rememberSaveable { mutableStateOf("") }
+    var community by rememberSaveable { mutableStateOf(startCommunity) }
     var selected by rememberSaveable {
         // A reply or quote goes out from one account (the best match); a new post from all of them.
         mutableStateOf(
-            if (replyTo != null || quote != null) choices.take(1).map { it.key }.toSet()
+            if (replyTo != null || quote != null || only != null) choices.take(1).map { it.key }.toSet()
             else choices.filter { it.network != Network.PeerTube && (it.network != Network.Nostr || it.secret != null) }.map { it.key }.toSet().ifEmpty { choices.take(1).map { it.key }.toSet() },
         )
     }

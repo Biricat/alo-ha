@@ -48,9 +48,12 @@ sealed interface Route {
     data class OpenLink(val url: String) : Route
     /** [known]: what's already known about them (from the post or list you tapped), shown while the profile loads. */
     data class ProfileOf(val ref: ProfileRef, val known: Person? = null) : Route
-    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null) : Route
+    /** [text], [community] and [only] start a post in a group: its mention or community, from accounts that can reach it. */
+    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null) : Route
     data class MediaOf(val post: Post, val index: Int) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
+    /** Running a group you moderate or own. */
+    data class GroupAdmin(val showcase: Showcase) : Route
     data object Settings : Route
     data object Accounts : Route
     data object Feeds : Route
@@ -121,7 +124,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Every tab, hidden ones included, in order (for the Home feeds screen). */
     val allTabs: List<HomeTab> get() {
         val tabs = listOf(FollowingTab, ForYouTab, AllTab) +
-            pinned.filter { p -> p.account == CustomFeed.CUSTOM && customFeeds.any { it.id == p.param } || accounts.any { it.key == p.account } }.map { HomeTab(it.key, it.title, it) }
+            pinned.filter { p -> p.account == CustomFeed.CUSTOM && customFeeds.any { it.id == p.param } || p.account == Groups.GROUP || accounts.any { it.key == p.account } }.map { HomeTab(it.key, it.title, it) }
         // Tabs not yet in the saved order go at the end in pin order, except private networks, which come first.
         return tabs.sortedBy { t -> tabOrder.indexOf(t.key).let { if (it >= 0) it else if (t.source?.network == Network.Private) -1 else Int.MAX_VALUE } }
     }
@@ -205,10 +208,109 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Adds [s] to an existing custom feed, or starts a new one called [newName]. */
     fun addToCustomFeed(feed: CustomFeed?, s: CustomSource, newName: String? = null) {
-        val f = feed?.let { it.copy(sources = (it.sources + s).distinct()) }
-            ?: CustomFeed(java.util.UUID.randomUUID().toString(), newName?.ifBlank { null } ?: s.title, listOf(s))
+        val bring = FeedStep(FeedStep.Type.Bring, s)
+        val f = feed?.let { if (it.sources.any { o -> o.key == s.key }) it else it.copy(steps = listOf(bring) + it.steps) }
+            ?: CustomFeed(java.util.UUID.randomUUID().toString(), newName?.ifBlank { null } ?: s.title, listOf(bring))
         saveCustomFeed(f)
         message = "Added ${s.title} to \"${f.name}\"."
+    }
+
+    // ---------- groups ----------
+
+    /** Lemmy communities your accounts moderate, found in the background. */
+    var moderates by mutableStateOf<List<Groups.Moderated>>(emptyList())
+        private set
+
+    fun loadModerates() = viewModelScope.launch(Dispatchers.IO) {
+        moderates = accounts.filter { it.network == Network.Lemmy }.flatMap { a -> runCatching { Groups.lemmyModerates(a) }.getOrDefault(emptyList()) }
+    }
+
+    /** The community [p] was posted in, when you moderate it. */
+    fun moderating(p: Post) = p.community?.removePrefix("c/")?.let { c -> moderates.firstOrNull { it.name.equals(c, ignoreCase = true) } }
+
+    /** The community or group [s] when you moderate or own it: its Lemmy entry, or your account that is the group. */
+    fun runs(s: Showcase): Boolean = moderates.any { it.name.equals(s.name.ifBlank { s.param }.removePrefix("c/"), ignoreCase = true) } || Groups.ownAccount(s, accounts) != null
+
+    /** Opens the group or community [p] was posted in. */
+    fun openGroupOf(p: Post) {
+        val g = p.groupUrl
+        if (g == null) p.community?.let { openCommunity(it.removePrefix("c/")) }
+        else push(Route.ShowcaseOf(Showcase(p.network, "group", g, Ap.host(g), p.community?.substringBefore('@').orEmpty(), "@${p.community}", null, p.community.orEmpty())))
+    }
+
+    /** Fills in a group's picture and name, for one opened from a post. */
+    suspend fun groupDetails(s: Showcase): Showcase = if (s.kind != "group" || s.image != null) s else withContext(Dispatchers.IO) { runCatching { Ap.group(s.param, s.network) }.getOrDefault(s) }
+
+    suspend fun joined(s: Showcase, a: Account): Groups.Joined? = withContext(Dispatchers.IO) { runCatching { Groups.joined(a, s) }.getOrNull() }
+
+    /** Joins or leaves [s] as [a]. Joining also puts it on Home as a tab; leaving takes the tab away. */
+    suspend fun join(s: Showcase, a: Account, on: Boolean): Groups.Joined? {
+        val r = io { Groups.join(a, s, on) } ?: return null
+        if (on) { if (!isPinned(s)) pin(s) } else pinned.firstOrNull { it.network == s.network && it.title == s.title }?.let { setPinned(it, false) }
+        message = when (r) {
+            Groups.Joined.Yes -> "Joined ${s.title}. It's on Home now."
+            Groups.Joined.Requested -> "Asked to join ${s.title}. It's on Home now."
+            Groups.Joined.No -> "Left ${s.title}."
+        }
+        refresh(FollowingTab)
+        return r
+    }
+
+    /** Starts a post in [s]: Lemmy gets the community, others a mention, from the accounts that can reach it. */
+    fun postIn(s: Showcase) {
+        val from = Groups.joiners(s, accounts) + accounts.filter { it.network == Network.Hubzilla && s.network == Network.Hubzilla }
+        if (from.isEmpty()) { message = "Add a Mastodon, Friendica, Misskey or Lemmy account to post in groups."; return }
+        val lemmy = s.network == Network.Lemmy
+        push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", only = from.filter { !lemmy || it.network == Network.Lemmy }.map { it.key }.toSet()))
+    }
+
+    /** Your groups on [n]: the ones on Home (joined or pinned), then the communities you moderate. */
+    fun myGroups(n: Network): List<Showcase> {
+        val pinnedGroups = pinned.filter { it.network == n }.mapNotNull { f ->
+            when {
+                f.account == Groups.GROUP -> Groups.showcase(f, accounts)
+                f.kind == "community" -> account(f.account)?.let { a -> Showcase(Network.Lemmy, "community", f.param, a.host, f.title, f.subtitle, null, f.subtitle.removePrefix("c/").substringBefore(' ')) }
+                else -> null
+            }
+        }
+        val modded = if (n != Network.Lemmy) emptyList() else moderates.mapNotNull { m ->
+            account(m.account)?.let { a -> Showcase(Network.Lemmy, "community", m.id.toString(), a.host, m.name.substringBefore('@'), "c/${m.name} · you moderate", null, m.name) }
+        }
+        return (pinnedGroups + modded).distinctBy { it.name.ifBlank { it.param }.lowercase() }
+    }
+
+    suspend fun createCommunity(a: Account, name: String, title: String, description: String, nsfw: Boolean): Showcase? =
+        io { Groups.create(a, name, title, description, nsfw) }?.also { s -> loadModerates(); setPinned(Groups.source(s), true); message = "Started ${s.title}." }
+
+    /** What a moderator can do to [p] in their community. */
+    fun modRemove(p: Post, removed: Boolean, reason: String = "") = modAct(p, if (removed) "Removed." else "Restored.") { a -> Groups.remove(a, p, removed, reason) }
+    fun modLock(p: Post, on: Boolean) = modAct(p, if (on) "Comments locked." else "Comments unlocked.") { a -> Groups.lock(a, p, on) }
+    fun modFeature(p: Post, on: Boolean) = modAct(p, if (on) "Pinned in the community." else "Unpinned.") { a -> Groups.feature(a, p, on) }
+    fun modBan(p: Post, removeData: Boolean, reason: String = "") {
+        val m = moderating(p) ?: return
+        modAct(p, "Banned ${p.handle} from ${m.name.substringBefore('@')}.") { a -> Groups.ban(a, m.id, p.handle, true, removeData, reason) }
+    }
+
+    private fun modAct(p: Post, done: String, act: (Account) -> Unit) {
+        val m = moderating(p) ?: return
+        val a = accounts.firstOrNull { it.key == m.account } ?: return
+        viewModelScope.launch { io { act(a) }?.let { message = done } }
+    }
+
+    /** Bans [p] from the group you run as [group]: the group blocks them, so it no longer shares what they post. */
+    suspend fun banFromGroup(group: Account, p: Person) = io { Moderation.block(group, p.target(), true, renewed) }?.let { message = "Banned ${p.handle}."; true } ?: false
+
+    /** Your account that is the group [p] was shared in (a Friendica group you run). */
+    fun groupOwner(p: Post) = p.groupUrl?.let { g -> p.community?.let { c -> accounts.firstOrNull { it.handle.removePrefix("@").equals(c, ignoreCase = true) && it.network in setOf(Network.Friendica, Network.Mastodon) } } }
+
+    /** Takes [p] out of the group you run: the group stops sharing it. */
+    fun unshare(p: Post) {
+        val g = groupOwner(p) ?: return
+        viewModelScope.launch {
+            io { Groups.unshare(g, p) } ?: return@launch
+            feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
+            message = "Removed from ${p.community?.substringBefore('@')}."
+        }
     }
 
     /** Opens a Lemmy community (name@server) from your Lemmy server, or from its own. */
@@ -347,6 +449,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             // Private networks have their own tab, in time order; they're kept out of For you's ranking.
             tab == ForYouTab -> Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs() + Sources.all(accounts)
             src != null && src.account == CustomFeed.CUSTOM -> (draftFeed?.takeIf { tab.key.startsWith("custom-draft:") } ?: customFeeds.firstOrNull { it.id == src.param })?.let { CustomFeeds.jobs(it, accounts, renewed) }.orEmpty()
+            src != null && src.account == Groups.GROUP -> Groups.showcase(src, accounts).let { s -> listOf(job(src.title) { c -> Discover.posts(s, accountOn(s.network, s.host), c, renewed) }) }
             src != null -> accounts.firstOrNull { it.key == src.account }?.let { a -> listOf(job(src.title) { c -> Feeds.fetch(src, a, renewed, c) }) }.orEmpty()
             else -> emptyList()
         }
@@ -377,7 +480,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             shown = true
             if (arrived.isNotEmpty()) {
                 // The old list stays until the top of the new one has its pictures checked, so the swap shows a full screen.
-                val fresh = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id })
+                val fresh = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id }, sortOf(tab))
                 val top = topChecked(fresh)
                 // Fresh posts go on top of what's there, so the list never shrinks; what was there stays below.
                 setFeed(tab) { it.copy(posts = (fresh.map { p -> top[p.id] ?: p } + it.posts).distinctBy { p -> p.id }) }
@@ -424,6 +527,9 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** [posts] sorted as Home's sort asks. Each batch is sorted on its own and added below, so a feed never reshuffles. */
+    /** A custom feed's own order, else yours. */
+    private fun sortOf(tab: HomeTab) = customFor(tab)?.order?.let { if (it == FeedStep.Order.Active) Sort.Top else Sort.Latest } ?: filter.sort
+
     private fun inOrder(posts: List<Post>, sort: Sort = filter.sort) = when (sort) {
         Sort.Latest -> posts.sortedByDescending { it.createdAt }
         Sort.Top -> posts.sortedByDescending { it.appreciations ?: 0 }
@@ -433,7 +539,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private fun appendBelow(tab: HomeTab, version: Int, posts: List<Post>) = setFeed(tab) { s ->
         if (s.version != version) return@setFeed s
         val known = s.posts.mapTo(HashSet()) { it.id }
-        s.copy(posts = s.posts + inOrder(posts.distinctBy { it.id }.filter { it.id !in known }))
+        s.copy(posts = s.posts + inOrder(posts.distinctBy { it.id }.filter { it.id !in known }, sortOf(tab)))
     }
 
     /**
@@ -648,7 +754,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         setFeed(tab) { s ->
                             s.copy(
-                                posts = (s.posts + if (tab == ForYouTab) page.posts else inOrder(page.posts)).distinctBy { it.id },
+                                posts = (s.posts + if (tab == ForYouTab) page.posts else inOrder(page.posts, sortOf(tab))).distinctBy { it.id },
                                 // A source has run out when it stops handing back a new cursor. A page can be empty and still have
                                 // more after it (everything on it was a filtered reply), so emptiness alone doesn't end it.
                                 next = if (page.next != null && page.next != cursor) s.next + (label to page.next) else s.next - label,
@@ -711,7 +817,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateFilter(f: FilterSpec) {
         // Choosing a different sort is the one time a feed is re-sorted; otherwise new posts only ever go below.
-        if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key) st else st.copy(posts = inOrder(st.posts, f.sort)) }
+        if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key || key.startsWith("custom")) st else st.copy(posts = inOrder(st.posts, f.sort)) }
         filter = f
         save()
     }
@@ -788,7 +894,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Reposts go out from an account whose network has them (a Lemmy post is boosted from Mastodon, say). */
-    private val reposters = setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey, Network.Nostr)
+    private val reposters = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
 
     fun toggleRepost(p0: Post) = also { if (!shown(p0).reposted) learn(p0, ForYou.Action.Repost) }.act(p0, pick = { p -> Social.actors(p, accounts).firstOrNull { it.network in reposters } }, optimistic = { p -> p.copy(reposted = !p.reposted, forwards = p.forwards?.plus(if (p.reposted) -1 else 1)) }) { a, p ->
         Social.setReposted(a, p, !p.reposted, renewed)
@@ -886,7 +992,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun profileMore(ref: ProfileRef, profile: Profile): Page {
         val cursor = profile.next ?: return Page(emptyList(), null)
         // Mastodon pages by the id the profile resolved to (a relayed post can carry another server's).
-        val at = if (ref.network == Network.Mastodon || ref.network == Network.Pixelfed) ref.copy(id = profile.person.id) else ref
+        val at = if (ref.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica) && !ref.id.startsWith("http")) ref.copy(id = profile.person.id) else ref
         val a = accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
         return withContext(Dispatchers.IO) { Social.profilePosts(at, a, renewed, cursor) }.let { it.copy(posts = quickLabels(it.posts)) }
@@ -903,6 +1009,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * so filters apply. What arrives in the first second is sorted together; later results go below, nothing moves.
      */
     /** A search across networks: [start] gets every network's first page, [more] the next page from each that has one. */
+    // Stable: Compose gives inner classes no $stable field, and a composable that captures one crashed release builds reading it.
+    @androidx.compose.runtime.Stable
     inner class SearchLoad(private val q: String, private val only: Network?, private val show: (SearchResults) -> Unit) {
         private var cur = SearchResults(emptyList(), emptyList(), emptyList())
         val hasMore get() = cur.next.isNotEmpty()
@@ -1086,8 +1194,13 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun showcasePosts(s: Showcase, cursor: String?) =
         withContext(Dispatchers.IO) { Discover.posts(s, accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }, cursor, renewed) }
 
-    /** Pins a showcase as a Home tab, using your account on that network. */
+    /** Pins a showcase as a Home tab, using your account on that network. Groups need no account. */
     suspend fun pin(s: Showcase): Boolean {
+        if (s.kind == "group" || (s.network == Network.Lemmy && s.kind == "community" && accounts.none { it.network == Network.Lemmy })) {
+            setPinned(Groups.source(s), true)
+            message = "Pinned \"${s.title}\" to Home."
+            return true
+        }
         val a = accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }
             ?: run { message = "Add a ${s.network.label} account to pin this."; return false }
         val src = try {
@@ -1411,6 +1524,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * it grows), and older pages from every source that has more when [more] is called. What arrives in the first
      * second is sorted together; everything later goes below, so nothing already shown moves.
      */
+    @androidx.compose.runtime.Stable // see SearchLoad
     inner class TagLoad(private val tag: String, private val only: Network?, private val show: (List<Post>) -> Unit) {
         private var list = emptyList<Post>()
         /** Each source's cursor for its next page; a source with no more pages drops out. */
@@ -2118,6 +2232,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     throw e
                 }
                 Network.PeerTube -> Sources.signInPeerTube(cleanHost(host), user, password)
+                Network.Hubzilla -> Hubzilla.signIn(cleanHost(host), user, password)
                 Network.Nostr -> Sources.addNostr(user)
                 else -> error("${n.label} signs in through the browser.")
             }
@@ -2162,6 +2277,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         store.save(accounts)
         authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."
         refresh(FollowingTab)
+        if (a.network == Network.Lemmy) loadModerates()
     }
 
     internal fun replaceAccount(a: Account) {
@@ -2192,6 +2308,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { json.decodeFromString<Map<String, String>>(translationsFile.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }
         refresh(ForYouTab)
-        viewModelScope.launch { firstScreenReady(); loadDiscover() }
+        viewModelScope.launch { firstScreenReady(); loadDiscover(); loadModerates() }
     }
 }

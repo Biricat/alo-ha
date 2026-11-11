@@ -71,7 +71,7 @@ object Links {
         }
         // Servers without a public API of their own (Threads, for one) are read through your fediverse server, which fetches them.
         fun viaAccount(): ProfileRef {
-            accounts.firstOrNull { it.network == Network.Mastodon || it.network == Network.Pixelfed }?.let { a ->
+            accounts.firstOrNull { it.network in setOf(Network.Mastodon, Network.Friendica, Network.Pixelfed) }?.let { a ->
                 val id = get("https://${a.host}/api/v2/search?${query("q" to "@$h", "resolve" to "true", "type" to "accounts", "limit" to "1")}", a.token)["accounts"][0]["id"].str
                     ?: error("${a.host} couldn't find @$h. It may block $host.")
                 return ProfileRef(a.network, a.host, id, a.key)
@@ -87,10 +87,11 @@ object Links {
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
         return when (network) {
             Network.Bluesky -> ProfileRef(Network.Bluesky, "bsky.app", h, accounts.firstOrNull { it.network == Network.Bluesky }?.key)
-            Network.Mastodon, Network.Pixelfed -> mastodon(network)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> mastodon(network)
             Network.Misskey -> misskey()
             Network.Lemmy -> ProfileRef(Network.Lemmy, host, if ('@' in h) h else "$h@$host", via(Network.Lemmy))
             Network.PeerTube -> ProfileRef(Network.PeerTube, host, if ('@' in h) h else "$h@$host", via(Network.PeerTube))
+            Network.Hubzilla -> ProfileRef(Network.Hubzilla, host, "https://$host/channel/${h.substringBefore('@')}", null)
             Network.Private -> null ?: error("Open private profiles from their posts.")
             Network.Nostr -> ProfileRef(Network.Nostr, "relays", nostrPubkeyHex(h) ?: h, null)
             null -> runCatching { mastodon(Network.Mastodon) }.recoverCatching { misskey() }.getOrElse { viaAccount() }

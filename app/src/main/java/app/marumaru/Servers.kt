@@ -62,6 +62,8 @@ object Browse {
         Network.Bluesky -> "bsky.social"
         Network.Private -> "private"
         Network.Nostr -> "relays"
+        Network.Friendica -> "friendica.world"
+        Network.Hubzilla -> "hub.netzgemeinde.eu"
     }
 }
 
@@ -84,15 +86,15 @@ object Servers {
     /** Misskey forks that keep its API, by their FediDB name. */
     private val misskeyForks = listOf("sharkey" to 3, "iceshrimp" to 1, "cherrypick" to 1, "firefish" to 1, "catodon" to 1, "foundkey" to 1)
 
-    /** Servers running Misskey forks, from FediDB ([pages] of 40 each). */
-    private fun forkServers(slug: String, pages: Int): List<ServerInfo> {
+    /** Servers running [slug] (a Misskey fork, Friendica, Hubzilla), from FediDB ([pages] of 40 each), as [n]'s. */
+    private fun forkServers(slug: String, pages: Int, n: Network = Network.Misskey): List<ServerInfo> {
         val out = mutableListOf<ServerInfo>()
         var url: String? = "https://api.fedidb.org/v1/servers?software=$slug&limit=40"
         repeat(pages) {
             val r = runCatching { get(url ?: return@repeat) }.getOrNull() ?: return@repeat
             r["data"].list.forEach {
                 val host = it["domain"].str ?: return@forEach
-                out += ServerInfo(Network.Misskey, host, host, it["description"].str.orEmpty(), it["stats"]["user_count"].int, it["open_registration"].bool, false,
+                out += ServerInfo(n, host, host, it["description"].str.orEmpty(), it["stats"]["user_count"].int, it["open_registration"].bool, false,
                     it["banner_url"].str, software = it["software"]["name"].str)
             }
             url = r["links"]["next"].str
@@ -127,6 +129,8 @@ object Servers {
                 it["signupAllowed"].bool, it["signupRequiresApproval"].bool, it["banners"][0]["url"].str, it["languages"].list.mapNotNull { l -> l.str })
         }
         Network.Bluesky -> listOf(ServerInfo(n, "bsky.social", "Bluesky", "The main Bluesky server, run by Bluesky Social PBC. Accounts on other servers (PDSes) sign in the same way.", null, true))
+        Network.Friendica -> forkServers("friendica", 5, n).sortedByDescending { it.users ?: 0 }
+        Network.Hubzilla -> forkServers("hubzilla", 3, n).sortedByDescending { it.users ?: 0 }
         Network.Private -> emptyList()
         Network.Nostr -> emptyList()
     }
@@ -134,7 +138,14 @@ object Servers {
     fun details(n: Network, host: String): ServerDetails {
         val h = "https://$host"
         return when (n) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Hubzilla -> {
+                val info = get("$h/nodeinfo/2.0")
+                ServerDetails(
+                    ServerInfo(n, host, info["metadata"]["nodeName"].str ?: host, "", info["usage"]["users"]["total"].int, info["openRegistrations"].bool),
+                    about = "", rules = emptyList(), admin = null, contact = null, version = info["software"]["version"].str,
+                )
+            }
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val v2 = runCatching { get("$h/api/v2/instance") }.getOrNull()
                 if (v2 != null && v2["domain"] != null) ServerDetails(
                     ServerInfo(n, host, v2["title"].str ?: host, v2["description"].str.orEmpty(), v2["usage"]["users"]["active_month"].int,
@@ -200,7 +211,7 @@ object Servers {
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = when (n) {
         Network.Mastodon -> "https://$host/auth/sign_up"
-        Network.Pixelfed -> "https://$host/register"
+        Network.Pixelfed, Network.Friendica, Network.Hubzilla -> "https://$host/register"
         Network.Misskey -> "https://$host/"
         Network.Bluesky -> "https://bsky.app/"
         Network.Lemmy -> "https://$host/signup"

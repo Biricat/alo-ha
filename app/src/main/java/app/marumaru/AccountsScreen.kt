@@ -46,13 +46,14 @@ import app.marumaru.mihon.HeadingItem
 import app.marumaru.mihon.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
-private val browserSignIn = setOf(Network.Mastodon, Network.Pixelfed, Network.Misskey)
+private val browserSignIn = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
 
 private fun howToSignIn(n: Network) = when (n) {
     Network.Misskey -> "Misskey, Sharkey, Iceshrimp, CherryPick and other forks"
     in browserSignIn -> "Pick your server, then sign in on its page"
     Network.Bluesky -> "Handle and app password"
     Network.Nostr -> "Private key to post, or npub to read"
+    Network.Hubzilla -> "Pick your hub, then your channel name and password"
     else -> "Pick your server, then username and password"
 }
 

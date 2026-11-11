@@ -339,6 +339,8 @@ internal fun lemmyPost(pv: JsonElement, host: String, via: String?): Post {
         authorId = "${c["name"].str}@$creatorHost",
         liked = pv["my_vote"].int == 1,
         bookmarked = pv["saved"].bool,
+        locked = p["locked"].bool,
+        featured = p["featured_community"].bool,
     )
 }
 

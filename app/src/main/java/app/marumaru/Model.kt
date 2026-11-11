@@ -22,6 +22,8 @@ enum class Network(
     Lemmy("Lemmy", "L", 0xFF00A57A, Layout.Timeline, "crossposts", "points"),
     PeerTube("PeerTube", "T", 0xFFF1680D, Layout.Video, "shares", "likes"),
     Nostr("Nostr", "N", 0xFF9B4FD6, Layout.Timeline, "reposts", "zaps"),
+    Friendica("Friendica", "F", 0xFF1872A2, Layout.Timeline, "shares", "likes"),
+    Hubzilla("Hubzilla", "H", 0xFF43488A, Layout.Timeline, "shares", "likes"),
     /** Someone's own network, added by address ([PrivateNet]). */
     Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes");
 
@@ -120,6 +122,11 @@ data class Post(
     val picturesPending: Boolean = false,
     /** Found sensitive after it was already on screen: its media stays covered rather than the post disappearing (and the feed jumping). */
     val covered: Boolean = false,
+    /** Lemmy: comments are closed / it's pinned in its community (shown to the community's moderators). */
+    val locked: Boolean = false,
+    val featured: Boolean = false,
+    /** The group (Friendica group, Hubzilla forum) whose feed this came from; [community] holds its name@server. */
+    val groupUrl: String? = null,
 ) {
     val sensitive get() = nsfw || nudity || media.any { it.sensitive }
 

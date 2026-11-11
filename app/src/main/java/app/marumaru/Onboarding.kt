@@ -184,7 +184,7 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
     var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    val browser = n in setOf(Network.Mastodon, Network.Misskey, Network.Pixelfed)
+    val browser = n in setOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
     Page(
         title = n.label,
         actions = {

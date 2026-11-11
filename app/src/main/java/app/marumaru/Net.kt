@@ -70,7 +70,7 @@ internal fun postMultipart(url: String, fields: List<Pair<String, String>>, file
 /** GET that also returns the next page's URL from a Link header (Mastodon paginates follower lists this way). */
 internal fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> {
     val b = Request.Builder().url(url).header("User-Agent", "MaruMaru/0.1 (Android)")
-    token?.let { b.header("Authorization", "Bearer $it") }
+    token?.let { b.header("Authorization", auth(it)) }
     return http.newCall(b.build()).execute().use {
         val body = it.body.string()
         if (!it.isSuccessful) throw HttpError(it.code, body, "HTTP ${it.code}")
@@ -86,7 +86,7 @@ internal fun send(url: String, method: String, body: RequestBody?, token: String
 internal fun call(b: Request.Builder, token: String?): JsonElement {
     // Callers that need their own (Wikipedia's policy) set it first; everyone else gets the default.
     if (b.build().header("User-Agent") == null) b.header("User-Agent", "MaruMaru/0.1 (Android)")
-    token?.let { b.header("Authorization", "Bearer $it") }
+    token?.let { b.header("Authorization", auth(it)) }
     return http.newCall(b.build()).execute().use {
         val body = it.body.string()
         if (!it.isSuccessful) {
@@ -97,6 +97,9 @@ internal fun call(b: Request.Builder, token: String?): JsonElement {
         if (body.isBlank()) JsonNull else json.parseToJsonElement(body)
     }
 }
+
+/** A token as its Authorization header: Bearer, except Hubzilla's password sign-in, which is stored as a whole Basic header. */
+private fun auth(token: String) = if (token.startsWith("Basic ")) token else "Bearer $token"
 
 internal fun query(vararg p: Pair<String, String>) = p.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
 internal fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")

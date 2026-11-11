@@ -64,10 +64,10 @@ object Social {
             ?: actors(p, accounts).firstOrNull()
 
     /** ActivityPub networks: their posts can be looked up, liked, boosted and replied to from any of them. */
-    val fediverse = setOf(Network.Mastodon, Network.Pixelfed, Network.Misskey, Network.Lemmy, Network.PeerTube)
+    val fediverse = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Hubzilla, Network.Misskey, Network.Lemmy, Network.PeerTube)
 
     /** Accounts whose servers can fetch any fediverse post by its link, best first. */
-    private val crossActors = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed)
+    private val crossActors = listOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed)
 
     fun canActOn(a: Account, p: Post) =
         if (p.network == Network.Private || a.network == Network.Private) a.network == p.network && a.host == p.host
@@ -94,7 +94,7 @@ object Social {
         if (p.host == a.host || p.network == Network.Bluesky) return p.nativeId
         val url = p.url ?: error("This post has no link to look up on ${a.host}.")
         return when (a.network) {
-            Network.Mastodon, Network.Pixelfed ->
+            Network.Mastodon, Network.Pixelfed, Network.Friendica ->
                 get("https://${a.host}/api/v2/search?${query("q" to url, "resolve" to "true", "type" to "statuses", "limit" to "1")}", a.token)["statuses"][0]["id"].str
             Network.Misskey -> post("https://${a.host}/api/ap/show", buildJsonObject { put("i", a.token); put("uri", url) })["object"]["id"].str
             Network.Lemmy -> get("https://${a.host}/api/v3/resolve_object?${query("q" to url)}", a.token).let { (it["post"]["post"] ?: it["comment"]["comment"])["id"].str }
@@ -114,7 +114,7 @@ object Social {
     fun setLiked(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "favourite" else "unfavourite"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "favourite" else "unfavourite"}", token = t)
             Network.Bluesky -> return@authed if (on) {
                 val r = bskyCreate(a, t, "app.bsky.feed.like", buildJsonObject { putJsonObject("subject") { put("uri", p.nativeId); put("cid", p.cid) } })
                 p.copy(liked = true, likeRef = r["uri"].str)
@@ -131,6 +131,7 @@ object Social {
                 post("$h/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", if (on) 1 else 0) }, t)
             }
             Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toRequestBody("application/json".toMediaType()), t)
+            Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
             Network.Private -> PrivateNet.setLiked(a, p, on)
             Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
@@ -172,7 +173,7 @@ object Social {
     fun setReposted(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "reblog" else "unreblog"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "reblog" else "unreblog"}", token = t)
             Network.Bluesky -> return@authed if (on) {
                 val r = bskyCreate(a, t, "app.bsky.feed.repost", buildJsonObject { putJsonObject("subject") { put("uri", p.nativeId); put("cid", p.cid) } })
                 p.copy(reposted = true, repostRef = r["uri"].str)
@@ -197,7 +198,7 @@ object Social {
     fun setFollowing(a: Account, person: Person, on: Boolean, renewed: Renewed): Person = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val id = if (person.host == a.host) person.id else get("$h/api/v2/search?${query("q" to person.handle, "resolve" to "true", "type" to "accounts", "limit" to "1")}", t)["accounts"][0]["id"].str
                     ?: error("${a.host} couldn't find ${person.handle}.")
                 postForm("$h/api/v1/accounts/$id/${if (on) "follow" else "unfollow"}", token = t)
@@ -255,12 +256,27 @@ object Social {
         post("https://${a.host}/api/v3/community/follow", buildJsonObject { put("community_id", id); put("follow", on) }, a.token)
     }
 
+    /** Someone known by their ActivityPub address: a Hubzilla channel, or an author in a group's outbox. */
+    private suspend fun apProfile(ref: ProfileRef, withPosts: Boolean): Profile {
+        val a = Ap.actor(ref.id)
+        val handle = Ap.handle(a, ref.id)
+        val person = Person(
+            ref.network, ref.id, a["name"].str?.ifBlank { null } ?: handle.removePrefix("@").substringBefore('@'), handle, Ap.href(a["icon"]), Ap.host(ref.id),
+            bio = html(a["summary"].str), bioBody = a["summary"].str.orEmpty(), bioFormat = TextFormat.Html, via = ref.via,
+        )
+        val posts = if (withPosts) runCatching { Ap.outbox(ref.id, ref.network, null, topOnly = false) }.getOrDefault(Page(emptyList(), null)) else Page(emptyList(), null)
+        return Profile(person, posts.posts, posts.next)
+    }
+
     // ================= threads =================
 
     suspend fun thread(p: Post, a: Account?, renewed: Renewed): Thread {
         val sameHost = a != null && a.host == p.host
+        if (p.network == Network.Hubzilla && a?.network == Network.Hubzilla && sameHost) return Hubzilla.thread(a, p)
+        // Read straight from ActivityPub (a group's outbox): its replies come the same way.
+        if (p.nativeId.startsWith("http")) return Thread(emptyList(), p, runCatching { Ap.replies(p.nativeId, p.network) }.getOrDefault(emptyList()).map { it to 1 })
         return when (p.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val ctx = get("https://${p.host}/api/v1/statuses/${p.nativeId}/context", a?.token.takeIf { sameHost })
                 val down = ctx["descendants"].list
                 val depth = mutableMapOf(p.nativeId to 0)
@@ -291,6 +307,7 @@ object Social {
                 Thread(up, p, down, next)
             }
             Network.Lemmy, Network.PeerTube, Network.Nostr -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
+            Network.Hubzilla -> Thread(emptyList(), p, emptyList())
             Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
         }
     }
@@ -344,8 +361,10 @@ object Social {
         val via = ref.via ?: a?.key.takeIf { sameHost }
         fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
         val noPosts = Page(emptyList(), null)
+        // Hubzilla channels, and anyone known only by their ActivityPub address (authors in a group's outbox).
+        if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
         when (ref.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val h = "https://${ref.host}"
                 // Its own scope, so a failed request ends just this attempt and the handle lookup below can still run.
                 suspend fun load(id: String): Profile = kotlinx.coroutines.coroutineScope {
@@ -398,6 +417,7 @@ object Social {
                 val posts = videos["data"].list.map { peertubePost(ref.host, it, via) }
                 Profile(peertubeChannel(who, ref.host, via), posts, if (posts.isEmpty()) null else "${if (found != null) "channel" else "account"}:${posts.size}")
             }
+            Network.Hubzilla -> apProfile(ref, withPosts)
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
             Network.Nostr -> {
                 val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
@@ -411,12 +431,13 @@ object Social {
      * For Mastodon, [ref] holds the id the profile resolved to (it can differ from the one a relayed post carried).
      */
     suspend fun profilePosts(ref: ProfileRef, a: Account?, renewed: Renewed, cursor: String?): Page {
+        if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return Ap.outbox(ref.id, ref.network, cursor, topOnly = false)
         val sameHost = a != null && a.host == ref.host
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
             // Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1.
-            Network.Mastodon, Network.Pixelfed -> Paged.mastodon(ref.network, ref.host, "/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(ref.network, ref.host, "/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val path = "app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}"
@@ -442,7 +463,7 @@ object Social {
                 Page(list.map { peertubePost(ref.host, it, via) }, if (list.isEmpty()) null else "$kind:${start + list.size}")
             }
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""", via, false, cursor)
-            Network.Private -> Page(emptyList(), null)
+            Network.Private, Network.Hubzilla -> Page(emptyList(), null)
         }
     }
 
@@ -487,7 +508,7 @@ object Social {
     }
 
     private fun searchPeople(n: Network, a: Account?, q: String, renewed: Renewed): List<Person> = when (n) {
-        Network.Mastodon, Network.Pixelfed -> {
+        Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
             val h = a?.host ?: Browse.host(n)
             get("https://$h/api/v2/search?${query("q" to q, "type" to "accounts", "limit" to "20", "resolve" to (a != null).toString())}", a?.token)["accounts"].list.map { mastodonPerson(n, h, it, a?.key) }
         }
@@ -504,7 +525,7 @@ object Social {
             val h = a?.host ?: Browse.host(n)
             get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "10")}")["data"].list.map { peertubeChannel(it, h, a?.key) }
         }
-        Network.Nostr, Network.Private -> emptyList()
+        Network.Nostr, Network.Private, Network.Hubzilla -> emptyList()
     }
 
     /** One page of posts matching [q] on [n]; [cursor] is the previous page's [Page.next]. */
@@ -516,7 +537,7 @@ object Social {
     }
 
     private suspend fun searchOn(n: Network, a: Account?, q: String, renewed: Renewed, cursor: String?, hostFor: Account?.(Network) -> String): Page = when (n) {
-        Network.Mastodon, Network.Pixelfed -> {
+        Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
             val h = a.hostFor(n)
             // Pixelfed won't search for signed-out apps; the words as a tag is the nearest it answers.
             if (n == Network.Pixelfed && a == null) Pixelfed.tagPage(h, q.filter { it.isLetterOrDigit() }, cursor) else {
@@ -549,7 +570,7 @@ object Social {
             val list = get("https://$h/api/v1/search/videos?${query("search" to q, "count" to "20", "start" to "$start")}")["data"].list
             Page(list.map { peertubePost(h, it, a?.key) }, if (list.isEmpty()) null else (start + list.size).toString())
         }
-        Network.Private -> Page(emptyList(), null)
+        Network.Private, Network.Hubzilla -> Page(emptyList(), null)
         // NIP-50 search needs a relay that supports it.
         Network.Nostr -> {
             val until = cursor?.let { ""","until":$it""" }.orEmpty()
@@ -568,7 +589,7 @@ object Social {
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> get("$h/api/v1/notifications?limit=30" + (oldId?.let { "&max_id=${enc(it)}" } ?: ""), a.token).list.map { n ->
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/notifications?limit=30" + (oldId?.let { "&max_id=${enc(it)}" } ?: ""), a.token).list.map { n ->
                 val status = n["status"]?.let { mastodonPost(a.network, a.host, it, a.key) }
                 val kind = when (n["type"].str) {
                     "mention" -> if (status?.isReply == true) NoticeKind.Reply else NoticeKind.Mention
@@ -635,6 +656,7 @@ object Social {
                     )
                 }
             }
+            Network.Hubzilla -> emptyList()
             Network.Private -> PrivateNet.notifications(a, older?.at)
             Network.Nostr -> {
                 val events = nostrQuery("""{"kinds":[1,6,7],"#p":["${a.token}"],"limit":40${older?.let { ",\"until\":${it.at.epochSecond - 1}" } ?: ""}}""")
@@ -687,6 +709,7 @@ object Social {
         a.network == Network.PeerTube && d.title.isNullOrBlank() -> "PeerTube needs a title"
         a.network == Network.PeerTube -> null
         a.network == Network.Pixelfed && d.images.isEmpty() -> "Pixelfed needs a photo"
+        a.network == Network.Hubzilla && d.images.size > 1 -> "Hubzilla takes one picture per post from apps"
         a.network == Network.Lemmy && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "Lemmy needs a title and community"
         d.text.isBlank() && d.images.isEmpty() -> "Write something first"
         length(d.text) > charLimit(a.network) -> "Too long for ${networkName(a.network, a.host)}"
@@ -721,7 +744,7 @@ object Social {
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val mediaPath = if (a.network == Network.Pixelfed) "/api/v1/media" else "/api/v2/media"
                 val ids = d.images.map { img -> postMultipart(h + mediaPath, listOf("description" to img.alt), img.bytes, "image.jpg", t)["id"].str!! }
                 val fields = buildList {
@@ -838,6 +861,7 @@ object Social {
                 )
                 null
             }
+            Network.Hubzilla -> { Hubzilla.publish(a, d, d.replyTo); null }
             Network.Private -> { PrivateNet.publish(a, d.text, d.replyTo, d.cw?.takeIf { it.isNotBlank() }, d.images.map { PrivateNet.upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }, d.audiences[a.key])["id"].str.let { posted(a, it, d) } }
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()

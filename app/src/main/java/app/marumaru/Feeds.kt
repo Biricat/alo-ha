@@ -28,10 +28,10 @@ object Feeds {
                     .map { src("feed", it["uri"].str.orEmpty(), it["displayName"].str.orEmpty(), "Popular feed by @${it["creator"]["handle"].str}") }
                 (feeds + lists + popular).distinctBy { it.key }
             }
-            Network.Mastodon, Network.Pixelfed -> buildList {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> buildList {
                 add(src("local", "", "Local", "Everyone on ${a.host}"))
                 add(src("federated", "", "Federated", "Everyone ${a.host} knows about"))
-                if (a.network == Network.Mastodon) {
+                if (a.network == Network.Mastodon || a.network == Network.Friendica) {
                     get("$h/api/v1/lists", a.token).list.forEach { add(src("list", it["id"].str.orEmpty(), it["title"].str.orEmpty(), "Your list")) }
                     get("$h/api/v1/followed_tags?limit=40", a.token).list.forEach { add(src("tag", it["name"].str.orEmpty(), "#${it["name"].str}", "Followed tag")) }
                 }
@@ -63,6 +63,7 @@ object Feeds {
                     }
                 }
             }
+            Network.Hubzilla -> emptyList()
             Network.Private -> listOf(FeedSource(a.key, a.network, "network", "", PrivateNet.of(a).name, "Everything on ${PrivateNet.of(a).name}, newest first"))
             Network.Nostr -> listOf(src("global", "", "Global", "Latest notes on public relays"))
         }
@@ -82,7 +83,7 @@ object Feeds {
                 val path = if (f.kind == "list") "app.bsky.feed.getListFeed?${query("list" to f.param, "limit" to "30")}" else "app.bsky.feed.getFeed?${query("feed" to f.param, "limit" to "30")}"
                 Paged.bluesky("https://$h", path, t, a.key, cursor)
             }
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val path = when (f.kind) {
                     "local" -> "timelines/public?local=true&limit=30"
                     "federated" -> "timelines/public?limit=30"
@@ -121,6 +122,7 @@ object Feeds {
                 },
                 null, a.key, cursor,
             )
+            Network.Hubzilla -> Hubzilla.home(a, cursor)
             Network.Private -> if (f.kind == "network") PrivateNet.everything(a, cursor) else PrivateNet.feed(a, cursor)
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", a.key, skipBots = true, cursor)
         }
@@ -129,12 +131,13 @@ object Feeds {
     /** Where [a]'s own profile lives. Older Mastodon/Misskey sign-ins didn't store the account id, so look it up. */
     fun ownProfile(a: Account): ProfileRef {
         val id = when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> a.extra ?: get("https://${a.host}/api/v1/accounts/verify_credentials", a.token)["id"].str.orEmpty()
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> a.extra ?: get("https://${a.host}/api/v1/accounts/verify_credentials", a.token)["id"].str.orEmpty()
             Network.Misskey -> a.extra ?: post("https://${a.host}/api/i", buildJsonObject { put("i", a.token) })["id"].str.orEmpty()
             Network.Bluesky -> a.extra ?: a.handle.removePrefix("@")
             Network.Private -> PrivateNet.me(a).id
             Network.Nostr -> a.token
             Network.Lemmy, Network.PeerTube -> a.handle.removePrefix("@")
+            Network.Hubzilla -> "https://${a.host}/channel/${a.extra}"
         }
         return ProfileRef(a.network, if (a.network == Network.Bluesky) "bsky.app" else a.host, id, a.key)
     }

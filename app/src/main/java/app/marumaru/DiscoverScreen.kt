@@ -40,6 +40,7 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -119,7 +120,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
     ) {
         Icon(Ix.Search.vec(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Search people, posts, tags, feeds",color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (value.isEmpty()) Text("Search people, posts, tags, groups",color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(
                 value, onChange,
                 singleLine = true,
@@ -238,9 +239,14 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                         }
                     }
                 }
-                if (page.showcases.isNotEmpty()) {
-                    section(if (n == null) "Feeds, communities and channels" else Discover.showcaseTitle(n))
-                    items(page.showcases.distinctBy { "${it.network}:${it.kind}:${it.param}" }, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
+                // Your groups on this network (ones you joined or moderate) come first, then what it suggests.
+                val mine = if (n == null) emptyList() else vm.myGroups(n)
+                val creates = n == Network.Lemmy && vm.accounts.any { it.network == Network.Lemmy }
+                if (page.showcases.isNotEmpty() || mine.isNotEmpty() || creates) {
+                    section(if (n == null) "Feeds, groups and channels" else Discover.showcaseTitle(n))
+                    items(mine, key = { "mine:${it.network}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
+                    if (creates) item { StartCommunityRow(vm) }
+                    items(page.showcases.filter { s -> mine.none { it.param == s.param || (it.name.isNotEmpty() && it.name == s.name) } }.distinctBy { "${it.network}:${it.kind}:${it.param}" }, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
                 }
                 if (page.links.isNotEmpty()) {
                     section("In the news")
@@ -319,7 +325,7 @@ private fun PersonCard(vm: FeedViewModel, initial: Person) {
 }
 
 @Composable
-private fun ShowcaseRow(s: Showcase, onClick: () -> Unit) {
+internal fun ShowcaseRow(s: Showcase, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -331,7 +337,7 @@ private fun ShowcaseRow(s: Showcase, onClick: () -> Unit) {
         }
         Column(Modifier.weight(1f)) {
             Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(s.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text((if (s.locked) "Private · " else "") + s.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Ix.ArrowRight.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -369,47 +375,38 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
         }
     }
     LaunchedEffect(s) { load(null) }
+    // A group opened from a post knows only its address; its name and picture fill in.
+    var shown by remember(s) { mutableStateOf(s) }
+    LaunchedEffect(s) { shown = vm.groupDetails(s) }
 
     Scaffold(
         topBar = { Column(Modifier.background(MaterialTheme.colorScheme.background)) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { vm.pop() }) { Icon(Ix.ArrowLeft.vec(), "Back") }
                 Column(Modifier.weight(1f)) {
-                    Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(s.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(shown.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (s.network == Network.Lemmy) {
-                    val name = s.name.ifBlank { s.param.takeIf { '@' in it } }
-                    if (name != null) {
-                        var followed by remember { mutableStateOf<Boolean?>(null) }
-                        var adding by remember { mutableStateOf(false) }
-                        LaunchedEffect(name) { followed = vm.communityFollowed(name) }
-                        IconButton(onClick = { adding = true }) { Icon(Ix.Feeds.vec(), "Add to a custom feed") }
-                        if (adding) AddToCustomFeedDialog(vm, CustomSource(CustomSource.Kind.Community, name)) { adding = false }
-                        if (vm.accounts.any { it.network == Network.Lemmy }) {
-                            val on = followed == true
-                            Text(
-                                if (on) "Following" else "Follow",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.padding(end = 6.dp).clip(RoundedCornerShape(10.dp))
-                                    .then(if (on) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)) else Modifier.background(MaterialTheme.colorScheme.primary))
-                                    .clickable(enabled = followed != null) { scope.launch { if (vm.followCommunity(name, !on)) followed = !on } }
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
+                if (s.network == Network.Lemmy) s.name.ifBlank { s.param.takeIf { '@' in it } }?.let { name ->
+                    var adding by remember { mutableStateOf(false) }
+                    IconButton(onClick = { adding = true }) { Icon(Ix.Feeds.vec(), "Add to a custom feed") }
+                    if (adding) AddToCustomFeedDialog(vm, CustomSource(CustomSource.Kind.Community, name)) { adding = false }
                 }
-                val pinned = vm.isPinned(s)
-                Text(
-                    if (pinned) "Pinned" else "Pin",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (pinned) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(10.dp))
-                        .then(if (pinned) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)) else Modifier.background(MaterialTheme.colorScheme.primary))
-                        .clickable(enabled = !pinned) { scope.launch { vm.pin(s) } }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                )
+                val group = s.kind == "group" || s.kind == "community"
+                if (group) GroupButtons(vm, shown)
+                // Joining a group pins it; Pin is for feeds, and for groups none of your accounts can join.
+                if (!group || Groups.joiners(s, vm.accounts).isEmpty()) {
+                    val pinned = vm.isPinned(shown)
+                    Text(
+                        if (pinned) "Pinned" else "Pin",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (pinned) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(10.dp))
+                            .then(if (pinned) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)) else Modifier.background(MaterialTheme.colorScheme.primary))
+                            .clickable(enabled = !pinned) { scope.launch { vm.pin(shown) } }
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                    )
+                }
             }
             HorizontalDivider(thickness = 0.5.dp)
         } },
@@ -449,7 +446,12 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searc
             }
         }
     }
-    val titles = listOf("Posts" to r.posts.size, "People" to r.people.size) + if (all.feeds.isNotEmpty()) listOf("Feeds" to r.feeds.size) else emptyList()
+    // Groups (Lemmy communities, Friendica groups, Hubzilla forums) get their own tab; Feeds keeps feeds and channels.
+    val groups = r.feeds.filter { it.kind == "group" || it.kind == "community" }
+    val feeds = r.feeds - groups.toSet()
+    val titles = listOf("Posts" to r.posts.size, "People" to r.people.size) +
+        (if (all.feeds.any { it.kind == "group" || it.kind == "community" }) listOf("Groups" to groups.size) else emptyList()) +
+        (if (all.feeds.any { it.kind != "group" && it.kind != "community" }) listOf("Feeds" to feeds.size) else emptyList())
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
     PrimaryScrollableTabRow(
@@ -468,16 +470,19 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, searc
         }
     }
     HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-        when (page) {
+        when (titles[page].first) {
             // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks.
-            0 -> rememberSteady(r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)).let { posts ->
+            "Posts" -> rememberSteady(r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)).let { posts ->
                 if (posts.isEmpty()) { if (searching) Loading() else EmptyScreen("No posts found.") } else PostFeed(
                     vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
                     onLoadMore = { if (!loadingMore && hasMore()) { loadingMore = true; scope.launch { runCatching { more() }; loadingMore = false } } },
                 )
             }
-            2 -> if (r.feeds.isEmpty()) { if (searching) Loading() else EmptyScreen("No feeds found.") } else LazyColumn(Modifier.fillMaxSize()) {
-                items(r.feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
+            "Groups" -> if (groups.isEmpty()) { if (searching) Loading() else EmptyScreen("No groups found.") } else LazyColumn(Modifier.fillMaxSize()) {
+                items(groups, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
+            }
+            "Feeds" -> if (feeds.isEmpty()) { if (searching) Loading() else EmptyScreen("No feeds found.") } else LazyColumn(Modifier.fillMaxSize()) {
+                items(feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
             else -> if (r.people.isEmpty()) { if (searching) Loading() else EmptyScreen("No people found.") } else LazyColumn(Modifier.fillMaxSize()) {
                 items(r.people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p ->

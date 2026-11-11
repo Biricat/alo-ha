@@ -472,7 +472,7 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
                 actions = { TextButton(enabled = draft.sources.isNotEmpty(), onClick = save) { Text("Save") } },
             )
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
-                listOf("Recipe", "Preview" + (state?.posts?.size?.takeIf { it > 0 }?.let { " · $it" } ?: "")).forEachIndexed { i, t ->
+                listOf("Steps", "Preview" + (state?.posts?.size?.takeIf { it > 0 }?.let { " · $it" } ?: "")).forEachIndexed { i, t ->
                     androidx.compose.material3.Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
                 }
             }
@@ -490,71 +490,36 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
 
 @Composable
 private fun Recipe(vm: FeedViewModel, draft: CustomFeed, onChange: (CustomFeed) -> Unit, onDelete: (() -> Unit)?, onSave: () -> Unit) {
-    var opened by remember { mutableStateOf<String?>(null) }
+    var opened by remember { mutableStateOf<Int?>(if (draft.steps.isEmpty()) null else -1) }
+    fun setSteps(l: List<FeedStep>) = onChange(draft.copy(steps = l))
+    fun add(st: FeedStep) { setSteps(draft.steps + st); opened = draft.steps.size }
+    // A new feed starts with a Bring in step, open and ready to type into.
+    LaunchedEffect(Unit) { if (draft.steps.isEmpty()) { setSteps(listOf(FeedStep(FeedStep.Type.Bring))); opened = 0 } }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             OutlinedTextField(draft.name, { onChange(draft.copy(name = it)) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
+            Note("Steps run from the top. Leave out and Keep only act on what's brought in above them.")
         }
-        item { PreferenceGroupHeader("Show") }
-        item {
-            SmartAdd("Add a #hashtag, words, @person, community or server", { t -> CustomSource.readings(t).map { it.title to it.kind.label } }) { t, i ->
-                val s = CustomSource.readings(t)[i]
-                if (draft.sources.none { it.key == s.key }) onChange(draft.copy(sources = draft.sources + s))
-                opened = s.key
-            }
-        }
-        if (draft.sources.isEmpty()) item { Note("Nothing yet. Try #cats, or a few words, or someone's @name@server.") }
-        draft.sources.forEach { s ->
-            item(key = "s:" + s.key) {
-                SourceCard(vm, draft, s, open = opened == s.key, onOpen = { opened = if (opened == s.key) null else s.key },
-                    onChange = { n -> onChange(draft.copy(sources = draft.sources.map { if (it.key == s.key) n else it })) },
-                    onRemove = { onChange(draft.copy(sources = draft.sources.filterNot { it.key == s.key })) })
-            }
-        }
-        item { PreferenceGroupHeader("Hide" + if (draft.hiding > 0) " · ${draft.hiding}" else "") }
-        item {
-            SmartAdd("Hide a server, @person, #hashtag or word", { t -> hideReadings(t).map { it.first to it.second } }) { t, i ->
-                onChange(hideReadings(t)[i].third(draft))
-            }
-            val hidden = draft.skipServers.map { it to { onChange(draft.copy(skipServers = draft.skipServers - it)) } } +
-                draft.hidePeople.map { "@" + it.removePrefix("@") to { onChange(draft.copy(hidePeople = draft.hidePeople - it)) } } +
-                draft.hideTags.map { "#$it" to { onChange(draft.copy(hideTags = draft.hideTags - it)) } } +
-                draft.muted.map { "“$it”" to { onChange(draft.copy(muted = draft.muted - it)) } }
-            if (hidden.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                hidden.forEach { (label, remove) ->
-                    androidx.compose.material3.InputChip(
-                        selected = false, onClick = remove, label = { Text(label) },
-                        trailingIcon = { Icon(Ix.Close.vec(), "Stop hiding $label", Modifier.size(16.dp)) },
-                    )
-                }
-            }
+        itemsIndexed(draft.steps, key = { i, _ -> "step:$i" }) { i, st ->
+            StepCard(
+                vm, draft, i, st, open = opened == i,
+                onOpen = { opened = if (opened == i) null else i },
+                onMove = { d ->
+                    val j = i + d
+                    if (j in draft.steps.indices) {
+                        setSteps(draft.steps.toMutableList().also { java.util.Collections.swap(it, i, j) })
+                        opened = when (opened) { i -> j; j -> i; else -> opened }
+                    }
+                },
+                onChange = { n -> setSteps(draft.steps.toMutableList().also { it[i] = n }) },
+                onRemove = { setSteps(draft.steps.filterIndexed { k, _ -> k != i }); opened = null },
+            )
         }
         item {
-            Note("Networks to leave out")
+            Text("Add a step", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
             androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                publicNetworks.forEach { n ->
-                    val off = n in draft.hideNetworks
-                    androidx.compose.material3.FilterChip(
-                        selected = off,
-                        onClick = { onChange(draft.copy(hideNetworks = if (off) draft.hideNetworks - n else draft.hideNetworks + n)) },
-                        label = { Text(n.label, textDecoration = if (off) androidx.compose.ui.text.style.TextDecoration.LineThrough else null) },
-                        leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
-                    )
-                }
-            }
-        }
-        item { app.marumaru.mihon.SwitchPreferenceWidget(title = "Replies", checked = draft.replies, onCheckedChanged = { onChange(draft.copy(replies = it)) }) }
-        item { app.marumaru.mihon.SwitchPreferenceWidget(title = "Reposts and boosts", checked = draft.reposts, onCheckedChanged = { onChange(draft.copy(reposts = it)) }) }
-        item { app.marumaru.mihon.SwitchPreferenceWidget(title = "Posts without pictures or video", checked = draft.textPosts, onCheckedChanged = { onChange(draft.copy(textPosts = it)) }) }
-        item {
-            Note(if (draft.languages.isEmpty()) "Any language. Pick some to keep only those." else "Only " + draft.languages.joinToString { Lang.name(it) } + ".")
-            androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                (listOf(Lang.device.substringBefore('-')) + listOf("en", "ja", "es", "de", "fr", "pt", "ko", "zh", "it", "nl", "pl", "ru", "tr", "ar", "id", "hi")).distinct().forEach { code ->
-                    androidx.compose.material3.FilterChip(
-                        selected = code in draft.languages,
-                        onClick = { onChange(draft.copy(languages = if (code in draft.languages) draft.languages - code else draft.languages + code)) },
-                        label = { Text(Lang.name(code)) },
-                    )
+                FeedStep.Type.entries.forEach { t ->
+                    androidx.compose.material3.AssistChip(onClick = { add(FeedStep(t)) }, label = { Text(t.label) }, leadingIcon = { Icon(Ix.Add.vec(), null, Modifier.size(16.dp)) })
                 }
             }
         }
@@ -567,24 +532,117 @@ private fun Recipe(vm: FeedViewModel, draft: CustomFeed, onChange: (CustomFeed) 
     }
 }
 
-/** What a "hide" entry could be: label, kind, and how it changes the feed. */
-private fun hideReadings(text: String): List<Triple<String, String, (CustomFeed) -> CustomFeed>> {
-    val v = text.trim()
-    if (v.isEmpty()) return emptyList()
-    val host = cleanHost(v)
-    return when {
-        v.startsWith("#") -> listOf(Triple(v, "Hashtag") { f: CustomFeed -> f.copy(hideTags = (f.hideTags + v.removePrefix("#")).distinct()) })
-        v.startsWith("@") -> listOf(Triple(v, "Person") { f: CustomFeed -> f.copy(hidePeople = (f.hidePeople + v.removePrefix("@")).distinct()) })
-        ' ' !in v && '.' in v && '@' !in v -> listOf(
-            Triple(host, "Server") { f: CustomFeed -> f.copy(skipServers = (f.skipServers + host).distinct()) },
-            Triple("“$v”", "Word") { f: CustomFeed -> f.copy(muted = (f.muted + v).distinct()) },
-        )
-        ' ' !in v && '@' in v -> listOf(Triple("@$v", "Person") { f: CustomFeed -> f.copy(hidePeople = (f.hidePeople + v).distinct()) })
-        else -> listOf(
-            Triple("“$v”", "Word") { f: CustomFeed -> f.copy(muted = (f.muted + v).distinct()) },
-            Triple("#" + v.filter { it.isLetterOrDigit() || it == '_' }, "Hashtag") { f: CustomFeed -> f.copy(hideTags = (f.hideTags + v.filter { it.isLetterOrDigit() || it == '_' }).distinct()) },
-        )
+/** One step: its number, what it does, arrows to move it, and (opened) its settings. */
+@Composable
+private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep, open: Boolean, onOpen: () -> Unit, onMove: (Int) -> Unit, onChange: (FeedStep) -> Unit, onRemove: () -> Unit) {
+    val s = st.source
+    // A Bring in step says at once whether it finds anything, with the steps below it applied.
+    var found by remember(s, draft.steps.drop(i + 1)) { mutableStateOf<Result<List<Post>>?>(null) }
+    if (s != null) LaunchedEffect(s, draft.steps.drop(i + 1)) { found = vm.previewCustom(draft, s) }
+    androidx.compose.material3.OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${i + 1}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(st.type.label, style = MaterialTheme.typography.titleSmall)
+                Text(st.summary.ifEmpty { "Tap to set up" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                found?.let { r ->
+                    val n = r.getOrNull()?.size ?: 0
+                    Text(
+                        when { r.isFailure -> r.exceptionOrNull()?.message ?: "Doesn't answer."; n == 0 -> "Nothing right now with these steps."; else -> "$n recent posts" },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (r.isFailure || n == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            IconButton(onClick = { onMove(-1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), "Move step ${i + 1} up", Modifier.size(20.dp)) }
+            IconButton(onClick = { onMove(1) }, enabled = i < draft.steps.lastIndex) { Icon(Ix.ChevronDown.vec(), "Move step ${i + 1} down", Modifier.size(20.dp)) }
+        }
+        if (open) Column(Modifier.padding(bottom = 8.dp)) {
+            when (st.type) {
+                FeedStep.Type.Bring -> if (s == null) {
+                    SmartAdd("#hashtags, words, @people, a community or server", { t -> CustomSource.readings(t).map { it.title to it.kind.label } }) { t, k ->
+                        onChange(st.copy(source = CustomSource.readings(t)[k]))
+                    }
+                    Note("Separate several with commas: cat, kitten, kitty.")
+                } else SourceBody(s, found?.getOrNull().orEmpty()) { onChange(st.copy(source = it)) }
+                FeedStep.Type.Leave, FeedStep.Type.Keep -> RuleBody(st, onChange)
+                FeedStep.Type.Sort -> androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FeedStep.Order.entries.forEach { o -> androidx.compose.material3.FilterChip(selected = st.order == o, onClick = { onChange(st.copy(order = o)) }, label = { Text(o.label) }) }
+                }
+            }
+            TextButton(onClick = onRemove, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Remove step", color = MaterialTheme.colorScheme.error) }
+        }
     }
+}
+
+/** Leave out / Keep only: what it looks at, and the values. */
+@Composable
+private fun RuleBody(st: FeedStep, onChange: (FeedStep) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FeedStep.Field.entries.forEach { f ->
+            androidx.compose.material3.FilterChip(selected = st.field == f, onClick = { if (st.field != f) onChange(st.copy(field = f, values = emptyList())) }, label = { Text(f.label) })
+        }
+    }
+    @Composable
+    fun choices(options: List<Pair<String, String>>, icon: (@Composable (String) -> Unit)? = null) =
+        androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEach { (v, label) ->
+                val on = v in st.values
+                androidx.compose.material3.FilterChip(
+                    selected = on, onClick = { onChange(st.copy(values = if (on) st.values - v else st.values + v)) }, label = { Text(label) },
+                    leadingIcon = icon?.let { { it(v) } },
+                )
+            }
+        }
+    when (st.field) {
+        FeedStep.Field.Networks -> choices(publicNetworks.map { it.name to it.label }) { NetworkLogo(Network.valueOf(it), Modifier.size(16.dp)) }
+        FeedStep.Field.Kinds -> choices(FeedStep.kinds)
+        FeedStep.Field.Languages -> choices((listOf(Lang.device.substringBefore('-')) + listOf("en", "ja", "es", "de", "fr", "pt", "ko", "zh", "it", "nl", "pl", "ru", "tr", "ar", "id", "hi")).distinct().map { it to Lang.name(it) })
+        else -> {
+            val clean: (String) -> String = when (st.field) {
+                FeedStep.Field.Servers, FeedStep.Field.Links -> ::cleanHost
+                FeedStep.Field.Tags -> { t -> t.trim().removePrefix("#").filter { it.isLetterOrDigit() || it == '_' } }
+                FeedStep.Field.People -> { t -> t.trim().removePrefix("@") }
+                else -> { t -> t.trim() }
+            }
+            // Several at once: commas split them.
+            HostList(st.values, st.field.hint, clean = clean, split = true) { onChange(st.copy(values = it)) }
+        }
+    }
+}
+
+/** A Bring in step's source: its words or tags, and where to look. */
+@Composable
+private fun SourceBody(s: CustomSource, posts: List<Post>, onChange: (CustomSource) -> Unit) {
+    if (s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) {
+        val tag = s.kind == CustomSource.Kind.Tag
+        Note(if (tag) "Posts with any of these hashtags." else "Posts with any of these words.")
+        HostList(s.words, if (tag) "Add hashtags" else "Add words", clean = { w -> w.trim().removePrefix("#").let { if (tag) it.filter { c -> c.isLetterOrDigit() || c == '_' } else it } }, split = true) {
+            if (it.isNotEmpty()) onChange(s.copy(value = it.joinToString(", ")))
+        }
+    }
+    Note(if (s.networks.isEmpty()) "From every network. Pick some to take only those." else "Only from " + s.networks.joinToString { it.label } + ".")
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        publicNetworks.forEach { n ->
+            androidx.compose.material3.FilterChip(
+                selected = n in s.networks,
+                onClick = { onChange(s.copy(networks = if (n in s.networks) s.networks - n else s.networks + n)) },
+                label = { Text(n.label) }, leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
+            )
+        }
+    }
+    if (s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) {
+        Note(if (s.servers.isEmpty()) "Looked up on every server. Add servers to look only on those." else "Looked up only on these servers.")
+        HostList(s.servers, "pixelfed.social") { onChange(s.copy(servers = it)) }
+        // The servers its posts come from now, busiest first: one tap to look only there.
+        val seen = posts.groupingBy { it.authorDomain }.eachCount().filterKeys { '.' in it && it !in s.servers }.entries.sortedByDescending { it.value }.take(8)
+        if (seen.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            seen.forEach { (h, n) ->
+                androidx.compose.material3.AssistChip(onClick = { onChange(s.copy(servers = s.servers + h)) }, label = { Text("$h · $n") }, leadingIcon = { Icon(Ix.Add.vec(), null, Modifier.size(16.dp)) })
+            }
+        }
+    }
+    app.marumaru.mihon.SwitchPreferenceWidget(title = "Only posts with pictures or video", checked = s.mediaOnly, onCheckedChanged = { onChange(s.copy(mediaOnly = it)) })
 }
 
 /** A field that offers what its text could be, as you type; picking one adds it. */
@@ -611,67 +669,10 @@ private fun SmartAdd(hint: String, readings: (String) -> List<Pair<String, Strin
     }
 }
 
-/** One thing the feed shows: what it brings, and (opened) where to take it from. */
-@Composable
-private fun SourceCard(vm: FeedViewModel, draft: CustomFeed, s: CustomSource, open: Boolean, onOpen: () -> Unit, onChange: (CustomSource) -> Unit, onRemove: () -> Unit) {
-    var found by remember(s, draft.copy(name = "", sources = emptyList())) { mutableStateOf<Result<List<Post>>?>(null) }
-    LaunchedEffect(s, draft.copy(name = "", sources = emptyList())) { found = vm.previewCustom(draft, s) }
-    val posts = found?.getOrNull().orEmpty()
-    androidx.compose.material3.OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOf(s.kind.label, s.where).filter { it.isNotEmpty() }.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                found?.let { r ->
-                    Text(
-                        when {
-                            r.isFailure -> r.exceptionOrNull()?.message ?: "Doesn't answer."
-                            posts.isEmpty() -> "Nothing right now with these settings."
-                            else -> "${posts.size} recent posts"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (r.isFailure || posts.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            Icon(if (open) Ix.ChevronUp.vec() else Ix.ChevronDown.vec(), if (open) "Close" else "Where from", Modifier.padding(12.dp).size(18.dp))
-        }
-        if (open) Column(Modifier.padding(bottom = 8.dp)) {
-            Note(if (s.networks.isEmpty()) "On every network. Pick some to keep only those." else "Only on " + s.networks.joinToString { it.label } + ".")
-            androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                publicNetworks.forEach { n ->
-                    androidx.compose.material3.FilterChip(
-                        selected = n in s.networks,
-                        onClick = { onChange(s.copy(networks = if (n in s.networks) s.networks - n else s.networks + n)) },
-                        label = { Text(n.label) },
-                        leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
-                    )
-                }
-            }
-            if (s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) {
-                Note(if (s.servers.isEmpty()) "Looked up everywhere. Add servers to look only on those." else "Looked up only on these servers.")
-                HostList(s.servers, "pixelfed.social") { onChange(s.copy(servers = it)) }
-                // The servers its posts come from now, busiest first: one tap to look only there.
-                val seen = posts.groupingBy { it.authorDomain }.eachCount().filterKeys { '.' in it && it !in s.servers }.entries.sortedByDescending { it.value }.take(8)
-                if (seen.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    seen.forEach { (h, n) ->
-                        androidx.compose.material3.AssistChip(onClick = { onChange(s.copy(servers = s.servers + h)) }, label = { Text("$h · $n") }, leadingIcon = { Icon(Ix.Add.vec(), null, Modifier.size(16.dp)) })
-                    }
-                }
-            }
-            app.marumaru.mihon.SwitchPreferenceWidget(title = "Only posts with pictures or video", checked = s.mediaOnly, onCheckedChanged = { onChange(s.copy(mediaOnly = it)) })
-            TextButton(onClick = onRemove, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Remove ${s.title}", color = MaterialTheme.colorScheme.error) }
-        }
-    }
-}
-
 /** The feed as it'll look, and where its posts come from: tap a network or server to keep it out. */
 @Composable
 private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: FeedState?, onChange: (CustomFeed) -> Unit) {
-    if (draft.sources.isEmpty() || tab == null || state == null) { EmptyScreen("Add something to show on the Recipe tab, and the feed appears here."); return }
+    if (draft.sources.isEmpty() || tab == null || state == null) { EmptyScreen("Bring something in on the Steps tab, and the feed appears here."); return }
     val posts = rememberSteady(state.posts.filtered(vm.filter.copy(networks = Network.entries.toSet()), keepOrder = true))
     val networks = posts.groupingBy { it.network }.eachCount().entries.sortedByDescending { it.value }
     val servers = posts.groupingBy { it.authorDomain }.eachCount().filterKeys { '.' in it }.entries.sortedByDescending { it.value }.take(20)
@@ -681,11 +682,11 @@ private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: 
             androidx.compose.foundation.lazy.LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(networks.size) { i ->
                     val (n, c) = networks[i]
-                    androidx.compose.material3.AssistChip(onClick = { onChange(draft.copy(hideNetworks = draft.hideNetworks + n)) }, label = { Text("${n.label} · $c") }, leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) })
+                    androidx.compose.material3.AssistChip(onClick = { onChange(draft.leaveOut(FeedStep.Field.Networks, n.name)) }, label = { Text("${n.label} · $c") }, leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) })
                 }
                 items(servers.size) { i ->
                     val (h, c) = servers[i]
-                    androidx.compose.material3.AssistChip(onClick = { onChange(draft.copy(skipServers = draft.skipServers + h)) }, label = { Text("$h · $c") })
+                    androidx.compose.material3.AssistChip(onClick = { onChange(draft.leaveOut(FeedStep.Field.Servers, h)) }, label = { Text("$h · $c") })
                 }
             }
         }
@@ -700,9 +701,13 @@ private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: 
 
 /** A list of servers (or words) with a field to add more. */
 @Composable
-private fun HostList(items: List<String>, hint: String, clean: (String) -> String = ::cleanHost, onChange: (List<String>) -> Unit) {
+private fun HostList(items: List<String>, hint: String, clean: (String) -> String = ::cleanHost, split: Boolean = false, onChange: (List<String>) -> Unit) {
     var text by remember { mutableStateOf("") }
-    val add = { clean(text).takeIf { it.isNotBlank() }?.let { onChange((items + it).distinct()) }; text = "" }
+    val add = {
+        val added = (if (split) text.split(',') else listOf(text)).map(clean).filter { it.isNotBlank() }
+        if (added.isNotEmpty()) onChange((items + added).distinct())
+        text = ""
+    }
     Column {
         items.forEach { h -> Removable(h, "Remove") { onChange(items - h) } }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

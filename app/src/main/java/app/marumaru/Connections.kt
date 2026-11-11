@@ -9,14 +9,14 @@ enum class Connection(val label: String) { Followers("Followers"), Following("Fo
 
 /** Who follows someone, who they follow, and the overlap. Blocking or suspend; run off the main thread. */
 object Connections {
-    fun supported(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private)
+    fun supported(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private)
 
     /** One page of followers or following; the cursor is null at the end. */
     suspend fun page(ref: ProfileRef, kind: Connection, a: Account?, renewed: Renewed, cursor: String?): Pair<List<Person>, String?> {
         val same = a != null && a.host == ref.host && a.network == ref.network
         val following = kind == Connection.Following
         return when (ref.network) {
-            Network.Mastodon, Network.Pixelfed -> {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val url = cursor ?: "https://${ref.host}/api/v1/accounts/${ref.id}/${if (following) "following" else "followers"}?limit=80"
                 val (list, next) = getPaged(url, a?.token.takeIf { same })
                 list.list.map { mastodonPerson(ref.network, ref.host, it, a?.key.takeIf { same }) } to next

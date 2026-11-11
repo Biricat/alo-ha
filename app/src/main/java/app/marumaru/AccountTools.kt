@@ -10,12 +10,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /** Editing your own profile and answering follow requests. Blocking; run on Dispatchers.IO. */
 object AccountTools {
 
-    fun hasFollowRequests(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Misskey)
+    fun hasFollowRequests(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
 
     fun updateProfile(a: Account, name: String, bio: String, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> send(
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
                 "$h/api/v1/accounts/update_credentials", "PATCH",
                 okhttp3.FormBody.Builder().add("display_name", name).add("note", bio).build(), t,
             )
@@ -38,6 +38,7 @@ object AccountTools {
                 "$h/api/v1/users/me", "PUT",
                 buildJsonObject { put("displayName", name); put("description", bio) }.toString().toRequestBody("application/json".toMediaType()), t,
             )
+            Network.Hubzilla -> error("Edit your Hubzilla profile on ${a.host}.")
             Network.Private -> PrivateNet.updateProfile(a, name, bio)
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
@@ -59,7 +60,7 @@ object AccountTools {
         val h = "https://${a.host}"
         val jpeg = "image/jpeg".toMediaType()
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> send(
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
                 "$h/api/v1/accounts/update_credentials", "PATCH",
                 okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM).apply {
                     avatar?.let { addFormDataPart("avatar", "avatar.jpg", it.toRequestBody(jpeg)) }
@@ -94,6 +95,7 @@ object AccountTools {
                 if (banner != null) error("${PrivateNet.of(a).name} doesn't have banners.")
                 avatar?.let { PrivateNet.uploadAvatar(a, it) }
             }
+            Network.Hubzilla -> error("Change your Hubzilla pictures on ${a.host}.")
             Network.Nostr -> Unit
         }
         Unit
@@ -111,7 +113,7 @@ object AccountTools {
     fun followRequests(a: Account, renewed: Renewed): List<Person> = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> get("$h/api/v1/follow_requests?limit=80", t).list.map { mastodonPerson(a.network, a.host, it, a.key) }
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/follow_requests?limit=80", t).list.map { mastodonPerson(a.network, a.host, it, a.key) }
             Network.Misskey -> post("$h/api/following/requests/list", buildJsonObject { put("i", t); put("limit", 100) }).list.mapNotNull { r -> r["follower"]?.let { misskeyPerson(it, a.host, a.key) } }
             else -> emptyList()
         }
@@ -120,7 +122,7 @@ object AccountTools {
     fun answer(a: Account, person: Person, accept: Boolean, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed -> postForm("$h/api/v1/follow_requests/${person.id}/${if (accept) "authorize" else "reject"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/follow_requests/${person.id}/${if (accept) "authorize" else "reject"}", token = t)
             Network.Misskey -> post("$h/api/following/requests/${if (accept) "accept" else "reject"}", buildJsonObject { put("i", t); put("userId", person.id) })
             else -> Unit
         }

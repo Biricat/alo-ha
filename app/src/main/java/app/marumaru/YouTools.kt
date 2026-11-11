@@ -143,7 +143,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
                     val state = rememberLazyListState()
                     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) state.scrollToItem(msgs.lastIndex) }
                     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (msgs.isEmpty()) item { Text("Say hello. Messages on ${c.network.label} " + if (c.network == Network.Mastodon || c.network == Network.Pixelfed) "are private posts that mention only the people in the conversation; their server admins can read them." else if (c.network == Network.Nostr) "are encrypted (NIP-04), but who you talk to and when is public." else "can be read by server admins.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha()) }
+                        if (msgs.isEmpty()) item { Text("Say hello. Messages on ${c.network.label} " + if (c.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)) "are private posts that mention only the people in the conversation; their server admins can read them." else if (c.network == Network.Nostr) "are encrypted (NIP-04), but who you talk to and when is public." else "can be read by server admins.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha()) }
                         items(msgs.distinctBy { it.id }, key = { it.id }) { m ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
                                 Column(
