@@ -1,0 +1,11 @@
+- Custom feeds rebuilt: say what to show (hashtags, words, people, communities, servers), each with its own networks and servers, and what to hide. A live preview shows the feed as you build it; tap a network or server there to leave it out.
+- Custom feed hashtags and keywords come from every server of every network, a few at a time.
+- More as you scroll everywhere: tag pages, search, profiles, replies (Lemmy, PeerTube, Misskey, Nostr) and custom feeds.
+- Tag pages ask every server; posts without pictures never wait for others.
+- Opening a picture and going back keeps your place.
+- Posts their authors marked sensitive (or with pictures marked sensitive) are hidden everywhere, Misskey included.
+- Search results are translated.
+- Pixelfed hashtags, profiles and servers work without signing in.
+- Link posts show their picture once; Klipy GIFs from Bluesky play as GIFs.
+- Fixed a crash when two translations started at once.
+- Privacy policy and terms, linked from Settings.
