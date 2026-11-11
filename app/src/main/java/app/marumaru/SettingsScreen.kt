@@ -285,6 +285,21 @@ fun SettingsScreen(vm: FeedViewModel) {
             }
             item {
                 TextPreferenceWidget(
+                    title = "Privacy policy",
+                    subtitle = "No analytics, no ads; what the app sends and where",
+                    icon = Ix.Shield.vec(),
+                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/blob/main/PRIVACY.md") } },
+                )
+            }
+            item {
+                TextPreferenceWidget(
+                    title = "Terms",
+                    icon = Ix.Note.vec(),
+                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/blob/main/TERMS.md") } },
+                )
+            }
+            item {
+                TextPreferenceWidget(
                     title = "Support MaruMaru",
                     subtitle = "ko-fi.com/2d2cat",
                     icon = Ix.Heart.vec(),
