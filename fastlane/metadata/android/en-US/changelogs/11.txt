@@ -1,0 +1,2 @@
+- New post: tap Group to post in a Lemmy community, Friendica group or Hubzilla forum. Your groups are listed first; search finds any other.
+- Posting from a Lemmy community's page now asks for a Lemmy account instead of opening an empty screen.
