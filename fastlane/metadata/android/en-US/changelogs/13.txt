@@ -1,0 +1,2 @@
+- Loops now reaches every Loops server: trending tags, popular videos and tag pages are gathered from all of them.
+- Fixed Loops tags that showed nothing when a server spelled them with capitals.
