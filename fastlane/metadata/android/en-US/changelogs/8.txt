@@ -1,0 +1,8 @@
+- No more Google: translation, language detection and picture labels now run on open-source models on your phone. Translation uses Mozilla's Firefox models, downloaded the first time you need a language. Translation needs a 64-bit phone.
+- Empty screens say why: sign in, private group or a server problem, with Sign in and Retry.
+- Join and other actions are always shown; tapping one without an account tells you what to sign in with.
+- Private groups are marked, and you can ask to join them. Friendica and Hubzilla groups can be joined.
+- Search keeps the network you picked; tap All to search everywhere.
+- Pull down to refresh works even while a feed is still loading.
+- Sensitive posts are hidden completely when sensitive content is off.
+- Fixed profile pictures disappearing as you scroll a profile.
