@@ -1,0 +1,6 @@
+- Friendica: sign in, home, posting, lists, Discover and search.
+- Hubzilla: sign in with your channel, home and posting; browse public forums without an account.
+- Groups: Lemmy communities, Friendica groups and Hubzilla forums show in Discover, in their network's tab and in All, and in search. Join one and it becomes a Home tab. Post in it, or ask to join a private one.
+- Running a group: report queue, settings, moderators and bans for Lemmy communities you moderate; remove, lock and pin posts from their menu; start a new community. Join requests and members for a Friendica group you sign in as.
+- Custom feeds are now steps you order with arrows: bring in, leave out, keep only, order. A step can hold several words, hashtags or servers, separated by commas. Leave out servers, people, words, hashtags, link sites, networks, languages or kinds of post.
+- Fixed a crash when searching.
