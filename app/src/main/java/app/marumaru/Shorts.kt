@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,8 +89,18 @@ fun ShortsFeed(
         }
         return
     }
-    VerticalPager(pager, Modifier.fillMaxSize().background(Color.Black), beyondViewportPageCount = 1, key = { posts[it].id }) { i ->
-        ShortPage(vm, posts[i], playing = i == pager.settledPage)
+    // Home keeps the tabs beside this one ready, each with its own Shorts: only the one actually on screen plays,
+    // or their first videos would play underneath with sound.
+    var onScreen by remember { mutableStateOf(false) }
+    val covered = LocalCovered.current
+    VerticalPager(
+        pager,
+        Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { c ->
+            onScreen = c.size.width > 0 && c.boundsInWindow().width >= c.size.width * 0.6f
+        },
+        beyondViewportPageCount = 1, key = { posts[it].id },
+    ) { i ->
+        ShortPage(vm, posts[i], playing = onScreen && !covered && i == pager.settledPage)
     }
 }
 
