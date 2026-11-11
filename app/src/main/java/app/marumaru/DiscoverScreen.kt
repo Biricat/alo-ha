@@ -311,7 +311,7 @@ private fun PersonCard(vm: FeedViewModel, initial: Person) {
     ) {
         Box {
             PersonPicture(p.avatar, p.name, p.handle, Modifier.size(64.dp))
-            NetworkBadge(p.network, Modifier.align(Alignment.BottomEnd))
+            NetworkBadge(HomeSoftware.of(p.network, p.handle, p.host), Modifier.align(Alignment.BottomEnd))
         }
         RichName(p.name, Post("", p.network, p.name, p.handle, null, java.time.Instant.EPOCH, "", host = p.host), style = MaterialTheme.typography.titleSmall)
         Text(p.handle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -462,7 +462,9 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     // Groups (Lemmy communities, Friendica groups, Hubzilla forums) get their own tab; Feeds keeps feeds and channels.
     val groups = r.feeds.filter { it.kind == "group" || it.kind == "community" }
     val feeds = r.feeds - groups.toSet()
-    val titles = listOf("Posts" to r.posts.size, "People" to r.people.size) +
+    // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks (yours and your accounts').
+    val matching = remember(r.posts, vm.filter) { r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true) }
+    val titles = listOf("Posts" to matching.size, "People" to r.people.size) +
         (if (all.feeds.any { it.kind == "group" || it.kind == "community" }) listOf("Groups" to groups.size) else emptyList()) +
         (if (all.feeds.any { it.kind != "group" && it.kind != "community" }) listOf("Feeds" to feeds.size) else emptyList())
     val pager = rememberPagerState { titles.size }
@@ -484,9 +486,14 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     }
     HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
         when (titles[page].first) {
-            // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks.
-            "Posts" -> rememberSteady(r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)).let { posts ->
-                if (posts.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No posts found.", all.errors) } else PostFeed(
+            "Posts" -> rememberSteady(matching).let { posts ->
+                if (posts.isEmpty()) {
+                    when {
+                        searching || matching.isNotEmpty() -> Loading() // still searching, or pictures still being checked
+                        r.posts.isNotEmpty() -> NothingHere(vm, "Nothing matches your filters.", emptyList())
+                        else -> NothingHere(vm, "No posts found.", all.errors)
+                    }
+                } else PostFeed(
                     vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
                     onLoadMore = { if (!loadingMore && hasMore()) { loadingMore = true; scope.launch { runCatching { more() }; loadingMore = false } } },
                 )
@@ -506,7 +513,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
                     ) {
                         Box {
                             PersonPicture(p.avatar, p.name, p.handle, Modifier.size(44.dp))
-                            NetworkBadge(p.network, Modifier.align(Alignment.BottomEnd))
+                            NetworkBadge(HomeSoftware.of(p.network, p.handle, p.host), Modifier.align(Alignment.BottomEnd))
                         }
                         Column(Modifier.weight(1f)) {
                             Text(p.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

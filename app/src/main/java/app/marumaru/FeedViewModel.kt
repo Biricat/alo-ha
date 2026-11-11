@@ -13,6 +13,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
@@ -830,6 +832,17 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
+    /** Pulls every account's lists ([AccountSync]) into the filter; an account whose server can't be reached keeps its last lists. */
+    private suspend fun syncAccountBlocks() {
+        val got = withContext(Dispatchers.IO) {
+            accounts.map { a -> async { a.key to runCatching { AccountSync.fetch(a, renewed) } } }.awaitAll()
+        }
+        val keep = accounts.mapTo(HashSet()) { it.key }
+        val next = filter.fromAccounts.filterKeys { it in keep }.toMutableMap()
+        got.forEach { (key, r) -> r.onSuccess { b -> if (b == null) next.remove(key) else next[key] = b } }
+        if (next != filter.fromAccounts) updateFilter(filter.copy(fromAccounts = next))
+    }
+
     fun updateFilter(f: FilterSpec) {
         // Choosing a different sort is the one time a feed is re-sorted; otherwise new posts only ever go below.
         if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key || key.startsWith("custom")) st else st.copy(posts = inOrder(st.posts, f.sort)) }
@@ -856,11 +869,16 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         putString("pinned", json.encodeToString(pinned))
     }
 
-    private fun loadViews(): List<ViewSpec> =
-        prefs.getString("views", null)
+    private fun loadViews(): List<ViewSpec> {
+        val saved = prefs.getString("views", null)
             ?.let { runCatching { json.decodeFromString<List<ViewSpec>>(it) }.getOrNull() }
             ?.takeIf { it.isNotEmpty() }
-            ?: defaultViews
+            ?: return defaultViews
+        // Views saved before Shorts existed get it once; remove it and it stays gone.
+        if (prefs.getBoolean("shortsAdded", false) || saved.any { it.display.layout == Layout.Shorts }) return saved
+        prefs.edit().putBoolean("shortsAdded", true).apply()
+        return saved + defaultViews.first { it.display.layout == Layout.Shorts }
+    }
 
     // ---------- navigation ----------
 
@@ -979,9 +997,20 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         posts.mapIndexed { i, p -> async { checkOne(p, i) } }.awaitAll()
     }
 
+    /**
+     * [p]'s thread as it comes from the network, shown at once: only pictures still to be checked are marked (they wait,
+     * as in feeds). Language, topics and emotion follow from [labelled].
+     */
     suspend fun thread(p: Post) = withContext(Dispatchers.IO) { Social.thread(p, Social.accountFor(p, accounts), renewed) }.let { t ->
-        val all = quickLabels(t.ancestors + t.focus + t.replies.map { it.first }).associateBy { it.id }
-        Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d }, t.next)
+        t.updated(withPicturesPending(t.ancestors + t.focus + t.replies.map { it.first }))
+    }
+
+    /** [t]'s posts with language, topics and emotion worked out (and pictures still to check marked). */
+    suspend fun labelled(t: Thread): List<Post> = quickLabels(t.ancestors + t.focus + t.replies.map { it.first })
+
+    /** Posts with media that haven't been checked yet, marked so they wait for [checkOne] (see [tagged]). */
+    private fun withPicturesPending(posts: List<Post>) = posts.map {
+        if (understandPosts && understandImages && it.media.isNotEmpty() && !filter.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it
     }
 
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
@@ -995,11 +1024,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         return t.copy(replies = t.replies + fresh.map { (r, d) -> (checked[r.id] ?: r) to d }, next = next?.takeIf { it != cursor && fresh.isNotEmpty() })
     }
 
-    /** [t] with its pictures checked (see [picturesChecked]). */
-    suspend fun picturesChecked(t: Thread): Thread {
-        val all = picturesChecked(t.ancestors + t.focus + t.replies.map { it.first }).associateBy { it.id }
-        return Thread(t.ancestors.map { all[it.id] ?: it }, all[t.focus.id] ?: t.focus, t.replies.map { (r, d) -> (all[r.id] ?: r) to d }, t.next)
-    }
+    /** [t]'s posts that had pictures to check, now checked (see [picturesChecked]). */
+    suspend fun picturesChecked(t: Thread): List<Post> = picturesChecked((t.ancestors + t.focus + t.replies.map { it.first }).filter { it.picturesPending })
 
     suspend fun profile(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
@@ -2333,6 +2359,15 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     init {
         Classify.init(getApplication())
         Classify.warmUp()
+        // Each account's blocks, mutes and muted words from its own network: now, whenever accounts change, and every half hour.
+        viewModelScope.launch {
+            androidx.compose.runtime.snapshotFlow { accounts.map { it.key }.toSet() }.distinctUntilChanged().collectLatest {
+                while (true) {
+                    syncAccountBlocks()
+                    kotlinx.coroutines.delay(30 * 60_000L)
+                }
+            }
+        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { json.decodeFromString<Map<String, String>>(translationsFile.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }

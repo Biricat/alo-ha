@@ -53,11 +53,14 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
     val uri = LocalUriHandler.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Thread>?>(null) }
-    LaunchedEffect(post.id, attempt) { result = runCatching { vm.thread(post) } }
-    // Pictures are checked once the thread is on screen (their media covered until then).
-    LaunchedEffect(result) {
+    // Comments show as soon as they arrive; their language, topics and emotion, then their pictures, land on them after.
+    LaunchedEffect(post.id, attempt) {
+        result = runCatching { vm.thread(post) }
         val t = result?.getOrNull() ?: return@LaunchedEffect
-        if ((t.ancestors + t.focus + t.replies.map { it.first }).any { it.picturesPending }) result = Result.success(vm.picturesChecked(t))
+        val labels = vm.labelled(t)
+        result = result?.map { it.updated(labels) }
+        val checked = result?.getOrNull()?.let { vm.picturesChecked(it) }.orEmpty()
+        if (checked.isNotEmpty()) result = result?.map { it.updated(checked) }
     }
 
     // Threads always read as a timeline, in the reader's chosen text size and density.
@@ -102,7 +105,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                     CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                             // What it answers appears once its pictures are checked (above the post, so nothing below moves).
-                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending && !vm.filter.hidesSensitive(it) }, key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
+                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending && !vm.filter.hidesSensitive(it) && !vm.filter.blockedByAccounts(it) }, key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
                             item(key = "focus") {
                                 Box {
                                     // The copy you tapped was already checked; the thread's own copy may still be.
@@ -115,8 +118,8 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                                 }
                             }
                             // Each reply says who it answers: the nearest reply above it one level up.
+                            // Hidden replies (filtered, or pictures still being checked) go with their replies: see pickComments.
                             val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
-                                .filter { !it.first.picturesPending && !vm.filter.hidesSensitive(it.first) } // a reply being checked shows when done
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             if (r == null) item(key = "loading") { Loading() }
                             if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }

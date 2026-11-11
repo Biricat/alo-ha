@@ -118,7 +118,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             Column(Modifier.weight(1f)) {
                 RichName(person.name, bioPost, style = MaterialTheme.typography.titleLarge)
                 Text(person.handle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.secondaryItemAlpha())
-                Text(networkName(person.network, person.host), style = MaterialTheme.typography.labelMedium, color = person.network.tint)
+                HomeSoftware.of(person.network, person.handle, person.host).let { n -> Text(networkName(n, if (n == person.network) person.host else person.handle.substringAfterLast('@')), style = MaterialTheme.typography.labelMedium, color = n.tint) }
             }
         }
         // Mutuals are yours to check: shown only on your own profiles.

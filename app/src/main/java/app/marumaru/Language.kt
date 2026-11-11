@@ -77,6 +77,7 @@ object Lang {
     fun keepIn(ctx: android.content.Context) {
         FastText.init(ctx)
         Bergamot.init(ctx)
+        HomeSoftware.keepIn(ctx.filesDir)
         file = java.io.File(ctx.filesDir, "languages.json")
         saving.launch {
             runCatching { json.decodeFromString<Map<String, String>>(file!!.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }

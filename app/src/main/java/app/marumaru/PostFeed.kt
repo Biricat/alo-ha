@@ -110,12 +110,14 @@ fun PostFeed(
         if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
-    val visual = display.layout in setOf(Layout.Gallery, Layout.Grid, Layout.Video)
+    val visual = display.layout in setOf(Layout.Gallery, Layout.Grid, Layout.Video, Layout.Shorts)
     // One entry per post: the same post can arrive twice (a pinned post that's also in the timeline, a repost of
     // something already shown), and duplicate keys would crash the list.
     val posts = when {
         // The Video view is only videos.
         display.layout == Layout.Video -> all.filter { p -> p.media.any { it.video } }
+        // Shorts is only vertical videos.
+        display.layout == Layout.Shorts -> all.filter { it.shortVideo() != null }
         // Gallery and Grid are pictures only: text posts never show there.
         visual -> all.filter { it.media.isNotEmpty() }
         else -> all
@@ -125,6 +127,7 @@ fun PostFeed(
         val autoplay = remember { AutoplayFocus() }
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides autoplay) {
             when (display.layout) {
+                Layout.Shorts -> ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell)
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }

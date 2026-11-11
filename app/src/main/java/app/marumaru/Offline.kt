@@ -5,6 +5,7 @@ import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.jsonArray
@@ -55,6 +56,7 @@ object FastText {
  */
 object Bergamot {
     @JvmStatic private external fun load(config: String, model: String, lex: String, srcVocab: String, trgVocab: String): Long
+    @JvmStatic private external fun free(model: Long)
     @JvmStatic private external fun translate(model: Long, second: Long, texts: Array<String>): Array<String>
 
     /** Languages Firefox has models for, to and from English. */
@@ -85,7 +87,7 @@ object Bergamot {
     @Volatile private var dir: File? = null
     fun init(ctx: Context) { if (dir == null) dir = File(ctx.applicationContext.noBackupFilesDir, "translations") }
 
-    private class Attachment(val name: String, val type: String, val hash: String, val location: String)
+    private class Attachment(val name: String, val type: String, val hash: String, val location: String, val version: String)
 
     /** Newest released model files per "from>to", from Mozilla's catalogue (read once per run). */
     private val catalogue = Mutex()
@@ -95,18 +97,37 @@ object Bergamot {
         files ?: run {
             val records = get(SERVER).jsonObject["data"]!!.jsonArray.map { it.jsonObject }
             records.filter { r ->
-                // Released models only; alpha versions and channel-gated ones are for Firefox Nightly.
+                // Released models only (no alpha versions), as Firefox for Android on its release channel gets them:
+                // some pairs (Japanese to English) exist only as Android builds.
                 val v = r["version"]?.jsonPrimitive?.content.orEmpty()
-                r["filter_expression"]?.jsonPrimitive?.content.isNullOrEmpty() && v.matches(Regex("""\d+(\.\d+)*"""))
+                v.matches(Regex("""\d+(\.\d+)*""")) && forAndroid(r["filter_expression"]?.jsonPrimitive?.content)
             }.groupBy { "${it["fromLang"]!!.jsonPrimitive.content}>${it["toLang"]!!.jsonPrimitive.content}" }.mapValues { (_, rs) ->
                 val newest = rs.maxOf { version(it["version"]!!.jsonPrimitive.content) }
                 rs.filter { version(it["version"]!!.jsonPrimitive.content) == newest }.map { r ->
                     val a = r["attachment"]!!.jsonObject
-                    Attachment(r["name"]!!.jsonPrimitive.content, r["fileType"]!!.jsonPrimitive.content, a["hash"]!!.jsonPrimitive.content, a["location"]!!.jsonPrimitive.content)
+                    Attachment(r["name"]!!.jsonPrimitive.content, r["fileType"]!!.jsonPrimitive.content, a["hash"]!!.jsonPrimitive.content, a["location"]!!.jsonPrimitive.content, r["version"]!!.jsonPrimitive.content)
                 }
             }.also { files = it }
         }
     }[pair] ?: error("Can't translate this language yet.")
+
+    /**
+     * Whether a Remote Settings filter expression holds for Firefox for Android, release channel. They're plain
+     * comparisons joined by || and && (`env.appinfo.OS == 'Android'`, `env.channel != 'release'`); anything else is skipped.
+     */
+    internal fun forAndroid(expression: String?): Boolean {
+        if (expression.isNullOrBlank()) return true
+        val env = mapOf("env.appinfo.OS" to "Android", "env.channel" to "release")
+        val test = Regex("""^\s*([\w.]+)\s*(==|!=)\s*'([^']*)'\s*$""")
+        return expression.split("||").any { all ->
+            all.split("&&").all { part ->
+                val m = test.find(part) ?: return false
+                val (key, op, value) = m.destructured
+                val actual = env[key] ?: return false
+                (actual == value) == (op == "==")
+            }
+        }
+    }
 
     private fun version(v: String) = v.split('.').map { it.toInt() }.let { (it + listOf(0, 0, 0)).take(3) }.let { it[0] * 1_000_000 + it[1] * 1_000 + it[2] }
 
@@ -132,24 +153,43 @@ object Bergamot {
         return f
     }
 
-    /** Loaded models by "from>to"; native handles live for the whole run. */
-    private val models = HashMap<String, Long>()
-    /** Bergamot's service isn't thread-safe: one load or translation at a time. */
-    private val engine = Mutex()
+    private class Files(val model: File, val lex: File, val src: File, val trg: File)
 
-    private suspend fun modelFor(from: String, to: String): Long {
-        val pair = "$from>$to"
-        engine.withLock { models[pair] }?.let { return it }
+    /** One download per pair at a time, so two callers never write the same file. */
+    private val fetching = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    /** [pair]'s model files, downloaded the first time (and older versions of it removed). */
+    private suspend fun filesOf(pair: String): Files = fetching.getOrPut(pair) { Mutex() }.withLock {
         val d = dir ?: error("Translation isn't ready.")
-        val into = File(d, pair)
-        val fs = filesFor(pair).associate { it.type to download(it, into) }
-        val src = fs["vocab"] ?: fs.getValue("srcvocab")
-        val trg = fs["vocab"] ?: fs.getValue("trgvocab")
+        val files = filesFor(pair)
+        // One folder per model version, so a newer model never mixes with an older one's files.
+        val into = File(d, "$pair/${files.first().version}")
+        // Earlier versions (and 0.2.6's unversioned files) of this pair: tens of megabytes no longer used.
+        File(d, pair).listFiles()?.filter { it.name != into.name }?.forEach { it.deleteRecursively() }
+        val fs = files.associate { it.type to download(it, into) }
+        Files(fs.getValue("model"), fs.getValue("lex"), fs["vocab"] ?: fs.getValue("srcvocab"), fs["vocab"] ?: fs.getValue("trgvocab"))
+    }
+
+    /** The one or two pairs from [from] to [to] (through English when neither is English). */
+    private fun pairs(from: String, to: String): List<String> {
+        val f = model(from); val t = model(to)
+        return if (f == "en" || t == "en") listOf("$f>$t") else listOf("$f>en", "en>$t")
+    }
+
+    /** Bergamot's service isn't thread-safe: one load or translation at a time, and models are only freed under it too. */
+    private val engine = Mutex()
+    /** Loaded models by pair, least recently used first. Each takes tens of megabytes, so only [LOADED] stay. */
+    private val models = LinkedHashMap<String, Long>(8, 0.75f, true)
+    private const val LOADED = 3
+
+    /** [pair]'s loaded model; call with [engine] held. Makes room by freeing the least used ones not in [needed]. */
+    private fun loaded(pair: String, f: Files, needed: List<String>): Long = models[pair] ?: run {
+        models.keys.filter { it !in needed }.take((models.size + 1 - LOADED).coerceAtLeast(0)).forEach { k -> models.remove(k)?.let(::free) }
         // Firefox's settings. The files go in as memory (see jni.cpp); marian still reads the vocab names from here.
         val config = """
             |vocabs:
-            |  - ${src.path}
-            |  - ${trg.path}
+            |  - ${f.src.path}
+            |  - ${f.trg.path}
             |beam-size: 1
             |normalize: 1.0
             |word-penalty: 0
@@ -163,24 +203,24 @@ object Bergamot {
             |quiet-translation: true
             |gemm-precision: int8shiftAlphaAll
             |""".trimMargin()
-        return engine.withLock { models.getOrPut(pair) { load(config, fs.getValue("model").path, fs.getValue("lex").path, src.path, trg.path) } }
+        load(config, f.model.path, f.lex.path, f.src.path, f.trg.path).also { models[pair] = it }
     }
 
-    /** The one or two models from [from] to [to] (through English when neither is English). */
-    private suspend fun route(from: String, to: String): Pair<Long, Long> {
-        val f = model(from); val t = model(to)
-        return when {
-            f == "en" || t == "en" -> modelFor(f, t) to 0L
-            else -> modelFor(f, "en") to modelFor("en", t)
-        }
-    }
+    /** Background downloads go one at a time, so a translation you asked for isn't stuck behind thirty of them. */
+    private val background = kotlinx.coroutines.sync.Semaphore(1)
 
-    /** Makes sure the models for [from] → [to] are on the phone and loaded. */
-    suspend fun prepare(from: String, to: String) { withContext(Dispatchers.IO) { route(from, to) } }
+    /** Downloads the models for [from] → [to] ahead of time (not loaded until used). */
+    suspend fun prepare(from: String, to: String) {
+        withContext(Dispatchers.IO) { background.withPermit { pairs(from, to).forEach { filesOf(it) } } }
+    }
 
     suspend fun translate(texts: List<String>, from: String, to: String): List<String> = withContext(Dispatchers.IO) {
         if (texts.isEmpty()) return@withContext texts
-        val (a, b) = route(from, to)
-        engine.withLock { translate(a, b, texts.toTypedArray()).toList() }
+        val ps = pairs(from, to)
+        val fs = ps.map { filesOf(it) }
+        engine.withLock {
+            val handles = ps.zip(fs).map { (p, f) -> loaded(p, f, ps) }
+            translate(handles[0], handles.getOrElse(1) { 0L }, texts.toTypedArray()).toList()
+        }
     }
 }

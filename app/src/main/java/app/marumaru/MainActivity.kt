@@ -487,7 +487,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
         PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) }, modifier = Modifier.fillMaxSize()) {
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
-            val posts = rememberSteady(remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) })
+            val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
+            val posts = rememberSteady(matching)
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
                     "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
@@ -503,6 +504,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     },
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { vm.refresh(tab, force = true) }),
                 )
+                // Posts that match but whose pictures are still being checked: they appear in a moment.
+                posts.isEmpty() && matching.isNotEmpty() -> Unit
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter.vec(), onOpenSheet)),

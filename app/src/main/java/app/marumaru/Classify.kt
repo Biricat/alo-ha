@@ -149,8 +149,17 @@ object Classify {
 
         fun <T> use(block: (Interpreter) -> T): T {
             val i = free.poll() ?: if (made.incrementAndGet() <= cores) {
-                // XNNPACK hits SIGILL on the arm64 emulator (ranchu), so plain kernels there.
-                Interpreter(model, Interpreter.Options().setNumThreads(1).setUseXNNPACK(android.os.Build.HARDWARE != "ranchu"))
+                try {
+                    // XNNPACK hits SIGILL on the arm64 emulator (ranchu), so plain kernels there; and if a model won't
+                    // load with XNNPACK on a phone, it gets plain kernels too.
+                    runCatching { Interpreter(model, Interpreter.Options().setNumThreads(1).setUseXNNPACK(android.os.Build.HARDWARE != "ranchu")) }
+                        .getOrElse { Interpreter(model, Interpreter.Options().setNumThreads(1).setUseXNNPACK(false)) }
+                } catch (e: Throwable) {
+                    // Give the slot back, or after a few failures every check would wait here forever (and with
+                    // sensitive content off, posts with pictures would never show).
+                    made.decrementAndGet()
+                    throw e
+                }
             } else {
                 made.decrementAndGet()
                 free.take()

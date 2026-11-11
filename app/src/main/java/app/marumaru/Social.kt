@@ -17,6 +17,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 /** [next]: the cursor for more replies ([Social.moreReplies]); null when there are no more. */
 data class Thread(val ancestors: List<Post>, val focus: Post, val replies: List<Pair<Post, Int>>, val next: String? = null)
+
+/** This thread with [posts] put in place of the ones with the same id; the rest (replies paged in since) stay. */
+fun Thread.updated(posts: List<Post>): Thread {
+    val by = posts.associateBy { it.id }
+    return Thread(ancestors.map { by[it.id] ?: it }, by[focus.id] ?: focus, replies.map { (r, d) -> (by[r.id] ?: r) to d }, next)
+}
 /** [handle]: @user@server when known, to find them by name when [id] belongs to another server (posts relayed by FediBuzz). */
 data class ProfileRef(val network: Network, val host: String, val id: String, val via: String?, val handle: String? = null)
 /** [next]: the cursor for their older posts ([Social.profilePosts]); null when there are no more. */

@@ -52,11 +52,14 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     var thread by remember { mutableStateOf<Result<Thread>?>(null) }
     var expanded by remember { mutableStateOf(false) }
     var attempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    LaunchedEffect(post.id, attempt) { thread = runCatching { vm.thread(post) } }
-    // Pictures in the comments are checked once they're on screen (their media covered until then).
-    LaunchedEffect(thread) {
+    // Comments show as soon as they arrive; their language, topics and emotion, then their pictures, land on them after.
+    LaunchedEffect(post.id, attempt) {
+        thread = runCatching { vm.thread(post) }
         val t = thread?.getOrNull() ?: return@LaunchedEffect
-        if ((t.ancestors + t.focus + t.replies.map { it.first }).any { it.picturesPending }) thread = Result.success(vm.picturesChecked(t))
+        val labels = vm.labelled(t)
+        thread = thread?.map { it.updated(labels) }
+        val checked = thread?.getOrNull()?.let { vm.picturesChecked(it) }.orEmpty()
+        if (checked.isNotEmpty()) thread = thread?.map { it.updated(checked) }
     }
     // The comment box answers the video, or the comment whose Reply you tapped.
     var replyTo by remember { mutableStateOf<Post?>(null) }
@@ -158,7 +161,6 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                         t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
-                                .filter { !it.first.picturesPending } // a comment being checked shows when done (four seconds at most)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             val replies = shown.list
                             item { Text("Comments · ${replies.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp)) }

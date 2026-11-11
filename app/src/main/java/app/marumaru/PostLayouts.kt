@@ -136,7 +136,7 @@ private fun count(n: Int?, noun: String) = n?.let { "$it $noun" }
 @Composable
 private fun Modifier.originStripe(p: Post): Modifier {
     if (LocalPostEnv.current.display.marker != Marker.Stripe) return this
-    val c = p.network.tint
+    val c = HomeSoftware.of(p).tint
     return drawBehind { drawRect(c, size = Size(3.dp.toPx(), size.height)) }
 }
 
@@ -153,7 +153,7 @@ fun Avatar(p: Post, size: Int = 40) {
             modifier = Modifier.fillMaxSize().clip(shape),
         )
         if (env.display.marker == Marker.Badge) {
-            if (p.fromThreads) ThreadsBadge(Modifier.align(Alignment.BottomEnd)) else NetworkBadge(p.network, Modifier.align(Alignment.BottomEnd))
+            if (p.fromThreads) ThreadsBadge(Modifier.align(Alignment.BottomEnd)) else NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd))
         }
     }
 }
@@ -251,7 +251,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                         modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "Open $full") { env.vm?.openGroupOf(p) },
                     )
                 }
-                if (env.display.marker == Marker.Name) Text(p.sourceName, color = p.network.tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (env.display.marker == Marker.Name) Text(HomeSoftware.of(p).let { networkName(it, if (it == p.network) p.host else p.authorDomain) }, color = HomeSoftware.of(p).tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 Text(timeLabel(p.createdAt, env.display.time), color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
             // The account's handle sits right under the name, e.g. @someone@mastodon.social.
@@ -880,7 +880,7 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
 
 @Composable
 fun QuoteCard(p: Post, modifier: Modifier = Modifier) {
-    val tint = p.network.tint
+    val tint = HomeSoftware.of(p).tint
     Box(
         modifier
             .background(MaterialTheme.colorScheme.surfaceVariant)
@@ -942,7 +942,7 @@ fun GridTile(p: Post) {
             MediaImage(p, first, Modifier.fillMaxSize(), opensViewer = false)
             if (p.media.size > 1) Icon(Ix.Gallery.vec(), "${p.media.size} photos", Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = Color.White)
         }
-        if (env.display.marker != Marker.None) NetworkBadge(p.network, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+        if (env.display.marker != Marker.None) NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
 }
 
@@ -1054,7 +1054,7 @@ fun ListPost(p: Post, layout: Layout) = when (layout) {
     Layout.Gallery -> GalleryPost(p)
     Layout.Cards -> CardPost(p)
     Layout.Compact -> CompactPost(p)
-    Layout.Video -> VideoCard(p)
+    Layout.Video, Layout.Shorts -> VideoCard(p)
 }
 
 @Composable

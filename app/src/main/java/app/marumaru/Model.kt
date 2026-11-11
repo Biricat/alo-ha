@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 import java.time.Instant
 import kotlinx.serialization.Serializable
 
-enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video }
+enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video, Shorts }
 
 enum class Network(
     val label: String,
@@ -226,7 +226,15 @@ data class FilterSpec(
      */
     val trustedPeople: Set<String> = emptySet(),
     val trustedServers: Set<String> = emptySet(),
+    /** Blocks, mutes and muted words set on each signed-in account's own network, by Account.key ([AccountSync]). */
+    val fromAccounts: Map<String, AccountBlocks> = emptyMap(),
 ) {
+    /** Every account's blocks together, built once per filter. */
+    private val accountBlocks by lazy { AccountBlocks.merge(fromAccounts.values) }
+
+    /** Hidden because of a block, mute or muted word on one of your accounts. */
+    fun blockedByAccounts(p: Post) = accountBlocks.hides(p)
+
     /** With sensitive content off, [p] is left out: marked sensitive by its author or network, or found so on the device. */
     fun hidesSensitive(p: Post) = !showSensitive && !trusts(p) && (p.nsfw || p.nudity || p.media.any { it.sensitive })
 
@@ -286,7 +294,9 @@ class Comments(val list: List<Pair<Post, Int>>, val ruled: Int)
  */
 fun pickComments(replies: List<Pair<Post, Int>>, filter: FilterSpec, ruled: Map<String, String>, showRuled: Boolean, picked: Set<String>): Comments {
     val f = filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false)
-    var list = replies.withoutSubtrees { p -> listOf(p).filtered(f, keepOrder = true).isEmpty() || (!showRuled && p.id in ruled) }
+    // A reply whose pictures are still being checked waits like a hidden one, its replies with it, so none of them
+    // shows under the wrong comment in the meantime.
+    var list = replies.withoutSubtrees { p -> p.picturesPending || listOf(p).filtered(f, keepOrder = true).isEmpty() || (!showRuled && p.id in ruled) }
     if (picked.isNotEmpty()) list = list.filter { (p, _) -> p.emotion in picked || p.topics.any { it in picked } }.map { it.first to 1 }
     return Comments(list, if (showRuled) 0 else replies.count { it.first.id in ruled })
 }
@@ -355,6 +365,7 @@ val defaultViews = listOf(
     ViewSpec("Cards", DisplaySpec(layout = Layout.Cards)),
     ViewSpec("Compact", DisplaySpec(layout = Layout.Compact, media = MediaMode.Thumbnails)),
     ViewSpec("Video", DisplaySpec(layout = Layout.Video)),
+    ViewSpec("Shorts", DisplaySpec(layout = Layout.Shorts)),
 )
 
 /** [keepOrder] leaves the order alone, for feeds that are already ranked (For you). */
@@ -368,6 +379,7 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         // Marked sensitive by its author (the post or any picture), or found so on the device: hidden. Posts with pictures
         // only appear once checked, so this never takes away a post already on screen.
         !f.hidesSensitive(p) &&
+        !f.blockedByAccounts(p) &&
         (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
         !domainBlocked(p.authorDomain, f.blockedDomains) &&
         (p.community == null || !domainBlocked(p.community.substringAfterLast('@'), f.blockedDomains)) &&
@@ -435,4 +447,42 @@ object InstantSerializer : kotlinx.serialization.KSerializer<Instant> {
     override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("Instant", kotlinx.serialization.descriptors.PrimitiveKind.LONG)
     override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Instant) = encoder.encodeLong(value.toEpochMilli())
     override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = Instant.ofEpochMilli(decoder.decodeLong())
+}
+
+/**
+ * What one account has blocked or muted on its network, so it's hidden everywhere in the app, not only where that
+ * server filters (your timeline there). People are fediverse addresses (user@host) or Bluesky DIDs and handles;
+ * [words] are muted words, each a list of regexes that must all match (Misskey's AND mutes; one regex otherwise).
+ */
+@Serializable
+data class AccountBlocks(
+    val people: Set<String> = emptySet(),
+    val servers: Set<String> = emptySet(),
+    val communities: Set<String> = emptySet(),
+    val words: List<List<String>> = emptyList(),
+) {
+    private val regexes by lazy { words.mapNotNull { all -> runCatching { all.map { Regex(it, RegexOption.IGNORE_CASE) } }.getOrNull() } }
+
+    fun hides(p: Post): Boolean {
+        if (people.isNotEmpty() && (p.authorId.lowercase() in people || address(p) in people)) return true
+        if (servers.isNotEmpty() && (domainBlocked(address(p).substringAfterLast('@'), servers) ||
+                p.community?.let { domainBlocked(it.substringAfterLast('@').lowercase(), servers) } == true)) return true
+        if (p.community != null && p.community.lowercase() in communities) return true
+        if (regexes.isEmpty()) return false
+        val text = listOfNotNull(p.title, p.cw, p.text).joinToString("\n")
+        return regexes.any { all -> all.all { it.containsMatchIn(text) } }
+    }
+
+    companion object {
+        fun merge(all: Collection<AccountBlocks>) = AccountBlocks(
+            all.flatMapTo(HashSet()) { it.people }, all.flatMapTo(HashSet()) { it.servers },
+            all.flatMapTo(HashSet()) { it.communities }, all.flatMap { it.words }.distinct(),
+        )
+
+        /** A muted word as a regex: whole words only when [wholeWord] (letters and digits around it don't count). */
+        fun word(w: String, wholeWord: Boolean) = Regex.escape(w.trim()).let { if (wholeWord) "(?<![\\p{L}\\p{N}])$it(?![\\p{L}\\p{N}])" else it }
+
+        /** The author as user@host (a local Mastodon handle has no host, so the post's server is added). */
+        fun address(p: Post) = p.handle.removePrefix("@").lowercase().let { if ('@' in it || p.network == Network.Bluesky || p.host.isEmpty()) it else "$it@${p.host.lowercase()}" }
+    }
 }
