@@ -1,0 +1,7 @@
+- Shorts: a new layout with vertical videos only, one per screen. Swipe up for the next. Pick it under Layout.
+- Your blocks, mutes and muted words from Mastodon, Bluesky, Misskey, Lemmy and PeerTube now hide posts everywhere in MaruMaru, not just in your timeline there.
+- Badges show the network people are really on: a mastodon.social account seen through a Misskey server shows as Mastodon.
+- Comments show right away, and replies line up under the right comment.
+- Japanese and other languages that couldn't be translated now can. Translation models download one at a time and use less memory.
+- Fixed feeds with videos or pictures staying blank.
+- "Nothing matches your filters" only shows when your filters really hid everything.
