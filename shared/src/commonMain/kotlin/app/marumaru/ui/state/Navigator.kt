@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 
-/** What a screen is in a layout with panes: a list (feeds, inbox, settings), a detail beside it, or a modal over all. */
+/** What a screen is: a list (feeds, inbox, settings), a detail, or a modal (a dialog over everything on wide windows). */
 enum class RouteRole { List, Detail, Modal }
 
 val Route.role: RouteRole get() = when (this) {

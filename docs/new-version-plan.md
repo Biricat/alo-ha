@@ -1,4 +1,4 @@
-# Hiroba (formerly MaruMaru) — plan for the new version (revision 19)
+# Hiroba (formerly MaruMaru) — plan for the new version (revision 20)
 
 Goal: one shared codebase (Android, iOS and desktop; same design, responsive); a new federated network is added in one place; no duplicated
 code; no hard-coded values; every piece of text localizable; shared UI components.
@@ -145,10 +145,12 @@ The desktop is not the phone layout stretched. One set of screens adapts to the 
 (compact, medium, expanded) comes from Compose's adaptive library (1.3.0, published for Android, iOS and desktop);
 navigation and panes are our own.
 
+- **Owner's decision (2026-11-13): modern, clean and focused.** Tablets and wide windows get a slim rail and one
+  centred, readable column; opened screens replace the column. No sidebar and no panes side by side (the two-pane
+  and sidebar design below is replaced).
 - **Navigation chrome:**
   - Phone: the bottom bar, kept hand-drawn because of its long-press actions.
-  - Tablet: navigation rail.
-  - Desktop and wide windows: a sidebar with tabs, accounts and pinned feeds.
+  - Tablet, desktop and wide windows: a slim navigation rail with New post on top.
   - New post is not a tab. On phones it is a button at the top right of Home (where Refresh was; pull to refresh
     stays). The rail and sidebar carry New post themselves, since Home's top bar is gone when another destination is
     selected; on wide windows it opens as a dialog.
@@ -156,12 +158,10 @@ navigation and panes are our own.
 - **One navigator, one history per tab:**
   - A `Navigator` owns the stacks (the current tab moves out of `rememberSaveable` into it). Switching tabs keeps
     each tab's open thread, profile and scroll.
-  - Each `Route` declares a role: list, detail or modal. On compact widths the top entry fills the screen, as now.
-    On medium and expanded widths the top detail entry shows beside the top list entry.
+  - Each `Route` declares a role: list, detail or modal. The top entry fills the content column at every width;
+    modals open as a dialog on wide windows.
   - Back pops the one stack. The stack is the same at every width, so resizing never loses your place.
   - The ~130 `push`/`pop` call sites don't change.
-  - Two panes first: feed and thread, inbox and conversation, Discover and the opened tag or profile, settings list
-    and page. A third pane only after two panes ship.
 - **No reload on resize:**
   - Each stack entry has a stable id, and its content is wrapped in `movableContentOf`. A screen moving between
     full-screen and pane keeps its posts and scroll.

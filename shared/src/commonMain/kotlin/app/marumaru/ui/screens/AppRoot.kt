@@ -160,26 +160,16 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         }
         val newPost = { vm.push(Route.Compose(null)) }
 
-        // On tablets and wider, an open detail (a thread, a profile) shows beside the list it was opened from.
         val open = nav.open
-        val detailOnTop = !compact && open.lastOrNull()?.route?.role == RouteRole.Detail
-        val listBelow = if (detailOnTop) open.getOrNull(open.lastIndex - 1)?.takeIf { it.route.role == RouteRole.List } else null
 
         Box(Modifier.fillMaxSize()) {
             if (vm.onboarding) OnboardingScreen(vm) else Row(Modifier.fillMaxSize()) {
-                when (width) {
-                    Width.Medium -> NavRail(tab, onTap, onLongPress, newPost)
-                    Width.Expanded -> Sidebar(vm, tab, onTap, newPost)
-                    Width.Compact -> Unit
-                }
-                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                    // The list pane: half the space, but never narrower than a phone or wider than a comfortable column.
-                    val listWidth = (maxWidth * 0.5f).coerceIn(360.dp, 480.dp)
-                    // The tab: full width, or the list pane when a detail opened from it shows beside it.
-                    val tabCovered = top != null && !(detailOnTop && listBelow == null)
-                    androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides tabCovered) {
+                // Tablets and wider: a slim rail and one focused column (no sidebar, no panes side by side).
+                if (!compact) NavRail(tab, onTap, onLongPress, newPost)
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null)) {
                         Scaffold(
-                            modifier = if (detailOnTop && listBelow == null) Modifier.fillMaxHeight().width(listWidth) else Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize(),
                             contentWindowInsets = WindowInsets(0),
                             bottomBar = { if (compact) NavBar(tab, onTap, onLongPress) },
                         ) { pad ->
@@ -194,19 +184,16 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                         }
                     }
 
-                    // Opened screens. Each keeps its place in the tree by its id, so its posts and scroll survive when a
-                    // resize moves it between full screen and a pane; screens under the top one stay alive, hidden.
+                    // Opened screens cover the tab. Each keeps its place in the tree by its id, so its posts and scroll
+                    // survive a resize; screens under the top one stay alive, hidden.
                     open.forEachIndexed { i, e ->
                         val isTop = i == open.lastIndex
-                        val asList = e === listBelow
-                        val visible = isTop || asList
+                        val visible = isTop
                         // A YouTube page can't be told to stay quiet, so it's rebuilt when you come back to it.
                         if (!visible && e.route is Route.YouTube) return@forEachIndexed
                         key(e.id) {
                             val place = when {
                                 !visible -> Modifier.fillMaxSize().graphicsLayer { alpha = 0f }
-                                asList -> Modifier.fillMaxHeight().width(listWidth)
-                                isTop && detailOnTop -> Modifier.fillMaxHeight().padding(start = listWidth)
                                 isTop && e.route.role == RouteRole.Modal && width == Width.Expanded ->
                                     Modifier.align(Alignment.Center).widthIn(max = 640.dp).fillMaxWidth(0.7f).fillMaxHeight(0.9f).clip(RoundedCornerShape(16.dp))
                                 else -> Modifier.fillMaxSize()
@@ -300,7 +287,7 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
                 Icon(Ix.AddSquare.vec(), "New post")
             }
         },
-        modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars),
+        windowInsets = WindowInsets.statusBars,
     ) {
         Tab.entries.forEach { t ->
             val selected = t == current
@@ -309,50 +296,6 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
                 onClick = { onTap(t) },
                 icon = { Icon((if (selected) t.selectedIcon else t.icon).vec(), t.label, Modifier.size(24.dp)) },
                 label = { Text(t.label) },
-            )
-        }
-    }
-}
-
-/** Wide windows: tabs, New post, Refresh and your pinned Home feeds down the side. */
-@Composable
-private fun Sidebar(vm: FeedViewModel, current: Tab, onTap: (Tab) -> Unit, onNewPost: () -> Unit) {
-    androidx.compose.material3.PermanentDrawerSheet(
-        modifier = Modifier.width(240.dp),
-        drawerContainerColor = MaterialTheme.colorScheme.background,
-        windowInsets = WindowInsets.statusBars,
-    ) {
-        Text(
-            "MaruMaru", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
-        )
-        androidx.compose.material3.Button(onClick = onNewPost, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()) { Text("New post") }
-        Spacer(Modifier.height(12.dp))
-        Tab.entries.forEach { t ->
-            val selected = t == current
-            androidx.compose.material3.NavigationDrawerItem(
-                label = { Text(t.label) },
-                icon = { Icon((if (selected) t.selectedIcon else t.icon).vec(), null, Modifier.size(22.dp)) },
-                selected = selected,
-                onClick = { onTap(t) },
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
-        }
-        androidx.compose.material3.NavigationDrawerItem(
-            label = { Text("Refresh") },
-            icon = { Icon(Ix.Refresh.vec(), null, Modifier.size(22.dp)) },
-            selected = false,
-            onClick = { vm.homeTabs.getOrNull(vm.homePage)?.let { vm.refresh(it, force = true) } },
-            modifier = Modifier.padding(horizontal = 12.dp),
-        )
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        // Pinned Home feeds: tap one to open it on Home.
-        vm.homeTabs.forEachIndexed { i, t ->
-            androidx.compose.material3.NavigationDrawerItem(
-                label = { Text(t.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
-                selected = current == Tab.Home && vm.homePage == i,
-                onClick = { vm.homePage = i; onTap(Tab.Home) },
-                modifier = Modifier.padding(horizontal = 12.dp),
             )
         }
     }

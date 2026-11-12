@@ -1,5 +1,7 @@
 package app.marumaru
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -259,7 +261,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
         Text(
             "Sign in to reply",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = ReadableWidth).fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clickable { vm.needAccount = "Reply with a ${target.sourceName} account." }
                 .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -268,7 +270,8 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
     }
     androidx.compose.material3.Surface(
         // The pushed-screen container already lifts this above the keyboard (imePadding there).
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+        // Under the thread's readable column on wide windows, not across the whole window.
+        Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = ReadableWidth).fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
