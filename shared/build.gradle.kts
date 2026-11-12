@@ -32,6 +32,8 @@ kotlin {
             implementation(compose.ui)
             // The app's icons (Iconsax, network logos) as Compose resources, for Android and iOS alike.
             api(compose.components.resources)
+            // Pictures (AsyncImage) on every platform; each platform plugs in its own network fetcher.
+            api("io.coil-kt.coil3:coil-compose:3.6.3")
             api("io.ktor:ktor-client-core:3.6.1")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
@@ -48,6 +50,7 @@ kotlin {
         }
         iosMain.dependencies {
             implementation("io.ktor:ktor-client-darwin:3.6.1")
+            implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
         }
     }
 }

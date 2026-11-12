@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +56,7 @@ fun MaruMaruApp() {
                 items(r.second) { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp)) }
                 items(r.first, key = { it.id }) { p ->
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        p.avatar?.let { coil3.compose.AsyncImage(it, null, Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)) }
                         Text("${p.author} · ${p.network.label}", style = MaterialTheme.typography.titleSmall)
                         Text(p.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(p.text, style = MaterialTheme.typography.bodyMedium, maxLines = 6)
