@@ -33,7 +33,7 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val accounts = store.accounts.value
         val seen = applicationContext.getSharedPreferences("push", Context.MODE_PRIVATE)
         // Blocks and mutes (yours and your accounts') apply to phone notifications too.
-        val filter = applicationContext.getSharedPreferences("home", Context.MODE_PRIVATE).getString("filter", null)
+        val filter = keyValues("home").getString("filter", null)
             ?.let { runCatching { json.decodeFromString(FilterSpec.serializer(), it) }.getOrNull() } ?: FilterSpec()
         for (a in accounts) {
             val notices = runCatching {
@@ -45,7 +45,7 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: continue
             // The first run only records where we are, so installing doesn't flood the shade.
             val fresh = if (since >= 0) notices.filter { it.at.toEpochMilliseconds() > since } else emptyList()
-            val removed = runCatching { CommentGuard.check(applicationContext, a, fresh) }.getOrDefault(emptySet())
+            val removed = runCatching { CommentGuard.check(a, fresh) }.getOrDefault(emptySet())
             fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(a, it) }
             seen.edit { putLong(a.key, maxOf(newest, since)) }
         }

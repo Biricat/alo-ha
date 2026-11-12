@@ -103,7 +103,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Each tab's load in progress, so a pull can start it over. */
     private val refreshing = mutableMapOf<String, kotlinx.coroutines.Job>()
 
-    private val prefs: KeyValues = AndroidKeyValues(app.getSharedPreferences("home", 0))
+    private val prefs: KeyValues = keyValues("home")
     private val json = Json { ignoreUnknownKeys = true }
     private val store = accountStore(app)
 
@@ -383,10 +383,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     val stack = mutableStateListOf<Route>()
 
 
-    private val settings: KeyValues = AndroidKeyValues(app.getSharedPreferences("settings", 0))
+    private val settings: KeyValues = keyValues("settings")
 
     /** The on-device ranking model behind For you. */
-    val forYou = ForYou(app)
+    val forYou = ForYou()
 
     var relays by mutableStateOf(settings.getString("relays", null)?.split('\n')?.filter { it.isNotBlank() } ?: defaultRelays)
         private set
@@ -456,7 +456,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     init {
         Discover.blockedServers = filter.blockedServers()
         // Before the first feed loads: its posts' languages are detected as they arrive.
-        getApplication<Application>().let { FastText.init(it); Bergamot.init(it); Lang.keepIn(it.filesDir.path) }
+        getApplication<Application>().let { FastText.init(it); Bergamot.init(it); Lang.keepIn(filesDir()) }
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) InboxWorker.schedule(app, true)
@@ -803,7 +803,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- saved feeds: Home opens on what you saw last, while the fresh posts load ----------
 
-    private val feedDir = java.io.File(app.cacheDir, "feeds")
+    private val feedDir = java.io.File(cacheDir(), "feeds")
     private fun feedFile(key: String) = java.io.File(feedDir, key.hashCode().toUInt().toString() + ".json")
 
     private fun restoreFeeds() = allTabs.forEach { tab ->
@@ -1400,7 +1400,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Every post you've scrolled past on any Home tab (newest 5,000, kept between launches); For you leaves them out. */
-    private val seenFile = java.io.File(app.filesDir, "seen.txt")
+    private val seenFile = java.io.File(filesDir(), "seen.txt")
     private val seenIds: LinkedHashSet<String> = runCatching { LinkedHashSet(seenFile.readLines().filter { it.isNotBlank() }) }.getOrDefault(LinkedHashSet())
     private var seenDirty = 0
 
@@ -1842,7 +1842,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private val savedTranslations: MutableMap<String, String> = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 10_000
     })
-    private val translationsFile get() = java.io.File(getApplication<Application>().filesDir, "translations.json")
+    private val translationsFile get() = java.io.File(filesDir(), "translations.json")
     private var translationsSaveQueued = false
 
     private fun saveTranslationsSoon() {
@@ -2051,7 +2051,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             kotlinx.coroutines.delay(5_000) // let the app finish starting first
             while (true) {
-                if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(getApplication(), accounts) }
+                if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(accounts) }
                 kotlinx.coroutines.delay(120_000)
             }
         }
@@ -2424,7 +2424,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     // Last, so every property above is ready. Everything starts as the app opens, before anything is tapped: the saved
     // labels and languages load, every Home tab and Discover fetch, and their pictures get checked and downloaded.
     init {
-        Classify.init(getApplication())
         Classify.warmUp()
         // Each account's blocks, mutes and muted words from its own network: now, whenever accounts change, and every half hour.
         viewModelScope.launch {

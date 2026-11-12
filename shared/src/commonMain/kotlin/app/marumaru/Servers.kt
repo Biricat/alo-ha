@@ -54,7 +54,8 @@ object Browse {
      * A default server that speaks [lang] (your translation language, which starts as the phone's) and shares its public
      * posts with signed-out apps. shortcut: a handful of languages; others get the big general servers.
      */
-    fun default(n: Network, lang: String): String = (n.client.directory ?: error("${n.label} has no servers.")).defaultServer(lang)
+    fun default(n: Network, lang: String): String = n.client.directory?.defaultServer(lang)
+        ?: if (n.client.federation == Federation.Nostr) "relays" else error("${n.label} has no servers.")
 }
 
 /** Server directories, server details and sign-up. */

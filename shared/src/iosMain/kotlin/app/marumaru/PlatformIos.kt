@@ -70,3 +70,11 @@ actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArr
     if (status != kCCSuccess) error("Couldn't ${if (encrypt) "encrypt" else "decrypt"} the message.")
     out.copyOf(moved.value.toInt())
 }
+
+actual fun keyValues(name: String): KeyValues = IosKeyValues(name)
+
+actual fun filesDir(): String =
+    (platform.Foundation.NSSearchPathForDirectoriesInDomains(platform.Foundation.NSApplicationSupportDirectory, platform.Foundation.NSUserDomainMask, true).first() as String)
+
+actual fun cacheDir(): String =
+    (platform.Foundation.NSSearchPathForDirectoriesInDomains(platform.Foundation.NSCachesDirectory, platform.Foundation.NSUserDomainMask, true).first() as String)

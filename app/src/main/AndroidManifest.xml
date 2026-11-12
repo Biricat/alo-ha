@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
+        android:name=".MaruMaruApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:label="MaruMaru"

@@ -1,11 +1,10 @@
 package app.marumaru
 
-import android.content.Context
-import java.io.File
 import kotlin.time.Instant
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.sqrt
 import kotlin.math.tanh
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,7 +30,7 @@ import kotlinx.serialization.json.Json
  * Each model learns online from what you do. An action trains its own model toward yes; scrolling past trains every
  * engagement model a little toward no.
  */
-class ForYou(ctx: Context) {
+class ForYou {
     /** What you can do with a post, each with its own model. [weight] blends its prediction into the score. */
     /**
      * [explicit]: you engaged on purpose (liked, replied, reposted, quoted, bookmarked). Only those count as liking
@@ -118,14 +117,15 @@ class ForYou(ctx: Context) {
         val serverBias: Map<String, Double> = emptyMap(),
     )
 
-    private val file = File(ctx.filesDir, "foryou.json")
+    private val file = joinPath(filesDir(), "foryou.json")
     private val codec = Json { ignoreUnknownKeys = true }
-    private var state = (runCatching { codec.decodeFromString<State>(file.readText()) }.getOrNull() ?: State()).let(::aligned)
+    private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)!!) }.getOrNull() ?: State()).let(::aligned)
     private val lock = Mutex()
-    private val random = java.util.Random()
+    private val random = kotlin.random.Random.Default
     private val vectors = HashMap<String, FloatArray?>()
 
-    init { Classify.init(ctx) }
+    /** A standard normal draw (Box-Muller). */
+    private fun gaussian() = sqrt(-2 * ln(1 - random.nextDouble())) * kotlin.math.cos(2 * kotlin.math.PI * random.nextDouble())
 
     val trainedOn get() = state.updates
 
@@ -210,7 +210,7 @@ class ForYou(ctx: Context) {
             })
             if (authorKey(p) !in known) s = adjust(s, NEW_AUTHOR_FACTOR)
             // A little randomness explores beyond the favourites and reshuffles each refresh.
-            p to s + random.nextGaussian() * 0.05 - if (p.id in shownBefore) 3.0 else 0.0
+            p to s + gaussian() * 0.05 - if (p.id in shownBefore) 3.0 else 0.0
         }.toMutableList()
         // Author diversity: each further post by an author is worth less (down to a floor), so one prolific
         // account can't fill the screen; networks take turns a little too.
@@ -224,7 +224,7 @@ class ForYou(ctx: Context) {
                 adjust(scored[i].second, decay) - 0.1 * recent.count { it.network == p.network }
             }
             val p = scored.removeAt(pick).first
-            perAuthor.merge(authorKey(p), 1, Int::plus)
+            authorKey(p).let { k -> perAuthor[k] = (perAuthor[k] ?: 0) + 1 }
             out += p
         }
         out
@@ -277,7 +277,7 @@ class ForYou(ctx: Context) {
         }
         val v = embed(p)?.toList()
         val excerpt = listOfNotNull(p.title, p.text).joinToString(" · ").replace('\n', ' ').take(90)
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         val tone = toneOf(p)
         // Remembered as something you liked only when you engaged on purpose; opening is kept apart and counts little.
         // Opening a negative post (anger, fear, sadness) isn't taken as wanting more of them: it isn't remembered.
@@ -384,7 +384,7 @@ class ForYou(ctx: Context) {
     }
 
     fun save() {
-        runCatching { file.writeText(codec.encodeToString(state)) }
+        runCatching { writeFileText(file, codec.encodeToString(state)) }
     }
 
     companion object {
@@ -461,7 +461,7 @@ class ForYou(ctx: Context) {
          */
         private fun aligned(s0: State): State {
             fun <T> List<T>.padTo(n: Int, fill: T) = List((n - size).coerceAtLeast(0)) { fill } + this
-            val now = System.currentTimeMillis()
+            val now = nowMillis()
             var s = s0.copy(
                 likedText = s0.likedText.padTo(s0.liked.size, ""), likedWeight = s0.likedWeight.padTo(s0.liked.size, 1.0), likedAt = s0.likedAt.padTo(s0.liked.size, now),
                 dislikedText = s0.dislikedText.padTo(s0.disliked.size, ""), dislikedAt = s0.dislikedAt.padTo(s0.disliked.size, now),

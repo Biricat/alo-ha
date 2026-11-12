@@ -87,3 +87,12 @@ expect fun sha256(b: ByteArray): ByteArray
 
 /** AES-256-CBC with PKCS#7 padding (Nostr's NIP-04 messages). */
 expect fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray
+
+/** Saved settings by name ("home", "settings"). */
+expect fun keyValues(name: String): KeyValues
+
+/** The app's own private folder. */
+expect fun filesDir(): String
+
+/** The app's cache folder: the system may clear it. */
+expect fun cacheDir(): String
