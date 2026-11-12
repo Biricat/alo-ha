@@ -1,14 +1,13 @@
 package app.marumaru
 
-import app.marumaru.res.*
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class UserTextTest {
     @Test fun statusCodesUseTheAppsOwnWords() {
-        assertEquals(UserText.Str(Res.string.error_sign_in), HttpError(401, "", "x").userText)
-        assertEquals(UserText.Str(Res.string.error_gone), HttpError(410, "", "x").userText)
-        assertEquals(UserText.Str(Res.string.error_server), HttpError(503, "", "x").userText)
+        assertEquals(UserText.Str(Msg.SignIn), HttpError(401, "", "x").userText)
+        assertEquals(UserText.Str(Msg.Gone), HttpError(410, "", "x").userText)
+        assertEquals(UserText.Str(Msg.Server), HttpError(503, "", "x").userText)
     }
 
     @Test fun readableServerTextIsShownAsIs() {
@@ -17,8 +16,8 @@ class UserTextTest {
     }
 
     @Test fun rawJsonOrHtmlNeverShows() {
-        assertEquals(UserText.Str(Res.string.error_refused), HttpError(400, "", "{\"error\":1}").userText)
-        assertEquals(UserText.Str(Res.string.error_generic), RuntimeException("boom").userText)
+        assertEquals(UserText.Str(Msg.Refused), HttpError(400, "", "{\"error\":1}").userText)
+        assertEquals(UserText.Str(Msg.Generic), RuntimeException("boom").userText)
     }
 
     @Test fun clientTextsPassThrough() = assertEquals("Sign in to Loops again.", IllegalStateException("Sign in to Loops again.").friendly)

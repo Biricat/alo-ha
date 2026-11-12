@@ -88,3 +88,6 @@ fun switchColors(): androidx.compose.material3.SwitchColors {
         disabledUncheckedBorderColor = c.onSurfaceVariant.copy(alpha = 0.4f),
     )
 }
+
+/** Each network's colour. */
+val Network.tint get() = androidx.compose.ui.graphics.Color(argb)

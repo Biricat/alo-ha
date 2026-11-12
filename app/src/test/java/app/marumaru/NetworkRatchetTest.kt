@@ -14,7 +14,7 @@ class NetworkRatchetTest {
     @Test fun networkReferencesOnlyFall() {
         val root = File("..").canonicalFile
         val name = Regex("""\bNetwork\.(${Network.entries.joinToString("|") { it.name }})\b""")
-        val count = listOf("app/src/main", "shared/src").flatMap { File(root, it).walk().filter { f -> f.extension == "kt" && "/networks/" !in f.path && "Test/" !in f.path }.toList() }
+        val count = listOf("app/src/main", "core/src", "shared/src", "desktopApp/src").flatMap { File(root, it).walk().filter { f -> f.extension == "kt" && "/networks/" !in f.path && "Test/" !in f.path }.toList() }
             .sumOf { name.findAll(it.readText()).count() }
         assertTrue("Network.<Name> outside networks/: $count, allowed $MAX. Move it into the network's folder.", count <= MAX)
         assertTrue("Network.<Name> outside networks/ fell to $count: lower MAX in NetworkRatchetTest to $count.", count >= MAX)

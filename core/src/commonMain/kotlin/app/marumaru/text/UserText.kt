@@ -1,44 +1,40 @@
 package app.marumaru
 
-import androidx.compose.runtime.Composable
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.getString
-import org.jetbrains.compose.resources.stringResource
+/** The app's own messages; the UI shows each in the person's language (string resources named error_<name>). */
+enum class Msg { SignIn, Gone, Busy, Server, Refused, Timeout, Offline, Insecure, Unreachable, Unreadable, Generic }
 
-/** Text for people: one of the app's own strings (translated), or text a server wrote, shown as is. */
+/** Text for people: one of the app's own messages (translated by the UI), or text a server wrote, shown as is. */
 sealed interface UserText {
-    data class Str(val res: StringResource, val args: List<Any> = emptyList()) : UserText
+    data class Str(val msg: Msg, val args: List<Any> = emptyList()) : UserText
     data class Raw(val text: String) : UserText
-}
 
-@Composable
-fun UserText.text(): String = when (this) {
-    is UserText.Str -> stringResource(res, *args.toTypedArray())
-    is UserText.Raw -> text
+    companion object {
+        /** Turns a [Msg] into words; the UI installs its string resources here at start. */
+        var resolver: suspend (Msg, List<Any>) -> String = { m, _ -> m.name }
+    }
 }
 
 suspend fun UserText.resolve(): String = when (this) {
-    is UserText.Str -> getString(res, *args.toTypedArray())
+    is UserText.Str -> UserText.resolver(msg, args)
     is UserText.Raw -> text
 }
 
 /** What went wrong, in words for people: never raw JSON, HTML or exception names. The app's own error("…") texts pass through. */
 val Throwable.userText: UserText get() = when (this) {
     is HttpError -> when (code) {
-        401 -> UserText.Str(Res.string.error_sign_in)
-        404, 410 -> UserText.Str(Res.string.error_gone)
-        429 -> UserText.Str(Res.string.error_busy)
-        in 500..599 -> UserText.Str(Res.string.error_server)
-        else -> message?.let(::humane)?.takeIf(::readable)?.let(UserText::Raw) ?: UserText.Str(Res.string.error_refused)
+        401 -> UserText.Str(Msg.SignIn)
+        404, 410 -> UserText.Str(Msg.Gone)
+        429 -> UserText.Str(Msg.Busy)
+        in 500..599 -> UserText.Str(Msg.Server)
+        else -> message?.let(::humane)?.takeIf(::readable)?.let(UserText::Raw) ?: UserText.Str(Msg.Refused)
     }
-    is io.ktor.client.plugins.HttpRequestTimeoutException -> UserText.Str(Res.string.error_timeout)
+    is io.ktor.client.plugins.HttpRequestTimeoutException -> UserText.Str(Msg.Timeout)
     else -> platformFriendly(this) ?: when (this) {
-        is kotlinx.serialization.SerializationException -> UserText.Str(Res.string.error_unreadable)
+        is kotlinx.serialization.SerializationException -> UserText.Str(Msg.Unreadable)
         // shortcut: the clients' own error("…") texts are English; they become string resources as each network is ported.
         is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException ->
-            message?.takeIf(::readable)?.let(UserText::Raw) ?: UserText.Str(Res.string.error_generic)
-        else -> UserText.Str(Res.string.error_generic)
+            message?.takeIf(::readable)?.let(UserText::Raw) ?: UserText.Str(Msg.Generic)
+        else -> UserText.Str(Msg.Generic)
     }
 }
 

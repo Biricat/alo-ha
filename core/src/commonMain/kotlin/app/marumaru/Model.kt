@@ -1,6 +1,5 @@
 package app.marumaru
 
-import androidx.compose.ui.graphics.Color
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
@@ -10,7 +9,7 @@ enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video, Sh
 enum class Network(
     val label: String,
     val badge: String,
-    private val argb: Long,
+    val argb: Long,
     val nativeLayout: Layout,
     /** Plural nouns in the network's own vocabulary, used in the count row. */
     val forwards: String,
@@ -30,7 +29,6 @@ enum class Network(
     /** Someone's own network, added by address ([PrivateNet]). */
     Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes");
 
-    val tint get() = Color(argb)
 }
 
 /** A private network's own name by its address, once its description is known (set by PrivateNet). */

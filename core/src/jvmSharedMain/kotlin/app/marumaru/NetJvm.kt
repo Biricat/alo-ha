@@ -1,7 +1,5 @@
 package app.marumaru
 
-import app.marumaru.res.Res
-import app.marumaru.res.*
 
 import io.ktor.client.engine.okhttp.OkHttp
 import java.util.concurrent.TimeUnit
@@ -16,9 +14,9 @@ val http: OkHttpClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS
 actual fun httpEngine(): io.ktor.client.engine.HttpClientEngine = OkHttp.create { preconfigured = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).build() }
 
 actual fun platformFriendly(t: Throwable): UserText? = when (t) {
-    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> UserText.Str(Res.string.error_offline)
-    is java.io.InterruptedIOException -> UserText.Str(Res.string.error_timeout)
-    is javax.net.ssl.SSLException -> UserText.Str(Res.string.error_insecure)
-    is java.io.IOException -> UserText.Str(Res.string.error_unreachable)
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> UserText.Str(Msg.Offline)
+    is java.io.InterruptedIOException -> UserText.Str(Msg.Timeout)
+    is javax.net.ssl.SSLException -> UserText.Str(Msg.Insecure)
+    is java.io.IOException -> UserText.Str(Msg.Unreachable)
     else -> null
 }
