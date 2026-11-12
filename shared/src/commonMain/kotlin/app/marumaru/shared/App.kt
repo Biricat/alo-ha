@@ -12,7 +12,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +42,7 @@ suspend fun popular(): Pair<List<Post>, List<String>> = coroutineScope {
 /** The app's first shared screen; the full MaruMaru screens replace it as they move into shared code. */
 @Composable
 fun MaruMaruApp() {
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    app.marumaru.MaruMaruTheme(app.marumaru.ThemeMode.System) {
         var result by remember { mutableStateOf<Pair<List<Post>, List<String>>?>(null) }
         LaunchedEffect(Unit) { result = popular() }
         Scaffold { pad ->
