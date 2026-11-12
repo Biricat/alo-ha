@@ -1,4 +1,4 @@
-# Hiroba (formerly MaruMaru) — plan for the new version (revision 18)
+# Hiroba (formerly MaruMaru) — plan for the new version (revision 19)
 
 Goal: one shared codebase (Android, iOS and desktop; same design, responsive); a new federated network is added in one place; no duplicated
 code; no hard-coded values; every piece of text localizable; shared UI components.
@@ -473,11 +473,26 @@ none; and Mastodon-family DMs aren't marked as readable by server admins.
     provider (first in the order). Each request gets a fresh, prewarmed session (a reused one fills its small context
     window). Where Apple Intelligence isn't available, the chosen cloud provider takes over; with none, those
     features stay off without any message.
-  - Post understanding stays on the same models as Android on every iPhone: the embedder, trained heads
-    (`classifiers.json`) and image labels run through LiteRT for iOS (or Core ML conversions of the same models),
-    so For you's embeddings and saved state, smart filters, sensitivity hiding and the comment guard work alike. A
-    language model is not used per post: it is about a second per answer, gives no embeddings, and its guardrails
-    refuse the abusive and sexual text the labels must read. Checked in a spike before 4a: the three models on iOS.
+  - Post understanding on iOS uses Apple's frameworks where they do the job on every supported iPhone, and the
+    bundled models where Apple has nothing equivalent, and for nudity alongside Apple's analyzer:
+    - Picture labels: Vision (`ClassifyImageRequest`, on the device). As on Android, only the 3 most specific labels
+      above a confidence floor are kept (Vision also returns broad parents like "animal" or "outdoor", which would
+      swamp For you's objects and the "A photo of …" text given to the topic model), and identifiers become plain
+      words (underscores to spaces), since smart filters match whole words and the names are shown in "Things you
+      like in pictures". A test beside `ClassifyFiltersTest` covers both. Labels stored per post note which set made
+      them.
+    - Nudity: the bundled NSFW model always runs (it also catches drawn content); where the person has Sensitive
+      Content Warning (or Communication Safety) on, SensitiveContentAnalysis runs too and a post is hidden if either
+      says so. "Hide sensitive posts completely" holds on every iPhone. Needs Apple's
+      SensitiveContentAnalysis entitlement (with the APNs key, from the Apple Developer account).
+    - Text topics and tone, and For you's embeddings: the bundled embedder and trained heads (`classifiers.json`)
+      through LiteRT for iOS or Core ML conversions, because the heads and For you's saved state are tied to that
+      embedder's vectors. A language model is not used per post: about a second per answer, no embeddings, and its
+      guardrails refuse the abusive and sexual text the labels must read.
+    - Speed: the priority gate (`Ranked` in `Classify`) stays in common code so iOS labels in the same order, and
+      the bridge gets the image loader's already cached 320 px picture, so nothing downloads twice.
+    - Checked in a spike before 4a: Vision labels and SensitiveContentAnalysis on a device, and the embedder, heads
+      and NSFW model on iOS.
   - Language detection: NaturalLanguage (`NLLanguageRecognizer`) on iOS; fastText stays on Android.
   - Translation: Apple's Translation framework on iOS. The session comes from a SwiftUI `.translationTask` attached
     to the host view in `iosApp` (before iOS 26 that is the only way). Language downloads need the system's own
@@ -503,8 +518,9 @@ Every step, before its commit:
 4. The other networks one by one (Bluesky, Misskey, PeerTube, Loops, Hubzilla, Nostr, private networks), deleting
    their branches and converting their error texts. Then delete the blocking `execute`.
    - 4a: what the view model needs moves first. `Ai.kt` goes to `shared/ai/` (Kotlin Base64 and uuid, suspend
-     `request()`), `ForYou` and `Guard` go to common, `Classify` goes behind an expect (on iOS: the same bundled models through
-     LiteRT or Core ML, after the spike), and
+     `request()`), `ForYou` and `Guard` go to common, `Classify` goes behind an expect (on iOS: Vision for picture labels,
+     SensitiveContentAnalysis or the bundled NSFW model for nudity, the bundled text models through LiteRT or Core
+     ML, after the spike), and
      `Application`/`Context` are replaced with the shared settings and file seams.
      - The SQLDelight spike, then the user and cache databases, with the one-time migration of today's files and
        settings, and the image cache size cap.
