@@ -20,12 +20,6 @@ object Connections {
         ref.network.client?.timeline?.let { return it.connections(ref, following, a, cursor) }
         return when (ref.network) {
             Network.Private -> PrivateNet.connections(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id, following, cursor)
-            Network.Nostr -> {
-                val keys = if (following) Sources.nostrFollows(ref.id) else
-                    nostrQuery("""{"kinds":[3],"#p":["${ref.id}"],"limit":500}""").mapNotNull { it["pubkey"].str }.distinct()
-                val profiles = runCatching { nostrProfiles(keys.take(300)) }.getOrDefault(emptyMap())
-                keys.map { nostrPerson(it, profiles[it]) } to null
-            }
             else -> emptyList<Person>() to null
         }
     }

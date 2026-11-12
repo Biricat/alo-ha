@@ -22,26 +22,13 @@ object Sources {
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
     suspend fun public(n: Network, a: Account?, cursor: String?): Page = n.client?.timeline?.popular(a?.host ?: Browse.host(n), a, cursor) ?: when (n) {
         Network.Private -> Page(emptyList(), null)
-        Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
         else -> Page(emptyList(), null)
     }
 
     private suspend fun home(a: Account, cursor: String?): Page = a.network.client?.timeline?.home(a, cursor) ?: when (a.network) {
         Network.Private -> PrivateNet.feed(a, cursor)
-        Network.Nostr -> {
-            val follows = nostrFollows(a.token)
-            if (follows.isEmpty()) error("Couldn't find who this key follows on your relays. Follow someone, or add the relays you use in Settings.")
-            // shortcut: newest 250 follows only, to keep the relay filter small; page through the rest later.
-            Paged.nostr("""{"kinds":[1],"authors":${jsonList(follows.take(250))},"limit":50}""", a.key, skipBots = false, cursor)
-        }
         else -> Page(emptyList(), null)
     }
-
-    suspend fun nostrFollows(pubkey: String): List<String> =
-        nostrQuery("""{"kinds":[3],"authors":["$pubkey"],"limit":1}""")
-            .maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 }
-            ?.let { e -> e["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }.filter { nostrPubkeyHex(it) != null } }
-            .orEmpty()
 
     /** How [n] renews an expired token, if its tokens expire. */
     fun renewer(n: Network): ((Account) -> Account)? = when (n) {
@@ -66,12 +53,4 @@ object Sources {
     /** Thrown when the account has two-factor sign-in; ask for the code and call again with it. */
     class NeedsCode : Exception("Enter the 6-digit code from your authenticator app.")
 
-    /** Nostr from a private key (can post) or a public key (read-only). An nsec is told apart from an npub by its prefix. */
-    suspend fun addNostr(input: String): Account {
-        val secret = if (input.trim().startsWith("nsec")) nostrSecretHex(input) ?: error("That isn't a valid nsec.") else null
-        val hex = secret?.let { NostrSign.pubkey(it) } ?: nostrPubkeyHex(input) ?: error("That isn't a valid npub, nsec or public key.")
-        val profile = runCatching { nostrProfiles(listOf(hex))[hex] }.getOrNull()
-        val name = profile["nip05"].str ?: profile["name"].str ?: "${input.trim().take(12)}…"
-        return Account(Network.Nostr, "relays", name, hex, secret = secret)
-    }
 }

@@ -21,19 +21,13 @@ object AccountTools {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Private -> PrivateNet.updateProfile(a, name, bio)
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                val key = a.nostrSecret()
-                val old = NostrSign.latest(a.token, 0)?.let { e -> runCatching { json.parseToJsonElement(e["content"].str.orEmpty()) as JsonObject }.getOrNull() ?: error("Couldn't read your current Nostr profile, so it was left as it is.") } ?: JsonObject(emptyMap())
-                val content = JsonObject(old + mapOf("name" to JsonPrimitive(name), "display_name" to JsonPrimitive(name), "about" to JsonPrimitive(bio)))
-                NostrSign.publish(NostrSign.event(key, 0, content.toString()))
-            }
             else -> Unit
         }
         Unit
     }
 
     /** Networks where a new picture/banner can be uploaded from the phone (Nostr takes image URLs instead). */
-    fun canUploadImages(n: Network) = n != Network.Nostr
+    fun canUploadImages(n: Network) = n.client?.capabilities(null)?.uploadsImages ?: true
     fun hasBanner(n: Network) = n.client?.capabilities(null)?.banner ?: true
 
     /** Uploads a new profile picture and/or banner (JPEG bytes). */
@@ -55,13 +49,6 @@ object AccountTools {
         Unit
     }
 
-    /** Nostr profile pictures are links; this sets them in the profile event. */
-    fun setNostrImages(a: Account, picture: String, banner: String) = kotlinx.coroutines.runBlocking {
-        val key = a.nostrSecret()
-        val old = NostrSign.latest(a.token, 0)?.let { e -> runCatching { json.parseToJsonElement(e["content"].str.orEmpty()) as JsonObject }.getOrNull() ?: error("Couldn't read your current Nostr profile, so it was left as it is.") } ?: JsonObject(emptyMap())
-        val content = JsonObject(old + mapOf("picture" to JsonPrimitive(picture), "banner" to JsonPrimitive(banner)))
-        NostrSign.publish(NostrSign.event(key, 0, content.toString()))
-    }
 
     /** People waiting for you to approve their follow. Person.id is what [answer] needs. */
     suspend fun followRequests(a: Account): List<Person> = a.network.client?.account?.followRequests(a) ?: followRequestsLegacy(a)

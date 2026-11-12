@@ -56,10 +56,6 @@ object Moderation {
         val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         when (a.network) {
             Network.Private, Network.Hubzilla -> error("Report it on ${a.host}.")
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                val tags = listOfNotNull(listOf("p", x.authorId, reason.nostr), x.post?.let { listOf("e", it.nativeId, reason.nostr) })
-                NostrSign.publish(NostrSign.event(a.nostrSecret(), 1984, comment.trim(), tags))
-            }
             else -> Unit
         }
     }
@@ -68,7 +64,6 @@ object Moderation {
 
     suspend fun block(a: Account, x: Target, on: Boolean) {
         a.network.client?.moderation?.let { return it.block(a, x, on) }
-        if (a.network == Network.Nostr) return mute(a, x, on)
         blockLegacy(a, x, on)
     }
 
@@ -89,9 +84,6 @@ object Moderation {
     private fun muteLegacy(a: Account, x: Target, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == x.authorId } + if (on) listOf(listOf("p", x.authorId)) else emptyList() }
-            }
             else -> Unit
         }
     }
@@ -110,9 +102,6 @@ object Moderation {
     private fun muteWordLegacy(a: Account, word: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "word" && it.getOrNull(1).equals(word, ignoreCase = true) } + if (on) listOf(listOf("word", word.lowercase())) else emptyList() }
-            }
             else -> error("${networkName(a.network, a.host)} can't mute words from apps.")
         }
     }
@@ -143,14 +132,6 @@ object Moderation {
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
             Network.Private, Network.Hubzilla -> emptyList()
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                val list = NostrSign.latest(a.token, 10000)["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }
-                val profiles = runCatching { nostrProfiles(list) }.getOrDefault(emptyMap())
-                list.map { pk ->
-                    val person = nostrPerson(pk, profiles[pk])
-                    BlockEntry(BlockKind.Muted, person.name, person.handle) { mute(a, target(person.handle, pk), false) }
-                }
-            }
             else -> emptyList()
         }
     }

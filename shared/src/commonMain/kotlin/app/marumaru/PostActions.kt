@@ -13,7 +13,6 @@ object PostActions {
     /** Your account that wrote [p], if any. */
     fun owner(p: Post, accounts: List<Account>): Account? = accounts.firstOrNull { a ->
         a.network == p.network && when (a.network) {
-            Network.Nostr -> p.authorId == a.token
             // Usernames are unique within one private network.
             Network.Private -> p.host == a.host && p.handle.removePrefix("@").equals(a.handle.removePrefix("@"), ignoreCase = true)
             else -> {
@@ -32,7 +31,6 @@ object PostActions {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Private -> PrivateNet.delete(a, p)
-            Network.Nostr -> kotlinx.coroutines.runBlocking { NostrSign.publish(NostrSign.event(a.nostrSecret(), 5, "", listOf(listOf("e", p.nativeId)))) }
             else -> Unit
         }
     }

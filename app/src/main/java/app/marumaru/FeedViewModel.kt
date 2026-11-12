@@ -2219,7 +2219,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) =
         io { AccountTools.updateImages(a, avatar, banner) }?.also { refreshAvatars() } != null
 
-    suspend fun setNostrImages(a: Account, picture: String, banner: String) = io { AccountTools.setNostrImages(a, picture, banner) } != null
+    suspend fun setNostrImages(a: Account, picture: String, banner: String) = io { NostrAccount.setImages(a, picture, banner) } != null
 
     private fun connectionAccount(ref: ProfileRef) = accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
         ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
@@ -2307,7 +2307,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun createNostr(name: String, about: String) = viewModelScope.launch {
-        auth("Creating your key…") { Servers.createNostr(name, about) }?.let(::addAccount)
+        auth("Creating your key…") { NostrClient.create(name, about) }?.let(::addAccount)
     }
 
     /** Adds a private key to a read-only Nostr account so it can post. */
@@ -2356,7 +2356,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 Network.PeerTube -> PeerTubeSignIn.signIn(cleanHost(host), user, password, null)
                 Network.Hubzilla -> HubzillaSignIn.signIn(cleanHost(host), user, password, null)
-                Network.Nostr -> Sources.addNostr(user)
+                Network.Nostr -> NostrClient.addKey(user)
                 else -> error("${n.label} signs in through the browser.")
             }
         }?.let(::addAccount)

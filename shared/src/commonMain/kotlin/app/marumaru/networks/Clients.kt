@@ -15,5 +15,6 @@ val Network.client: NetworkClient? get() = when (this) {
     Network.PeerTube -> PeerTubeClient
     Network.Loops -> LoopsClient
     Network.Hubzilla -> HubzillaClient
+    Network.Nostr -> NostrClient
     else -> null
 }

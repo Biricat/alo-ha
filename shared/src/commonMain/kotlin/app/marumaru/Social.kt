@@ -116,17 +116,6 @@ object Social {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Private -> PrivateNet.setLiked(a, p, on)
-            Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
-                val key = a.nostrSecret()
-                if (on) {
-                    val e = NostrSign.event(key, 7, "+", listOf(listOf("e", p.nativeId), listOf("p", p.authorId)))
-                    NostrSign.publish(e)
-                    p.copy(liked = true, likeRef = e["id"].str)
-                } else {
-                    p.likeRef?.let { NostrSign.publish(NostrSign.event(key, 5, "", listOf(listOf("e", it)))) }
-                    p.copy(liked = false, likeRef = null)
-                }
-            }
             else -> Unit
         }
         p.copy(liked = on)
@@ -140,10 +129,6 @@ object Social {
     private fun setRepostedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                require(on) { "Nostr reposts can't be undone from here." }
-                NostrSign.publish(NostrSign.event(a.nostrSecret(), 6, "", listOf(listOf("e", p.nativeId), listOf("p", p.authorId))))
-            }
             else -> error("${p.sourceName} doesn't have reposts.")
         }
         p.copy(reposted = on)
@@ -157,9 +142,6 @@ object Social {
     private fun setFollowingLegacy(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                NostrSign.updateList(a.nostrSecret(), 3) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == person.id } + if (on) listOf(listOf("p", person.id)) else emptyList() }
-            }
             Network.Private -> PrivateNet.follow(a, person.id, on)
             else -> error("You can't follow people on ${networkName(a.network, a.host)} from here.")
         }
@@ -204,12 +186,6 @@ object Social {
         p.network.client?.timeline?.let { return it.moreReplies(p, a, cursor) }
         val t = a?.token.takeIf { a != null && a.host == p.host }
         return when (p.network) {
-            Network.Nostr -> {
-                // Oldest first on screen, but fetched newest first: the next page is the older replies.
-                val until = cursor?.let { ",\"until\":$it" }.orEmpty()
-                val notes = nostrFeed("""{"kinds":[1],"#e":["${p.nativeId}"],"limit":50$until}""")
-                notes.sortedBy { it.createdAt }.map { it to 1 } to notes.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() }
-            }
             else -> emptyList<Pair<Post, Int>>() to null
         }
     }
@@ -231,10 +207,6 @@ object Social {
         ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
-            Network.Nostr -> {
-                val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, null) }
-                Profile(nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]), posts.await().posts, posts.await().next)
-            }
             else -> error("unreachable: ported networks return above")
         }
     }
@@ -250,7 +222,6 @@ object Social {
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
-            Network.Nostr -> Paged.nostr("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""", via, false, cursor)
             Network.Private, Network.Hubzilla -> Page(emptyList(), null)
             else -> error("unreachable: ported networks return above")
         }
@@ -312,13 +283,6 @@ object Social {
         // Post search is closed to signed-out apps.
         Network.Private, Network.Hubzilla -> Page(emptyList(), null)
         // NIP-50 search needs a relay that supports it.
-        Network.Nostr -> {
-            val until = cursor?.let { ""","until":$it""" }.orEmpty()
-            val notes = nostrQuery("""{"kinds":[1],"search":${jsonList(listOf(q)).removeSurrounding("[", "]")},"limit":20$until}""", listOf("wss://relay.nostr.band"))
-            val profiles = nostrProfiles(notes.mapNotNull { it["pubkey"].str }.toSet())
-            val posts = notes.map { nostrPost(it, profiles[it["pubkey"].str], null) }
-            Page(posts, posts.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() })
-        }
         else -> Page(emptyList(), null)
     }
 
@@ -333,20 +297,6 @@ object Social {
         return when (a.network) {
             // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
             Network.Private -> PrivateNet.notifications(a, older?.at)
-            Network.Nostr -> {
-                val events = nostrQuery("""{"kinds":[1,6,7],"#p":["${a.token}"],"limit":40${older?.let { ",\"until\":${it.at.epochSeconds - 1}" } ?: ""}}""")
-                val profiles = nostrProfiles(events.mapNotNull { it["pubkey"].str }.toSet())
-                events.filter { it["pubkey"].str != a.token }.map { e ->
-                    val pk = e["pubkey"].str.orEmpty()
-                    val kind = when (e["kind"].int) {
-                        6 -> NoticeKind.Repost
-                        7 -> NoticeKind.Reaction
-                        else -> if (e["tags"].list.any { it[0].str == "e" }) NoticeKind.Reply else NoticeKind.Mention
-                    }
-                    val note = if (e["kind"].int == 1) nostrPost(e, profiles[pk], a.key) else null
-                    Notice("${a.key}:${e["id"].str}", a.network, kind, nostrPerson(pk, profiles[pk]), note?.text ?: e["content"].str.orEmpty(), Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0), note)
-                }
-            }
             else -> emptyList()
         }
     }
@@ -365,6 +315,8 @@ object Social {
         val caps = a.network.client?.capabilities(a) ?: return legacyBlocker(a, d)
         val name = networkName(a.network, a.host)
         return when {
+            !caps.canWrite -> "Add your $name private key in Accounts to post"
+            caps.maxImages == 0 && d.images.isNotEmpty() -> "Photos can't be attached to $name posts yet"
             d.editing != null -> if (!caps.edits) "$name posts can't be edited from here" else if (d.text.isBlank()) "Write something first" else null
             d.poll != null && !caps.polls -> "$name doesn't support polls"
             d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
@@ -383,8 +335,6 @@ object Social {
     }
 
     private fun legacyBlocker(a: Account, d: Draft): String? = when {
-        a.network == Network.Nostr && a.secret == null -> "Add your Nostr private key in Accounts to post"
-        a.network == Network.Nostr && d.images.isNotEmpty() -> "Photos can't be attached to Nostr notes yet"
         d.editing != null -> when (a.network) {
             Network.Nostr, Network.PeerTube, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
             else -> if (d.text.isBlank()) "Write something first" else null
@@ -435,24 +385,6 @@ object Social {
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
             Network.Private -> { PrivateNet.publish(a, d.text, d.replyTo, d.cw?.takeIf { it.isNotBlank() }, d.images.map { PrivateNet.upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }, d.audiences[a.key])["id"].str.let { posted(a, it, d) } }
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                val key = a.nostrSecret()
-                val tags = buildList {
-                    d.replyTo?.let { parent ->
-                        val root = parent.replyRoot?.first
-                        if (root != null) add(listOf("e", root, "", "root"))
-                        add(listOf("e", parent.nativeId, "", if (root != null) "reply" else "root"))
-                        add(listOf("p", parent.authorId))
-                    }
-                    d.quote?.let { add(listOf("q", it.nativeId)); add(listOf("p", it.authorId)) }
-                    d.cw?.takeIf { it.isNotBlank() }?.let { add(listOf("content-warning", it)) }
-                    Regex("""(?:^|\s)#([\p{L}\p{N}_]+)""").findAll(d.text).forEach { add(listOf("t", it.groupValues[1].lowercase())) }
-                }
-                val content = d.text + (d.quote?.let { "\n\nnostr:" + bech32("note", it.nativeId) } ?: "")
-                val e = NostrSign.event(key, 1, content, tags)
-                NostrSign.publish(e)
-                posted(a, e["id"].str, d, author = a.token)
-            }
             else -> null
         }
     }

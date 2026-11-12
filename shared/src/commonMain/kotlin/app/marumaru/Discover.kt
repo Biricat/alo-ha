@@ -184,10 +184,6 @@ object Discover {
         val ported = n.client?.discovery
         if (ported != null) now = ported.page(b) else when (n) {
             Network.Private -> error("Private networks aren't in Discover.")
-            Network.Nostr -> {
-                val first = soon(noPage) { Sources.public(n, a, null) }
-                now = { first.get().posts.let { posts -> DiscoverPage(people = posts.distinctBy { it.authorId }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, "relays") }, posts = posts, next = first.get().next) } }
-            }
             else -> Unit
         }
         pending.joinAll()

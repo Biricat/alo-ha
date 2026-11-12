@@ -18,7 +18,6 @@ object AccountSync {
         a.network.client?.moderation?.let { return it.synced(a) }
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Nostr -> nostr(a.token)
             else -> null
         }
     }
@@ -40,19 +39,5 @@ object AccountSync {
 
     private fun expired(at: String?) = at != null && runCatching { Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
 
-    /**
-     * Nostr's public mute list (NIP-51, kind 10000): people, hashtags and words. Entries kept private (encrypted in
-     * the list's content) aren't read. shortcut: public entries only; decrypt the content with the key when one is added.
-     */
-    private fun nostr(pubkey: String): AccountBlocks {
-        val list = kotlinx.coroutines.runBlocking { nostrQuery("""{"kinds":[10000],"authors":["$pubkey"],"limit":1}""") }
-            .maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 } ?: return AccountBlocks()
-        val tags = list["tags"].list
-        fun values(kind: String) = tags.filter { it[0].str == kind }.mapNotNull { it[1].str?.takeIf { v -> v.isNotBlank() } }
-        return AccountBlocks(
-            people = values("p").mapTo(HashSet()) { it.lowercase() },
-            words = values("t").map { listOf(AccountBlocks.word("#$it", false)) } + values("word").map { listOf(AccountBlocks.word(it, true)) },
-        )
-    }
 
 }

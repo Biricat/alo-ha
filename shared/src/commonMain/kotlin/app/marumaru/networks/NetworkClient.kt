@@ -32,6 +32,10 @@ data class Capabilities(
     val likes: Boolean = true,
     /** The most pictures one post can carry from apps; null when the network doesn't limit it here. */
     val maxImages: Int? = null,
+    /** Profile pictures and banners are uploaded (elsewhere they are links). */
+    val uploadsImages: Boolean = true,
+    /** This account can post and act (a Nostr account added with only its public key reads). */
+    val canWrite: Boolean = true,
 )
 
 /** How a network's posts and people reach other networks. */

@@ -26,10 +26,4 @@ suspend fun continuing(first: Boolean = false, load: suspend () -> Page): Page =
 object Paged {
     fun join(url: String, param: String?) = if (param == null) url else url + (if ('?' in url) "&" else "?") + param
 
-    /** Nostr: older notes via until = just before the oldest note seen. */
-    suspend fun nostr(filter: String, via: String?, skipBots: Boolean, cursor: String?): Page {
-        val f = if (cursor == null) filter else filter.trimEnd().dropLast(1) + ""","until":$cursor}"""
-        val posts = nostrFeed(f, via, skipBots)
-        return Page(posts, posts.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() })
-    }
 }

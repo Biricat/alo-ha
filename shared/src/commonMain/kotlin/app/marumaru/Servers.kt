@@ -56,7 +56,6 @@ object Browse {
      */
     fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
         Network.Private -> "private"
-        Network.Nostr -> "relays"
         else -> error("unreachable: ported networks answer above")
     }
 }
@@ -91,7 +90,6 @@ object Servers {
         val h = "https://$host"
         return when (n) {
             Network.Private -> error("Private networks are added by their address.")
-            Network.Nostr -> error("Nostr has relays, not servers.")
             else -> error("unreachable: ported networks answer above")
         }
     }
@@ -108,19 +106,11 @@ object Servers {
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
         Network.Private -> error("Private networks are joined by their address.")
-        Network.Nostr -> error("Nostr accounts are created on the device.")
         else -> error("unreachable: ported networks answer above")
     }
 
     /** Networks whose sign-up runs inside MaruMaru. */
     fun nativeSignUp(n: Network) = n.client?.directory?.nativeSignUp ?: (n == Network.PeerTube || n == Network.Nostr)
 
-    /** A brand-new Nostr identity: a key made on this device, plus a profile so others see a name. */
-    suspend fun createNostr(name: String, about: String): Account {
-        val secret = NostrSign.newSecret()
-        val content = buildJsonObject { put("name", name.trim()); put("display_name", name.trim()); if (about.isNotBlank()) put("about", about.trim()) }.toString()
-        NostrSign.publish(NostrSign.event(secret, 0, content))
-        return Account(Network.Nostr, "relays", name.trim(), NostrSign.pubkey(secret), secret = secret)
-    }
 
 }

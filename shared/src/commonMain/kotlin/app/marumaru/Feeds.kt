@@ -19,7 +19,6 @@ object Feeds {
         val h = "https://${a.host}"
         return when (a.network) {
             Network.Private -> listOf(privateNetworkTab(a))
-            Network.Nostr -> listOf(src("global", "", "Global", "Latest notes on public relays"))
             else -> emptyList()
         }
     }
@@ -29,7 +28,6 @@ object Feeds {
         val h = a.host
         return when (a.network) {
             Network.Private -> if (f.kind == "network") PrivateNet.everything(a, cursor) else PrivateNet.feed(a, cursor)
-            Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", a.key, skipBots = true, cursor)
             else -> Page(emptyList(), null)
         }
     }
@@ -38,7 +36,6 @@ object Feeds {
     suspend fun ownProfile(a: Account): ProfileRef {
         val id = a.network.client?.timeline?.ownId(a) ?: when (a.network) {
             Network.Private -> PrivateNet.me(a).id
-            Network.Nostr -> a.token
             else -> error("unreachable: ported networks return above")
         }
         return ProfileRef(a.network, a.network.client?.timeline?.profileHost(a) ?: a.host, id, a.key)

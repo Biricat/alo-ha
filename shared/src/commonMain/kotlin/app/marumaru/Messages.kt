@@ -28,18 +28,6 @@ object Messages {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Private -> emptyList()
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                val key = a.nostrSecret()
-                val events = nostrDms(a.token)
-                val peers = events.groupBy { peerOf(it, a.token) }
-                val profiles = runCatching { nostrProfiles(peers.keys) }.getOrDefault(emptyMap())
-                peers.map { (peer, list) ->
-                    val newest = list.maxBy { it["created_at"].str?.toLongOrNull() ?: 0 }
-                    Conversation(a.key, a.network, peer, listOf(nostrPerson(peer, profiles[peer])),
-                        runCatching { NostrSign.decrypt(key, peer, newest["content"].str.orEmpty()) }.getOrDefault("Encrypted message"),
-                        Instant.fromEpochSeconds(newest["created_at"].str?.toLongOrNull() ?: 0), false)
-                }.sortedByDescending { it.at }
-            }
             else -> emptyList()
         }
     }
@@ -51,13 +39,6 @@ object Messages {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Private -> emptyList()
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                val key = a.nostrSecret()
-                nostrDms(a.token).filter { peerOf(it, a.token) == c.ref }.map { e ->
-                    Message(e["id"].str.orEmpty(), e["pubkey"].str == a.token, runCatching { NostrSign.decrypt(key, c.ref, e["content"].str.orEmpty()) }.getOrDefault("Couldn't decrypt"),
-                        Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0))
-                }.sortedBy { it.at }
-            }
             else -> emptyList()
         }
     }
@@ -68,10 +49,6 @@ object Messages {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
-            Network.Nostr -> kotlinx.coroutines.runBlocking {
-                val key = a.nostrSecret()
-                NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, c.ref, text), listOf(listOf("p", c.ref))))
-            }
             else -> Unit
         }
         Unit
@@ -83,7 +60,6 @@ object Messages {
     private fun startLegacy(a: Account, person: Person): Conversation = Sources.authed(a) { t ->
         val ref = when (a.network) {
             Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
-            Network.Nostr -> person.id
             else -> null
         } ?: error("Can't message ${person.handle} from ${a.host}.")
         Conversation(a.key, a.network, ref, listOf(person), "", kotlin.time.Clock.System.now(), false)
@@ -91,9 +67,4 @@ object Messages {
 
     // ---------- helpers ----------
 
-    private suspend fun nostrDms(me: String) =
-        (nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":200}""") + nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":200}""")).distinctBy { it["id"].str }
-
-    private fun peerOf(e: JsonElement, me: String) =
-        if (e["pubkey"].str == me) e["tags"].list.firstOrNull { it[0].str == "p" }?.get(1).str.orEmpty() else e["pubkey"].str.orEmpty()
 }
