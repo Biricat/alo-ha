@@ -1,10 +1,13 @@
 package app.marumaru
 
+import io.ktor.websocket.readText
+
 import fr.acinq.secp256k1.Secp256k1
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+import io.ktor.client.plugins.websocket.webSocket
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -90,5 +93,19 @@ object NostrSign {
 /** The account's key, or a clear reason it can't sign. */
 fun Account.nostrSecret(): String = secret ?: error("This Nostr account is read-only. Add your private key in Accounts to post.")
 
-/** Sends [event] to [relay]; null when the relay accepted it, else its reason. Per platform. */
-expect suspend fun nostrPublishOne(relay: String, event: JsonObject): String?
+/** Sends [event] to [relay]; null when the relay accepted it, else its reason. */
+suspend fun nostrPublishOne(relay: String, event: JsonObject): String? = runCatching {
+    val id = event["id"].str
+    withTimeoutOrNull(10_000) {
+        var answer: String? = "no answer"
+        httpClient.webSocket(relay) {
+            send(io.ktor.websocket.Frame.Text(buildJsonArray { add(JsonPrimitive("EVENT")); add(event) }.toString()))
+            for (frame in incoming) {
+                val text = (frame as? io.ktor.websocket.Frame.Text)?.let { it.readText() } ?: continue
+                val m = runCatching { json.parseToJsonElement(text) as JsonArray }.getOrNull() ?: continue
+                if (m[0].str == "OK" && m[1].str == id) { answer = if (m[2].bool) null else (m[3].str ?: "rejected"); break }
+            }
+        }
+        answer
+    } ?: "timed out"
+}.getOrElse { it.message ?: "connection failed" }

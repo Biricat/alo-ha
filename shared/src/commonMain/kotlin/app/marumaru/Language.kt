@@ -1,9 +1,10 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 /** Language identification (fastText) and translation (Bergamot), entirely on the device. */
 object Lang {
@@ -14,7 +15,7 @@ object Lang {
         val words = wordsOf(text)
         if (words.count { it.isLetter() } < 3) return null
         val t = (if (words.count { it.isUpperCase() } > words.count { it.isLowerCase() }) words.lowercase() else words).take(500)
-        val guess = FastText.detect(t)?.takeIf { it.second >= DETECT_MIN }?.first
+        val guess = OnDevice.detectLanguage(t)?.takeIf { it.second >= DETECT_MIN }?.first
         return guess ?: byScript(t)
     }
 
@@ -24,21 +25,37 @@ object Lang {
      * Fallback when fastText can't say: languages that have their own script. Kana means Japanese even when
      * mixed with kanji; Han alone is taken as Chinese.
      */
-    internal fun byScript(text: String): String? {
-        val counts = HashMap<Character.UnicodeScript, Int>()
-        text.codePoints().forEach { cp -> if (Character.isLetter(cp)) Character.UnicodeScript.of(cp).let { counts[it] = (counts[it] ?: 0) + 1 } }
+    fun byScript(text: String): String? {
+        val counts = HashMap<String, Int>()
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            val cp = if (c.isHighSurrogate() && i + 1 < text.length) ((c.code - 0xD800) shl 10) + (text[i + 1].code - 0xDC00) + 0x10000 else c.code
+            i += if (cp > 0xFFFF) 2 else 1
+            if (cp <= 0xFFFF && !cp.toChar().isLetter() && cp !in 0x3040..0x30FF) continue
+            val script = when (cp) {
+                in 0x3040..0x309F -> "hiragana"; in 0x30A0..0x30FF, in 0x31F0..0x31FF -> "katakana"
+                in 0xAC00..0xD7AF, in 0x1100..0x11FF, in 0x3130..0x318F -> "hangul"
+                in 0x4E00..0x9FFF, in 0x3400..0x4DBF, in 0x20000..0x2FA1F, in 0xF900..0xFAFF -> "han"
+                in 0x0E00..0x0E7F -> "thai"; in 0x0600..0x06FF, in 0x0750..0x077F, in 0xFB50..0xFDFF, in 0xFE70..0xFEFF -> "arabic"
+                in 0x0590..0x05FF -> "hebrew"; in 0x0370..0x03FF, in 0x1F00..0x1FFF -> "greek"
+                in 0x0900..0x097F -> "devanagari"; in 0x0400..0x04FF, in 0x0500..0x052F -> "cyrillic"
+                else -> "other"
+            }
+            counts[script] = (counts[script] ?: 0) + 1
+        }
         val letters = counts.values.sum().takeIf { it > 0 } ?: return null
-        fun share(vararg s: Character.UnicodeScript) = s.sumOf { counts[it] ?: 0 }.toDouble() / letters
+        fun share(vararg s: String) = s.sumOf { counts[it] ?: 0 }.toDouble() / letters
         return when {
-            share(Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA) > 0.1 -> "ja"
-            share(Character.UnicodeScript.HANGUL) > 0.3 -> "ko"
-            share(Character.UnicodeScript.HAN) > 0.5 -> "zh"
-            share(Character.UnicodeScript.THAI) > 0.5 -> "th"
-            share(Character.UnicodeScript.ARABIC) > 0.5 -> "ar"
-            share(Character.UnicodeScript.HEBREW) > 0.5 -> "he"
-            share(Character.UnicodeScript.GREEK) > 0.5 -> "el"
-            share(Character.UnicodeScript.DEVANAGARI) > 0.5 -> "hi"
-            share(Character.UnicodeScript.CYRILLIC) > 0.5 -> "ru"
+            share("hiragana", "katakana") > 0.1 -> "ja"
+            share("hangul") > 0.3 -> "ko"
+            share("han") > 0.5 -> "zh"
+            share("thai") > 0.5 -> "th"
+            share("arabic") > 0.5 -> "ar"
+            share("hebrew") > 0.5 -> "he"
+            share("greek") > 0.5 -> "el"
+            share("devanagari") > 0.5 -> "hi"
+            share("cyrillic") > 0.5 -> "ru"
             else -> null
         }
     }
@@ -51,8 +68,9 @@ object Lang {
         // All at once, not one after another, and each post only once per run of the app.
         posts.map { p ->
             async {
-                val seen = if (detected.containsKey(p.id)) detected[p.id]?.ifEmpty { null }
-                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty(); saveSoon() }
+                val known = detectedLock.withLock { detected[p.id] }
+                val seen = if (known != null) known.ifEmpty { null }
+                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { remember(p.id, it.orEmpty()); saveSoon() }
                 when {
                     seen == null -> p
                     p.lang == null || base(p.lang!!) != base(seen) -> p.copy(lang = seen)
@@ -66,21 +84,24 @@ object Lang {
      * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk ([keepIn]) across
      * launches; the most recently used 20,000.
      */
-    private val detected = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 20_000
-    })
-    @Volatile private var file: java.io.File? = null
+    private val detected = LinkedHashMap<String, String>()
+    private val detectedLock = Lock()
+    private fun remember(id: String, lang: String) = detectedLock.withLock {
+        detected[id] = lang
+        if (detected.size > 20_000) detected.keys.take(detected.size - 20_000).forEach { detected.remove(it) }
+    }
+    @kotlin.concurrent.Volatile private var file: String? = null
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-    @Volatile private var saveQueued = false
+    @kotlin.concurrent.Volatile private var saveQueued = false
 
     /** Loads what was detected before (in the background) and keeps saving it; readies the on-device models. */
-    fun keepIn(ctx: android.content.Context) {
-        FastText.init(ctx)
-        Bergamot.init(ctx)
-        HomeSoftware.keepIn(ctx.filesDir.path)
-        file = java.io.File(ctx.filesDir, "languages.json")
+    fun keepIn(dir: String) {
+        HomeSoftware.keepIn(dir)
+        file = joinPath(dir, "languages.json")
         saving.launch {
-            runCatching { json.decodeFromString<Map<String, String>>(file!!.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }
+            runCatching { json.decodeFromString<Map<String, String>>(readFileText(file!!)!!) }.getOrNull()?.let { saved ->
+                detectedLock.withLock { saved.forEach { (k, v) -> if (k !in detected) detected[k] = v } }
+            }
         }
     }
 
@@ -91,16 +112,16 @@ object Lang {
         saving.launch {
             kotlinx.coroutines.delay(3_000)
             saveQueued = false
-            val snapshot = synchronized(detected) { LinkedHashMap(detected) }
-            runCatching { f.writeText(json.encodeToString(snapshot)) }
+            val snapshot = detectedLock.withLock { LinkedHashMap(detected) }
+            runCatching { writeFileText(f, json.encodeToString(snapshot)) }
         }
     }
 
     fun base(code: String) = code.substringBefore('-').lowercase()
 
-    fun name(code: String): String = Locale.forLanguageTag(code).let { it.getDisplayLanguage(Locale.getDefault()).ifBlank { code } }
+    fun name(code: String): String = languageName(code)
 
-    val device: String get() = Locale.getDefault().language
+    val device: String get() = deviceLanguage()
 
     /** The language translations are written in; set from Settings (defaults to the phone's). */
     var target: String
@@ -109,13 +130,13 @@ object Lang {
 
     /** Languages offered for filtering and posting. */
     val all: List<String> by lazy {
-        (Bergamot.languages + listOf("cy", "eo", "ga", "ht", "ka", "mk", "mt", "sw")).sortedBy { name(it) }
+        (OnDevice.translationLanguages + listOf("cy", "eo", "ga", "ht", "ka", "mk", "mt", "sw")).sortedBy { name(it) }
     }
 
-    fun canTranslate(from: String?) = from != null && base(from) != base(target) && Bergamot.supports(from) && Bergamot.supports(target)
+    fun canTranslate(from: String?) = from != null && base(from) != base(target) && OnDevice.canTranslate(from) && OnDevice.canTranslate(target)
 
     /** Language pairs whose models are downloaded (or downloading) into the target language. */
-    private val preparing = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val preparing = SafeSet<String>()
 
     /**
      * Downloads the models for translating [from] into the target language, in the background, the first time a post
@@ -126,7 +147,7 @@ object Lang {
         val pair = "${base(from)}>$target"
         if (!preparing.add(pair)) return
         saving.launch {
-            try { Bergamot.prepare(from, target) } catch (e: Exception) { preparing.remove(pair) }
+            try { OnDevice.prepareTranslation(from, target) } catch (e: Exception) { preparing.remove(pair) }
         }
     }
 
@@ -135,7 +156,7 @@ object Lang {
         // Only the words go through the translator; emoji, tags, mentions, links and custom emoji stay exactly as written.
         val parts = segments(text)
         val todo = parts.filter { (part, translate) -> translate && part.any { it.isLetter() } }.map { it.first.trim() }
-        val done = Bergamot.translate(todo, from, target).iterator()
+        val done = OnDevice.translate(todo, from, target).iterator()
         return buildString {
             for ((part, translate) in parts) {
                 if (!translate || part.none { it.isLetter() }) { append(part); continue }
@@ -166,7 +187,7 @@ object Lang {
     fun hasWords(text: String) = wordsOf(text).count { it.isLetter() } >= 2
 
     /** [text] split into (part, translate?) pieces, in order; joining the parts gives the text back. */
-    internal fun segments(text: String): List<Pair<String, Boolean>> {
+    fun segments(text: String): List<Pair<String, Boolean>> {
         val out = mutableListOf<Pair<String, Boolean>>()
         var at = 0
         for (m in keep.findAll(text)) {

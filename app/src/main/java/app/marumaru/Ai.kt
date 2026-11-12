@@ -9,9 +9,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Which API shape a provider speaks. */
 enum class AiApi { Anthropic, Gemini, OpenAiCompatible }
@@ -45,21 +42,12 @@ data class AiConfig(
 
 /** Calls the user's chosen model with their own key. Blocking; run on Dispatchers.IO. */
 object Ai {
-    private val jsonType = "application/json".toMediaType()
-
     private fun send(url: String, body: JsonElement, headers: Map<String, String>): JsonElement {
-        val b = Request.Builder().url(url).post(body.toString().toRequestBody(jsonType)).header("User-Agent", "MaruMaru/0.1 (Android)")
-        headers.forEach { (k, v) -> b.header(k, v) }
         // Vision requests can take a while, especially with thinking on.
-        return http.newBuilder().callTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build().newCall(b.build()).execute().use {
-            val text = it.body.string()
-            val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
-            if (!it.isSuccessful) {
-                val msg = parsed["error"].let { e -> e["message"].str ?: e.str } ?: parsed["message"].str ?: "HTTP ${it.code}"
-                throw HttpError(it.code, text, msg)
-            }
-            parsed ?: error("The AI service sent an empty reply.")
-        }
+        val r = execute(Req(url).post(jsonBody(body)).apply { headers.forEach { (k, v) -> header(k, v) }; timeoutMillis = 120_000 })
+        val parsed = runCatching { json.parseToJsonElement(r.body) }.getOrNull()
+        if (!r.ok) throw HttpError(r.code, r.body, parsed["error"].let { e -> e["message"].str ?: e.str } ?: parsed["message"].str ?: "HTTP ${r.code}")
+        return parsed ?: error("The AI service sent an empty reply.")
     }
 
     private const val ALT_PROMPT =
@@ -144,13 +132,9 @@ object Ai {
     /** The models this key can use, for picking one in Settings. */
     fun models(c: AiConfig): List<String> {
         val get = { url: String, headers: Map<String, String> ->
-            val b = Request.Builder().url(url).header("User-Agent", "MaruMaru/0.1 (Android)")
-            headers.forEach { (k, v) -> b.header(k, v) }
-            http.newCall(b.build()).execute().use { r ->
-                val text = r.body.string()
-                if (!r.isSuccessful) throw HttpError(r.code, text, runCatching { json.parseToJsonElement(text)["error"].let { it["message"].str ?: it.str } }.getOrNull() ?: "HTTP ${r.code}")
-                json.parseToJsonElement(text)
-            }
+            val r = execute(Req(url).apply { headers.forEach { (k, v) -> header(k, v) } })
+            if (!r.ok) throw HttpError(r.code, r.body, runCatching { json.parseToJsonElement(r.body)["error"].let { it["message"].str ?: it.str } }.getOrNull() ?: "HTTP ${r.code}")
+            json.parseToJsonElement(r.body)
         }
         return when (c.provider.api) {
             AiApi.Anthropic -> get("${c.endpoint}/models?limit=100", mapOf("x-api-key" to c.apiKey, "anthropic-version" to "2026-10-21"))["data"].list.mapNotNull { it["id"].str }

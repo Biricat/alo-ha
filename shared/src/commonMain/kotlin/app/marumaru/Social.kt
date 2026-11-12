@@ -711,7 +711,7 @@ object Social {
     }
 
     /** Bluesky counts user-perceived characters, not UTF-16 units. */
-    fun length(text: String): Int = graphemes(text)
+    fun length(text: String): Int = graphemeCount(text)
 
     /** Why [a] can't publish [d] as it stands, or null if it can. */
     fun blocker(a: Account, d: Draft): String? = when {

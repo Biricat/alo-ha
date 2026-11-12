@@ -2,9 +2,6 @@
 
 package app.marumaru
 
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.darwin.Darwin
-import io.ktor.client.plugins.cookies.HttpCookies
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
@@ -74,5 +71,3 @@ actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArr
     if (status != kCCSuccess) error("Couldn't ${if (encrypt) "encrypt" else "decrypt"} the message.")
     out.copyOf(moved.value.toInt())
 }
-
-actual fun newCookieClient(): HttpClient = HttpClient(Darwin) { install(HttpCookies) }

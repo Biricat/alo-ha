@@ -21,3 +21,9 @@
 # LiteRT's AiPackModelProvider (Play-delivered models) needs Play services, which the app leaves out; it's never used.
 -dontwarn com.google.android.gms.tasks.**
 -dontwarn com.google.android.play.core.aipacks.**
+
+# Ktor and coroutines (shared networking, Nostr WebSockets): shrunk by R8, WebSocket frames never arrive
+# ("no relay answered"). Keeping Ktor alone isn't enough; both whole works.
+-keep class io.ktor.** { *; }
+-keep class kotlinx.coroutines.** { *; }
+-dontwarn java.lang.management.**

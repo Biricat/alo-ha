@@ -1,6 +1,5 @@
 package app.marumaru
 
-import io.ktor.client.HttpClient
 
 // What each platform provides (androidMain, iosMain), and small thread-safe collections that work on both.
 
@@ -94,6 +93,3 @@ expect fun sha256(b: ByteArray): ByteArray
 
 /** AES-256-CBC with PKCS#7 padding (Nostr's NIP-04 messages). */
 expect fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray
-
-/** A client that keeps cookies (web sign-in sessions, Hubzilla). */
-expect fun newCookieClient(): HttpClient

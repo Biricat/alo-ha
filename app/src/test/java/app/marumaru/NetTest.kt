@@ -18,6 +18,11 @@ class NetTest {
 
     @Test fun countsCharactersLikeBreakIterator() {
         val samples = listOf("hello", "café", "cafe\u0301", "👍🏽", "👨‍👩‍👧‍👦", "🇯🇵🇺🇸", "❤️", "日本語", "a\u0308b", "🏳️‍🌈 ok", "")
-        samples.forEach { assertEquals(it, graphemes(it), graphemeCount(it)) }
+        samples.forEach { t ->
+            val it = java.text.BreakIterator.getCharacterInstance().apply { setText(t) }
+            var n = 0
+            while (it.next() != java.text.BreakIterator.DONE) n++
+            assertEquals(t, n, graphemeCount(t))
+        }
     }
 }

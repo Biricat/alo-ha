@@ -22,6 +22,10 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.websocket.Frame
+import io.ktor.websocket.readText
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.formData
@@ -29,6 +33,9 @@ import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
@@ -40,8 +47,20 @@ import io.ktor.http.content.ByteArrayContent
 
 class HttpError(val code: Int, val body: String, message: String) : Exception(message)
 
-/** The HTTP client: OkHttp on Android (many requests at once, many to the same server), Apple's networking on iOS. */
-expect val httpClient: HttpClient
+/** The network engine: OkHttp on Android (many requests at once, many to the same server), Apple's networking on iOS. */
+expect fun httpEngine(): io.ktor.client.engine.HttpClientEngine
+
+/** The one HTTP client: 30 s per request unless a request asks for longer, and WebSockets for Nostr relays. */
+val httpClient: HttpClient = HttpClient(httpEngine()) {
+    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = 30_000 }
+    install(io.ktor.client.plugins.websocket.WebSockets)
+}
+
+/** A client that keeps cookies, for web sign-in sessions (Hubzilla). */
+fun newCookieClient(): HttpClient = HttpClient(httpEngine()) {
+    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = 30_000 }
+    install(io.ktor.client.plugins.cookies.HttpCookies)
+}
 val json = Json { ignoreUnknownKeys = true }
 
 /** A request body. [Stream] is for big files (videos), written out as they're read. */
@@ -70,13 +89,18 @@ class Req(val url: String) {
     var method = "GET"; private set
     var body: Body? = null; private set
     val headers = LinkedHashMap<String, String>()
+    /** Longer than the usual 30 s (AI image descriptions). */
+    var timeoutMillis: Long? = null
+    /** Read at most this much of the answer (web pages for previews). */
+    var maxBytes: Long? = null
     fun header(name: String, value: String) = apply { headers[name] = value }
     fun post(b: Body) = apply { method = "POST"; body = b }
     fun delete() = apply { method = "DELETE"; body = null }
     fun method(m: String, b: Body?) = apply { method = m; body = b }
 }
 
-class Resp(val code: Int, val body: String, val headers: Map<String, List<String>>) {
+/** An answer; [url] is where it came from after redirects. */
+class Resp(val code: Int, val body: String, val headers: Map<String, List<String>>, val url: String = "") {
     val ok get() = code in 200..299
     fun header(name: String) = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
 }
@@ -85,6 +109,7 @@ class Resp(val code: Int, val body: String, val headers: Map<String, List<String
 fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlocking {
     val res = httpClient.request(r.url) {
         method = HttpMethod.parse(r.method)
+        r.timeoutMillis?.let { t -> timeout { requestTimeoutMillis = t } }
         if (r.headers.keys.none { it.equals("User-Agent", true) }) header(HttpHeaders.UserAgent, USER_AGENT)
         r.headers.forEach { (k, v) -> header(k, v) }
         token?.let { header(HttpHeaders.Authorization, auth(it)) }
@@ -103,7 +128,8 @@ fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlockin
             }))
         }
     }
-    Resp(res.status.value, res.bodyAsText(), res.headers.entries().associate { it.key to it.value })
+    val text = r.maxBytes?.let { max -> res.bodyAsChannel().readRemaining(max).readByteArray().decodeToString() } ?: res.bodyAsText()
+    Resp(res.status.value, text, res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
 }
 
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
@@ -156,6 +182,7 @@ val Throwable.friendly: String get() = when (this) {
         in 500..599 -> "The server is having trouble right now. Try again later."
         else -> message?.let(::humane)?.takeIf(::readable) ?: "The server turned this down."
     }
+    is io.ktor.client.plugins.HttpRequestTimeoutException -> "The server took too long to answer."
     else -> platformFriendly(this) ?: commonFriendly(this)
 }
 
@@ -189,9 +216,7 @@ fun enc(s: String): String = buildString {
     }
 }
 
-/** HTML as plain text. */
-expect fun htmlToText(s: String): String
-fun html(s: String?) = s?.let { htmlToText(it).trim() }.orEmpty()
+fun html(s: String?) = s?.let { htmlText(it) }.orEmpty()
 fun ratio(e: JsonElement?): Float? {
     val w = e["width"].float
     val h = e["height"].float
@@ -236,8 +261,27 @@ fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: HttpError)
     if (e.code == 404 || "RecordNotFound" in e.body) null else throw e
 }
 
-/** One REQ against [relay]: the events it sends until EOSE, or what arrived before the timeout. Per platform. */
-expect suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement>
+/** One REQ against [relay]: the events it sends until EOSE (or what arrived before the timeout). */
+private suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement> {
+    val events = mutableListOf<JsonElement>()
+    try {
+        withTimeout(12_000) {
+            httpClient.webSocket(relay) {
+                send(Frame.Text("""["REQ","q",$filter]"""))
+                for (frame in incoming) {
+                    val m = (frame as? Frame.Text)?.readText()?.let { runCatching { json.parseToJsonElement(it) as JsonArray }.getOrNull() } ?: continue
+                    when (m[0].str) {
+                        "EVENT" -> m.getOrNull(2)?.let { events += it }
+                        "EOSE", "CLOSED" -> break
+                    }
+                }
+            }
+        }
+    } catch (e: TimeoutCancellationException) {
+        if (events.isEmpty()) throw e
+    }
+    return events.toList()
+}
 
 fun jsonList(values: Collection<String>) = values.joinToString(",", "[", "]") { JsonPrimitive(it).toString() }
 

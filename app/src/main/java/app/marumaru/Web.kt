@@ -5,7 +5,6 @@ import java.io.StringReader
 import kotlin.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import okhttp3.Request
 import org.xmlpull.v1.XmlPullParser
 
 data class FeedItem(val title: String, val link: String, val at: Instant?, val html: String, val image: String?)
@@ -15,14 +14,9 @@ data class WebFeed(val title: String, val site: String, val items: List<FeedItem
 object Web {
 
     private fun fetch(url: String, limit: Long = 512 * 1024): Pair<String, String> {
-        val req = Request.Builder().url(url).header("User-Agent", "MaruMaru/0.1 (Android; link preview)").header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").build()
-        http.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) error("HTTP ${r.code}")
-            val src = r.body.source()
-            src.request(limit)
-            val bytes = src.buffer.snapshot().toByteArray().let { if (it.size > limit) it.copyOf(limit.toInt()) else it }
-            return r.request.url.toString() to String(bytes, Charsets.UTF_8)
-        }
+        val r = execute(Req(url).header("User-Agent", "$USER_AGENT (link preview)").header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").apply { maxBytes = limit })
+        if (!r.ok) error("HTTP ${r.code}")
+        return r.url to r.body
     }
 
     private fun attr(tag: String, name: String) = Regex("""\b$name\s*=\s*("([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE).find(tag)?.let { it.groupValues[2].ifEmpty { it.groupValues[3] } }
@@ -113,10 +107,10 @@ object Web {
 
     fun wiki(host: String, title: String): WikiArticle {
         // Wikimedia refuses clients that don't name themselves with a contact (User-Agent policy), so this one does.
-        val r = call(okhttp3.Request.Builder().header("Api-User-Agent", WIKI_UA).header("User-Agent", WIKI_UA).url("https://$host/w/api.php?" + query(
+        val r = call(Req("https://$host/w/api.php?" + query(
             "action" to "query", "format" to "json", "formatversion" to "2", "redirects" to "1", "titles" to title.replace('_', ' '),
             "prop" to "extracts|pageimages|description|info", "inprop" to "url", "piprop" to "original",
-        )), null)
+        )).header("Api-User-Agent", WIKI_UA).header("User-Agent", WIKI_UA), null)
         val page = r["query"]["pages"][0] ?: error("Wikipedia has no article called $title.")
         if (page["missing"].bool) error("Wikipedia has no article called ${title.replace('_', ' ')}.")
         return WikiArticle(

@@ -1,8 +1,5 @@
 package app.marumaru
 
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.okhttp.OkHttp
-import io.ktor.client.plugins.cookies.HttpCookies
 import java.util.Locale
 
 actual typealias Lock = java.util.concurrent.locks.ReentrantLock
@@ -24,8 +21,3 @@ actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArr
     javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
         init(if (encrypt) javax.crypto.Cipher.ENCRYPT_MODE else javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
     }.doFinal(data)
-
-actual fun newCookieClient(): HttpClient = HttpClient(OkHttp) {
-    engine { preconfigured = http }
-    install(HttpCookies)
-}
