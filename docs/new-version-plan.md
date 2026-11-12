@@ -1,4 +1,4 @@
-# Hiroba (formerly MaruMaru) — plan for the new version (revision 17)
+# Hiroba (formerly MaruMaru) — plan for the new version (revision 18)
 
 Goal: one shared codebase (Android, iOS and desktop; same design, responsive); a new federated network is added in one place; no duplicated
 code; no hard-coded values; every piece of text localizable; shared UI components.
@@ -462,9 +462,27 @@ none; and Mastodon-family DMs aren't marked as readable by server admins.
   - Android: Gemini Nano through ML Kit GenAI image description. It writes English only, so other languages get the
     description translated on the device with Bergamot. This brings back a closed Google library (and AICore)
     on Android, as you chose.
-  - iOS: Apple's FoundationModels through a Kotlin interface implemented in Swift in `iosApp` and passed to
-    `MainViewController()`. Whether it accepts an image is checked in the iOS 27 SDK before relying on it.
+  - iOS: Apple's FoundationModels through the `AppleIntelligence` bridge (installed with `OnDevice.install(bridge)`). Whether it accepts an image is checked in the iOS 27 SDK before relying on it.
   - Desktop: none at first.
+- **Apple's on-device models on iOS** (FoundationModels needs iOS 26 and an Apple Intelligence iPhone; the app's
+  minimum stays 18.5, so everything below has a path for other iPhones):
+  - One Swift bridge, `AppleIntelligence`, a Kotlin interface implemented in Swift in `iosApp`. It is installed with
+    `OnDevice.install(bridge)` at app start, not only from `MainViewController()`, so background checks have it. The
+    notification extension installs none and never loads models (24 MB limit).
+  - FoundationModels does the low-volume, user-facing work: alt text, summaries, writing help, and the on-device AI
+    provider (first in the order). Each request gets a fresh, prewarmed session (a reused one fills its small context
+    window). Where Apple Intelligence isn't available, the chosen cloud provider takes over; with none, those
+    features stay off without any message.
+  - Post understanding stays on the same models as Android on every iPhone: the embedder, trained heads
+    (`classifiers.json`) and image labels run through LiteRT for iOS (or Core ML conversions of the same models),
+    so For you's embeddings and saved state, smart filters, sensitivity hiding and the comment guard work alike. A
+    language model is not used per post: it is about a second per answer, gives no embeddings, and its guardrails
+    refuse the abusive and sexual text the labels must read. Checked in a spike before 4a: the three models on iOS.
+  - Language detection: NaturalLanguage (`NLLanguageRecognizer`) on iOS; fastText stays on Android.
+  - Translation: Apple's Translation framework on iOS. The session comes from a SwiftUI `.translationTask` attached
+    to the host view in `iosApp` (before iOS 26 that is the only way). Language downloads need the system's own
+    consent sheet, so automatic translation uses only pairs already installed, and downloads are offered from the
+    Translation settings screen. Simulator support checked in the spike. Bergamot stays on Android.
 - **AI keys** use the same secure storage as accounts.
 
 ## Order
@@ -485,7 +503,8 @@ Every step, before its commit:
 4. The other networks one by one (Bluesky, Misskey, PeerTube, Loops, Hubzilla, Nostr, private networks), deleting
    their branches and converting their error texts. Then delete the blocking `execute`.
    - 4a: what the view model needs moves first. `Ai.kt` goes to `shared/ai/` (Kotlin Base64 and uuid, suspend
-     `request()`), `ForYou` and `Guard` go to common, `Classify` goes behind an expect (nothing on iOS for now), and
+     `request()`), `ForYou` and `Guard` go to common, `Classify` goes behind an expect (on iOS: the same bundled models through
+     LiteRT or Core ML, after the spike), and
      `Application`/`Context` are replaced with the shared settings and file seams.
      - The SQLDelight spike, then the user and cache databases, with the one-time migration of today's files and
        settings, and the image cache size cap.
