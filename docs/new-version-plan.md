@@ -1,4 +1,4 @@
-# Hiroba (formerly MaruMaru) — plan for the new version (revision 16)
+# Hiroba (formerly MaruMaru) — plan for the new version (revision 17)
 
 Goal: one shared codebase (Android, iOS and desktop; same design, responsive); a new federated network is added in one place; no duplicated
 code; no hard-coded values; every piece of text localizable; shared UI components.
@@ -84,6 +84,8 @@ fields, 54 corner-shape literals, 11 colour literals in screens (the other 31 ar
   - a media picker (photo and video picking, image re-encoding);
   - a back handler (Compose Multiplatform's own if it covers `mihon/AppBar.kt`, else an expect);
   - `dynamicScheme(): ColorScheme?` (Android's wallpaper colours; null on iOS).
+  - `requestNotificationPermission()` (Android's runtime permission, iOS `UNUserNotificationCenter`, nothing on
+    desktop).
   - Plus: coil3 as a `shared` dependency, so `AsyncImage` works on both.
 - **`ui/theme/`:**
   - The colour schemes and typography move out of `MainActivity.kt`.
@@ -147,7 +149,10 @@ navigation and panes are our own.
   - Phone: the bottom bar, kept hand-drawn because of its long-press actions.
   - Tablet: navigation rail.
   - Desktop and wide windows: a sidebar with tabs, accounts and pinned feeds.
-  - On wide windows New post is a dialog, not a tab.
+  - New post is not a tab. On phones it is a button at the top right of Home (where Refresh was; pull to refresh
+    stays). The rail and sidebar carry New post themselves, since Home's top bar is gone when another destination is
+    selected; on wide windows it opens as a dialog.
+  - Destinations: Home · Discover · Inbox · You; Messages joins as a fifth once messaging lands (step 9).
 - **One navigator, one history per tab:**
   - A `Navigator` owns the stacks (the current tab moves out of `rememberSaveable` into it). Switching tabs keeps
     each tab's open thread, profile and scroll.
@@ -165,10 +170,55 @@ navigation and panes are our own.
   Shorts plays centred with comments in a side pane.
 - **Mouse and keyboard (desktop, and tablets with keyboards):**
   - Hover states and tooltips, right-click post menus, scroll wheel and trackpad.
-  - Shortcuts: next/previous post, like, reply, new post, search, switch tabs, close pane; plus focus order.
+  - Shortcuts: next/previous post, like, reply, new post, refresh (F5 / Cmd-R), search, switch tabs, close pane;
+    plus focus order.
   - Drag and drop of images into New post.
 - **Components are responsive from the start.** `mihon/AdaptiveSheet` (sheet on phones, dialog when wide, unused
   today) becomes the `BottomSheet` component.
+
+## UX changes (owner's review, built with the screens in step 7)
+
+- **Empty Home can still be refreshed:** the first-load and pictures-pending states sit in a scrollable box so a pull
+  registers; checked in the Timeline, Shorts and Video layouts.
+- **Inbox:**
+  - Notices live in the cache database (`notice`), drawn at once at launch; refreshed after Home's first posts are
+    drawn, when an account is added, and on opening the tab only if the last refresh is over a minute old.
+  - Fresh results update in place: known ids get fresh content without moving; deleted ones and stale older ones
+    are removed only while those rows are off screen. New notices are inserted above only while the list is at the
+    top; otherwise the first visible row stays put and the unread dot shows until you scroll up.
+  - A removed account's notices go with it.
+  - Unread dot on the Inbox tab: newer than the last seen time, after filters, blocks and mutes. Seen when the tab
+    is entered and when the list is at the top. The first seen time is the newest notice at upgrade, so nobody gets a
+    dot for old notifications.
+- **Notification permission:** asked when an account is added in this session, never over onboarding. Signed-in
+  users who were never asked are asked when the first new notification arrives in the app.
+- **Messages** (with step 9):
+  - Conversations and recent messages in the cache database, drawn at once, refreshed behind Home's first posts.
+    Exceptions: Nostr rows keep no plaintext preview (the newest wrap is decrypted at draw time), and Matrix copies
+    nothing (Trixnity's store is the source).
+  - Prefetching never marks anything read: read-marking (Mastodon's `/conversations/{id}/read`, and its equivalents)
+    is split out of fetching and called only when you open a chat. Today only Mastodon's fetch marks read
+    (`Messages.kt:78`); Bluesky (`updateRead`) and Lemmy (`mark_as_read`) are separate calls. Misskey's chat fetch is
+    checked for side effects when it is ported.
+  - Blocks and mutes apply to the list and cached chats (`hidesAuthor` for every participant, blocked servers);
+    cached chats are dropped when someone in them is blocked.
+  - Chats are bottom-anchored, so new messages never move what you're reading; a sent message is added at once and
+    replaced by the server's copy; no reload after sending. A new conversation becomes the real one in place.
+  - Unread dot on Inbox's Messages action until Messages is a tab, then on the tab.
+- **Launch order:** Home's first posts first; then inbox, conversations, own profiles, bookmarks, joined groups,
+  lists and follow requests, all saved (bookmarks as a `feed_item` feed; the rest in `kv_cache`), so You, Messages, Bookmarks, Groups, Lists and Follow requests open on saved
+  data with no spinner.
+- **Screens you open** (profile, tag, thread replies, search, a community): what's known shows at once (header,
+  focus post); the rest appears when it arrives, with no spinner and no placeholder rows (placeholders change
+  height when replaced, which is a jump). No loading row above thread replies.
+- **Errors:** on a screen with content, "Couldn't load …" shows as a snackbar once per server per session, not as a
+  line in a list. An empty screen whose load failed shows `EmptyState` with the reason and Retry, every time.
+- **Refresh without touch:** desktop and keyboards get F5 / Cmd-R and a Refresh item in the sidebar and menu.
+- **Text** (into string resources): "Filter and display" → "Filters"; "Check key and list models" → "Check key"
+  (its spinner stays, it follows your tap); "Writing a description…" text goes, its spinner stays; one sentence for
+  the Messages sign-in note and the chat privacy note; one sentence each for the Servers, Moderation and Accounts
+  paragraphs; a short field label in Moderation; the stale "You › ⋯ › Lists" path fixed.
+- **Not changed:** long-press on tabs (the same actions are in each top bar).
 
 ## Storage: settings, secure storage, database, cache, files
 
@@ -197,7 +247,7 @@ fetched again every launch.
   - `feed_cursor(account_key, feed_key, source, cursor, exhausted, updated_at; PK account_key+feed_key+source)`: one per server, since the
     whole-fediverse fan-out pages each server separately.
   - `notice(id PK, account_key, at, kind, json)`
-  - `kv_cache(key PK, json, fetched_at)`
+  - `kv_cache(account_key, key, json, fetched_at)`, PK (account_key, key); account-free entries use an empty key
   - `seen(post_id PK, at)`
   - `translation(post_id, lang, text, used_at; PK post_id+lang; index used_at)`
   - `label(key PK, json, used_at; index used_at)`
@@ -457,7 +507,8 @@ Every step, before its commit:
    `movableContentOf`, the adaptive chrome (bottom bar, rail, sidebar) and two panes. Then the post family and
    EmptyState (state and callbacks, no view model). Then screens move to shared UI one group at a time, each
    designed for compact, medium and expanded widths and checked on a phone, a tablet and a resizable desktop window,
-   with their strings in resources.
+   with their strings in resources. The UX changes go in with their screens: navigation and New post first, then
+   Home, Inbox (with the permission prompt), You, Discover and opened screens; Messages' parts with step 9.
 8. Desktop completion: the remaining seams (keychain, video, web view, tray), loopback sign-in, menus, keyboard
    shortcuts, drag and drop, packaging (dmg, msi, deb). Translation for desktop later.
 9. Messaging: the `messages` part per network as each network is ported (step 4), with the NIP-44 and NIP-17 Nostr
