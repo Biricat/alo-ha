@@ -14,6 +14,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     // Pixelfed has no lists.
     override val lists = if (n == Network.Pixelfed) null else MastodonLists(n)
     override val messages = MastodonMessages(n)
+    override val groups = MastodonGroups(n)
 
     // Friendica's groups are its showcases; Mastodon and Pixelfed have none to list.
     override val showcaseTitle get() = if (n == Network.Friendica) "Groups" else "Feeds"
@@ -23,7 +24,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     private fun mastodonPage(b: DiscoverBuilder): () -> DiscoverPage {
         val a = b.account
         val h = a?.host ?: Browse.host(n)
-        val groups = b.soon(emptyList()) { if (n == Network.Friendica) Groups.friendicaListed() else emptyList() }
+        val groups = b.soon(emptyList()) { if (n == Network.Friendica) FriendicaGroups.listed() else emptyList() }
         val tags = b.tags()
         val links = SafeList<NewsLink>()
         val posts = b.posts()
@@ -65,7 +66,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
         Req(if (n == Network.Pixelfed) "https://$host/api/pixelfed/v2/discover/posts/trending?range=daily" else "https://$host/api/v1/trends/statuses?limit=20")
             .fetch(a?.token).list.map { mastodonPost(n, host, it, a?.key) }
 
-    override suspend fun searchShowcases(host: String, a: Account?, q: String): List<Showcase> = if (n == Network.Friendica) Groups.friendica(q) else emptyList()
+    override suspend fun searchShowcases(host: String, a: Account?, q: String): List<Showcase> = if (n == Network.Friendica) FriendicaGroups.search(q) else emptyList()
 
     /** Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1. */
     private fun v1(token: String?) = if (n == Network.Pixelfed && token == null) "pixelfed/v1" else "v1"
@@ -425,4 +426,25 @@ class MastodonMessages(private val n: Network) : MessagesPart {
     }
 
     override suspend fun start(a: Account, person: Person) = Conversation(a.key, n, "new", listOf(person), "", kotlin.time.Clock.System.now(), false)
+}
+
+/** Groups and communities are accounts you follow on the Mastodon API (a Friendica group, a Lemmy community seen from here). */
+class MastodonGroups(private val n: Network) : GroupsPart {
+    private suspend fun id(a: Account, s: Showcase): String {
+        val q = if (s.kind == "group") s.param else "@" + Groups.lemmyName(s)
+        return Req("https://${a.host}/api/v2/search?${query("q" to q, "resolve" to "true", "type" to "accounts", "limit" to "1")}").fetch(a.token)["accounts"][0]["id"].str
+            ?: error("${a.host} couldn't find ${s.title}.")
+    }
+
+    override suspend fun joined(a: Account, s: Showcase) = Session.withToken(a) { t ->
+        Req("https://${a.host}/api/v1/accounts/relationships?${query("id[]" to id(a, s))}").fetch(t)[0].let {
+            if (it["following"].bool) Groups.Joined.Yes else if (it["requested"].bool) Groups.Joined.Requested else Groups.Joined.No
+        }
+    }
+
+    override suspend fun join(a: Account, s: Showcase, on: Boolean) = Session.withToken(a) { t ->
+        Req("https://${a.host}/api/v1/accounts/${id(a, s)}/${if (on) "follow" else "unfollow"}").post(Body.Form(emptyList())).fetch(t).let {
+            if (it["following"].bool) Groups.Joined.Yes else if (it["requested"].bool || on) Groups.Joined.Requested else Groups.Joined.No
+        }
+    }
 }

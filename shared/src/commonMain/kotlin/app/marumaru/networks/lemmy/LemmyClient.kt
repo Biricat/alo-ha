@@ -10,6 +10,7 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
     override val discovery get() = this
     override val moderation get() = LemmyModeration
     override val messages get() = LemmyMessages
+    override val groups get() = LemmyGroups
 
     override val showcaseTitle get() = "Communities"
 
@@ -330,5 +331,21 @@ object LemmyMessages : MessagesPart {
         val ref = Session.withToken(a) { t -> Req("https://${a.host}/api/v3/user?${query("username" to person.handle.removePrefix("@"))}").fetch(t)["person_view"]["person"]["id"].str }
             ?: error("Can't message ${person.handle} from ${a.host}.")
         return Conversation(a.key, Network.Lemmy, ref, listOf(person), "", kotlin.time.Clock.System.now(), false)
+    }
+}
+
+/** Lemmy accounts join Lemmy communities. */
+object LemmyGroups : GroupsPart {
+    override suspend fun joined(a: Account, s: Showcase) = Session.withToken(a) { t ->
+        when (Req("https://${a.host}/api/v3/community?${query("name" to Groups.lemmyName(s))}").fetch(t)["community_view"]["subscribed"].str) {
+            "Subscribed" -> Groups.Joined.Yes
+            "Pending" -> Groups.Joined.Requested
+            else -> Groups.Joined.No
+        }
+    }
+
+    override suspend fun join(a: Account, s: Showcase, on: Boolean): Groups.Joined {
+        LemmyClient.followCommunity(a, Groups.lemmyName(s), on)
+        return if (on) Groups.Joined.Yes else Groups.Joined.No
     }
 }

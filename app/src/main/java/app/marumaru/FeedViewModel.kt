@@ -227,7 +227,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun loadModerates() = viewModelScope.launch(Dispatchers.IO) {
-        moderates = accounts.filter { it.network == Network.Lemmy }.flatMap { a -> runCatching { Groups.lemmyModerates(a) }.getOrDefault(emptyList()) }
+        moderates = accounts.filter { it.network == Network.Lemmy }.flatMap { a -> runCatching { LemmyCommunities.moderates(a) }.getOrDefault(emptyList()) }
     }
 
     /** The community [p] was posted in, when you moderate it. */
@@ -298,18 +298,18 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun createCommunity(a: Account, name: String, title: String, description: String, nsfw: Boolean): Showcase? =
-        io { Groups.create(a, name, title, description, nsfw) }?.also { s -> loadModerates(); setPinned(Groups.source(s), true); message = "Started ${s.title}." }
+        io { LemmyCommunities.create(a, name, title, description, nsfw) }?.also { s -> loadModerates(); setPinned(Groups.source(s), true); message = "Started ${s.title}." }
 
     /** What a moderator can do to [p] in their community. */
-    fun modRemove(p: Post, removed: Boolean, reason: String = "") = modAct(p, if (removed) "Removed." else "Restored.") { a -> Groups.remove(a, p, removed, reason) }
-    fun modLock(p: Post, on: Boolean) = modAct(p, if (on) "Comments locked." else "Comments unlocked.") { a -> Groups.lock(a, p, on) }
-    fun modFeature(p: Post, on: Boolean) = modAct(p, if (on) "Pinned in the community." else "Unpinned.") { a -> Groups.feature(a, p, on) }
+    fun modRemove(p: Post, removed: Boolean, reason: String = "") = modAct(p, if (removed) "Removed." else "Restored.") { a -> LemmyCommunities.remove(a, p, removed, reason) }
+    fun modLock(p: Post, on: Boolean) = modAct(p, if (on) "Comments locked." else "Comments unlocked.") { a -> LemmyCommunities.lock(a, p, on) }
+    fun modFeature(p: Post, on: Boolean) = modAct(p, if (on) "Pinned in the community." else "Unpinned.") { a -> LemmyCommunities.feature(a, p, on) }
     fun modBan(p: Post, removeData: Boolean, reason: String = "") {
         val m = moderating(p) ?: return
-        modAct(p, "Banned ${p.handle} from ${m.name.substringBefore('@')}.") { a -> Groups.ban(a, m.id, p.handle, true, removeData, reason) }
+        modAct(p, "Banned ${p.handle} from ${m.name.substringBefore('@')}.") { a -> LemmyCommunities.ban(a, m.id, p.handle, true, removeData, reason) }
     }
 
-    private fun modAct(p: Post, done: String, act: (Account) -> Unit) {
+    private fun modAct(p: Post, done: String, act: suspend (Account) -> Unit) {
         val m = moderating(p) ?: return run { message = "You don't moderate this community from any of your accounts." }
         val a = accounts.firstOrNull { it.key == m.account } ?: return run { needAccount = "The account you moderate this community from isn't signed in any more." }
         viewModelScope.launch { io { act(a) }?.let { message = done } }
@@ -325,7 +325,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun unshare(p: Post) {
         val g = groupOwner(p) ?: return
         viewModelScope.launch {
-            io { Groups.unshare(g, p) } ?: return@launch
+            io { FriendicaGroups.unshare(g, p) } ?: return@launch
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
             message = "Removed from ${p.community?.substringBefore('@')}."
         }

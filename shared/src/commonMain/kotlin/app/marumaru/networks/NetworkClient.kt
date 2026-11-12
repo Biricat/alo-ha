@@ -17,6 +17,9 @@ interface NetworkClient {
     /** Direct messages; null where the network has none. */
     val messages: MessagesPart? get() = null
 
+    /** Joining groups and communities from this network's accounts; null where it can't. */
+    val groups: GroupsPart? get() = null
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
 }
@@ -80,6 +83,14 @@ interface MessagesPart {
 
     /** The conversation with [person], ready for [send]. */
     suspend fun start(a: Account, person: Person): Conversation
+}
+
+interface GroupsPart {
+    /** Whether [a] is in [s]. */
+    suspend fun joined(a: Account, s: Showcase): Groups.Joined
+
+    /** Joins (or leaves) [s] as [a]. Closed groups first have to accept you: then it's [Groups.Joined.Requested]. */
+    suspend fun join(a: Account, s: Showcase, on: Boolean): Groups.Joined
 }
 
 /** [p]'s id on [a]'s server: its own id there, else looked up through federation. */

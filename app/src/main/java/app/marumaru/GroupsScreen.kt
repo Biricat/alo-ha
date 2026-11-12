@@ -213,7 +213,7 @@ private data class Loaded<T>(val value: T?, val reload: () -> Unit, val error: S
 
 /** Loads [load] (off the main thread) when shown and again after reload; a failure is kept to be shown, not spun on. */
 @Composable
-private fun <T> loaded(key: Any, load: () -> T): Loaded<T> {
+private fun <T> loaded(key: Any, load: suspend () -> T): Loaded<T> {
     var attempt by remember { mutableIntStateOf(0) }
     var value by remember(key) { mutableStateOf<T?>(null) }
     var error by remember(key) { mutableStateOf<String?>(null) }
@@ -227,7 +227,7 @@ private fun <T> loaded(key: Any, load: () -> T): Loaded<T> {
 
 @Composable
 private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
-    val (reports, reload, failed) = loaded(m) { Groups.reports(a, m.id) }
+    val (reports, reload, failed) = loaded(m) { LemmyCommunities.reports(a, m.id) }
     val scope = rememberCoroutineScope()
     var done by remember { mutableStateOf(setOf<Int>()) }
     val open = reports?.filterNot { it.id in done }
@@ -245,9 +245,9 @@ private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
                     )
                     Text("by ${r.post.handle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        fun act(block: () -> Unit) = scope.launch { if (vm.io { block(); Groups.resolve(a, r) } != null) done = done + r.id }
-                        Button(onClick = { act { Groups.remove(a, r.post, true, r.reason) } }) { Text("Remove") }
-                        OutlinedButton(onClick = { act { Groups.remove(a, r.post, true, r.reason); Groups.ban(a, m.id, r.post.handle, true, reason = r.reason) } }) { Text("Remove and ban") }
+                        fun act(block: suspend () -> Unit) = scope.launch { if (vm.io { block(); LemmyCommunities.resolve(a, r) } != null) done = done + r.id }
+                        Button(onClick = { act { LemmyCommunities.remove(a, r.post, true, r.reason) } }) { Text("Remove") }
+                        OutlinedButton(onClick = { act { LemmyCommunities.remove(a, r.post, true, r.reason); LemmyCommunities.ban(a, m.id, r.post.handle, true, reason = r.reason) } }) { Text("Remove and ban") }
                         TextButton(onClick = { act { } }) { Text("Dismiss") }
                     }
                 }
@@ -260,7 +260,7 @@ private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
 
 @Composable
 private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
-    val (community, retry, failed) = loaded(m) { Groups.community(a, m.id) }
+    val (community, retry, failed) = loaded(m) { LemmyCommunities.community(a, m.id) }
     val c = community ?: return if (failed != null) NothingHere(vm, "", listOf(failed), retry) else Loading()
     var title by remember(c) { mutableStateOf(c.settings.title) }
     var about by remember(c) { mutableStateOf(c.settings.description) }
@@ -278,18 +278,18 @@ private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated
             }
             Switch(modsOnly, { modsOnly = it })
         }
-        Button(onClick = { scope.launch { if (vm.io { Groups.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.message = "Saved." } }) { Text("Save") }
+        Button(onClick = { scope.launch { if (vm.io { LemmyCommunities.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.message = "Saved." } }) { Text("Save") }
     }
 }
 
 /** Moderators, or banned people, with a field to add one. */
 @Composable
 private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: Boolean) {
-    val (community, reload, failed) = loaded(m to banned) { Groups.community(a, m.id) }
+    val (community, reload, failed) = loaded(m to banned) { LemmyCommunities.community(a, m.id) }
     var adding by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     fun change(handle: String, on: Boolean) = scope.launch {
-        val done = vm.io { if (banned) Groups.ban(a, m.id, handle, on) else Groups.setModerator(a, m.id, handle, on) }
+        val done = vm.io { if (banned) LemmyCommunities.ban(a, m.id, handle, on) else LemmyCommunities.setModerator(a, m.id, handle, on) }
         if (done != null) { adding = ""; reload() }
     }
     val c = community ?: return if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading()
@@ -314,7 +314,7 @@ private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: B
 
 @Composable
 private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
-    val (members, reload, failed) = loaded(group.key) { Groups.members(group) }
+    val (members, reload, failed) = loaded(group.key) { FriendicaGroups.members(group) }
     val scope = rememberCoroutineScope()
     LazyColumn(Modifier.fillMaxSize()) {
         item {
