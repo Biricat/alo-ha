@@ -216,7 +216,7 @@ fun ComposeScreen(
         audiences = audiences.toMap(),
     )
     val blockers = targets.mapNotNull { a -> Social.blocker(a, draft)?.let { a to it } }
-    val canThread = editing == null && targets.isNotEmpty() && targets.all { it.network in Social.threadable }
+    val canThread = editing == null && targets.isNotEmpty() && targets.all { Social.threadable(it.network) }
     val threadParts = if (canThread) parts.toList() else emptyList()
     val partIssues = threadParts.mapIndexedNotNull { i, t ->
         val limit = targets.minOfOrNull { Social.charLimit(it.network) } ?: Int.MAX_VALUE

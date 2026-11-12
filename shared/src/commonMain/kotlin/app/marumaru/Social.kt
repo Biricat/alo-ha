@@ -76,14 +76,14 @@ object Social {
         if (p.network == Network.Private || a.network == Network.Private) a.network == p.network && a.host == p.host
         else a.network == p.network || (a.network in crossActors && p.network in fediverse)
 
-    private val nativeQuote = setOf(Network.Mastodon, Network.Bluesky, Network.Misskey, Network.Nostr)
+    private fun nativeQuotes(n: Network) = n.client?.capabilities(null)?.nativeQuotes ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr))
 
     /** [a] can quote [q] the network's own way (a real quote post). */
-    fun quotesNatively(a: Account, q: Post) = a.network in nativeQuote && canActOn(a, q)
+    fun quotesNatively(a: Account, q: Post) = nativeQuotes(a.network) && canActOn(a, q)
 
     /** [a] can quote [q]: natively, or across networks as a link MaruMaru shows as a quote. Private posts never leave. */
     fun canQuote(a: Account, q: Post) = q.network != Network.Private &&
-        (quotesNatively(a, q) || (a.network in nativeQuote + Network.Private && (a.network != Network.Nostr || a.secret != null) && q.url != null))
+        (quotesNatively(a, q) || ((nativeQuotes(a.network) || a.network == Network.Private) && (a.network != Network.Nostr || a.secret != null) && q.url != null))
 
     /** Accounts that can quote [q], native quoters first. */
     fun quoters(q: Post, accounts: List<Account>) = accounts.filter { canQuote(it, q) }.sortedBy { !quotesNatively(it, q) }
@@ -608,9 +608,8 @@ object Social {
 
     // ================= publishing =================
 
-    fun charLimit(n: Network) = when (n) {
+    fun charLimit(n: Network) = n.client?.capabilities(null)?.charLimit ?: when (n) {
         Network.Bluesky -> 300
-        Network.Mastodon, Network.Pixelfed -> 500
         Network.Misskey -> 3000
         else -> 10_000
     }
@@ -619,15 +618,32 @@ object Social {
     fun length(text: String): Int = graphemeCount(text)
 
     /** Why [a] can't publish [d] as it stands, or null if it can. */
-    fun blocker(a: Account, d: Draft): String? = when {
+    fun blocker(a: Account, d: Draft): String? {
+        val caps = a.network.client?.capabilities(a) ?: return legacyBlocker(a, d)
+        val name = networkName(a.network, a.host)
+        return when {
+            d.editing != null -> if (!caps.edits) "$name posts can't be edited from here" else if (d.text.isBlank()) "Write something first" else null
+            d.poll != null && !caps.polls -> "$name doesn't support polls"
+            d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
+            d.quote != null && !canQuote(a, d.quote) -> "$name can't quote this"
+            d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
+            caps.needsPhoto && d.images.isEmpty() -> "$name needs a photo"
+            caps.needsTitleAndCommunity && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "$name needs a title and community"
+            d.text.isBlank() && d.images.isEmpty() -> "Write something first"
+            length(d.text) > caps.charLimit -> "Too long for $name"
+            else -> null
+        }
+    }
+
+    private fun legacyBlocker(a: Account, d: Draft): String? = when {
         a.network == Network.Nostr && a.secret == null -> "Add your Nostr private key in Accounts to post"
         a.network == Network.Nostr && d.images.isNotEmpty() -> "Photos can't be attached to Nostr notes yet"
         d.editing != null -> when (a.network) {
             Network.Bluesky -> "Bluesky posts can't be edited"
-            Network.Nostr, Network.PeerTube, Network.Pixelfed, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
+            Network.Nostr, Network.PeerTube, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
             else -> if (d.text.isBlank()) "Write something first" else null
         }
-        d.poll != null && a.network !in setOf(Network.Mastodon, Network.Misskey) -> "${networkName(a.network, a.host)} doesn't support polls"
+        d.poll != null && a.network != Network.Misskey -> "${networkName(a.network, a.host)} doesn't support polls"
         d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
         d.quote != null && !canQuote(a, d.quote) -> "${networkName(a.network, a.host)} can't quote this"
         d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
@@ -637,16 +653,14 @@ object Social {
         a.network == Network.Loops && d.video == null -> "Loops needs a video"
         a.network == Network.Loops && length(d.text) > 200 -> "Too long for Loops"
         a.network == Network.Loops -> null
-        a.network == Network.Pixelfed && d.images.isEmpty() -> "Pixelfed needs a photo"
         a.network == Network.Hubzilla && d.images.size > 1 -> "Hubzilla takes one picture per post from apps"
-        a.network == Network.Lemmy && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "Lemmy needs a title and community"
         d.text.isBlank() && d.images.isEmpty() -> "Write something first"
         length(d.text) > charLimit(a.network) -> "Too long for ${networkName(a.network, a.host)}"
         else -> null
     }
 
-    /** Networks where a post can be followed by more posts replying to it, as one thread. */
-    val threadable = setOf(Network.Mastodon, Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private)
+    /** Whether a post on [n] can be followed by more posts replying to it, as one thread. */
+    fun threadable(n: Network) = n.client?.capabilities(null)?.threads ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private))
 
     /** Just enough of a post we published to reply to it: the next part of a thread. */
     internal fun posted(a: Account, id: String?, d: Draft, cid: String? = null, author: String = "") = id?.let {

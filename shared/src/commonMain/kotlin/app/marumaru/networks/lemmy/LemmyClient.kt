@@ -8,6 +8,9 @@ import kotlinx.serialization.json.put
 object LemmyClient : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
     override val discovery get() = this
+
+    private val caps = Capabilities(reposts = false, edits = true, bookmarks = true, needsTitleAndCommunity = true)
+    override fun capabilities(a: Account?) = caps
     override val moderation get() = LemmyModeration
     override val messages get() = LemmyMessages
     override val groups get() = LemmyGroups

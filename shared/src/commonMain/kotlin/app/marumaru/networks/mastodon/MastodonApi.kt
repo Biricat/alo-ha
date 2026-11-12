@@ -9,6 +9,13 @@ import kotlinx.coroutines.coroutineScope
 class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
     override val discovery get() = this
+
+    private val caps = when (n) {
+        Network.Pixelfed -> Capabilities(charLimit = 500, bookmarks = true, followRequests = true, needsPhoto = true)
+        Network.Friendica -> Capabilities(bookmarks = true, followRequests = true)
+        else -> Capabilities(charLimit = 500, nativeQuotes = true, polls = true, edits = true, bookmarks = true, threads = true, followRequests = true)
+    }
+    override fun capabilities(a: Account?) = caps
     override val moderation = MastodonModeration(n)
 
     // Pixelfed has no lists.

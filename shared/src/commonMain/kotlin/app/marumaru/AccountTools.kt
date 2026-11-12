@@ -10,7 +10,7 @@ import kotlinx.serialization.json.put
 /** Editing your own profile and answering follow requests. Blocking; run on Dispatchers.IO. */
 object AccountTools {
 
-    fun hasFollowRequests(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
+    fun hasFollowRequests(n: Network) = n.client?.capabilities(null)?.followRequests ?: (n == Network.Misskey)
 
     fun updateProfile(a: Account, name: String, bio: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"

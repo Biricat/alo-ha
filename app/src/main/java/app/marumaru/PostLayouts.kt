@@ -241,7 +241,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                 }
                 // Always offered: without an account that can, tapping says which one to add.
                 item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
-                    if (actors.any { it.network in PostActions.canBookmark }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
+                    if (actors.any { PostActions.canBookmark(it.network) }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
                 }()
                 item("Quote", Ix.QuoteUp) {
                     if (vm.accounts.any { Social.canQuote(it, p) }) vm.push(Route.Compose(null, quote = p)) else vm.needAccount = "Quote with a ${p.sourceName} account."
@@ -485,7 +485,7 @@ private fun Modifier.postActions(p: Post): Modifier {
         add(CustomAccessibilityAction(if (p.liked) "Undo ${p.network.appreciations.removeSuffix("s")}" else p.network.appreciations.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.like(p); true })
         add(CustomAccessibilityAction("Reply") { env.reply(p); true })
         if (p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey)) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
-        env.vm?.takeIf { p.network in PostActions.canBookmark }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) "Remove bookmark" else "Bookmark") { vm.toggleBookmark(p); true }) }
+        env.vm?.takeIf { PostActions.canBookmark(p.network) }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) "Remove bookmark" else "Bookmark") { vm.toggleBookmark(p); true }) }
         add(CustomAccessibilityAction("Open profile") { env.openProfile(p); true })
         if (p.network != Network.Private) add(CustomAccessibilityAction("Share") { env.share(p); true })
     }

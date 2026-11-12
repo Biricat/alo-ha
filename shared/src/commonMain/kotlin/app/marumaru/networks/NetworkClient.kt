@@ -1,7 +1,28 @@
 package app.marumaru
 
+/** What a network (or one account on it) allows, known without asking the server: the UI reads it while drawing. */
+data class Capabilities(
+    val charLimit: Int = 10_000,
+    val reposts: Boolean = true,
+    /** Real quote posts; elsewhere a quote is the post's link, which MaruMaru shows as a quote. */
+    val nativeQuotes: Boolean = false,
+    val polls: Boolean = false,
+    val edits: Boolean = false,
+    val bookmarks: Boolean = false,
+    /** A post can be followed by more posts replying to it, as one thread. */
+    val threads: Boolean = false,
+    val followRequests: Boolean = false,
+    /** Every new post needs a photo (Pixelfed). */
+    val needsPhoto: Boolean = false,
+    /** Every new post needs a title and a community (Lemmy). */
+    val needsTitleAndCommunity: Boolean = false,
+)
+
 /** One network's code. Every operation suspends; a part the network doesn't have is null. */
 interface NetworkClient {
+    /** What [a] (or, signed out, anyone) can do on this network. Synchronous: no network call. */
+    fun capabilities(a: Account?): Capabilities
+
     /** Feeds, threads, profiles, search, likes, reposts, follows and publishing. Null for messaging-only networks. */
     val timeline: Timeline?
 

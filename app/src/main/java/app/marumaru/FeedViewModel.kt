@@ -2131,7 +2131,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Bookmarks from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
     suspend fun bookmarks(show: (List<Post>) -> Unit): List<String> = gradually(
-        accounts.filter { it.network in PostActions.canBookmark }, { it.handle }, { it.id }, { l -> l.sortedByDescending { it.createdAt } },
+        accounts.filter { PostActions.canBookmark(it.network) }, { it.handle }, { it.id }, { l -> l.sortedByDescending { it.createdAt } },
         { a -> PostActions.bookmarks(a) }, show,
     )
 

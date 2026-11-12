@@ -78,7 +78,7 @@ object PostActions {
         }
     }
 
-    val canBookmark = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Lemmy)
+    fun canBookmark(n: Network) = n.client?.capabilities(null)?.bookmarks ?: (n in setOf(Network.Bluesky, Network.Misskey))
 
     suspend fun setBookmarked(a: Account, p: Post, on: Boolean): Post = a.network.client?.timeline?.bookmark(a, p, on) ?: setBookmarkedLegacy(a, p, on)
 
