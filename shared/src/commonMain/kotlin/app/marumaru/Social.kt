@@ -76,7 +76,7 @@ object Social {
         if (p.network == Network.Private || a.network == Network.Private) a.network == p.network && a.host == p.host
         else a.network == p.network || (reachRank(a.network) != null && p.network in fediverse)
 
-    private fun nativeQuotes(n: Network) = n.client?.capabilities(null)?.nativeQuotes ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr))
+    private fun nativeQuotes(n: Network) = n.client?.capabilities(null)?.nativeQuotes ?: (n in setOf(Network.Misskey, Network.Nostr))
 
     /** [a] can quote [q] the network's own way (a real quote post). */
     fun quotesNatively(a: Account, q: Post) = nativeQuotes(a.network) && canActOn(a, q)
@@ -94,7 +94,7 @@ object Social {
 
     /** [p]'s id as seen from [a]'s server, fetching it through federation if the post lives elsewhere. */
     fun localId(a: Account, p: Post): String {
-        if (p.host == a.host || p.network == Network.Bluesky) return p.nativeId
+        if (p.host == a.host) return p.nativeId
         val url = p.url ?: error("This post has no link to look up on ${a.host}.")
         a.network.client?.timeline?.let { return kotlinx.coroutines.runBlocking { it.resolvePost(a, p) } }
         return when (a.network) {
@@ -116,13 +116,6 @@ object Social {
     private fun setLikedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> return@authed if (on) {
-                val r = bskyCreate(a, t, "app.bsky.feed.like", buildJsonObject { putJsonObject("subject") { put("uri", p.nativeId); put("cid", p.cid) } })
-                p.copy(liked = true, likeRef = r["uri"].str)
-            } else {
-                p.likeRef?.let { bskyDelete(a, t, it) }
-                p.copy(liked = false, likeRef = null)
-            }
             Network.Misskey -> post(
                 "$h/api/notes/reactions/${if (on) "create" else "delete"}",
                 buildJsonObject { put("i", t); put("noteId", localId(a, p)); if (on) put("reaction", "❤") },
@@ -177,13 +170,6 @@ object Social {
     private fun setRepostedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> return@authed if (on) {
-                val r = bskyCreate(a, t, "app.bsky.feed.repost", buildJsonObject { putJsonObject("subject") { put("uri", p.nativeId); put("cid", p.cid) } })
-                p.copy(reposted = true, repostRef = r["uri"].str)
-            } else {
-                p.repostRef?.let { bskyDelete(a, t, it) } ?: error("Refresh the feed, then try again.")
-                p.copy(reposted = false, repostRef = null)
-            }
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 require(on) { "Nostr reposts can't be undone from here." }
                 NostrSign.publish(NostrSign.event(a.nostrSecret(), 6, "", listOf(listOf("e", p.nativeId), listOf("p", p.authorId))))
@@ -206,13 +192,6 @@ object Social {
     private fun setFollowingLegacy(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> return@authed if (on) {
-                val r = bskyCreate(a, t, "app.bsky.graph.follow", buildJsonObject { put("subject", person.id) })
-                person.copy(isFollowing = true, followRef = r["uri"].str)
-            } else {
-                person.followRef?.let { bskyDelete(a, t, it) }
-                person.copy(isFollowing = false, followRef = null)
-            }
             Network.Misskey -> {
                 val id = if (person.host == a.host) person.id else person.handle.removePrefix("@").split('@').let { parts ->
                     post("$h/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.let { put("host", it) } })["id"].str
@@ -233,22 +212,6 @@ object Social {
         }
         person.copy(isFollowing = on)
     }
-
-    fun bskyCreate(a: Account, t: String, collection: String, record: JsonObject): JsonElement = post(
-        "https://${a.host}/xrpc/com.atproto.repo.createRecord",
-        buildJsonObject {
-            put("repo", a.extra)
-            put("collection", collection)
-            put("record", JsonObject(record + mapOf("\$type" to kotlinx.serialization.json.JsonPrimitive(collection), "createdAt" to kotlinx.serialization.json.JsonPrimitive(kotlin.time.Clock.System.now().toString()))))
-        },
-        t,
-    )
-
-    fun bskyDelete(a: Account, t: String, uri: String) = post(
-        "https://${a.host}/xrpc/com.atproto.repo.deleteRecord",
-        buildJsonObject { put("repo", a.extra); put("collection", uri.split('/').dropLast(1).last()); put("rkey", uri.substringAfterLast('/')) },
-        t,
-    )
 
     /** Lemmy: whether [a] follows community [name] (name@server), and following or leaving it. */
     suspend fun communityFollowed(a: Account, name: String): Boolean = LemmyClient.communityFollowed(a, name)
@@ -276,18 +239,6 @@ object Social {
         if (p.nativeId.startsWith("http")) return Thread(emptyList(), p, runCatching { Ap.replies(p.nativeId, p.network) }.getOrDefault(emptyList()).map { it to 1 })
         p.network.client?.timeline?.let { return it.thread(p, a) }
         return when (p.network) {
-            Network.Bluesky -> {
-                val url = "app.bsky.feed.getPostThread?${query("uri" to p.nativeId, "depth" to "6", "parentHeight" to "10")}"
-                val root = if (a != null) Sources.authed(a) { t -> get("https://${a.host}/xrpc/$url", t) } else get("https://public.api.bsky.app/xrpc/$url")
-                val node = root["thread"]
-                val ancestors = generateSequence(node["parent"]) { it["parent"] }.mapNotNull { n -> n["post"]?.let { blueskyPost(it, p.via) } }.toList().reversed()
-                val replies = mutableListOf<Pair<Post, Int>>()
-                fun walk(n: JsonElement?, d: Int) {
-                    n["replies"].list.forEach { r -> r["post"]?.let { replies += blueskyPost(it, p.via) to d; walk(r, d + 1) } }
-                }
-                walk(node, 1)
-                Thread(ancestors, node["post"]?.let { blueskyPost(it, p.via) } ?: p, replies)
-            }
             Network.Misskey -> {
                 val i = a?.token.takeIf { sameHost }
                 val body = { extra: Map<String, Any> -> buildJsonObject { put("noteId", p.nativeId); put("limit", 30); i?.let { put("i", it) } } }
@@ -344,13 +295,6 @@ object Social {
         if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
         ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
-            Network.Bluesky -> {
-                val bsky = a?.takeIf { it.network == Network.Bluesky }
-                val fetch = { path: String -> if (bsky != null) Sources.authed(bsky) { tok -> get("https://${bsky.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path") }
-                val person = io { blueskyPerson(fetch("app.bsky.actor.getProfile?${query("actor" to ref.id)}"), bsky?.key) }
-                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, null) }
-                Profile(person.await(), posts.await().posts, posts.await().next)
-            }
             Network.Misskey -> {
                 val h = "https://${ref.host}"
                 val body = buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }
@@ -395,12 +339,6 @@ object Social {
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
-            Network.Bluesky -> {
-                val bsky = a?.takeIf { it.network == Network.Bluesky }
-                val path = "app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}"
-                if (bsky != null) Sources.authed(bsky) { tok -> Paged.bluesky("https://${bsky.host}", path, tok, bsky.key, cursor) }
-                else Paged.bluesky("https://public.api.bsky.app", path, null, null, cursor)
-            }
             Network.Misskey -> Paged.misskey(ref.host, "users/notes", buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }, via, cursor)
             Network.PeerTube -> {
                 // "channel:<offset>" or "account:<offset>": a profile is a channel unless it turned out to be an account.
@@ -462,7 +400,6 @@ object Social {
     }
 
     private suspend fun searchPeople(n: Network, a: Account?, q: String): List<Person> = n.client?.timeline?.searchPeople(a?.host ?: Browse.host(n), a, q) ?: when (n) {
-        Network.Bluesky -> Sources.bsky(a) { base, t -> get("$base/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}", t) }["actors"].list.map { blueskyPerson(it, a?.key) }
         Network.Misskey -> {
             val h = a?.host ?: Browse.host(n)
             post("https://$h/api/users/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyPerson(it, h, a?.key) }
@@ -485,13 +422,6 @@ object Social {
 
     private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = n.client?.timeline?.searchPosts(a.hostFor(n), a, q, cursor) ?: when (n) {
         // Post search is closed to signed-out apps.
-        Network.Bluesky -> a?.let {
-            Sources.authed(it) { t ->
-                val r = get("https://${it.host}/xrpc/app.bsky.feed.searchPosts?${query("q" to q, "limit" to "25")}" + (cursor?.let { c -> "&cursor=${enc(c)}" } ?: ""), t)
-                val posts = r["posts"].list
-                Page(posts.map { p -> blueskyPost(p, it.key) }, r["cursor"].str?.takeIf { posts.isNotEmpty() })
-            }
-        } ?: Page(emptyList(), null)
         Network.Misskey -> {
             val h = a.hostFor(n)
             Paged.misskey(h, "notes/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }, a?.key, cursor)
@@ -524,25 +454,6 @@ object Social {
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Bluesky -> Sources.authed(a) { t ->
-                val items = get("$h/xrpc/app.bsky.notification.listNotifications?limit=30" + (older?.let { "&cursor=${enc(it.at.toString())}" } ?: ""), t)["notifications"].list
-                val subjects = items.mapNotNull { it["reasonSubject"].str }.distinct().take(25)
-                val posts = if (subjects.isEmpty()) emptyMap() else
-                    get("$h/xrpc/app.bsky.feed.getPosts?" + subjects.joinToString("&") { "uris=${enc(it)}" }, t)["posts"].list.map { blueskyPost(it, a.key) }.associateBy { it.nativeId }
-                items.map { n ->
-                    val reason = n["reason"].str
-                    val kind = when (reason) {
-                        "like" -> NoticeKind.Reaction
-                        "repost" -> NoticeKind.Repost
-                        "follow" -> NoticeKind.Follow
-                        "mention" -> NoticeKind.Mention
-                        "reply", "quote" -> NoticeKind.Reply
-                        else -> NoticeKind.Other
-                    }
-                    val own = if (reason in setOf("mention", "reply", "quote")) blueskyPost(buildJsonObject { put("post", n) }, a.key) else posts[n["reasonSubject"].str]
-                    Notice("${a.key}:${n["uri"].str}", a.network, kind, blueskyPerson(n["author"]!!, a.key), own?.text.orEmpty(), time(n["indexedAt"].str), own)
-                }
-            }
             Network.Misskey -> post("$h/api/i/notifications", buildJsonObject { put("i", a.token); put("limit", 30); oldId?.let { put("untilId", it) } }).list.map { n ->
                 val note = n["note"]?.let { misskeyPost(it, a.host, a.key) }
                 val kind = when (n["type"].str) {
@@ -609,7 +520,6 @@ object Social {
     // ================= publishing =================
 
     fun charLimit(n: Network) = n.client?.capabilities(null)?.charLimit ?: when (n) {
-        Network.Bluesky -> 300
         Network.Misskey -> 3000
         else -> 10_000
     }
@@ -639,7 +549,6 @@ object Social {
         a.network == Network.Nostr && a.secret == null -> "Add your Nostr private key in Accounts to post"
         a.network == Network.Nostr && d.images.isNotEmpty() -> "Photos can't be attached to Nostr notes yet"
         d.editing != null -> when (a.network) {
-            Network.Bluesky -> "Bluesky posts can't be edited"
             Network.Nostr, Network.PeerTube, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
             else -> if (d.text.isBlank()) "Write something first" else null
         }
@@ -660,7 +569,7 @@ object Social {
     }
 
     /** Whether a post on [n] can be followed by more posts replying to it, as one thread. */
-    fun threadable(n: Network) = n.client?.capabilities(null)?.threads ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private))
+    fun threadable(n: Network) = n.client?.capabilities(null)?.threads ?: (n in setOf(Network.Misskey, Network.Nostr, Network.Private))
 
     /** Just enough of a post we published to reply to it: the next part of a thread. */
     internal fun posted(a: Account, id: String?, d: Draft, cid: String? = null, author: String = "") = id?.let {
@@ -695,38 +604,6 @@ object Social {
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.Bluesky -> {
-                val blobs = d.images.map { img -> postBytes("$h/xrpc/com.atproto.repo.uploadBlob", img.bytes, "image/jpeg", t)["blob"]!! to img.alt }
-                // shortcut: Bluesky has no free-text CW; the warning goes in front of the text.
-                val text = d.cw?.takeIf { it.isNotBlank() }?.let { "CW: $it\n\n${d.text}" } ?: d.text
-                val facets = bskyFacets(text) { handle ->
-                    runCatching { get("https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?${query("handle" to handle)}")["did"].str }.getOrNull()
-                }
-                val images = if (blobs.isEmpty()) null else buildJsonObject {
-                    put("\$type", "app.bsky.embed.images")
-                    putJsonArray("images") { blobs.forEach { (blob, alt) -> add(buildJsonObject { put("image", blob); put("alt", alt) }) } }
-                }
-                val quoted = d.quote?.let { q -> buildJsonObject { put("uri", q.nativeId); put("cid", q.cid) } }
-                val record = buildJsonObject {
-                    put("text", text)
-                    if (facets.isNotEmpty()) put("facets", facets)
-                    put("langs", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(d.lang ?: deviceLanguage())) })
-                    when {
-                        quoted != null && images != null -> putJsonObject("embed") { put("\$type", "app.bsky.embed.recordWithMedia"); putJsonObject("record") { put("record", quoted) }; put("media", images) }
-                        quoted != null -> putJsonObject("embed") { put("\$type", "app.bsky.embed.record"); put("record", quoted) }
-                        images != null -> put("embed", images)
-                    }
-                    d.replyTo?.let { parent ->
-                        val (rootUri, rootCid) = parent.replyRoot ?: (parent.nativeId to parent.cid.orEmpty())
-                        putJsonObject("reply") {
-                            putJsonObject("root") { put("uri", rootUri); put("cid", rootCid) }
-                            putJsonObject("parent") { put("uri", parent.nativeId); put("cid", parent.cid) }
-                        }
-                    }
-                }
-                val r = bskyCreate(a, t, "app.bsky.feed.post", record)
-                posted(a, r["uri"].str, d, r["cid"].str)
-            }
             Network.Misskey -> {
                 val ids = d.images.map { img -> postMultipart("$h/api/drive/files/create", listOf("i" to t, "comment" to img.alt), img.bytes, "image.jpg", null)["id"].str!! }
                 val note = post("$h/api/notes/create", buildJsonObject {
@@ -804,29 +681,4 @@ object Social {
         return p.url
     }
 
-}
-
-/**
- * Bluesky only links what the post marks: URLs, @mentions (resolved to DIDs) and #tags, as UTF-8 byte ranges.
- * [resolve] turns a handle into a DID; mentions it can't resolve stay plain text.
- */
-fun bskyFacets(text: String, resolve: (String) -> String?): kotlinx.serialization.json.JsonArray {
-    fun bytes(i: Int) = text.substring(0, i).encodeToByteArray().size
-    fun facet(start: Int, end: Int, feature: JsonObject) = buildJsonObject {
-        putJsonObject("index") { put("byteStart", bytes(start)); put("byteEnd", bytes(end)) }
-        putJsonArray("features") { add(feature) }
-    }
-    return buildJsonArray {
-        Regex("""https?://[^\s]+""").findAll(text).forEach { m ->
-            val url = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':', '"', '\'')
-            add(facet(m.range.first, m.range.first + url.length, buildJsonObject { put("\$type", "app.bsky.richtext.facet#link"); put("uri", url) }))
-        }
-        Regex("""(?<=^|\s)@([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)""").findAll(text).forEach { m ->
-            val handle = m.groupValues[1].trimEnd('.')
-            resolve(handle)?.let { did -> add(facet(m.range.first, m.range.first + 1 + handle.length, buildJsonObject { put("\$type", "app.bsky.richtext.facet#mention"); put("did", did) })) }
-        }
-        Regex("""(?<=^|\s)#([\p{L}\p{N}_]+)""").findAll(text).forEach { m ->
-            add(facet(m.range.first, m.range.last + 1, buildJsonObject { put("\$type", "app.bsky.richtext.facet#tag"); put("tag", m.groupValues[1]) }))
-        }
-    }
 }

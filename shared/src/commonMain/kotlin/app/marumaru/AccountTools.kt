@@ -21,16 +21,6 @@ object AccountTools {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Misskey -> post("$h/api/i/update", buildJsonObject { put("i", t); put("name", name); put("description", bio) })
-            Network.Bluesky -> {
-                // Keep the avatar and banner: rewrite the profile record with only the text changed.
-                val old = unlessMissing {
-                    get("$h/xrpc/com.atproto.repo.getRecord?${query("repo" to a.extra.orEmpty(), "collection" to "app.bsky.actor.profile", "rkey" to "self")}", t)["value"] as? JsonObject
-                } ?: JsonObject(emptyMap())
-                val record = JsonObject(old + mapOf("\$type" to JsonPrimitive("app.bsky.actor.profile"), "displayName" to JsonPrimitive(name), "description" to JsonPrimitive(bio)))
-                post("$h/xrpc/com.atproto.repo.putRecord", buildJsonObject {
-                    put("repo", a.extra); put("collection", "app.bsky.actor.profile"); put("rkey", "self"); put("record", record)
-                }, t)
-            }
             Network.PeerTube -> send(
                 "$h/api/v1/users/me", "PUT",
                 buildJsonObject { put("displayName", name); put("description", bio) }.toString().toBody(JSON_TYPE), t,
@@ -70,14 +60,6 @@ object AccountTools {
                     avatar?.let { put("avatarId", upload(it)) }
                     banner?.let { put("bannerId", upload(it)) }
                 })
-            }
-            Network.Bluesky -> {
-                fun blob(b: ByteArray) = postBytes("$h/xrpc/com.atproto.repo.uploadBlob", b, "image/jpeg", t)["blob"]!!
-                val old = unlessMissing {
-                    get("$h/xrpc/com.atproto.repo.getRecord?${query("repo" to a.extra.orEmpty(), "collection" to "app.bsky.actor.profile", "rkey" to "self")}", t)["value"] as? JsonObject
-                } ?: JsonObject(mapOf("\$type" to JsonPrimitive("app.bsky.actor.profile")))
-                val record = JsonObject(old + listOfNotNull(avatar?.let { "avatar" to blob(it) }, banner?.let { "banner" to blob(it) }))
-                post("$h/xrpc/com.atproto.repo.putRecord", buildJsonObject { put("repo", a.extra); put("collection", "app.bsky.actor.profile"); put("rkey", "self"); put("record", record) }, t)
             }
             Network.PeerTube -> avatar?.let { postMultipart("$h/api/v1/users/me/avatar/pick", emptyList(), it, "avatar.jpg", t, fileField = "avatarfile") }
             Network.Loops -> avatar?.let { postMultipart("$h/api/v1/account/settings/update-avatar", emptyList(), it, "avatar.jpg", t, fileField = "avatar") }

@@ -18,22 +18,6 @@ object Feeds {
         fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, a.network, kind, param, title, subtitle)
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Bluesky -> Sources.authed(a) { t ->
-                val prefs = get("$h/xrpc/app.bsky.actor.getPreferences", t)["preferences"].list
-                val saved = prefs.firstOrNull { it["\$type"].str == "app.bsky.actor.defs#savedFeedsPrefV2" }["items"].list
-                val feedUris = saved.filter { it["type"].str == "feed" }.mapNotNull { it["value"].str }
-                val listUris = saved.filter { it["type"].str == "list" }.mapNotNull { it["value"].str }
-                val feeds = if (feedUris.isEmpty()) emptyList() else
-                    get("$h/xrpc/app.bsky.feed.getFeedGenerators?" + feedUris.joinToString("&") { "feeds=${enc(it)}" }, t)["feeds"].list
-                        .map { src("feed", it["uri"].str.orEmpty(), it["displayName"].str.orEmpty(), "Saved feed by @${it["creator"]["handle"].str}") }
-                val lists = listUris.mapNotNull { uri ->
-                    runCatching { get("$h/xrpc/app.bsky.graph.getList?${query("list" to uri, "limit" to "1")}", t)["list"]["name"].str }.getOrNull()
-                        ?.let { src("list", uri, it, "Your list") }
-                }
-                val popular = get("$h/xrpc/app.bsky.unspecced.getPopularFeedGenerators?limit=15", t)["feeds"].list
-                    .map { src("feed", it["uri"].str.orEmpty(), it["displayName"].str.orEmpty(), "Popular feed by @${it["creator"]["handle"].str}") }
-                (feeds + lists + popular).distinctBy { it.key }
-            }
             Network.Misskey -> buildList {
                 add(src("local", "", "Local", "Everyone on ${a.host}"))
                 add(src("social", "", "Social", "Home plus local"))
@@ -65,21 +49,10 @@ object Feeds {
         }
     }
 
-    /** Bluesky custom feeds matching [q], by popularity. */
-    fun searchBluesky(a: Account, q: String): List<FeedSource> =
-        get("https://public.api.bsky.app/xrpc/app.bsky.unspecced.getPopularFeedGenerators?${query("query" to q, "limit" to "30")}")["feeds"].list.map {
-            FeedSource(a.key, a.network, "feed", it["uri"].str.orEmpty(), it["displayName"].str.orEmpty(),
-                listOfNotNull("by @${it["creator"]["handle"].str}", it["likeCount"].int?.let { n -> "${compact(n)} likes" }).joinToString(" · "))
-        }
-
     suspend fun fetch(f: FeedSource, a: Account, cursor: String?): Page {
         a.network.client?.timeline?.let { return it.feed(f, a, cursor) }
         val h = a.host
         return when (a.network) {
-            Network.Bluesky -> Sources.authed(a) { t ->
-                val path = if (f.kind == "list") "app.bsky.feed.getListFeed?${query("list" to f.param, "limit" to "30")}" else "app.bsky.feed.getFeed?${query("feed" to f.param, "limit" to "30")}"
-                Paged.bluesky("https://$h", path, t, a.key, cursor)
-            }
             Network.Misskey -> {
                 val (endpoint, extra) = when (f.kind) {
                     "local" -> "notes/local-timeline" to null
@@ -120,7 +93,6 @@ object Feeds {
     suspend fun ownProfile(a: Account): ProfileRef {
         val id = a.network.client?.timeline?.ownId(a) ?: when (a.network) {
             Network.Misskey -> a.extra ?: post("https://${a.host}/api/i", buildJsonObject { put("i", a.token) })["id"].str.orEmpty()
-            Network.Bluesky -> a.extra ?: a.handle.removePrefix("@")
             Network.Private -> PrivateNet.me(a).id
             Network.Nostr -> a.token
             Network.PeerTube -> a.handle.removePrefix("@")
@@ -128,7 +100,7 @@ object Feeds {
             Network.Hubzilla -> "https://${a.host}/channel/${a.extra}"
             else -> error("unreachable: ported networks return above")
         }
-        return ProfileRef(a.network, if (a.network == Network.Bluesky) "bsky.app" else a.host, id, a.key)
+        return ProfileRef(a.network, a.network.client?.timeline?.profileHost(a) ?: a.host, id, a.key)
     }
 
     /** A playable stream for [m]. PeerTube media point at the watch page, so ask the server for its HLS playlist or MP4. */

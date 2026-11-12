@@ -1507,7 +1507,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         withContext(Dispatchers.Main) { forYouSummary = s }
     }
 
-    suspend fun searchBlueskyFeeds(a: Account, q: String) = withContext(Dispatchers.IO) { Feeds.searchBluesky(a, q) }
+    suspend fun searchBlueskyFeeds(a: Account, q: String) = withContext(Dispatchers.IO) { BlueskyClient.searchFeeds(a, q) }
 
     // ---------- links ----------
 
@@ -2349,7 +2349,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun signIn(n: Network, host: String, user: String, password: String, code: String? = null) = viewModelScope.launch {
         auth("Signing in…") {
             when (n) {
-                Network.Bluesky -> Sources.signInBluesky(user, password)
+                Network.Bluesky -> BlueskySignIn.signIn("", user, password, null)
                 Network.Lemmy -> try {
                     LemmySignIn.signIn(cleanHost(host), user, password, code).also { needsCode = false }
                 } catch (e: Sources.NeedsCode) {

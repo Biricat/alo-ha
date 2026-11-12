@@ -11,7 +11,7 @@ enum class Connection(val label: String) { Followers("Followers"), Following("Fo
 
 /** Who follows someone, who they follow, and the overlap. Blocking or suspend; run off the main thread. */
 object Connections {
-    fun supported(n: Network) = n.client?.capabilities(null)?.connections ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private))
+    fun supported(n: Network) = n.client?.capabilities(null)?.connections ?: (n in setOf(Network.Misskey, Network.Nostr, Network.Private))
 
     /** One page of followers or following; the cursor is null at the end. */
     suspend fun page(ref: ProfileRef, kind: Connection, a: Account?, cursor: String?): Pair<List<Person>, String?> {
@@ -19,13 +19,6 @@ object Connections {
         val following = kind == Connection.Following
         ref.network.client?.timeline?.let { return it.connections(ref, following, a, cursor) }
         return when (ref.network) {
-            Network.Bluesky -> {
-                val bsky = a?.takeIf { it.network == Network.Bluesky }
-                val path = "app.bsky.graph.${if (following) "getFollows" else "getFollowers"}?" +
-                    query(*listOfNotNull("actor" to ref.id, "limit" to "100", cursor?.let { "cursor" to it }).toTypedArray())
-                val r = if (bsky != null) Sources.authed(bsky) { t -> get("https://${bsky.host}/xrpc/$path", t) } else get("https://public.api.bsky.app/xrpc/$path")
-                r[if (following) "follows" else "followers"].list.map { blueskyPerson(it, bsky?.key) } to r["cursor"].str
-            }
             Network.Misskey -> {
                 val list = post("https://${ref.host}/api/users/${if (following) "following" else "followers"}", buildJsonObject {
                     put("userId", ref.id); put("limit", 100); cursor?.let { put("untilId", it) }; a?.takeIf { same }?.let { put("i", it.token) }

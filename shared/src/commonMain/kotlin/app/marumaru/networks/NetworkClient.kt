@@ -73,6 +73,12 @@ interface NetworkClient {
     /** Anyone on the fediverse, looked up through [a]'s server; null where its server can't fetch other servers' people. */
     suspend fun resolvePerson(a: Account, handle: String): ProfileRef? = null
 
+    /** Tokens expire and are renewed with [renew]. */
+    val renews: Boolean get() = false
+
+    /** [a] with a fresh token from its refresh token. */
+    suspend fun renew(a: Account): Account = error("${a.network.label} tokens don't expire.")
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
 }
@@ -226,6 +232,9 @@ interface Timeline {
 
     /** [a]'s own id, for its profile. */
     suspend fun ownId(a: Account): String
+
+    /** The host [a]'s own profile is read from. */
+    fun profileHost(a: Account) = a.host
 
     /** Deletes your own post [p]. */
     suspend fun delete(a: Account, p: Post)

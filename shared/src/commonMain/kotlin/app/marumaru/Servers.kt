@@ -57,7 +57,6 @@ object Browse {
     fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
         Network.Misskey -> mapOf("ja" to "misskey.io", "de" to "misskey.de")[lang] ?: "misskey.social"
         Network.PeerTube -> if (lang == "fr") "framatube.org" else "tilvids.com"
-        Network.Bluesky -> "bsky.social"
         Network.Private -> "private"
         Network.Nostr -> "relays"
         Network.Hubzilla -> "hub.netzgemeinde.eu"
@@ -109,7 +108,6 @@ object Servers {
             ServerInfo(n, it["host"].str.orEmpty(), it["name"].str ?: it["host"].str.orEmpty(), it["shortDescription"].str.orEmpty(), it["totalUsers"].int,
                 it["signupAllowed"].bool, it["signupRequiresApproval"].bool, it["banners"][0]["url"].str, it["languages"].list.mapNotNull { l -> l.str })
         }
-        Network.Bluesky -> listOf(ServerInfo(n, "bsky.social", "Bluesky", "The main Bluesky server, run by Bluesky Social PBC. Accounts on other servers (PDSes) sign in the same way.", null, true))
         Network.Hubzilla -> forkServers("hubzilla", 3, n).sortedByDescending { it.users ?: 0 }
         Network.Loops -> forkServers("loops", 2, n).sortedByDescending { it.users ?: 0 }
         else -> emptyList()
@@ -149,7 +147,6 @@ object Servers {
                     emailRequired = config["signup"]["requiresEmailVerification"].bool,
                 )
             }
-            Network.Bluesky -> ServerDetails(directory(n).first(), "Bluesky is one network across many servers. bsky.social is run by Bluesky Social PBC.", TextFormat.Plain, emptyList(), null, null, null)
             Network.Private -> error("Private networks are added by their address.")
             Network.Nostr -> error("Nostr has relays, not servers.")
             else -> error("unreachable: ported networks answer above")
@@ -160,7 +157,6 @@ object Servers {
     fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
         Network.Hubzilla -> "https://$host/register"
         Network.Misskey -> "https://$host/"
-        Network.Bluesky -> "https://bsky.app/"
         Network.PeerTube -> "https://$host/signup"
         Network.Loops -> "https://$host/register"
         Network.Private -> error("Private networks are joined by their address.")

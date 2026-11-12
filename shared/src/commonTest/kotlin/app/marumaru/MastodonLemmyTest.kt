@@ -42,3 +42,21 @@ class MastodonLemmyTest {
         assertEquals(null, LemmyClient.shapeReplies(post, emptyList(), 3).second)
     }
 }
+
+class BlueskyTest {
+    @Test fun feedItemsMap() {
+        val posts = json.parseToJsonElement(Fixtures.BLUESKY_FEED)["feed"].list.map { blueskyPost(it, null) }
+        assertEquals(2, posts.size)
+        posts.forEach {
+            assertEquals(Network.Bluesky, it.network)
+            assertTrue(it.nativeId.startsWith("at://"))
+            assertTrue(it.cid != null && it.handle.startsWith("@"))
+        }
+    }
+
+    @Test fun mentionsAreResolvedBeforeFacets() {
+        val text = "hi @alice.bsky.social and @bob.example."
+        assertEquals(listOf("alice.bsky.social", "bob.example"), bskyMentions(text))
+        assertEquals(1, bskyFacets(text) { if (it == "alice.bsky.social") "did:plc:alice" else null }.size)
+    }
+}

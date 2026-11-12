@@ -18,3 +18,12 @@ class SavedNamesTest {
         assertEquals("\"$it\"", kotlinx.serialization.json.Json.encodeToString(Network.valueOf(it)))
     }
 }
+
+/** Every network whose client is written must be in the registry, or its calls fall through to nothing. */
+class ClientsTest {
+    @Test fun portedNetworksAreRegistered() {
+        listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Lemmy, Network.Bluesky).forEach {
+            kotlin.test.assertNotNull(it.client, "$it has no client in Clients.kt")
+        }
+    }
+}

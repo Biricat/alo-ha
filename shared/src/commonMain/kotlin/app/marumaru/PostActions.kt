@@ -13,7 +13,6 @@ object PostActions {
     /** Your account that wrote [p], if any. */
     fun owner(p: Post, accounts: List<Account>): Account? = accounts.firstOrNull { a ->
         a.network == p.network && when (a.network) {
-            Network.Bluesky -> p.authorId == a.extra
             Network.Nostr -> p.authorId == a.token
             // Usernames are unique within one private network.
             Network.Private -> p.host == a.host && p.handle.removePrefix("@").equals(a.handle.removePrefix("@"), ignoreCase = true)
@@ -32,7 +31,6 @@ object PostActions {
     private fun deleteLegacy(a: Account, p: Post) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> Social.bskyDelete(a, t, p.nativeId)
             Network.Misskey -> post("$h/api/notes/delete", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)) })
             Network.PeerTube -> if (p.id.startsWith("tube-c:")) delete("$h/api/v1/videos/${p.threadId}/comments/${p.nativeId}", t) else delete("$h/api/v1/videos/${p.nativeId}", t)
             Network.Loops -> Loops.delete(a.copy(token = t), p)
@@ -52,44 +50,19 @@ object PostActions {
     private fun removeReplyLegacy(a: Account, root: Post, reply: Post): Boolean = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> {
-                val rkey = root.nativeId.substringAfterLast('/')
-                val old = unlessMissing {
-                    get("$h/xrpc/com.atproto.repo.getRecord?${query("repo" to a.extra.orEmpty(), "collection" to "app.bsky.feed.threadgate", "rkey" to rkey)}", t)["value"] as? kotlinx.serialization.json.JsonObject
-                }
-                val hidden = (old?.get("hiddenReplies").list.mapNotNull { it.str } + reply.nativeId).distinct()
-                // No "allow" in a new gate means anyone can still reply; an existing gate keeps its own.
-                val record = kotlinx.serialization.json.JsonObject(
-                    (old ?: emptyMap()) + mapOf(
-                        "\$type" to JsonPrimitive("app.bsky.feed.threadgate"),
-                        "post" to JsonPrimitive(root.nativeId),
-                        "createdAt" to (old?.get("createdAt") ?: JsonPrimitive(kotlin.time.Clock.System.now().toString())),
-                        "hiddenReplies" to kotlinx.serialization.json.JsonArray(hidden.map { JsonPrimitive(it) }),
-                    ),
-                )
-                post("$h/xrpc/com.atproto.repo.putRecord", buildJsonObject {
-                    put("repo", a.extra); put("collection", "app.bsky.feed.threadgate"); put("rkey", rkey); put("record", record)
-                }, t)
-                true
-            }
             Network.PeerTube -> reply.id.startsWith("tube-c:") && run { delete("$h/api/v1/videos/${reply.threadId}/comments/${reply.nativeId}", t); true }
             Network.Private -> PrivateNet.removeReply(a, reply)
             else -> false
         }
     }
 
-    fun canBookmark(n: Network) = n.client?.capabilities(null)?.bookmarks ?: (n in setOf(Network.Bluesky, Network.Misskey))
+    fun canBookmark(n: Network) = n.client?.capabilities(null)?.bookmarks ?: (n in setOf(Network.Misskey))
 
     suspend fun setBookmarked(a: Account, p: Post, on: Boolean): Post = a.network.client?.timeline?.bookmark(a, p, on) ?: setBookmarkedLegacy(a, p, on)
 
     private fun setBookmarkedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> if (on) {
-                post("$h/xrpc/app.bsky.bookmark.createBookmark", buildJsonObject { put("uri", p.nativeId); put("cid", p.cid) }, t)
-            } else {
-                post("$h/xrpc/app.bsky.bookmark.deleteBookmark", buildJsonObject { put("uri", p.nativeId) }, t)
-            }
             Network.Misskey -> post("$h/api/notes/favorites/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)) })
             else -> error("${networkName(a.network, a.host)} doesn't have bookmarks.")
         }
@@ -102,7 +75,6 @@ object PostActions {
     private fun bookmarksLegacy(a: Account): List<Post> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> get("$h/xrpc/app.bsky.bookmark.getBookmarks?limit=50", t)["bookmarks"].list.mapNotNull { b -> b["item"]?.takeIf { it["uri"] != null && it["author"] != null }?.let { blueskyPost(it, a.key) } }
             Network.Misskey -> post("$h/api/i/favorites", buildJsonObject { put("i", t); put("limit", 50) }).list.mapNotNull { f -> f["note"]?.let { misskeyPost(it, a.host, a.key) } }
             else -> emptyList()
         }

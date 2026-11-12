@@ -27,14 +27,6 @@ object Messages {
     private fun conversationsLegacy(a: Account): List<Conversation> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> try {
-                chatGet(a, t, "chat.bsky.convo.listConvos?limit=50")["convos"].list.map { c ->
-                    Conversation(a.key, a.network, c["id"].str.orEmpty(), c["members"].list.filter { it["did"].str != a.extra }.map { blueskyPerson(it, a.key) },
-                        c["lastMessage"]["text"].str.orEmpty(), time(c["lastMessage"]["sentAt"].str), (c["unreadCount"].int ?: 0) > 0)
-                }
-            } catch (e: HttpError) {
-                if (e.code == 401 || "Bad token scope" in e.body) error("Bluesky messages need an app password with \"Allow access to your direct messages\" turned on.") else throw e
-            }
             Network.Misskey -> misskeyHistory(a, t)
             Network.Private -> emptyList()
             Network.Nostr -> kotlinx.coroutines.runBlocking {
@@ -59,9 +51,6 @@ object Messages {
     private fun messagesLegacy(a: Account, c: Conversation): List<Message> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> chatGet(a, t, "chat.bsky.convo.getMessages?${query("convoId" to c.ref, "limit" to "100")}")["messages"].list.map { m ->
-                Message(m["id"].str.orEmpty(), m["sender"]["did"].str == a.extra, m["text"].str ?: "Message deleted", time(m["sentAt"].str))
-            }.reversed()
             Network.Misskey -> runCatching {
                 post("$h/api/chat/messages/user-timeline", buildJsonObject { put("i", t); put("userId", c.ref); put("limit", 100) }).list
             }.getOrElse {
@@ -85,7 +74,6 @@ object Messages {
     private fun sendLegacy(a: Account, c: Conversation, text: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> post("$h/xrpc/chat.bsky.convo.sendMessage", buildJsonObject { put("convoId", c.ref); putJsonObject("message") { put("text", text) } }, t, mapOf("atproto-proxy" to BSKY_CHAT))
             Network.Misskey -> runCatching {
                 post("$h/api/chat/messages/create-to-user", buildJsonObject { put("i", t); put("toUserId", c.ref); put("text", text) })
             }.getOrElse { post("$h/api/messaging/messages/create", buildJsonObject { put("i", t); put("userId", c.ref); put("text", text) }) }
@@ -107,7 +95,6 @@ object Messages {
 
     private fun startLegacy(a: Account, person: Person): Conversation = Sources.authed(a) { t ->
         val ref = when (a.network) {
-            Network.Bluesky -> chatGet(a, t, "chat.bsky.convo.getConvoForMembers?${query("members" to person.id)}")["convo"]["id"].str
             Network.Misskey -> if (person.host == a.host) person.id else person.handle.removePrefix("@").split('@').let { parts ->
                 post("https://${a.host}/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.takeIf { it != a.host }?.let { put("host", it) } })["id"].str
             }

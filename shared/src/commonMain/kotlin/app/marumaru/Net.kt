@@ -247,7 +247,7 @@ suspend fun nostrQueryAll(filter: String, relays: List<String> = nostrRelays): L
  * [block]'s answer, or null only when the server says the thing doesn't exist (Bluesky's RecordNotFound, a 404).
  * Any other failure throws: a record about to be rewritten must never be mistaken for an empty one.
  */
-fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: HttpError) {
+inline fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: HttpError) {
     if (e.code == 404 || "RecordNotFound" in e.body) null else throw e
 }
 

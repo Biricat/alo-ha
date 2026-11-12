@@ -143,18 +143,10 @@ object Discover {
 
     /** What the showcase section is called on each network. */
     fun showcaseTitle(n: Network) = n.client?.discovery?.showcaseTitle ?: when (n) {
-        Network.Bluesky -> "Popular feeds"
         Network.Misskey, Network.PeerTube -> "Channels"
         Network.Hubzilla -> "Groups"
         else -> "Feeds"
     }
-
-    /** A Bluesky feed generator view as a showcase. */
-    private fun feedShowcase(f: kotlinx.serialization.json.JsonElement) = Showcase(
-        Network.Bluesky, "feed", f["uri"].str.orEmpty(), "bsky.app", f["displayName"].str.orEmpty(),
-        listOfNotNull("by @${f["creator"]["handle"].str}", f["likeCount"].int?.let { "${compact(it)} likes" }).joinToString(" · "),
-        f["avatar"].str,
-    )
 
     private fun misskeyChannel(c: kotlinx.serialization.json.JsonElement, h: String) = Showcase(
         Network.Misskey, "channel", c["id"].str.orEmpty(), h, c["name"].str.orEmpty(),
@@ -171,9 +163,6 @@ object Discover {
         val h = a?.host ?: Browse.host(n)
         n.client?.discovery?.let { return it.searchShowcases(h, a, q) }
         return when (n) {
-            Network.Bluesky -> Sources.bsky(a) { base, t ->
-                get("$base/xrpc/app.bsky.unspecced.getPopularFeedGenerators?${query("query" to q, "limit" to "25")}", t)["feeds"].list.map(::feedShowcase)
-            }
             Network.Misskey -> post("https://$h/api/channels/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyChannel(it, h) }
             Network.PeerTube -> get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "15")}")["data"].list.map { peertubeChannel(it, h) }
             Network.Hubzilla -> Groups.hubzilla(q)
@@ -209,23 +198,6 @@ object Discover {
         val noPage = Page(emptyList(), null)
         val ported = n.client?.discovery
         if (ported != null) now = ported.page(b) else when (n) {
-            Network.Bluesky -> {
-                fun xrpc(path: String) = Sources.bsky(a) { base, t -> get("$base/xrpc/$path", t) }
-                val trends = soon(emptyList()) {
-                    xrpc("app.bsky.unspecced.getTrends?limit=12")["trends"].list.mapNotNull { t ->
-                        val name = t["displayName"].str ?: return@mapNotNull null
-                        // A trend links to its own feed: /profile/<did>/feed/<rkey>
-                        val feed = t["link"].str?.let { Regex("""/profile/([^/]+)/feed/([^/?]+)""").find(it) }?.let { m ->
-                            Showcase(n, "feed", "at://${m.groupValues[1]}/app.bsky.feed.generator/${m.groupValues[2]}", "bsky.app", name, "Trending on Bluesky", null)
-                        }
-                        Topic(name, t["postCount"].int?.let { "${compact(it)} posts" }, n, feed)
-                    }
-                }
-                val people = soon(emptyList()) { xrpc("app.bsky.actor.getSuggestions?limit=15")["actors"].list.map { blueskyPerson(it, a?.key) } }
-                val feeds = soon(emptyList()) { xrpc("app.bsky.unspecced.getPopularFeedGenerators?limit=15")["feeds"].list.map(::feedShowcase) }
-                val first = soon(noPage) { Sources.public(n, a, null) }
-                now = { DiscoverPage(trends.get(), people.get(), feeds.get(), posts = first.get().posts, next = first.get().next) }
-            }
             Network.Misskey -> {
                 val h = a?.host ?: Browse.host(n)
                 val i = a?.token
@@ -286,7 +258,6 @@ object Discover {
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
     suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> FriendicaGroups.groupPosts(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else s.network.client?.discovery?.showcasePosts(s, a, cursor) ?: when (s.network) {
-        Network.Bluesky -> Sources.bsky(a) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
         Network.PeerTube -> Paged.peertube(s.host, "video-channels/${enc(s.param)}/videos?sort=-publishedAt", null, a?.key, cursor)
         else -> Page(emptyList(), null)
@@ -294,7 +265,7 @@ object Discover {
 
     /** Turns a showcase into a pinnable feed for [a], finding Lemmy communities on your own server first. */
     suspend fun pinnable(s: Showcase, a: Account): FeedSource? = if (s.network.client?.discovery != null) s.network.client?.discovery?.pinnable(s, a) else when (s.network) {
-        Network.Bluesky, Network.PeerTube -> FeedSource(a.key, s.network, if (s.network == Network.Bluesky) "feed" else "channel", s.param, s.title, s.subtitle)
+        Network.PeerTube -> FeedSource(a.key, s.network, "channel", s.param, s.title, s.subtitle)
         Network.Misskey -> if (a.host == s.host) FeedSource(a.key, s.network, "channel", s.param, s.title, s.subtitle) else null // channels are local to their server
         else -> null
     }

@@ -19,13 +19,8 @@ object Sources {
         job(n.label) { cursor -> public(n, a, cursor) }
     }
 
-    /** Bluesky's API as [a] when signed in (so results carry your likes and follows), else the public AppView. */
-    fun <T> bsky(a: Account?, block: (base: String, token: String?) -> T): T =
-        if (a == null) block("https://public.api.bsky.app", null) else authed(a) { t -> block("https://${a.host}", t) }
-
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
     suspend fun public(n: Network, a: Account?, cursor: String?): Page = n.client?.timeline?.popular(a?.host ?: Browse.host(n), a, cursor) ?: when (n) {
-        Network.Bluesky -> bsky(a) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
         Network.Misskey -> (a?.host ?: Browse.host(n)).let { h ->
             val body = buildJsonObject { put("limit", 30); a?.let { put("i", it.token) } }
             if (cursor?.startsWith(TIMELINE) == true) continuing { Paged.misskey(h, "notes/global-timeline", body, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
@@ -44,14 +39,6 @@ object Sources {
 
     private suspend fun home(a: Account, cursor: String?): Page = a.network.client?.timeline?.home(a, cursor) ?: when (a.network) {
         Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor)
-        Network.Bluesky -> authed(a) { t ->
-            // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).
-            Paged.bluesky("https://${a.host}", "app.bsky.feed.getTimeline?limit=30", t, a.key, cursor) { item ->
-                val parent = item["reply"]["parent"]["author"] ?: return@bluesky true
-                val did = parent["did"].str
-                did == a.extra || did == item["post"]["author"]["did"].str || parent["viewer"]["following"] != null
-            }
-        }
         Network.PeerTube -> authed(a) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
         Network.Loops -> authed(a) { t -> Loops.following(a.copy(token = t), cursor) }
         Network.Hubzilla -> Hubzilla.home(a, cursor)
@@ -73,18 +60,12 @@ object Sources {
 
     /** How [n] renews an expired token, if its tokens expire. */
     fun renewer(n: Network): ((Account) -> Account)? = when (n) {
-        Network.Bluesky -> ::refreshBluesky
         Network.PeerTube -> ::refreshPeerTube
         Network.Loops -> ::refreshLoops
         else -> null
     }
 
     fun <T> authed(a: Account, block: (String) -> T): T = Session.authed(a, block)
-
-    private fun refreshBluesky(a: Account): Account {
-        val r = call(Req("https://${a.host}/xrpc/com.atproto.server.refreshSession").post(ByteArray(0).toBody(JSON_TYPE)), a.refresh)
-        return a.copy(token = r["accessJwt"].str ?: error("Bluesky didn't renew the session. Sign in again."), refresh = r["refreshJwt"].str ?: a.refresh)
-    }
 
     private fun refreshPeerTube(a: Account): Account {
         val (id, secret) = a.extra?.split('\n')?.takeIf { it.size == 2 } ?: error("Sign in to PeerTube again.")
@@ -162,29 +143,6 @@ object Sources {
             Account(Network.Loops, p.host, "@${me["username"].str}@${p.host}", token, t["refresh_token"].str, "${p.clientId}\n${p.clientSecret.orEmpty()}\n${me["id"].str}")
         }
         else -> error("${p.network.label} doesn't sign in through the browser.")
-    }
-
-    /** Bluesky with an app password. Finds the account's own PDS so non-bsky.social accounts work too. */
-    fun signInBluesky(identifier: String, password: String): Account {
-        val id = identifier.trim().removePrefix("@")
-        val did = when {
-            id.startsWith("did:") -> id
-            '@' in id -> null // an email address can't be resolved before sign-in
-            else -> get("https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=${enc(id)}")["did"].str
-        }
-        val doc = when {
-            did == null -> null
-            did.startsWith("did:plc:") -> get("https://plc.directory/$did")
-            did.startsWith("did:web:") -> get("https://${did.removePrefix("did:web:")}/.well-known/did.json")
-            else -> null
-        }
-        val pds = doc["service"].list.firstOrNull { it["id"].str == "#atproto_pds" }["serviceEndpoint"].str ?: "https://bsky.social"
-        val s = post("${pds.trimEnd('/')}/xrpc/com.atproto.server.createSession", buildJsonObject { put("identifier", id); put("password", password) })
-        return Account(
-            Network.Bluesky, cleanHost(pds), "@${s["handle"].str}",
-            token = s["accessJwt"].str ?: error("Bluesky didn't start a session."),
-            refresh = s["refreshJwt"].str, extra = s["did"].str,
-        )
     }
 
     /** Thrown when the account has two-factor sign-in; ask for the code and call again with it. */

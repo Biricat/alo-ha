@@ -39,7 +39,7 @@ class BlockEntry(val kind: BlockKind, val label: String, val detail: String, val
 object Moderation {
 
     fun canReport(n: Network, post: Boolean) = n.client?.moderation?.canReport(post) ?: true
-    fun canMute(n: Network) = n.client?.moderation?.canMute ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube))
+    fun canMute(n: Network) = n.client?.moderation?.canMute ?: (n in setOf(Network.Misskey, Network.Nostr, Network.PeerTube))
     fun canBlockServer(n: Network) = n.client?.moderation?.canBlockServer ?: (n in setOf(Network.Misskey, Network.PeerTube))
 
     // ---------- resolving ids on your own server ----------
@@ -66,21 +66,6 @@ object Moderation {
         val h = "https://${a.host}"
         val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         when (a.network) {
-            Network.Bluesky -> post(
-                "$h/xrpc/com.atproto.moderation.createReport",
-                buildJsonObject {
-                    put("reasonType", "com.atproto.moderation.defs#${reason.bluesky}")
-                    put("reason", comment.trim())
-                    putJsonObject("subject") {
-                        val p = x.post
-                        if (p != null) { put("\$type", "com.atproto.repo.strongRef"); put("uri", p.nativeId); put("cid", p.cid) }
-                        else { put("\$type", "com.atproto.admin.defs#repoRef"); put("did", x.authorId) }
-                    }
-                },
-                t,
-                // Route the report to Bluesky's moderation service.
-                headers = mapOf("atproto-proxy" to "did:plc:ar7c4by46qjdydhdevvrndac#atproto_labeler"),
-            )
             Network.Misskey -> post("$h/api/users/report-abuse", buildJsonObject {
                 put("i", t)
                 put("userId", misskeyId(a, t, x))
@@ -126,11 +111,6 @@ object Moderation {
     private fun blockLegacy(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> if (on) {
-                Social.bskyCreate(a, t, "app.bsky.graph.block", buildJsonObject { put("subject", x.authorId) })
-            } else {
-                get("$h/xrpc/app.bsky.actor.getProfile?${query("actor" to x.authorId)}", t)["viewer"]["blocking"].str?.let { Social.bskyDelete(a, t, it) }
-            }
             Network.Misskey -> post("$h/api/blocking/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
             Network.PeerTube -> {
                 val acct = peertubeAccount(a, x).let { "${it["name"].str}@${it["host"].str}" }
@@ -154,7 +134,6 @@ object Moderation {
     private fun muteLegacy(a: Account, x: Target, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> post("$h/xrpc/app.bsky.graph.${if (on) "muteActor" else "unmuteActor"}", buildJsonObject { put("actor", x.authorId) }, t)
             Network.Misskey -> post("$h/api/mute/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == x.authorId } + if (on) listOf(listOf("p", x.authorId)) else emptyList() }
@@ -166,7 +145,7 @@ object Moderation {
     // ---------- muted words ----------
 
     /** Whether [a]'s network keeps muted words that MaruMaru can set. */
-    fun canMuteWords(n: Network) = n.client?.moderation?.canMuteWords ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr))
+    fun canMuteWords(n: Network) = n.client?.moderation?.canMuteWords ?: (n in setOf(Network.Misskey, Network.Nostr))
 
     /** Mutes (or unmutes) [word] on [a]'s server, so that network's own apps and timelines hide it too. */
     suspend fun muteWord(a: Account, word: String, on: Boolean) {
@@ -177,17 +156,6 @@ object Moderation {
     private fun muteWordLegacy(a: Account, word: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Bluesky -> {
-                val prefs = get("$h/xrpc/app.bsky.actor.getPreferences", t)["preferences"].list
-                val muted = prefs.firstOrNull { it["\$type"].str == "app.bsky.actor.defs#mutedWordsPref" }
-                val items = muted["items"].list.filterNot { it["value"].str.equals(word, ignoreCase = true) } + if (on) listOf(buildJsonObject {
-                    put("value", word); putJsonArray("targets") { add(JsonPrimitive("content")); add(JsonPrimitive("tag")) }; put("actorTarget", "all")
-                }) else emptyList()
-                val next = prefs.filterNot { it["\$type"].str == "app.bsky.actor.defs#mutedWordsPref" } + buildJsonObject {
-                    put("\$type", "app.bsky.actor.defs#mutedWordsPref"); put("items", kotlinx.serialization.json.JsonArray(items.filterNotNull()))
-                }
-                post("$h/xrpc/app.bsky.actor.putPreferences", buildJsonObject { put("preferences", kotlinx.serialization.json.JsonArray(next.filterNotNull())) }, t)
-            }
             Network.Misskey -> {
                 val current = post("$h/api/i", buildJsonObject { put("i", t) })["mutedWords"].list.filterNot { w -> w.list.singleOrNull()?.str.equals(word, ignoreCase = true) }
                 post("$h/api/i/update", buildJsonObject {
@@ -234,17 +202,6 @@ object Moderation {
         val h = "https://${a.host}"
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
-            Network.Bluesky -> {
-                get("$h/xrpc/app.bsky.graph.getBlocks?limit=100", t)["blocks"].list.map { p ->
-                    BlockEntry(BlockKind.Blocked, p["displayName"].str?.ifBlank { null } ?: p["handle"].str.orEmpty(), "@" + p["handle"].str) {
-                        p["viewer"]["blocking"].str?.let { Social.bskyDelete(a, t, it) }
-                    }
-                } + get("$h/xrpc/app.bsky.graph.getMutes?limit=100", t)["mutes"].list.map { p ->
-                    BlockEntry(BlockKind.Muted, p["displayName"].str?.ifBlank { null } ?: p["handle"].str.orEmpty(), "@" + p["handle"].str) {
-                        post("$h/xrpc/app.bsky.graph.unmuteActor", buildJsonObject { put("actor", p["did"].str) }, t)
-                    }
-                }
-            }
             Network.Misskey -> {
                 val body = buildJsonObject { put("i", t); put("limit", 100) }
                 fun user(u: JsonElement?) = (u["name"].str?.ifBlank { null } ?: u["username"].str.orEmpty()) to "@${u["username"].str}${u["host"].str?.let { "@$it" } ?: ""}"

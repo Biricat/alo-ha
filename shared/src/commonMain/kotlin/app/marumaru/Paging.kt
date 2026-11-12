@@ -40,13 +40,6 @@ object Paged {
         return Page(list.map { peertubePost(host, it, via) }, if (list.isEmpty()) null else (start + list.size).toString())
     }
 
-    /** Bluesky: the server hands back an opaque cursor. */
-    fun bluesky(base: String, path: String, token: String?, via: String?, cursor: String?, keep: (kotlinx.serialization.json.JsonElement) -> Boolean = { true }): Page {
-        val r = get(join("$base/xrpc/$path", cursor?.let { "cursor=${enc(it)}" }), token)
-        val feed = r["feed"].list
-        return Page(feed.filter(keep).map { blueskyPost(it, via) }, r["cursor"].str?.takeIf { feed.isNotEmpty() })
-    }
-
     /** Nostr: older notes via until = just before the oldest note seen. */
     suspend fun nostr(filter: String, via: String?, skipBots: Boolean, cursor: String?): Page {
         val f = if (cursor == null) filter else filter.trimEnd().dropLast(1) + ""","until":$cursor}"""

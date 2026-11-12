@@ -10,5 +10,6 @@ val Network.client: NetworkClient? get() = when (this) {
     Network.Pixelfed -> pixelfed
     Network.Friendica -> friendica
     Network.Lemmy -> LemmyClient
+    Network.Bluesky -> BlueskyClient
     else -> null
 }

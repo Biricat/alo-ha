@@ -47,9 +47,13 @@ object Session {
      * Runs [block] with [a]'s current token. On an expiry error the token is renewed under a per-account lock (parallel
      * feeds never both renew, which would break a rotated refresh token), saved, and [block] runs once more.
      */
-    suspend fun <T> withToken(a: Account, block: suspend (String) -> T): T = withToken(a, Sources.renewer(a.network), block)
+    suspend fun <T> withToken(a: Account, block: suspend (String) -> T): T = withToken(a, renewer(a.network), block)
 
-    internal suspend fun <T> withToken(a: Account, renew: ((Account) -> Account)?, block: suspend (String) -> T): T {
+    /** How [n] renews an expired token: its client, or the shared code for networks not yet ported. */
+    private fun renewer(n: Network): (suspend (Account) -> Account)? =
+        n.client?.let { c -> if (c.renews) ({ x: Account -> c.renew(x) }) else null } ?: Sources.renewer(n)?.let { r -> { x: Account -> blocking { r(x) } } }
+
+    internal suspend fun <T> withToken(a: Account, renew: (suspend (Account) -> Account)?, block: suspend (String) -> T): T {
         val used = current(a)
         try {
             return block(used.token)
@@ -60,7 +64,7 @@ object Session {
         val fresh = renewing.getOrPut(a.key) { Mutex() }.withLock {
             val latest = current(a)
             // Another request renewed it while this one waited.
-            if (latest.token != used.token) latest else blocking { renew(latest) }.also { store?.replace(it) }
+            if (latest.token != used.token) latest else renew(latest).also { store?.replace(it) }
         }
         return block(fresh.token)
     }

@@ -18,7 +18,6 @@ object AccountSync {
         a.network.client?.moderation?.let { return it.synced(a) }
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Bluesky -> Sources.authed(a) { t -> bluesky(h, t) }
             Network.Misskey -> Sources.authed(a) { t -> misskey(h, t) }
             Network.PeerTube -> Sources.authed(a) { t -> peertube(h, t) }
             Network.Nostr -> nostr(a.token)
@@ -43,41 +42,6 @@ object AccountSync {
     }
 
     private fun expired(at: String?) = at != null && runCatching { Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
-
-    /** Every page of a Bluesky list call ([key] holds the items; cursor paging). */
-    private fun bskyPages(url: String, key: String, t: String): List<JsonElement> {
-        val out = mutableListOf<JsonElement>()
-        var cursor: String? = null
-        repeat(PAGES) {
-            val page = get(url + (cursor?.let { "&cursor=${enc(it)}" } ?: ""), t)
-            out += page[key].list
-            cursor = page["cursor"].str ?: return out
-        }
-        return out
-    }
-
-    private fun bluesky(h: String, t: String): AccountBlocks {
-        fun person(p: JsonElement?) = listOfNotNull(p["did"].str, p["handle"].str).map { it.lowercase() }
-        val people = HashSet<String>()
-        bskyPages("$h/xrpc/app.bsky.graph.getBlocks?limit=100", "blocks", t).forEach { people += person(it) }
-        bskyPages("$h/xrpc/app.bsky.graph.getMutes?limit=100", "mutes", t).forEach { people += person(it) }
-        // Moderation lists you subscribed to, to block or mute everyone on them.
-        val lists = runCatching {
-            bskyPages("$h/xrpc/app.bsky.graph.getListBlocks?limit=100", "lists", t) + bskyPages("$h/xrpc/app.bsky.graph.getListMutes?limit=100", "lists", t)
-        }.getOrDefault(emptyList())
-        lists.mapNotNull { it["uri"].str }.distinct().forEach { uri ->
-            runCatching { bskyPages("$h/xrpc/app.bsky.graph.getList?list=${enc(uri)}&limit=100", "items", t) }.getOrDefault(emptyList())
-                .forEach { people += person(it["subject"]) }
-        }
-        val words = runCatching {
-            get("$h/xrpc/app.bsky.actor.getPreferences", t)["preferences"].list
-                .filter { it["\$type"].str == "app.bsky.actor.defs#mutedWordsPref" }
-                .flatMap { it["items"].list }
-                .filter { !expired(it["expiresAt"].str) }
-                .mapNotNull { w -> w["value"].str?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it.removePrefix("#"), true)) } }
-        }.getOrDefault(emptyList())
-        return AccountBlocks(people = people, words = words)
-    }
 
     private fun misskey(h: String, t: String): AccountBlocks {
         fun user(u: JsonElement?) = "${u["username"].str}@${u["host"].str ?: h.removePrefix("https://")}".lowercase()

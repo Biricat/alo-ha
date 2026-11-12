@@ -80,7 +80,6 @@ object Links {
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
         network?.client?.let { return it.findPerson(host, h, via(network)) }
         return when (network) {
-            Network.Bluesky -> ProfileRef(Network.Bluesky, "bsky.app", h, accounts.firstOrNull { it.network == Network.Bluesky }?.key)
             Network.Misskey -> misskey()
             Network.PeerTube -> ProfileRef(Network.PeerTube, host, if ('@' in h) h else "$h@$host", via(Network.PeerTube))
             Network.Loops -> ProfileRef(Network.Loops, host, if ('@' in h) h else "$h@$host", via(Network.Loops), handle = "@" + (if ('@' in h) h else "$h@$host"))
@@ -118,18 +117,11 @@ object Links {
         fun acct(n: Network) = accounts.firstOrNull { it.network == n }
         val name = key.substringBefore('|')
         val host = key.substringAfter('|', "")
-        Network.entries.firstOrNull { it.name == name }?.client?.timeline?.let { tl -> return tl.tag(host, acct(Network.valueOf(name))?.takeIf { it.host == host }, t, cursor) }
+        Network.entries.firstOrNull { it.name == name }?.client?.timeline?.let { tl -> return tl.tag(host, acct(Network.valueOf(name))?.takeIf { host.isEmpty() || it.host == host }, t, cursor) }
         return when (name) {
             "Misskey" -> {
                 val mine = acct(Network.Misskey)?.takeIf { it.host == host }
                 Paged.misskey(host, "notes/search-by-tag", buildJsonObject { put("tag", t); put("limit", 30); mine?.let { put("i", it.token) } }, mine?.key, cursor)
-            }
-            "Bluesky" -> {
-                val a = acct(Network.Bluesky)
-                val path = "app.bsky.feed.searchPosts?${query("q" to "#$t", "limit" to "30", "sort" to "latest")}" + (cursor?.let { "&cursor=${enc(it)}" } ?: "")
-                val r = if (a != null) Sources.authed(a) { tok -> get("https://${a.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path")
-                val posts = r["posts"].list.map { blueskyPost(it, a?.key) }
-                Page(posts, r["cursor"].str?.takeIf { posts.isNotEmpty() })
             }
             "PeerTube" -> {
                 val start = cursor?.toIntOrNull() ?: 0
