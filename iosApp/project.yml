@@ -9,6 +9,11 @@ targets:
     type: application
     platform: iOS
     sources: [MaruMaru]
+    # Keys Xcode can't set from build settings; merged with the generated ones.
+    info:
+      path: MaruMaru/Info.plist
+      properties:
+        CADisableMinimumFrameDurationOnPhone: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.marumaru
