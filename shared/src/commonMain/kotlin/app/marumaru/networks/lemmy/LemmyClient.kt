@@ -5,8 +5,36 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Lemmy: communities of link and text posts, with threaded comments and votes. */
-object LemmyClient : NetworkClient, Timeline {
+object LemmyClient : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
+    override val discovery get() = this
+
+    override val showcaseTitle get() = "Communities"
+
+    override fun page(b: DiscoverBuilder): () -> DiscoverPage {
+        val a = b.account
+        val h = a?.host ?: Browse.host(Network.Lemmy)
+        val communities = b.soon(emptyList()) { Req("https://$h/api/v3/community/list?type_=All&sort=TopMonth&limit=20").fetch(a?.token)["communities"].list.map { lemmyCommunity(it, h) } }
+        val first = b.soon(Page(emptyList(), null)) { popular(h, a, null) }
+        return { DiscoverPage(showcases = communities.get(), posts = first.get().posts, next = first.get().next) }
+    }
+
+    override suspend fun searchShowcases(host: String, a: Account?, q: String): List<Showcase> =
+        Req("https://$host/api/v3/search?${query("q" to q, "type_" to "Communities", "sort" to "TopAll", "limit" to "20")}").fetch(a?.token)["communities"].list
+            .sortedByDescending { it["counts"]["subscribers"].int ?: 0 }.map { lemmyCommunity(it, host) }
+
+    /** A community is either an id on s.host or its name@server (from a post), which any Lemmy server can look up. */
+    override suspend fun showcasePosts(s: Showcase, a: Account?, cursor: String?): Page = page(
+        s.host, if ('@' in s.param) "community_name=${enc(s.param)}&sort=Hot" else "community_id=${s.param}&sort=Hot",
+        a?.token.takeIf { a?.host == s.host }, a?.key, cursor,
+    )
+
+    /** A community from another server is found on yours first. */
+    override suspend fun pinnable(s: Showcase, a: Account): FeedSource? {
+        val id = if (a.host == s.host && '@' !in s.param) s.param
+            else Req("https://${a.host}/api/v3/community?${query("name" to s.name.ifBlank { s.param })}").fetch(a.token)["community_view"]["community"]["id"].str
+        return id?.let { FeedSource(a.key, s.network, "community", it, s.title, s.subtitle) }
+    }
 
     private val Post.isComment get() = id.startsWith("lemmy-c:")
 
@@ -28,6 +56,38 @@ object LemmyClient : NetworkClient, Timeline {
     override suspend fun repost(a: Account, p: Post, on: Boolean): Post = error("${p.sourceName} doesn't have reposts.")
 
     override suspend fun follow(a: Account, person: Person, on: Boolean): Person = error("You can't follow people on ${networkName(a.network, a.host)} from here.")
+
+    override suspend fun home(a: Account, cursor: String?) = Session.withToken(a) { t -> page(a.host, "type_=Subscribed&sort=New", t, a.key, cursor) }
+
+    override suspend fun popular(host: String, a: Account?, cursor: String?) = page(host, "sort=Hot&type_=All", a?.token, a?.key, cursor)
+
+    override suspend fun local(host: String, a: Account?, cursor: String?) = page(host, "type_=Local&sort=New", null, null, cursor)
+
+    override suspend fun feeds(a: Account): List<FeedSource> = Session.withToken(a) { t ->
+        fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, Network.Lemmy, kind, param, title, subtitle)
+        buildList {
+            add(src("local", "", "Local", "Communities on ${a.host}"))
+            add(src("all", "", "All", "Every community ${a.host} knows about"))
+            Req("https://${a.host}/api/v3/community/list?type_=Subscribed&limit=50").fetch(t)["communities"].list.forEach {
+                val c = it["community"]
+                add(src("community", c["id"].str.orEmpty(), c["title"].str ?: c["name"].str.orEmpty(), "c/${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}"))
+            }
+        }
+    }
+
+    override suspend fun feed(f: FeedSource, a: Account, cursor: String?): Page {
+        val q = when (f.kind) {
+            "local" -> "type_=Local&sort=Hot"
+            "all" -> "type_=All&sort=Hot"
+            else -> "community_id=${f.param}&sort=Hot"
+        }
+        return Session.withToken(a) { t -> page(a.host, q, t, a.key, cursor) }
+    }
+
+    override suspend fun ownId(a: Account) = a.handle.removePrefix("@")
+
+    /** A community's newest posts, by its name@server. */
+    suspend fun community(name: String, a: Account?, cursor: String?) = page(a?.host ?: name.substringAfter('@'), "community_name=${enc(name)}&sort=New", a?.token, a?.key, cursor)
 
     override suspend fun thread(p: Post, a: Account?): Thread = moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
 

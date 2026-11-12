@@ -377,20 +377,16 @@ object CustomFeeds {
         }
         CustomSource.Kind.Community -> {
             val name = s.value.removePrefix("c/").removePrefix("!")
-            val a = accounts.firstOrNull { it.network == Network.Lemmy }
-            LemmyClient.page(a?.host ?: name.substringAfter('@'), "community_name=${enc(name)}&sort=New", a?.token, a?.key, cursor)
+            LemmyClient.community(name, accounts.firstOrNull { it.network == Network.Lemmy }, cursor)
         }
         CustomSource.Kind.Server -> {
             val host = cleanHost(s.value)
-            when (val n = software(host)) {
-                Network.Pixelfed -> accounts.firstOrNull { it.network == n && it.host == host }
-                    ?.let { a -> mastodonApi(n).page(host, "/api/v1/timelines/public?local=true&limit=30", a.token, a.key, cursor) }
-                    ?: if (cursor == null) mastodonApi(Network.Pixelfed).pixelfedTrending(host) else Page(emptyList(), null)
-                Network.Mastodon, Network.Friendica -> mastodonApi(n).page(host, "/api/v1/timelines/public?local=true&limit=30", null, null, cursor)
+            val n = software(host)
+            n.client?.timeline?.let { return it.local(host, accounts.firstOrNull { a -> a.network == n && a.host == host }, cursor) }
+            when (n) {
                 // Hubzilla has no public timeline; its public forums stand in for the hub.
                 Network.Hubzilla -> if (cursor == null) Groups.hubzillaPublic(null).let { p -> p.copy(posts = p.posts.filter { it.host == host }, next = null) } else Page(emptyList(), null)
                 Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
-                Network.Lemmy -> LemmyClient.page(host, "type_=Local&sort=New", null, null, cursor)
                 Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)
                 else -> error("$host isn't a server MaruMaru can read a timeline from.")
             }

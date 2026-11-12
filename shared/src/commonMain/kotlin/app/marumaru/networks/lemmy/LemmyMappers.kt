@@ -102,3 +102,14 @@ fun lemmyPerson(pv: JsonElement?, host: String, via: String?): Person {
         via = via,
     )
 }
+
+/** A Lemmy community view, as seen from server [h]. */
+fun lemmyCommunity(cv: JsonElement, h: String): Showcase {
+    val c = cv["community"]
+    val name = "${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}"
+    return Showcase(
+        Network.Lemmy, "community", c["id"].str.orEmpty(), h, c["title"].str ?: c["name"].str.orEmpty(),
+        listOfNotNull("c/$name", cv["counts"]["subscribers"].int?.let { "${compact(it)} subscribers" }).joinToString(" · "),
+        c["icon"].str, name, locked = c["visibility"].str == "Private",
+    )
+}

@@ -6,8 +6,61 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
 /** The Mastodon API, spoken by Mastodon, Pixelfed and Friendica (and GoToSocial, Akkoma and others behind them). */
-class MastodonApi(private val n: Network) : NetworkClient, Timeline {
+class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
+    override val discovery get() = this
+
+    // Friendica's groups are its showcases; Mastodon and Pixelfed have none to list.
+    override val showcaseTitle get() = if (n == Network.Friendica) "Groups" else "Feeds"
+
+    override fun page(b: DiscoverBuilder): () -> DiscoverPage = if (n == Network.Pixelfed) pixelfedPage(b) else mastodonPage(b)
+
+    private fun mastodonPage(b: DiscoverBuilder): () -> DiscoverPage {
+        val a = b.account
+        val h = a?.host ?: Browse.host(n)
+        val groups = b.soon(emptyList()) { if (n == Network.Friendica) Groups.friendicaListed() else emptyList() }
+        val tags = b.tags()
+        val links = SafeList<NewsLink>()
+        val posts = b.posts()
+        // The directory of everyone your server knows, not only its own members.
+        val people = b.soon(emptyList()) { Req("https://$h/api/v1/directory?local=false&order=active&limit=20").fetch(a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }
+        // Trends from server after server, merged: what the whole fediverse is talking about. More Popular posts come
+        // from the federated timeline of your server (or the browse server).
+        val page = {
+            DiscoverPage(
+                Discover.topTags(tags, n, "people today"), people.get(), groups.get(),
+                links = links.filter { it.url.isNotBlank() }.distinctBy { it.url.substringBefore('?') }.take(12),
+                posts = Discover.mergeTrending(posts.toList()).take(Discover.MAX_POSTS), next = TIMELINE,
+            )
+        }
+        b.waves { s ->
+            val t = a?.token.takeIf { a?.host == s }
+            runCatching { posts += Req("https://$s/api/v1/trends/statuses?limit=20").fetch(t).list.map { mastodonPost(n, s, it, a?.key.takeIf { _ -> a?.host == s }) } }
+            runCatching { Discover.countTags(tags, Req("https://$s/api/v1/trends/tags?limit=20").fetch(t).list, "name") { it["history"][0]["accounts"].str?.toIntOrNull() ?: 0 } }
+            runCatching {
+                Req("https://$s/api/v1/trends/links?limit=8").fetch(t).list.forEach { l ->
+                    links += NewsLink(l["url"].str.orEmpty(), l["title"].str.orEmpty(), l["provider_name"].str?.ifBlank { null } ?: cleanHost(l["url"].str.orEmpty()), l["image"].str)
+                }
+            }
+        }
+        return page
+    }
+
+    private fun pixelfedPage(b: DiscoverBuilder): () -> DiscoverPage {
+        val posts = b.posts()
+        b.waves { s -> runCatching { posts += Discover.trendingOn(n, s, b.account) } }
+        return {
+            val top = Discover.mergeTrending(posts.toList()).take(Discover.MAX_POSTS)
+            // Pixelfed has no public people directory; the authors of today's trending photos stand in.
+            DiscoverPage(people = top.distinctBy { it.handle }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, it.host, via = it.via) }, posts = top, next = TIMELINE)
+        }
+    }
+
+    override suspend fun trending(host: String, a: Account?): List<Post> =
+        Req(if (n == Network.Pixelfed) "https://$host/api/pixelfed/v2/discover/posts/trending?range=daily" else "https://$host/api/v1/trends/statuses?limit=20")
+            .fetch(a?.token).list.map { mastodonPost(n, host, it, a?.key) }
+
+    override suspend fun searchShowcases(host: String, a: Account?, q: String): List<Showcase> = if (n == Network.Friendica) Groups.friendica(q) else emptyList()
 
     /** Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1. */
     private fun v1(token: String?) = if (n == Network.Pixelfed && token == null) "pixelfed/v1" else "v1"
@@ -35,6 +88,59 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline {
         Req("$h/api/v1/accounts/$id/${if (on) "follow" else "unfollow"}").post(Body.Form(emptyList())).fetch(t)
         person.copy(isFollowing = on)
     }
+
+    override suspend fun home(a: Account, cursor: String?) = Session.withToken(a) { t -> page(a.host, "/api/v1/timelines/home?limit=30", t, a.key, cursor) }
+
+    override suspend fun popular(host: String, a: Account?, cursor: String?): Page {
+        val t = a?.token
+        if (n == Network.Pixelfed) {
+            return if (cursor == null) Page(Req("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily").fetch(t).list.map { mastodonPost(n, host, it, a?.key) }, TIMELINE)
+            else continuing { page(host, "/api/v1/timelines/public?remote=true&limit=30", t, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
+        }
+        // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
+        // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
+        if (cursor?.startsWith(TIMELINE) == true) return continuing { page(host, "/api/v1/timelines/public?limit=30", t, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
+        val trends = offsetPage(host, "/api/v1/trends/statuses?limit=30", t, a?.key, cursor)
+        return if (trends.posts.isEmpty()) continuing(first = cursor == null) { page(host, "/api/v1/timelines/public?limit=30", t, a?.key, null) } else trends
+    }
+
+    override suspend fun local(host: String, a: Account?, cursor: String?): Page =
+        // Signed out, Pixelfed shows only its trending posts.
+        if (n == Network.Pixelfed && a == null) { if (cursor == null) pixelfedTrending(host) else Page(emptyList(), null) }
+        else page(host, "/api/v1/timelines/public?local=true&limit=30", a?.token.takeIf { n == Network.Pixelfed }, a?.key.takeIf { n == Network.Pixelfed }, cursor)
+
+    override suspend fun tag(host: String, a: Account?, tag: String, cursor: String?): Page = when {
+        // Friendica shows tags only to people signed in there.
+        n == Network.Friendica && a == null -> error("Sign in to see #$tag on Friendica servers.")
+        // Signed out, Pixelfed only answers tags through its discover page (numbered pages).
+        n == Network.Pixelfed && a == null -> pixelfedTag(host, tag, cursor)
+        else -> page(host, "/api/v1/timelines/tag/${enc(tag)}?limit=30", a?.token, a?.key, cursor)
+    }
+
+    override suspend fun feeds(a: Account): List<FeedSource> = Session.withToken(a) { t ->
+        fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, n, kind, param, title, subtitle)
+        buildList {
+            add(src("local", "", "Local", "Everyone on ${a.host}"))
+            add(src("federated", "", "Federated", "Everyone ${a.host} knows about"))
+            if (n != Network.Pixelfed) {
+                Req("https://${a.host}/api/v1/lists").fetch(t).list.forEach { add(src("list", it["id"].str.orEmpty(), it["title"].str.orEmpty(), "Your list")) }
+                Req("https://${a.host}/api/v1/followed_tags?limit=40").fetch(t).list.forEach { add(src("tag", it["name"].str.orEmpty(), "#${it["name"].str}", "Followed tag")) }
+            }
+        }
+    }
+
+    override suspend fun feed(f: FeedSource, a: Account, cursor: String?): Page {
+        val path = when (f.kind) {
+            "local" -> "timelines/public?local=true&limit=30"
+            "federated" -> "timelines/public?limit=30"
+            "list" -> "timelines/list/${f.param}?limit=30"
+            else -> "timelines/tag/${enc(f.param)}?limit=30"
+        }
+        return Session.withToken(a) { t -> page(a.host, "/api/v1/$path", t, a.key, cursor) }
+    }
+
+    /** Older sign-ins didn't store the account id, so it's looked up. */
+    override suspend fun ownId(a: Account) = a.extra ?: Req("https://${a.host}/api/v1/accounts/verify_credentials").fetch(a.token)["id"].str.orEmpty()
 
     override suspend fun thread(p: Post, a: Account?): Thread =
         shapeThread(p, Req("https://${p.host}/api/v1/statuses/${p.nativeId}/context").fetch(a?.token.takeIf { a?.host == p.host }))

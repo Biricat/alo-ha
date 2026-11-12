@@ -42,13 +42,13 @@ object Discover {
      * Asks [n]'s servers in waves: yours, then the big ones, then every other server in [n]'s directory, a dozen at a
      * time. [ask] gathers what one server has; [tick] runs as each server answers, so the page fills in as it goes.
      */
-    private suspend fun waves(n: Network, a: Account?, tick: Ticker, ask: (String) -> Unit) = kotlinx.coroutines.coroutineScope {
+    internal suspend fun waves(n: Network, a: Account?, tick: Ticker, ask: suspend (String) -> Unit) = kotlinx.coroutines.coroutineScope {
         // The directory downloads while your server and the big ones are asked.
         val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
         // Slow (5 s) or failing servers are left out.
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { blocking { ask(h) } } }
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
                 tick()
             }
         }.joinAll()
@@ -59,7 +59,7 @@ object Discover {
     }
 
     /** Calls [block] at most every 0.4 s (the last call is kept for [flush]), so hundreds of answers don't redraw the screen hundreds of times. */
-    private class Ticker(private val block: suspend () -> Unit) {
+    internal class Ticker(private val block: suspend () -> Unit) {
         private val lock = kotlinx.coroutines.sync.Mutex()
         private var last = 0L
         private var dirty = false
@@ -126,16 +126,14 @@ object Discover {
     private val trendingSeen = SafeMap<String, Pair<Long, List<Post>>>()
 
     /** One page of what's trending on server [host] of [n] (Mastodon, Misskey, Pixelfed); [a]'s token is used when it's [a]'s server. */
-    fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
+    suspend fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
         trendingSeen[key]?.takeIf { nowMillis() - it.first < 5 * 60_000 }?.let { return it.second }
-        return when (n) {
-            Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
-            Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
+        return (n.client?.discovery?.trending(host, mine) ?: when (n) {
             Network.Misskey -> post("https://$host/api/notes/featured", buildJsonObject { put("limit", 20); mine?.let { put("i", it.token) } }).list.map { misskeyPost(it, host, mine?.key) }
             else -> emptyList()
-        }.also {
+        }).also {
             val now = nowMillis()
             if (trendingSeen.size > 600) trendingSeen.entries.filter { e -> now - e.value.first > 5 * 60_000 }.forEach { e -> trendingSeen.remove(e.key) }
             trendingSeen[key] = now to it
@@ -143,16 +141,15 @@ object Discover {
     }
 
     /** One copy of each post (the same post trends on many servers), most engaged first. */
-    private fun mergeTrending(posts: List<Post>): List<Post> =
+    internal fun mergeTrending(posts: List<Post>): List<Post> =
         posts.groupBy { it.url ?: it.id }.values.map { copies -> copies.maxBy { (it.appreciations ?: 0) + (it.forwards ?: 0) } }
             .sortedByDescending { (it.appreciations ?: 0) + 2 * (it.forwards ?: 0) + (it.replies ?: 0) }
 
     /** What the showcase section is called on each network. */
-    fun showcaseTitle(n: Network) = when (n) {
+    fun showcaseTitle(n: Network) = n.client?.discovery?.showcaseTitle ?: when (n) {
         Network.Bluesky -> "Popular feeds"
-        Network.Lemmy -> "Communities"
         Network.Misskey, Network.PeerTube -> "Channels"
-        Network.Friendica, Network.Hubzilla -> "Groups"
+        Network.Hubzilla -> "Groups"
         else -> "Feeds"
     }
 
@@ -162,17 +159,6 @@ object Discover {
         listOfNotNull("by @${f["creator"]["handle"].str}", f["likeCount"].int?.let { "${compact(it)} likes" }).joinToString(" · "),
         f["avatar"].str,
     )
-
-    /** A Lemmy community view, as seen from server [h]. */
-    private fun lemmyCommunity(cv: kotlinx.serialization.json.JsonElement, h: String): Showcase {
-        val c = cv["community"]
-        val name = "${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}"
-        return Showcase(
-            Network.Lemmy, "community", c["id"].str.orEmpty(), h, c["title"].str ?: c["name"].str.orEmpty(),
-            listOfNotNull("c/$name", cv["counts"]["subscribers"].int?.let { "${compact(it)} subscribers" }).joinToString(" · "),
-            c["icon"].str, name, locked = c["visibility"].str == "Private",
-        )
-    }
 
     private fun misskeyChannel(c: kotlinx.serialization.json.JsonElement, h: String) = Showcase(
         Network.Misskey, "channel", c["id"].str.orEmpty(), h, c["name"].str.orEmpty(),
@@ -185,17 +171,15 @@ object Discover {
     )
 
     /** [n]'s feeds, communities or channels matching [q] (from your own server where you have one); empty where it has none. */
-    fun searchFeeds(n: Network, q: String, a: Account?): List<Showcase> {
+    suspend fun searchFeeds(n: Network, q: String, a: Account?): List<Showcase> {
         val h = a?.host ?: Browse.host(n)
+        n.client?.discovery?.let { return it.searchShowcases(h, a, q) }
         return when (n) {
             Network.Bluesky -> Sources.bsky(a) { base, t ->
                 get("$base/xrpc/app.bsky.unspecced.getPopularFeedGenerators?${query("query" to q, "limit" to "25")}", t)["feeds"].list.map(::feedShowcase)
             }
-            Network.Lemmy -> get("https://$h/api/v3/search?${query("q" to q, "type_" to "Communities", "sort" to "TopAll", "limit" to "20")}", a?.token)["communities"].list
-                .sortedByDescending { it["counts"]["subscribers"].int ?: 0 }.map { lemmyCommunity(it, h) }
             Network.Misskey -> post("https://$h/api/channels/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyChannel(it, h) }
             Network.PeerTube -> get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "15")}")["data"].list.map { peertubeChannel(it, h) }
-            Network.Friendica -> Groups.friendica(q)
             Network.Hubzilla -> Groups.hubzilla(q)
             else -> emptyList()
         }
@@ -203,13 +187,13 @@ object Discover {
 
     /** Every section of a network's page is fetched at the same time; one that fails is just left empty. */
     /** Popular posts kept on a page; with every server answering there would otherwise be thousands. */
-    private const val MAX_POSTS = 150
+    internal const val MAX_POSTS = 150
 
     /** Adds one server's trending tags to [into], summing how many people use each across servers. */
-    private fun countTags(into: SafeMap<String, Int>, list: List<kotlinx.serialization.json.JsonElement>, name: String, count: (kotlinx.serialization.json.JsonElement) -> Int) =
+    internal fun countTags(into: SafeMap<String, Int>, list: List<kotlinx.serialization.json.JsonElement>, name: String, count: (kotlinx.serialization.json.JsonElement) -> Int) =
         list.forEach { t -> t[name].str?.let { into.merge(it.lowercase(), count(t), Int::plus) } }
 
-    private fun topTags(tags: SafeMap<String, Int>, n: Network, unit: String) =
+    internal fun topTags(tags: SafeMap<String, Int>, n: Network, unit: String) =
         tags.entries.sortedByDescending { it.value }.take(15).map { (tag, c) -> Topic("#$tag", "$c $unit", n) }
 
     /**
@@ -222,13 +206,13 @@ object Discover {
         val failures = SafeList<Throwable>()
         val pending = mutableListOf<kotlinx.coroutines.Job>()
         // A section that shows up in the page the moment it answers.
-        fun <T> soon(empty: T, load: suspend () -> T) = SafeRef(empty).also { ref ->
-            pending += launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { load() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }.getOrNull()?.let { ref.set(it); tick() } }
-        }
-        fun posts() = SafeList<Post>()
-        fun tags() = SafeMap<String, Int>()
+        val b = DiscoverBuilder(this, n, a, tick, failures, pending)
+        fun <T> soon(empty: T, load: suspend () -> T) = b.soon(empty, load)
+        fun posts() = b.posts()
+        fun tags() = b.tags()
         val noPage = Page(emptyList(), null)
-        when (n) {
+        val ported = n.client?.discovery
+        if (ported != null) now = ported.page(b) else when (n) {
             Network.Bluesky -> {
                 fun xrpc(path: String) = Sources.bsky(a) { base, t -> get("$base/xrpc/$path", t) }
                 val trends = soon(emptyList()) {
@@ -246,44 +230,6 @@ object Discover {
                 val first = soon(noPage) { Sources.public(n, a, null) }
                 now = { DiscoverPage(trends.get(), people.get(), feeds.get(), posts = first.get().posts, next = first.get().next) }
             }
-            Network.Mastodon, Network.Friendica -> {
-                val h = a?.host ?: Browse.host(n)
-                // Friendica's groups, from its directory; Mastodon has none to list.
-                val groups = soon(emptyList()) { if (n == Network.Friendica) Groups.friendicaListed() else emptyList() }
-                val tags = tags()
-                val links = SafeList<NewsLink>()
-                val posts = posts()
-                // The directory of everyone your server knows, not only its own members.
-                val people = soon(emptyList()) { get("https://$h/api/v1/directory?local=false&order=active&limit=20", a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }
-                // More Popular posts: the federated timeline of your server (or the browse server).
-                now = {
-                    DiscoverPage(
-                        topTags(tags, n, "people today"), people.get(), groups.get(),
-                        links = links.filter { it.url.isNotBlank() }.distinctBy { it.url.substringBefore('?') }.take(12),
-                        posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = "tl:",
-                    )
-                }
-                // Trends from server after server, merged: what the whole fediverse is talking about.
-                waves(n, a, tick) { s ->
-                    val t = a?.token.takeIf { a?.host == s }
-                    runCatching { posts += get("https://$s/api/v1/trends/statuses?limit=20", t).list.map { mastodonPost(n, s, it, a?.key.takeIf { _ -> a?.host == s }) } }
-                    runCatching { countTags(tags, get("https://$s/api/v1/trends/tags?limit=20", t).list, "name") { it["history"][0]["accounts"].str?.toIntOrNull() ?: 0 } }
-                    runCatching {
-                        get("https://$s/api/v1/trends/links?limit=8", t).list.forEach { l ->
-                            links += NewsLink(l["url"].str.orEmpty(), l["title"].str.orEmpty(), l["provider_name"].str?.ifBlank { null } ?: cleanHost(l["url"].str.orEmpty()), l["image"].str)
-                        }
-                    }
-                }
-            }
-            Network.Pixelfed -> {
-                val posts = posts()
-                now = {
-                    val top = mergeTrending(posts.toList()).take(MAX_POSTS)
-                    // Pixelfed has no public people directory; the authors of today's trending photos stand in.
-                    DiscoverPage(people = top.distinctBy { it.handle }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, it.host, via = it.via) }, posts = top, next = "tl:")
-                }
-                waves(n, a, tick) { s -> runCatching { posts += trendingOn(n, s, a) } }
-            }
             Network.Misskey -> {
                 val h = a?.host ?: Browse.host(n)
                 val i = a?.token
@@ -298,12 +244,6 @@ object Discover {
                     runCatching { posts += trendingOn(n, s, a) }
                     runCatching { countTags(tags, post("https://$s/api/hashtags/trend", buildJsonObject {}).list, "tag") { it["usersCount"].int ?: 0 } }
                 }
-            }
-            Network.Lemmy -> {
-                val h = a?.host ?: Browse.host(n)
-                val communities = soon(emptyList()) { get("https://$h/api/v3/community/list?type_=All&sort=TopMonth&limit=20", a?.token)["communities"].list.map { lemmyCommunity(it, h) } }
-                val first = soon(noPage) { Sources.public(n, a, null) }
-                now = { DiscoverPage(showcases = communities.get(), posts = first.get().posts, next = first.get().next) }
             }
             Network.Hubzilla -> {
                 // Hubzilla has no public timeline or trends: its public forums, and their newest posts.
@@ -341,6 +281,7 @@ object Discover {
                 val first = soon(noPage) { Sources.public(n, a, null) }
                 now = { first.get().posts.let { posts -> DiscoverPage(people = posts.distinctBy { it.authorId }.take(15).map { Person(n, it.authorId, it.author, it.handle, it.avatar, "relays") }, posts = posts, next = first.get().next) } }
             }
+            else -> Unit
         }
         pending.joinAll()
         // Nothing came at all and something failed: say why, rather than an empty page.
@@ -348,27 +289,17 @@ object Discover {
     }
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
-    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> Ap.friendicaGroup(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else when (s.network) {
+    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> Ap.friendicaGroup(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else s.network.client?.discovery?.showcasePosts(s, a, cursor) ?: when (s.network) {
         Network.Bluesky -> Sources.bsky(a) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
-        // A community is either an id on s.host or its name@server (from a post), which any Lemmy server can look up.
-        Network.Lemmy -> LemmyClient.page(
-            s.host, if ('@' in s.param) "community_name=${enc(s.param)}&sort=Hot" else "community_id=${s.param}&sort=Hot",
-            a?.token.takeIf { a?.host == s.host }, a?.key, cursor,
-        )
         Network.PeerTube -> Paged.peertube(s.host, "video-channels/${enc(s.param)}/videos?sort=-publishedAt", null, a?.key, cursor)
         else -> Page(emptyList(), null)
     }
 
     /** Turns a showcase into a pinnable feed for [a], finding Lemmy communities on your own server first. */
-    fun pinnable(s: Showcase, a: Account): FeedSource? = when (s.network) {
+    suspend fun pinnable(s: Showcase, a: Account): FeedSource? = if (s.network.client?.discovery != null) s.network.client?.discovery?.pinnable(s, a) else when (s.network) {
         Network.Bluesky, Network.PeerTube -> FeedSource(a.key, s.network, if (s.network == Network.Bluesky) "feed" else "channel", s.param, s.title, s.subtitle)
         Network.Misskey -> if (a.host == s.host) FeedSource(a.key, s.network, "channel", s.param, s.title, s.subtitle) else null // channels are local to their server
-        Network.Lemmy -> {
-            val id = if (a.host == s.host && '@' !in s.param) s.param
-                else get("https://${a.host}/api/v3/community?${query("name" to s.name.ifBlank { s.param })}", a.token)["community_view"]["community"]["id"].str
-            id?.let { FeedSource(a.key, s.network, "community", it, s.title, s.subtitle) }
-        }
         else -> null
     }
 }
@@ -405,4 +336,27 @@ object FediBuzz {
                 mastodonPost(Network.Mastodon, m.groupValues[1], own, via)
             } else mastodonPost(Network.Mastodon, "fedi.buzz", s, via)
         }
+}
+
+/** Builds a Discover page: each section lands the moment it answers ([soon]); [waves] asks server after server. */
+class DiscoverBuilder internal constructor(
+    private val scope: kotlinx.coroutines.CoroutineScope,
+    val network: Network,
+    val account: Account?,
+    private val tick: Discover.Ticker,
+    private val failures: SafeList<Throwable>,
+    private val pending: MutableList<kotlinx.coroutines.Job>,
+) {
+    /** A section that shows up in the page the moment it answers; one that fails just stays [empty]. */
+    fun <T> soon(empty: T, load: suspend () -> T) = SafeRef(empty).also { ref ->
+        pending += scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { load() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }.getOrNull()?.let { ref.set(it); tick() } }
+    }
+    fun posts() = SafeList<Post>()
+    fun tags() = SafeMap<String, Int>()
+
+    /**
+     * Asks the network's servers in waves (yours, the big ones, then the whole directory), in the background so the
+     * page shows each server's part as it answers; [ask] gathers one server's part.
+     */
+    fun waves(ask: suspend (String) -> Unit) { pending += scope.launch { Discover.waves(network, account, tick, ask) } }
 }

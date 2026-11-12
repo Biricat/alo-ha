@@ -609,7 +609,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                         // A dead or slow server just adds nothing; hundreds of them shouldn't fill the error list.
                         val found = group.map { h ->
                             async(Dispatchers.IO) {
-                                kotlinx.coroutines.withTimeoutOrNull(5_000) { kotlinx.coroutines.runInterruptible { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() } }.orEmpty()
+                                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() }.orEmpty()
                             }
                         }.awaitAll().flatten()
                         if (feed(tab).version != version || added >= wideMax) return@launch // refreshed since, or plenty already
@@ -2392,7 +2392,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         // A private network gets its own Home tab with everything posted there.
         if (a.network == Network.Private) runCatching {
             // Its own tab, first by default (you can still reorder it in Home feeds).
-            val src = Feeds.available(a).first()
+            val src = Feeds.privateNetworkTab(a)
             setPinned(src, true)
             tabOrder = listOf(src.key) + allTabs.map { it.key }.filter { it != src.key }
             prefs.edit { putString("tabOrder", tabOrder.joinToString("\n")) }

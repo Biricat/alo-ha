@@ -5,8 +5,31 @@ interface NetworkClient {
     /** Feeds, threads, profiles, search, likes, reposts, follows and publishing. Null for messaging-only networks. */
     val timeline: Timeline?
 
+    /** The network's Discover page and its showcases (communities, channels, groups); null where Discover has none of its own. */
+    val discovery: Discovery? get() = null
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
+}
+
+interface Discovery {
+    /** What the showcase section is called (Communities, Channels, Groups, Feeds). */
+    val showcaseTitle: String get() = "Feeds"
+
+    /** Starts the page's sections in [b] (without waiting for them) and returns how to put the page together from what has arrived. */
+    fun page(b: DiscoverBuilder): () -> DiscoverPage
+
+    /** One page of what's trending on server [host]; [a] is given only when it lives there. */
+    suspend fun trending(host: String, a: Account?): List<Post> = emptyList()
+
+    /** Feeds, communities or channels matching [q], from [host]. */
+    suspend fun searchShowcases(host: String, a: Account?, q: String): List<Showcase> = emptyList()
+
+    /** Posts in showcase [s], page by page. */
+    suspend fun showcasePosts(s: Showcase, a: Account?, cursor: String?): Page = Page(emptyList(), null)
+
+    /** [s] as a feed [a] can pin, or null when it can't be pinned from [a]. */
+    suspend fun pinnable(s: Showcase, a: Account): FeedSource? = null
 }
 
 /** [p]'s id on [a]'s server: its own id there, else looked up through federation. */
@@ -19,6 +42,27 @@ interface Timeline {
     suspend fun like(a: Account, p: Post, on: Boolean): Post
     suspend fun repost(a: Account, p: Post, on: Boolean): Post
     suspend fun follow(a: Account, person: Person, on: Boolean): Person
+
+    /** Following: [a]'s home timeline. */
+    suspend fun home(a: Account, cursor: String?): Page
+
+    /** [host]'s popular posts, carrying on into what it sees of the fediverse; All and Discover's Popular page through it. */
+    suspend fun popular(host: String, a: Account?, cursor: String?): Page
+
+    /** Posts made on [host] itself (a server in a custom feed); [a] is given only when it lives there. */
+    suspend fun local(host: String, a: Account?, cursor: String?): Page
+
+    /** Posts tagged [tag] on [host]; [a] is given only when it lives there. */
+    suspend fun tag(host: String, a: Account?, tag: String, cursor: String?): Page = Page(emptyList(), null)
+
+    /** The feeds [a] can pin besides its home timeline: built-in timelines, then its lists, tags and communities. */
+    suspend fun feeds(a: Account): List<FeedSource>
+
+    /** A page of one of [feeds]. */
+    suspend fun feed(f: FeedSource, a: Account, cursor: String?): Page
+
+    /** [a]'s own id, for its profile. */
+    suspend fun ownId(a: Account): String
 
     suspend fun thread(p: Post, a: Account?): Thread
 
