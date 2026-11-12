@@ -46,6 +46,12 @@ interface NetworkClient {
     /** Editing your own profile and answering follow requests; null where apps can't. */
     val account: AccountPart? get() = null
 
+    /** Signing in; null where accounts are added another way (private networks, Nostr keys). */
+    val signIn: SignInPart? get() = null
+
+    /** The network's servers: the default one, the directory, each one's details and sign-up. */
+    val directory: DirectoryPart? get() = null
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
 }
@@ -131,6 +137,32 @@ interface AccountPart {
     /** People waiting for you to approve their follow; Person.id is what [answer] needs. */
     suspend fun followRequests(a: Account): List<Person> = emptyList()
     suspend fun answer(a: Account, person: Person, accept: Boolean) {}
+}
+
+interface SignInPart {
+    /** Browser sign-in: the page to open; [store] keeps what the redirect needs. Null where sign-in takes a password. */
+    suspend fun authorizeUrl(host: String, store: PendingStore): String? = null
+
+    /** Completes a browser sign-in from the redirect's parameters. */
+    suspend fun finish(params: io.ktor.http.Parameters, p: PendingAuth): Account = error("${p.host} signs in with a password.")
+
+    /** Password sign-in; throws [Sources.NeedsCode] when a two-factor code is needed. */
+    suspend fun signIn(host: String, user: String, password: String, code: String?): Account = error("$host signs in through the browser.")
+}
+
+interface DirectoryPart {
+    /** The server signed-out reads come from, picked for [lang]. */
+    fun defaultServer(lang: String): String
+
+    /** The servers the network's directory lists. */
+    suspend fun servers(): List<ServerInfo>
+    suspend fun details(host: String): ServerDetails
+
+    /** The server's own sign-up page, for sign-ups that need a browser (captchas, email checks). */
+    fun signUpPage(host: String): String
+
+    /** Sign-up runs inside MaruMaru. */
+    val nativeSignUp: Boolean get() = false
 }
 
 /** [p]'s id on [a]'s server: its own id there, else looked up through federation. */

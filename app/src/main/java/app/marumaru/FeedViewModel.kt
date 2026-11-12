@@ -2296,7 +2296,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun serverDirectory(n: Network) = withContext(Dispatchers.IO) { Servers.directory(n) }
     suspend fun serverDetails(n: Network, host: String) = withContext(Dispatchers.IO) { Servers.details(n, host) }
-    suspend fun lemmyCaptcha(host: String) = withContext(Dispatchers.IO) { Servers.lemmyCaptcha(host) }
+    suspend fun lemmyCaptcha(host: String) = withContext(Dispatchers.IO) { LemmyDirectory.captcha(host) }
 
     /** Runs a sign-up; signs in when the server allows it straight away. Returns the message to show, or null on failure. */
     suspend fun signUp(block: suspend () -> SignUpResult): String? = auth("Creating your account…") { block() }?.let { r ->
@@ -2330,7 +2330,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         when (n) {
             Network.Misskey -> Sources.misskeyAuthorizeUrl(h, store)
             Network.Loops -> Sources.loopsAuthorizeUrl(h, store)
-            else -> Sources.mastodonAuthorizeUrl(n, h, store)
+            else -> n.client?.signIn?.authorizeUrl(h, store) ?: error("${n.label} doesn't sign in through the browser.")
         }
     }?.also { authMessage = "Finish signing in in your browser." }
 
@@ -2351,7 +2351,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             when (n) {
                 Network.Bluesky -> Sources.signInBluesky(user, password)
                 Network.Lemmy -> try {
-                    Sources.signInLemmy(cleanHost(host), user, password, code).also { needsCode = false }
+                    LemmySignIn.signIn(cleanHost(host), user, password, code).also { needsCode = false }
                 } catch (e: Sources.NeedsCode) {
                     needsCode = true
                     throw e

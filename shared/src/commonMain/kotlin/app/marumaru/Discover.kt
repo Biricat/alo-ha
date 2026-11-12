@@ -115,7 +115,7 @@ object Discover {
      * [n]'s servers past yours: the big ones, then every other server in its directory (biggest first). Blocking;
      * a directory that can't be reached just leaves the second list empty.
      */
-    fun beyond(n: Network, a: Account?): Pair<List<String>, List<String>> {
+    suspend fun beyond(n: Network, a: Account?): Pair<List<String>, List<String>> {
         val big = big(n, a)
         val seen = (yours(n, a) + big).toMutableSet()
         val all = directories[n] ?: runCatching { Servers.directory(n).map { it.domain.lowercase() }.filter { it.isNotBlank() } }.getOrNull()?.also { directories[n] = it }.orEmpty()

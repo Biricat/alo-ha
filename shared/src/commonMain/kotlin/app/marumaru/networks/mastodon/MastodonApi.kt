@@ -23,6 +23,8 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val messages = MastodonMessages(n)
     override val groups = MastodonGroups(n)
     override val account = MastodonAccount(n)
+    override val signIn = MastodonSignIn(n)
+    override val directory = MastodonDirectory(n)
 
     // Friendica's groups are its showcases; Mastodon and Pixelfed have none to list.
     override val showcaseTitle get() = if (n == Network.Friendica) "Groups" else "Feeds"
@@ -518,4 +520,72 @@ class MastodonAccount(private val n: Network) : AccountPart {
     override suspend fun answer(a: Account, person: Person, accept: Boolean) {
         Session.withToken(a) { t -> Req("https://${a.host}/api/v1/follow_requests/${person.id}/${if (accept) "authorize" else "reject"}").post(Body.Form(emptyList())).fetch(t) }
     }
+}
+
+/** OAuth: register this app on the server, send the person to its authorize page, then trade the code for a token. */
+class MastodonSignIn(private val n: Network) : SignInPart {
+    private val scopes = "read write follow"
+
+    override suspend fun authorizeUrl(host: String, store: PendingStore): String {
+        val app = Req("https://$host/api/v1/apps").post(Body.Form(listOf("client_name" to "MaruMaru", "redirect_uris" to REDIRECT_URI, "scopes" to scopes))).fetch()
+        val state = newState()
+        store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
+        return "https://$host/oauth/authorize?" + query(
+            "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code", "scope" to scopes, "state" to state,
+        )
+    }
+
+    override suspend fun finish(params: io.ktor.http.Parameters, p: PendingAuth): Account {
+        params["error"]?.let { error(params["error_description"] ?: "Sign-in was cancelled.") }
+        require(params["state"] == p.state) { "That sign-in link doesn't match. Start again." }
+        val code = params["code"] ?: error("${p.host} didn't send a sign-in code.")
+        val t = Req("https://${p.host}/oauth/token").post(Body.Form(listOf(
+            "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
+            "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI, "scope" to scopes,
+        ))).fetch()
+        val token = t["access_token"].str ?: error("${p.host} didn't issue a token.")
+        val me = Req("https://${p.host}/api/v1/accounts/verify_credentials").fetch(token)
+        return Account(n, p.host, "@${me["username"].str}@${p.host}", token, extra = me["id"].str)
+    }
+}
+
+/** The directories of Mastodon (joinmastodon.org), Pixelfed (pixelfed.org) and Friendica (FediDB), and each server's own details. */
+class MastodonDirectory(private val n: Network) : DirectoryPart {
+    override fun defaultServer(lang: String) = when (n) {
+        Network.Pixelfed -> if (lang == "de") "pixelfed.de" else "pixelfed.social"
+        Network.Friendica -> "friendica.world"
+        else -> mapOf("de" to "norden.social", "fr" to "piaille.fr", "it" to "mastodon.uno", "es" to "masto.es")[lang] ?: "mastodon.world"
+    }
+
+    override suspend fun servers(): List<ServerInfo> = when (n) {
+        Network.Pixelfed -> Req("https://pixelfed.org/api/v1/servers/all.json?scope=All&country=all&language=all").fetch()["data"].list.map {
+            ServerInfo(n, it["domain"].str.orEmpty(), it["domain"].str.orEmpty(), it["short_description"].str.orEmpty(), it["stats"]["user_count"].int,
+                it["open_registration"].bool, it["registration_approval_required"].bool, it["header_image"].str, it["languages"].list.mapNotNull { l -> l.str })
+        }.sortedByDescending { it.users ?: 0 }
+        Network.Friendica -> Servers.forkServers("friendica", 5, n).sortedByDescending { it.users ?: 0 }
+        else -> Req("https://api.joinmastodon.org/servers").fetch().list.map {
+            ServerInfo(n, it["domain"].str.orEmpty(), it["domain"].str.orEmpty(), it["description"].str.orEmpty().trim(), it["total_users"].int, true,
+                it["approval_required"].bool, it["proxied_thumbnail"].str, it["languages"].list.mapNotNull { l -> l.str })
+        }
+    }
+
+    override suspend fun details(host: String): ServerDetails {
+        val h = "https://$host"
+        val v2 = runCatching { Req("$h/api/v2/instance").fetch() }.getOrNull()
+        if (v2 != null && v2["domain"] != null) return ServerDetails(
+            ServerInfo(n, host, v2["title"].str ?: host, v2["description"].str.orEmpty(), v2["usage"]["users"]["active_month"].int,
+                v2["registrations"]["enabled"].bool, v2["registrations"]["approval_required"].bool, v2["thumbnail"]["url"].str, v2["languages"].list.mapNotNull { it.str }),
+            about = v2["description"].str.orEmpty(), rules = v2["rules"].list.mapNotNull { it["text"].str },
+            admin = v2["contact"]["account"]["acct"].str?.let { "@$it" }, contact = v2["contact"]["email"].str?.ifBlank { null }, version = v2["version"].str,
+        )
+        val v1 = Req("$h/api/v1/instance").fetch()
+        return ServerDetails(
+            ServerInfo(n, host, v1["title"].str ?: host, v1["short_description"].str.orEmpty(), v1["stats"]["user_count"].int,
+                v1["registrations"].bool, v1["approval_required"].bool, v1["thumbnail"].str),
+            about = v1["description"].str ?: v1["short_description"].str.orEmpty(), rules = v1["rules"].list.mapNotNull { it["text"].str },
+            admin = v1["contact_account"]["acct"].str?.let { "@$it" }, contact = v1["email"].str?.ifBlank { null }, version = v1["version"].str,
+        )
+    }
+
+    override fun signUpPage(host: String) = if (n == Network.Mastodon) "https://$host/auth/sign_up" else "https://$host/register"
 }

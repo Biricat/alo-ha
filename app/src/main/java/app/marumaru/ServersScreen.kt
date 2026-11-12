@@ -248,7 +248,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                     onClick = {
                         scope.launch {
                             done = vm.signUp {
-                                if (n == Network.Lemmy) Servers.signUpLemmy(host, user, password, email, answer, captcha, captchaAnswer)
+                                if (n == Network.Lemmy) LemmyDirectory.signUp(host, user, password, email, answer, captcha, captchaAnswer)
                                 else Servers.signUpPeerTube(host, user, password, email, answer)
                             }
                         }

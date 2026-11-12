@@ -106,20 +106,6 @@ object Sources {
 
     // ================= sign-in =================
 
-    /** Mastodon and Pixelfed: register this app on the server, then send the person to its authorize page. */
-    fun mastodonAuthorizeUrl(n: Network, host: String, store: PendingStore): String {
-        val app = postForm(
-            "https://$host/api/v1/apps",
-            "client_name" to "MaruMaru", "redirect_uris" to REDIRECT_URI, "scopes" to "read write follow",
-        )
-        val state = newState()
-        store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
-        return "https://$host/oauth/authorize?" + query(
-            "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code",
-            "scope" to "read write follow", "state" to state,
-        )
-    }
-
     /** Loops: Laravel Passport OAuth. Apps register with a JSON list of redirect addresses. */
     fun loopsAuthorizeUrl(host: String, store: PendingStore): String {
         val app = post("https://$host/api/v1/apps", buildJsonObject {
@@ -148,7 +134,11 @@ object Sources {
     }
 
     /** Completes a browser sign-in from the redirect back into the app. */
-    fun finishRedirect(redirect: String, p: PendingAuth): Account = finishRedirect(io.ktor.http.Url(redirect).parameters, p)
+    suspend fun finishRedirect(redirect: String, p: PendingAuth): Account {
+        val params = io.ktor.http.Url(redirect).parameters
+        p.network.client?.signIn?.let { return it.finish(params, p) }
+        return finishRedirect(params, p)
+    }
 
     private fun finishRedirect(uri: io.ktor.http.Parameters, p: PendingAuth): Account = when (p.network) {
         Network.Misskey -> {
@@ -171,19 +161,7 @@ object Sources {
             // extra: client id and secret (to renew the token), then the account id.
             Account(Network.Loops, p.host, "@${me["username"].str}@${p.host}", token, t["refresh_token"].str, "${p.clientId}\n${p.clientSecret.orEmpty()}\n${me["id"].str}")
         }
-        else -> {
-            uri["error"]?.let { error(uri["error_description"] ?: "Sign-in was cancelled.") }
-            require(uri["state"] == p.state) { "That sign-in link doesn't match. Start again." }
-            val code = uri["code"] ?: error("${p.host} didn't send a sign-in code.")
-            val t = postForm(
-                "https://${p.host}/oauth/token",
-                "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
-                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI, "scope" to "read write follow",
-            )
-            val token = t["access_token"].str ?: error("${p.host} didn't issue a token.")
-            val me = get("https://${p.host}/api/v1/accounts/verify_credentials", token)
-            Account(p.network, p.host, "@${me["username"].str}@${p.host}", token, extra = me["id"].str)
-        }
+        else -> error("${p.network.label} doesn't sign in through the browser.")
     }
 
     /** Bluesky with an app password. Finds the account's own PDS so non-bsky.social accounts work too. */
@@ -211,20 +189,6 @@ object Sources {
 
     /** Thrown when the account has two-factor sign-in; ask for the code and call again with it. */
     class NeedsCode : Exception("Enter the 6-digit code from your authenticator app.")
-
-    fun signInLemmy(host: String, user: String, password: String, code: String? = null): Account {
-        val r = try {
-            post("https://$host/api/v3/user/login", buildJsonObject {
-                put("username_or_email", user.trim()); put("password", password)
-                code?.takeIf { it.isNotBlank() }?.let { put("totp_2fa_token", it.trim()) }
-            })
-        } catch (e: HttpError) {
-            if ("missing_totp_token" in e.body) throw NeedsCode()
-            throw e
-        }
-        val jwt = r["jwt"].str ?: error(if (r["verify_email_sent"].bool) "Confirm your email first." else "$host didn't sign you in.")
-        return Account(Network.Lemmy, host, "@${user.trim().substringBefore('@')}@$host", jwt)
-    }
 
     fun signInPeerTube(host: String, user: String, password: String): Account {
         val client = get("https://$host/api/v1/oauth-clients/local")

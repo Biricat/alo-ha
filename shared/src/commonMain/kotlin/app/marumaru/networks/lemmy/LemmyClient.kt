@@ -15,6 +15,8 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
     override val messages get() = LemmyMessages
     override val groups get() = LemmyGroups
     override val account get() = LemmyAccount
+    override val signIn get() = LemmySignIn
+    override val directory get() = LemmyDirectory
 
     override val showcaseTitle get() = "Communities"
 
@@ -390,5 +392,80 @@ object LemmyAccount : AccountPart {
             val bn = banner?.let { upload(it) }
             save(a, t, buildJsonObject { av?.let { put("avatar", it) }; bn?.let { put("banner", it) } })
         }
+    }
+}
+
+/** Lemmy signs in with a password (and a two-factor code when the account has one). */
+object LemmySignIn : SignInPart {
+    override suspend fun signIn(host: String, user: String, password: String, code: String?): Account {
+        val r = try {
+            Req("https://$host/api/v3/user/login").post(jsonBody(buildJsonObject {
+                put("username_or_email", user.trim()); put("password", password)
+                code?.takeIf { it.isNotBlank() }?.let { put("totp_2fa_token", it.trim()) }
+            })).fetch()
+        } catch (e: HttpError) {
+            if ("missing_totp_token" in e.body) throw Sources.NeedsCode()
+            throw e
+        }
+        val jwt = r["jwt"].str ?: error(if (r["verify_email_sent"].bool) "Confirm your email first." else "$host didn't sign you in.")
+        return Account(Network.Lemmy, host, "@${user.trim().substringBefore('@')}@$host", jwt)
+    }
+}
+
+/** Lemmy's servers from lemmyverse.net; sign-up runs inside MaruMaru (with the server's captcha and question). */
+object LemmyDirectory : DirectoryPart {
+    override fun defaultServer(lang: String) = mapOf("de" to "feddit.org", "fr" to "jlai.lu")[lang] ?: "lemmy.world"
+
+    override suspend fun servers(): List<ServerInfo> = Req("https://data.lemmyverse.net/data/instance.full.json").fetch().list
+        .filterNot { it["isSuspicious"].bool }
+        .sortedByDescending { it["score"].float ?: 0f }
+        .take(150)
+        .map {
+            // reg_mode follows Lemmy's RegistrationMode enum: 0 Closed, 1 RequireApplication, 2 Open.
+            val mode = it["reg_mode"].int
+            ServerInfo(Network.Lemmy, it["baseurl"].str.orEmpty(), it["name"].str ?: it["baseurl"].str.orEmpty(), it["desc"].str.orEmpty(), it["usage"]["users"]["total"].int,
+                mode != 0, mode == 1, it["banner"].str ?: it["icon"].str, it["langs"].list.mapNotNull { l -> l.str }.filter { l -> l != "all" && l != "und" })
+        }
+
+    override suspend fun details(host: String): ServerDetails {
+        val s = Req("https://$host/api/v3/site").fetch()
+        val site = s["site_view"]["site"]
+        val local = s["site_view"]["local_site"]
+        val mode = local["registration_mode"].str
+        return ServerDetails(
+            ServerInfo(Network.Lemmy, host, site["name"].str ?: host, site["description"].str.orEmpty(), s["site_view"]["counts"]["users"].int,
+                mode != "Closed", mode == "RequireApplication", site["banner"].str ?: site["icon"].str),
+            about = site["sidebar"].str ?: site["description"].str.orEmpty(), aboutFormat = TextFormat.Markdown,
+            rules = emptyList(),
+            admin = s["admins"].list.firstOrNull()?.let { "@${it["person"]["name"].str}@$host" },
+            contact = null, version = s["version"].str,
+            question = local["application_question"].str?.takeIf { mode == "RequireApplication" },
+            captcha = local["captcha_enabled"].bool,
+            emailRequired = local["require_email_verification"].bool,
+        )
+    }
+
+    override fun signUpPage(host: String) = "https://$host/signup"
+    override val nativeSignUp get() = true
+
+    suspend fun captcha(host: String): Captcha? = Req("https://$host/api/v3/user/get_captcha").fetch()["ok"]?.let {
+        Captcha(it["uuid"].str.orEmpty(), @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class) kotlin.io.encoding.Base64.Default.decode(it["png"].str.orEmpty()))
+    }
+
+    suspend fun signUp(host: String, user: String, password: String, email: String, answer: String, captcha: Captcha?, captchaAnswer: String): SignUpResult {
+        val r = Req("https://$host/api/v3/user/register").post(jsonBody(buildJsonObject {
+            put("username", user.trim()); put("password", password); put("password_verify", password); put("show_nsfw", false)
+            if (email.isNotBlank()) put("email", email.trim())
+            if (answer.isNotBlank()) put("answer", answer.trim())
+            captcha?.let { put("captcha_uuid", it.uuid); put("captcha_answer", captchaAnswer.trim()) }
+        })).fetch()
+        r["jwt"].str?.let { return SignUpResult.SignedIn(Account(Network.Lemmy, host, "@${user.trim()}@$host", it)) }
+        return SignUpResult.Pending(
+            when {
+                r["registration_created"].bool -> "$host will review your application. Sign in once it's approved."
+                r["verify_email_sent"].bool -> "Check your email to confirm the account, then sign in."
+                else -> "Account created. Sign in to MaruMaru."
+            },
+        )
     }
 }

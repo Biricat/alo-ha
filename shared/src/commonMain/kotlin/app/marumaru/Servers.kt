@@ -54,18 +54,15 @@ object Browse {
      * A default server that speaks [lang] (your translation language, which starts as the phone's) and shares its public
      * posts with signed-out apps. shortcut: a handful of languages; others get the big general servers.
      */
-    fun default(n: Network, lang: String): String = when (n) {
-        Network.Mastodon -> mapOf("de" to "norden.social", "fr" to "piaille.fr", "it" to "mastodon.uno", "es" to "masto.es")[lang] ?: "mastodon.world"
+    fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
         Network.Misskey -> mapOf("ja" to "misskey.io", "de" to "misskey.de")[lang] ?: "misskey.social"
-        Network.Pixelfed -> if (lang == "de") "pixelfed.de" else "pixelfed.social"
-        Network.Lemmy -> mapOf("de" to "feddit.org", "fr" to "jlai.lu")[lang] ?: "lemmy.world"
         Network.PeerTube -> if (lang == "fr") "framatube.org" else "tilvids.com"
         Network.Bluesky -> "bsky.social"
         Network.Private -> "private"
         Network.Nostr -> "relays"
-        Network.Friendica -> "friendica.world"
         Network.Hubzilla -> "hub.netzgemeinde.eu"
         Network.Loops -> "loops.video"
+        else -> error("unreachable: ported networks answer above")
     }
 }
 
@@ -89,7 +86,7 @@ object Servers {
     private val misskeyForks = listOf("sharkey" to 3, "iceshrimp" to 1, "cherrypick" to 1, "firefish" to 1, "catodon" to 1, "foundkey" to 1)
 
     /** Servers running [slug] (a Misskey fork, Friendica, Hubzilla), from FediDB ([pages] of 40 each), as [n]'s. */
-    private fun forkServers(slug: String, pages: Int, n: Network = Network.Misskey): List<ServerInfo> {
+    fun forkServers(slug: String, pages: Int, n: Network = Network.Misskey): List<ServerInfo> {
         val out = mutableListOf<ServerInfo>()
         var url: String? = "https://api.fedidb.org/v1/servers?software=$slug&limit=40"
         repeat(pages) {
@@ -104,41 +101,22 @@ object Servers {
         return out
     }
 
-    fun directory(n: Network): List<ServerInfo> = when (n) {
-        Network.Mastodon -> get("https://api.joinmastodon.org/servers").list.map {
-            ServerInfo(n, it["domain"].str.orEmpty(), it["domain"].str.orEmpty(), it["description"].str.orEmpty().trim(), it["total_users"].int, true,
-                it["approval_required"].bool, it["proxied_thumbnail"].str, it["languages"].list.mapNotNull { l -> l.str })
-        }
-        Network.Pixelfed -> get("https://pixelfed.org/api/v1/servers/all.json?scope=All&country=all&language=all")["data"].list.map {
-            ServerInfo(n, it["domain"].str.orEmpty(), it["domain"].str.orEmpty(), it["short_description"].str.orEmpty(), it["stats"]["user_count"].int,
-                it["open_registration"].bool, it["registration_approval_required"].bool, it["header_image"].str, it["languages"].list.mapNotNull { l -> l.str })
-        }.sortedByDescending { it.users ?: 0 }
+    suspend fun directory(n: Network): List<ServerInfo> = n.client?.directory?.servers() ?: when (n) {
         // Misskey itself plus its forks (Sharkey, Iceshrimp, CherryPick, ...), which all speak Misskey's API.
         Network.Misskey -> (misskeyDirectory() + misskeyForks.flatMap { (slug, pages) -> forkServers(slug, pages) })
             .distinctBy { it.domain }.sortedByDescending { it.users ?: 0 }
-        Network.Lemmy -> get("https://data.lemmyverse.net/data/instance.full.json").list
-            .filterNot { it["isSuspicious"].bool }
-            .sortedByDescending { it["score"].float ?: 0f }
-            .take(150)
-            .map {
-                // reg_mode follows Lemmy's RegistrationMode enum: 0 Closed, 1 RequireApplication, 2 Open.
-                val mode = it["reg_mode"].int
-                ServerInfo(n, it["baseurl"].str.orEmpty(), it["name"].str ?: it["baseurl"].str.orEmpty(), it["desc"].str.orEmpty(), it["usage"]["users"]["total"].int,
-                    mode != 0, mode == 1, it["banner"].str ?: it["icon"].str, it["langs"].list.mapNotNull { l -> l.str }.filter { l -> l != "all" && l != "und" })
-            }
         Network.PeerTube -> get("https://instances.joinpeertube.org/api/v1/instances?start=0&count=150&sort=-totalUsers&healthy=true")["data"].list.map {
             ServerInfo(n, it["host"].str.orEmpty(), it["name"].str ?: it["host"].str.orEmpty(), it["shortDescription"].str.orEmpty(), it["totalUsers"].int,
                 it["signupAllowed"].bool, it["signupRequiresApproval"].bool, it["banners"][0]["url"].str, it["languages"].list.mapNotNull { l -> l.str })
         }
         Network.Bluesky -> listOf(ServerInfo(n, "bsky.social", "Bluesky", "The main Bluesky server, run by Bluesky Social PBC. Accounts on other servers (PDSes) sign in the same way.", null, true))
-        Network.Friendica -> forkServers("friendica", 5, n).sortedByDescending { it.users ?: 0 }
         Network.Hubzilla -> forkServers("hubzilla", 3, n).sortedByDescending { it.users ?: 0 }
         Network.Loops -> forkServers("loops", 2, n).sortedByDescending { it.users ?: 0 }
-        Network.Private -> emptyList()
-        Network.Nostr -> emptyList()
+        else -> emptyList()
     }
 
-    fun details(n: Network, host: String): ServerDetails {
+    suspend fun details(n: Network, host: String): ServerDetails {
+        n.client?.directory?.let { return it.details(host) }
         val h = "https://$host"
         return when (n) {
             Network.Hubzilla, Network.Loops -> {
@@ -148,23 +126,6 @@ object Servers {
                     about = "", rules = emptyList(), admin = null, contact = null, version = info["software"]["version"].str,
                 )
             }
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val v2 = runCatching { get("$h/api/v2/instance") }.getOrNull()
-                if (v2 != null && v2["domain"] != null) ServerDetails(
-                    ServerInfo(n, host, v2["title"].str ?: host, v2["description"].str.orEmpty(), v2["usage"]["users"]["active_month"].int,
-                        v2["registrations"]["enabled"].bool, v2["registrations"]["approval_required"].bool, v2["thumbnail"]["url"].str, v2["languages"].list.mapNotNull { it.str }),
-                    about = v2["description"].str.orEmpty(), rules = v2["rules"].list.mapNotNull { it["text"].str },
-                    admin = v2["contact"]["account"]["acct"].str?.let { "@$it" }, contact = v2["contact"]["email"].str?.ifBlank { null }, version = v2["version"].str,
-                ) else {
-                    val v1 = get("$h/api/v1/instance")
-                    ServerDetails(
-                        ServerInfo(n, host, v1["title"].str ?: host, v1["short_description"].str.orEmpty(), v1["stats"]["user_count"].int,
-                            v1["registrations"].bool, v1["approval_required"].bool, v1["thumbnail"].str),
-                        about = v1["description"].str ?: v1["short_description"].str.orEmpty(), rules = v1["rules"].list.mapNotNull { it["text"].str },
-                        admin = v1["contact_account"]["acct"].str?.let { "@$it" }, contact = v1["email"].str?.ifBlank { null }, version = v1["version"].str,
-                    )
-                }
-            }
             Network.Misskey -> {
                 val m = post("$h/api/meta", buildJsonObject { put("detail", true) })
                 val users = runCatching { post("$h/api/stats", buildJsonObject {})["originalUsersCount"].int }.getOrNull()
@@ -173,23 +134,6 @@ object Servers {
                     about = m["description"].str.orEmpty(), rules = m["serverRules"].list.mapNotNull { it.str },
                     admin = m["maintainerName"].str, contact = m["maintainerEmail"].str, version = m["version"].str,
                     emailRequired = m["emailRequiredForSignup"].bool,
-                )
-            }
-            Network.Lemmy -> {
-                val s = get("$h/api/v3/site")
-                val site = s["site_view"]["site"]
-                val local = s["site_view"]["local_site"]
-                val mode = local["registration_mode"].str
-                ServerDetails(
-                    ServerInfo(n, host, site["name"].str ?: host, site["description"].str.orEmpty(), s["site_view"]["counts"]["users"].int,
-                        mode != "Closed", mode == "RequireApplication", site["banner"].str ?: site["icon"].str),
-                    about = site["sidebar"].str ?: site["description"].str.orEmpty(), aboutFormat = TextFormat.Markdown,
-                    rules = emptyList(),
-                    admin = s["admins"].list.firstOrNull()?.let { "@${it["person"]["name"].str}@$host" },
-                    contact = null, version = s["version"].str,
-                    question = local["application_question"].str?.takeIf { mode == "RequireApplication" },
-                    captcha = local["captcha_enabled"].bool,
-                    emailRequired = local["require_email_verification"].bool,
                 )
             }
             Network.PeerTube -> {
@@ -208,45 +152,24 @@ object Servers {
             Network.Bluesky -> ServerDetails(directory(n).first(), "Bluesky is one network across many servers. bsky.social is run by Bluesky Social PBC.", TextFormat.Plain, emptyList(), null, null, null)
             Network.Private -> error("Private networks are added by their address.")
             Network.Nostr -> error("Nostr has relays, not servers.")
+            else -> error("unreachable: ported networks answer above")
         }
     }
 
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
-    fun signUpPage(n: Network, host: String): String = when (n) {
-        Network.Mastodon -> "https://$host/auth/sign_up"
-        Network.Pixelfed, Network.Friendica, Network.Hubzilla -> "https://$host/register"
+    fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
+        Network.Hubzilla -> "https://$host/register"
         Network.Misskey -> "https://$host/"
         Network.Bluesky -> "https://bsky.app/"
-        Network.Lemmy -> "https://$host/signup"
         Network.PeerTube -> "https://$host/signup"
         Network.Loops -> "https://$host/register"
         Network.Private -> error("Private networks are joined by their address.")
         Network.Nostr -> error("Nostr accounts are created on the device.")
+        else -> error("unreachable: ported networks answer above")
     }
 
     /** Networks whose sign-up runs inside MaruMaru. */
-    fun nativeSignUp(n: Network) = n in setOf(Network.Lemmy, Network.PeerTube, Network.Nostr)
-
-    fun lemmyCaptcha(host: String): Captcha? = get("https://$host/api/v3/user/get_captcha")["ok"]?.let {
-        Captcha(it["uuid"].str.orEmpty(), @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class) kotlin.io.encoding.Base64.Default.decode(it["png"].str.orEmpty()))
-    }
-
-    fun signUpLemmy(host: String, user: String, password: String, email: String, answer: String, captcha: Captcha?, captchaAnswer: String): SignUpResult {
-        val r = post("https://$host/api/v3/user/register", buildJsonObject {
-            put("username", user.trim()); put("password", password); put("password_verify", password); put("show_nsfw", false)
-            if (email.isNotBlank()) put("email", email.trim())
-            if (answer.isNotBlank()) put("answer", answer.trim())
-            captcha?.let { put("captcha_uuid", it.uuid); put("captcha_answer", captchaAnswer.trim()) }
-        })
-        r["jwt"].str?.let { return SignUpResult.SignedIn(Account(Network.Lemmy, host, "@${user.trim()}@$host", it)) }
-        return SignUpResult.Pending(
-            when {
-                r["registration_created"].bool -> "$host will review your application. Sign in once it's approved."
-                r["verify_email_sent"].bool -> "Check your email to confirm the account, then sign in."
-                else -> "Account created. Sign in to MaruMaru."
-            },
-        )
-    }
+    fun nativeSignUp(n: Network) = n.client?.directory?.nativeSignUp ?: (n == Network.PeerTube || n == Network.Nostr)
 
     fun signUpPeerTube(host: String, user: String, password: String, email: String, reason: String): SignUpResult {
         val signup = get("https://$host/api/v1/config")["signup"]
