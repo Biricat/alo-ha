@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
                         .addInterceptor(privateImageAuth).build()
                 }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
-            }.build()
+            }.diskCache(::imageDiskCache).build()
         }
         Pip.activity = java.lang.ref.WeakReference(this)
         if (savedInstanceState == null) handleAuthRedirect(intent)
