@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "MaruMaru"
 include(":app")
 include(":shared")
+include(":desktopApp")

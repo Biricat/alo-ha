@@ -28,6 +28,20 @@ kotlin {
         // commonTest also runs on the JVM, beside the app's unit tests.
         withHostTest {}
     }
+    // The desktop app (macOS, Windows, Linux) on the JVM.
+    jvm("desktop")
+    // Android and desktop share the JVM-only code (locks, files, crypto, OkHttp) in jvmSharedMain.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmShared") {
+                withCompilations { c ->
+                    c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm ||
+                        c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.jvm
+                }
+            }
+        }
+    }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "Shared"
@@ -60,14 +74,23 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
-        androidMain.dependencies {
+        getByName("jvmSharedMain").dependencies {
             implementation("io.ktor:ktor-client-okhttp:3.6.1")
             implementation("com.squareup.okhttp3:okhttp:5.5.1")
+        }
+        getByName("desktopMain").dependencies {
+            implementation(compose.desktop.common)
+            implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
+            implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
+            implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.24.0")
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
+        }
+        androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.13.0")
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
             implementation("app.cash.sqldelight:android-driver:2.4.1")
         }
-        getByName("androidHostTest").dependencies {
+        getByName("jvmSharedTest").dependencies {
             implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
         }
         iosMain.dependencies {

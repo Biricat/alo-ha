@@ -1,0 +1,10 @@
+package app.marumaru
+
+/** No on-device language or translation models on desktop yet: it never guesses and never translates. */
+actual object OnDevice {
+    actual fun detectLanguage(text: String): Pair<String, Float>? = null
+    actual val translationLanguages: Set<String> get() = emptySet()
+    actual fun canTranslate(code: String): Boolean = false
+    actual suspend fun prepareTranslation(from: String, to: String) {}
+    actual suspend fun translate(texts: List<String>, from: String, to: String): List<String> = error("Translation isn't on desktop yet.")
+}
