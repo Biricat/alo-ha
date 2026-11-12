@@ -1,6 +1,5 @@
 package app.marumaru
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,8 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.ui.PlayerView
 import app.marumaru.mihon.secondaryItemAlpha
 
 /**
@@ -66,7 +63,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val choice = rememberCommentChoice(vm, thread?.getOrNull())
     val aspect = (m?.aspect ?: (16f / 9f)).coerceIn(1f, 2.39f)
-    val video = m?.let { rememberVideoPlayer(vm, post, it, loop = false) }
+    val video = m?.let { rememberVideoPlayback(vm, post, it, loop = false) }
     // Leaving the app while watching shrinks the video into a floating window; it stops when that window closes.
     val covered = LocalCovered.current
     DisposableEffect(aspect, covered) {
@@ -74,17 +71,17 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         onDispose { Pip.aspect = null }
     }
     // Under a picture you opened from here: stay quiet until you come back.
-    LaunchedEffect(covered, video) { if (covered) video?.first?.pause() }
+    LaunchedEffect(covered, video) { if (covered) video?.play(false) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, video) {
-        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) video?.first?.pause() }
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) video?.play(false) }
         lifecycle.addObserver(o)
         onDispose { lifecycle.removeObserver(o) }
     }
     if (Pip.active && video != null) {
         // In the floating window: only the picture.
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(factory = { PlayerView(it).apply { player = video.first; useController = false } }, modifier = Modifier.fillMaxSize())
+            VideoSurface(video, Modifier.fillMaxSize(), controls = false)
         }
         return
     }
@@ -97,14 +94,12 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
             Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
                 if (video != null) {
-                    val (player, url, failed) = video
+                    val failed = video.failed
                     if (failed != null) Text(failed, color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
-                    else if (url != null) AndroidView(
-                        factory = { PlayerView(it).apply { this.player = player; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },
-                        modifier = Modifier.fillMaxSize(),
-                    ) else Loading(Modifier.align(Alignment.Center))
+                    else if (video.ready) VideoSurface(video, Modifier.fillMaxSize(), controls = true)
+                    else coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
                     androidx.compose.foundation.layout.Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (Pip.supported(androidx.compose.ui.platform.LocalContext.current)) Box(
+                        if (Pip.supported()) Box(
                             Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = "Picture in picture") { Pip.enter() },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Ix.PictureFrame.vec(), "Picture in picture", Modifier.size(18.dp), tint = Color.White) }
@@ -128,7 +123,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                                 listOfNotNull(
                                     post.views?.let { "${compact(it)} views" },
                                     timeLabel(post.createdAt, TimeStyle.Relative) + " ago",
-                                    m?.durationSec?.let { "%d:%02d".format(it / 60, it % 60) },
+                                    m?.durationSec?.let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" },
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

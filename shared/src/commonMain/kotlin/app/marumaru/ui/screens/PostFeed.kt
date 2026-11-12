@@ -40,7 +40,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou: Boolean = false, op: Post? = null, onReply: ((Post) -> Unit)? = null): PostEnv {
     var revealed by rememberSaveable { mutableStateOf(setOf<String>()) }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     return PostEnv(
         display = display,
@@ -57,10 +56,7 @@ fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou:
         openMedia = { p, i -> vm.push(if (p.media.getOrNull(i)?.video == true) Route.Watch(p, i) else Route.MediaOf(p, i)) },
         share = { p ->
             vm.shared(p)
-            p.url?.let { url ->
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url)
-                runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
-            }
+            p.url?.let(::shareText)
         },
         openUrl = { runCatching { uri.openUri(it) } },
         vm = vm,
@@ -163,8 +159,8 @@ fun PostFeed(
                         val since = HashMap<Any, Long>()
                         snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.key } }.collect { keys ->
                             seen?.let { f -> keys.forEach { k -> posts.firstOrNull { it.id == k }?.let(f) } }
-                            val now = System.currentTimeMillis()
-                            keys.forEach { since.putIfAbsent(it, now) }
+                            val now = nowMillis()
+                            keys.forEach { since.getOrPut(it) { now } }
                             (since.keys - keys.toSet()).forEach { k ->
                                 val t = since.remove(k) ?: return@forEach
                                 dwell?.let { d -> posts.firstOrNull { it.id == k }?.let { d(it, now - t) } }

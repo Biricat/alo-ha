@@ -11,7 +11,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.ui.res.painterResource
 import app.marumaru.mihon.secondaryItemAlpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,8 +88,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlin.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** Things every post renderer needs besides the post: display settings, what the reader has revealed, and how to open a post. */
 class PostEnv(
@@ -117,8 +114,6 @@ class PostEnv(
 
 val LocalPostEnv = compositionLocalOf<PostEnv> { error("PostEnv not provided") }
 
-private val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
-private val day = DateTimeFormatter.ofPattern("d MMM").withZone(ZoneId.systemDefault())
 
 fun timeLabel(t: Instant, style: TimeStyle, now: Instant = kotlin.time.Clock.System.now()): String {
     val ago = now - t
@@ -129,7 +124,7 @@ fun timeLabel(t: Instant, style: TimeStyle, now: Instant = kotlin.time.Clock.Sys
             ago.inWholeDays < 1 -> "${ago.inWholeHours}h"
             else -> "${ago.inWholeDays}d"
         }
-        TimeStyle.Absolute -> java.time.Instant.ofEpochMilli(t.toEpochMilliseconds()).let { if (ago.inWholeDays < 1) clock.format(it) else day.format(it) }
+        TimeStyle.Absolute -> t.toEpochMilliseconds().let { if (ago.inWholeDays < 1) clockLabel(it) else dayLabel(it) }
     }
 }
 
@@ -721,7 +716,7 @@ private fun BoxScope.VideoMarks(m: Media) {
     }
     m.durationSec?.let {
         Text(
-            "%d:%02d".format(it / 60, it % 60),
+            "${it / 60}:${(it % 60).toString().padStart(2, '0')}",
             color = Color.White,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),

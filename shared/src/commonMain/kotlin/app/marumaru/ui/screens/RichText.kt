@@ -20,7 +20,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
@@ -123,7 +122,7 @@ internal fun appLink(text: String, url: String, p: Post): String = when {
         val name = text.drop(1)
         // "@alice" in Mastodon HTML links to https://server/@alice: the link knows the server.
         val handle = if ('@' in name || p.network == Network.Bluesky) name
-            else java.net.URI(url).host?.takeIf { url.startsWith("http") }?.let { "$name@$it" } ?: name
+            else runCatching { io.ktor.http.Url(url).host }.getOrNull()?.takeIf { url.startsWith("http") && it.isNotEmpty() }?.let { "$name@$it" } ?: name
         "marumaru://user/${p.network.name}/${enc(p.host)}/${enc(handle)}"
     }
     else -> url
@@ -132,7 +131,7 @@ internal fun appLink(text: String, url: String, p: Post): String = when {
 private fun richBodyRaw(p: Post, s: RichStyles): AnnotatedString {
     val raw = p.body.ifEmpty { p.text }
     return when (p.format) {
-        TextFormat.Html -> AnnotatedString.fromHtml(cleanHtml(raw), linkStyles = s.link).trimEnd()
+        TextFormat.Html -> buildAnnotatedString { html(cleanHtml(raw), s) }.trimEnd()
         TextFormat.Markdown -> buildAnnotatedString { markdown(raw, s) }.trimEnd()
         TextFormat.Plain -> if (p.links.isNotEmpty()) {
             buildAnnotatedString {

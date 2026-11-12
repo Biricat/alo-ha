@@ -1,6 +1,5 @@
 package app.marumaru
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,7 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
+import org.jetbrains.compose.resources.decodeToImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -235,7 +234,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                     OutlinedTextField(answer, { answer = it }, label = { Text("Why do you want to join?") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 }
                 captcha?.let { c ->
-                    val bmp = remember(c) { BitmapFactory.decodeByteArray(c.png, 0, c.png.size)?.asImageBitmap() }
+                    val bmp = remember(c) { runCatching { c.png.decodeToImageBitmap() }.getOrNull() }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
                         IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh.vec(), "New captcha") }

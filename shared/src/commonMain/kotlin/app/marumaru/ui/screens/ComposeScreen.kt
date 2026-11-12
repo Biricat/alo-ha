@@ -1,15 +1,8 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
 import org.jetbrains.compose.resources.DrawableResource
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,7 +68,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -86,17 +78,12 @@ import androidx.compose.ui.unit.sp
 import app.marumaru.mihon.EmptyScreen
 import app.marumaru.mihon.EmptyScreenAction
 import coil3.compose.AsyncImage
-import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import io.ktor.utils.io.jvm.javaio.toByteReadChannel
-import okio.BufferedSink
-import okio.source
 
-private class PickedImage(val uri: Uri) {
+private class PickedImage(val file: PickedFile) {
     var alt by mutableStateOf("")
     var describing by mutableStateOf(false)
 }
@@ -131,7 +118,6 @@ fun ComposeScreen(
     startCommunity: String = "",
     only: Set<String>? = null,
 ) {
-    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val choices = when {
         editing != null -> listOfNotNull(vm.owner(editing))
@@ -177,7 +163,7 @@ fun ComposeScreen(
     // More posts after this one, each replying to the last: a thread.
     val parts = remember { mutableStateListOf<String>() }
     val partFocus = remember { FocusRequester() }
-    var video by remember { mutableStateOf<Uri?>(null) }
+    var video by remember { mutableStateOf<PickedFile?>(null) }
     var poll by remember { mutableStateOf<PollDraft?>(null) }
     var lang by rememberSaveable { mutableStateOf<String?>(null) } // null = detect
     var detected by remember { mutableStateOf<String?>(null) }
@@ -194,10 +180,8 @@ fun ComposeScreen(
         detected = runCatching { Lang.detect(text) }.getOrNull()
     }
 
-    val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
-        uris.take(4 - images.size).forEach { images += PickedImage(it) }
-    }
-    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { video = it ?: video }
+    val pickImages = rememberPicker(PickKind.Images, 4) { files -> files.take(4 - images.size).forEach { images += PickedImage(it) } }
+    val pickVideo = rememberPicker(PickKind.Video, 1) { files -> video = files.firstOrNull() ?: video }
 
     val targets = choices.filter { it.key in selected }
     // Private networks with audiences: posts go to your own default there (no picker).
@@ -240,8 +224,8 @@ fun ComposeScreen(
             val prepared = try {
                 withContext(Dispatchers.IO) {
                     draft.copy(
-                        images = images.map { ImageAttachment(prepareImage(ctx, it.uri), it.alt) },
-                        video = video?.let { videoBody(ctx, it) },
+                        images = images.map { ImageAttachment(prepareImage(it.file), it.alt) },
+                        video = video?.let { VideoAttachment(Upload(it.type, it.size, it.open), it.name ?: "video.mp4") },
                     )
                 }
             } catch (e: Exception) {
@@ -381,7 +365,7 @@ fun ComposeScreen(
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             images.forEach { img ->
                                 Box(Modifier.size(width = 140.dp, height = 180.dp).clip(RoundedCornerShape(12.dp))) {
-                                    AsyncImage(img.uri, img.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
+                                    AsyncImage(img.file.preview, img.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                                     IconButton(onClick = { images.remove(img) }, modifier = Modifier.align(Alignment.TopEnd)) {
                                         Icon(Ix.Close.vec(), "Remove photo", tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape))
                                     }
@@ -395,11 +379,11 @@ fun ComposeScreen(
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                AsyncImage(img.uri, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
+                                AsyncImage(img.file.preview, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
                                 val describeWith: (AiConfig) -> Unit = { cfg ->
                                     img.describing = true
                                     scope.launch {
-                                        val bytes = runCatching { withContext(Dispatchers.IO) { prepareImage(ctx, img.uri, 1_500_000) } }.getOrNull()
+                                        val bytes = runCatching { prepareImage(img.file, 1_500_000) }.getOrNull()
                                         val text = bytes?.let { vm.describeImage(it, cfg) }
                                         if (text != null) img.alt = text
                                         img.describing = false
@@ -453,7 +437,7 @@ fun ComposeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Ix.Video.vec(), null, Modifier.size(18.dp))
-                            Text(fileName(ctx, uri) ?: "Video", Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(uri.name ?: "Video", Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IconButton(onClick = { video = null }) { Icon(Ix.Close.vec(), "Remove video") }
                         }
                     }
@@ -516,9 +500,9 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val photosOk = editing == null && video == null && images.size < 4
-            Tool(Ix.GalleryAdd, "Add photos", photosOk) { pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+            Tool(Ix.GalleryAdd, "Add photos", photosOk) { pickImages() }
             if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, "Add video", editing == null && images.isEmpty()) {
-                pickVideo.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                pickVideo()
             }
             if (targets.any { it.network == Network.Mastodon || it.network == Network.Misskey } && editing == null) {
                 Tool(Ix.Chart, if (poll == null) "Add poll" else "Remove poll", true, active = poll != null) { poll = if (poll == null) PollDraft() else null }
@@ -700,37 +684,6 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
             Switch(poll.multiple, { poll.multiple = it }, colors = switchColors())
         }
         TextButton(onClick = onRemove) { Text("Remove poll", color = MaterialTheme.colorScheme.error) }
-    }
-}
-
-private fun fileName(ctx: Context, uri: Uri): String? =
-    ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-
-/** Streams the picked video straight from storage into the upload. */
-private fun videoBody(ctx: Context, uri: Uri): VideoAttachment {
-    val type = ctx.contentResolver.getType(uri) ?: "video/mp4"
-    val size = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else -1L } ?: -1L
-    val body = Upload(type, size.takeIf { it >= 0 }) { ctx.contentResolver.openInputStream(uri)!!.toByteReadChannel() }
-    return VideoAttachment(body, fileName(ctx, uri) ?: "video.mp4")
-}
-
-/**
- * Re-encodes a picked photo as JPEG under [maxBytes] (Bluesky's blob limit is about 1 MB),
- * scaling the long edge to at most 2048 px. Also strips EXIF, including location.
- */
-internal fun prepareImage(ctx: Context, uri: Uri, maxBytes: Int = 950_000): ByteArray {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
-    var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
-    val bitmap = ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-        ?: error("unsupported image")
-    var quality = 90
-    while (true) {
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        if (out.size() <= maxBytes || quality <= 40) return out.toByteArray()
-        quality -= 10
     }
 }
 

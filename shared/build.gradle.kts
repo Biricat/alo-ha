@@ -29,6 +29,18 @@ kotlin {
     }
     // The desktop app (macOS, Windows, Linux) on the JVM.
     jvm("desktop")
+    // Android and desktop share JVM-only UI code in jvmSharedMain.
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        common {
+            group("jvmShared") {
+                withCompilations { c ->
+                    c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm ||
+                        c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.jvm
+                }
+            }
+        }
+    }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
             baseName = "Shared"
@@ -64,6 +76,9 @@ kotlin {
         }
         androidMain.dependencies {
             implementation("androidx.activity:activity-compose:1.13.0")
+            implementation("androidx.media3:media3-exoplayer:1.10.1")
+            implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
+            implementation("androidx.media3:media3-ui:1.10.1")
         }
         iosMain.dependencies {
             implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")

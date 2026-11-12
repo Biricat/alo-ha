@@ -38,3 +38,6 @@ fun AnnotatedString.Builder.markdown(src: String, s: RichStyles) = AnnotatedSink
 
 /** Inline formatting; with [markdown] false only links, mentions and hashtags are recognised. */
 fun AnnotatedString.Builder.inline(src: String, s: RichStyles, markdown: Boolean = true) = AnnotatedSink(this, s).inline(src, markdown)
+
+/** HTML (Mastodon and friends) as styled, linked text (see [RichSink.html]). */
+fun AnnotatedString.Builder.html(src: String, s: RichStyles) = AnnotatedSink(this, s).html(src)
