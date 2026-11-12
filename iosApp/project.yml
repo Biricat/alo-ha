@@ -1,0 +1,33 @@
+# Generates MaruMaru.xcodeproj: `cd iosApp && xcodegen`. The project itself isn't committed.
+name: MaruMaru
+options:
+  bundleIdPrefix: app.marumaru
+  deploymentTarget:
+    iOS: "18.5"
+targets:
+  MaruMaru:
+    type: application
+    platform: iOS
+    sources: [MaruMaru]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.marumaru
+        PRODUCT_NAME: MaruMaru
+        MARKETING_VERSION: "0.3.2"
+        CURRENT_PROJECT_VERSION: "15"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: MaruMaru
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        # The shared Kotlin code, built by Gradle into a framework for whichever device or simulator is chosen.
+        FRAMEWORK_SEARCH_PATHS: "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS: [-framework, Shared]
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+    preBuildScripts:
+      - name: Build shared Kotlin
+        basedOnDependencyAnalysis: false
+        script: |
+          export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
