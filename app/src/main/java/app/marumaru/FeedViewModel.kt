@@ -2141,7 +2141,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun <S, T> gradually(
         sources: List<S>, label: (S) -> String, key: (T) -> Any, order: (List<T>) -> List<T>,
-        load: (S) -> List<T>, show: (List<T>) -> Unit,
+        load: suspend (S) -> List<T>, show: (List<T>) -> Unit,
     ): List<String> = kotlinx.coroutines.coroutineScope {
         var list = emptyList<T>()
         val early = mutableListOf<T>()

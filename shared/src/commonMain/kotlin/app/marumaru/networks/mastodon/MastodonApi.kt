@@ -142,6 +142,30 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     /** Older sign-ins didn't store the account id, so it's looked up. */
     override suspend fun ownId(a: Account) = a.extra ?: Req("https://${a.host}/api/v1/accounts/verify_credentials").fetch(a.token)["id"].str.orEmpty()
 
+    override suspend fun delete(a: Account, p: Post) {
+        Session.withToken(a) { t -> Req("https://${a.host}/api/v1/statuses/${idOn(a, p)}").delete().fetch(t) }
+    }
+
+    override suspend fun bookmark(a: Account, p: Post, on: Boolean): Post = Session.withToken(a) { t ->
+        Req("https://${a.host}/api/v1/statuses/${idOn(a, p)}/${if (on) "bookmark" else "unbookmark"}").post(Body.Form(emptyList())).fetch(t)
+        p.copy(bookmarked = on)
+    }
+
+    override suspend fun bookmarks(a: Account): List<Post> = Session.withToken(a) { t ->
+        Req("https://${a.host}/api/v1/bookmarks?limit=40").fetch(t).list.map { mastodonPost(n, a.host, it, a.key) }
+    }
+
+    override suspend fun votePoll(a: Account, p: Post, choices: Set<Int>): Post = Session.withToken(a) { t ->
+        val h = "https://${a.host}"
+        val poll = p.poll ?: error("No poll here.")
+        // The poll id differs per server, so look the post up on yours first.
+        val pollId = if (p.host == a.host) poll.id else Req("$h/api/v1/statuses/${idOn(a, p)}").fetch(t)["poll"]["id"].str ?: error("No poll here.")
+        val r = Req("$h/api/v1/polls/$pollId/votes").post(jsonBody(kotlinx.serialization.json.buildJsonObject {
+            put("choices", kotlinx.serialization.json.JsonArray(choices.map { kotlinx.serialization.json.JsonPrimitive(it.toString()) }))
+        })).fetch(t)
+        p.copy(poll = poll.copy(voted = choices, options = r["options"].list.map { PollOption(it["title"].str.orEmpty(), it["votes_count"].int) }.ifEmpty { poll.options }))
+    }
+
     override suspend fun thread(p: Post, a: Account?): Thread =
         shapeThread(p, Req("https://${p.host}/api/v1/statuses/${p.nativeId}/context").fetch(a?.token.takeIf { a?.host == p.host }))
 

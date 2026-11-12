@@ -89,6 +89,29 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
     /** A community's newest posts, by its name@server. */
     suspend fun community(name: String, a: Account?, cursor: String?) = page(a?.host ?: name.substringAfter('@'), "community_name=${enc(name)}&sort=New", a?.token, a?.key, cursor)
 
+    override suspend fun delete(a: Account, p: Post) {
+        val id = idOn(a, p).toInt()
+        Session.withToken(a) { t ->
+            val kind = if (p.isComment) "comment" else "post"
+            Req("https://${a.host}/api/v3/$kind/delete").post(jsonBody(buildJsonObject { put("${kind}_id", id); put("deleted", true) })).fetch(t)
+        }
+    }
+
+    override suspend fun bookmark(a: Account, p: Post, on: Boolean): Post {
+        val id = idOn(a, p).toInt()
+        return Session.withToken(a) { t ->
+            val kind = if (p.isComment) "comment" else "post"
+            Req("https://${a.host}/api/v3/$kind/save").method("PUT", jsonBody(buildJsonObject { put("${kind}_id", id); put("save", on) })).fetch(t)
+            p.copy(bookmarked = on)
+        }
+    }
+
+    override suspend fun bookmarks(a: Account): List<Post> = Session.withToken(a) { t ->
+        val h = "https://${a.host}"
+        Req("$h/api/v3/post/list?saved_only=true&limit=50").fetch(t)["posts"].list.map { lemmyPost(it, a.host, a.key) } +
+            Req("$h/api/v3/comment/list?saved_only=true&limit=50").fetch(t)["comments"].list.map { lemmyComment(it, a.host, a.key) }
+    }
+
     override suspend fun thread(p: Post, a: Account?): Thread = moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
 
     /** Numbered pages of 50, each with its comments' answers to eight levels. */

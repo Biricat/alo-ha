@@ -66,7 +66,7 @@ object CommentGuard {
     }
 
     /** Labels [replies], removes the rule-breakers not already removed, and remembers them. */
-    private suspend fun enforce(ctx: Context, replies: List<Post>, remove: (Post) -> Boolean): Set<String> {
+    private suspend fun enforce(ctx: Context, replies: List<Post>, remove: suspend (Post) -> Boolean): Set<String> {
         val rules = rules(ctx) ?: return emptySet()
         val p = prefs(ctx)
         val done = p.getStringSet("guardRemoved", emptySet())!!

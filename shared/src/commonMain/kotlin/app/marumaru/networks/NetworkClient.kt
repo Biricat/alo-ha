@@ -64,6 +64,19 @@ interface Timeline {
     /** [a]'s own id, for its profile. */
     suspend fun ownId(a: Account): String
 
+    /** Deletes your own post [p]. */
+    suspend fun delete(a: Account, p: Post)
+
+    /** Takes [reply] off your post [root] for everyone, where the network lets the author do that; false elsewhere. */
+    suspend fun removeReply(a: Account, root: Post, reply: Post): Boolean = false
+
+    suspend fun bookmark(a: Account, p: Post, on: Boolean): Post = error("${networkName(a.network, a.host)} doesn't have bookmarks.")
+
+    /** Your saved posts. */
+    suspend fun bookmarks(a: Account): List<Post> = emptyList()
+
+    suspend fun votePoll(a: Account, p: Post, choices: Set<Int>): Post = error("${networkName(a.network, a.host)} polls can't be voted on from here.")
+
     suspend fun thread(p: Post, a: Account?): Thread
 
     /** One page of replies to [p]; [cursor] is the previous page's [Thread.next]. */

@@ -24,22 +24,22 @@ object PostActions {
         }
     }
 
-    fun delete(a: Account, p: Post) = Sources.authed(a) { t ->
+    suspend fun delete(a: Account, p: Post) {
+        a.network.client?.timeline?.let { return it.delete(a, p) }
+        deleteLegacy(a, p)
+    }
+
+    private fun deleteLegacy(a: Account, p: Post) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> delete("$h/api/v1/statuses/${Social.localId(a, p)}", t)
             Network.Bluesky -> Social.bskyDelete(a, t, p.nativeId)
             Network.Misskey -> post("$h/api/notes/delete", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)) })
-            Network.Lemmy -> if (p.id.startsWith("lemmy-c:")) {
-                post("$h/api/v3/comment/delete", buildJsonObject { put("comment_id", Social.localId(a, p).toInt()); put("deleted", true) }, t)
-            } else {
-                post("$h/api/v3/post/delete", buildJsonObject { put("post_id", Social.localId(a, p).toInt()); put("deleted", true) }, t)
-            }
             Network.PeerTube -> if (p.id.startsWith("tube-c:")) delete("$h/api/v1/videos/${p.threadId}/comments/${p.nativeId}", t) else delete("$h/api/v1/videos/${p.nativeId}", t)
             Network.Loops -> Loops.delete(a.copy(token = t), p)
             Network.Hubzilla -> error("Delete it on ${a.host}.")
             Network.Private -> PrivateNet.delete(a, p)
             Network.Nostr -> kotlinx.coroutines.runBlocking { NostrSign.publish(NostrSign.event(a.nostrSecret(), 5, "", listOf(listOf("e", p.nativeId)))) }
+            else -> Unit
         }
     }
 
@@ -47,7 +47,9 @@ object PostActions {
      * Takes [reply] off your post [root] for everyone, where the network lets the author do that: Bluesky hides it
      * (threadgate `hiddenReplies`), PeerTube deletes comments on your own video. Elsewhere returns false.
      */
-    fun removeReply(a: Account, root: Post, reply: Post): Boolean = Sources.authed(a) { t ->
+    suspend fun removeReply(a: Account, root: Post, reply: Post): Boolean = a.network.client?.timeline?.removeReply(a, root, reply) ?: removeReplyLegacy(a, root, reply)
+
+    private fun removeReplyLegacy(a: Account, root: Post, reply: Post): Boolean = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Bluesky -> {
@@ -78,53 +80,40 @@ object PostActions {
 
     val canBookmark = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Lemmy)
 
-    fun setBookmarked(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
+    suspend fun setBookmarked(a: Account, p: Post, on: Boolean): Post = a.network.client?.timeline?.bookmark(a, p, on) ?: setBookmarkedLegacy(a, p, on)
+
+    private fun setBookmarkedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${Social.localId(a, p)}/${if (on) "bookmark" else "unbookmark"}", token = t)
             Network.Bluesky -> if (on) {
                 post("$h/xrpc/app.bsky.bookmark.createBookmark", buildJsonObject { put("uri", p.nativeId); put("cid", p.cid) }, t)
             } else {
                 post("$h/xrpc/app.bsky.bookmark.deleteBookmark", buildJsonObject { put("uri", p.nativeId) }, t)
             }
             Network.Misskey -> post("$h/api/notes/favorites/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)) })
-            Network.Lemmy -> {
-                val comment = p.id.startsWith("lemmy-c:")
-                send(
-                    "$h/api/v3/${if (comment) "comment" else "post"}/save", "PUT",
-                    buildJsonObject { put(if (comment) "comment_id" else "post_id", Social.localId(a, p).toInt()); put("save", on) }.toString()
-                        .toBody(JSON_TYPE),
-                    t,
-                )
-            }
             else -> error("${networkName(a.network, a.host)} doesn't have bookmarks.")
         }
         p.copy(bookmarked = on)
     }
 
     /** Your saved posts on [a]. */
-    fun bookmarks(a: Account): List<Post> = Sources.authed(a) { t ->
+    suspend fun bookmarks(a: Account): List<Post> = a.network.client?.timeline?.bookmarks(a) ?: bookmarksLegacy(a)
+
+    private fun bookmarksLegacy(a: Account): List<Post> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/bookmarks?limit=40", t).list.map { mastodonPost(a.network, a.host, it, a.key) }
             Network.Bluesky -> get("$h/xrpc/app.bsky.bookmark.getBookmarks?limit=50", t)["bookmarks"].list.mapNotNull { b -> b["item"]?.takeIf { it["uri"] != null && it["author"] != null }?.let { blueskyPost(it, a.key) } }
             Network.Misskey -> post("$h/api/i/favorites", buildJsonObject { put("i", t); put("limit", 50) }).list.mapNotNull { f -> f["note"]?.let { misskeyPost(it, a.host, a.key) } }
-            Network.Lemmy -> get("$h/api/v3/post/list?saved_only=true&limit=50", t)["posts"].list.map { lemmyPost(it, a.host, a.key) } +
-                get("$h/api/v3/comment/list?saved_only=true&limit=50", t)["comments"].list.map { lemmyComment(it, a.host, a.key) }
             else -> emptyList()
         }
     }
 
-    fun vote(a: Account, p: Post, choices: Set<Int>): Post = Sources.authed(a) { t ->
+    suspend fun vote(a: Account, p: Post, choices: Set<Int>): Post = a.network.client?.timeline?.votePoll(a, p, choices) ?: voteLegacy(a, p, choices)
+
+    private fun voteLegacy(a: Account, p: Post, choices: Set<Int>): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         val poll = p.poll ?: error("No poll here.")
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                // The poll id differs per server, so look the post up on yours first.
-                val pollId = if (p.host == a.host) poll.id else get("$h/api/v1/statuses/${Social.localId(a, p)}", t)["poll"]["id"].str ?: error("No poll here.")
-                val r = post("$h/api/v1/polls/$pollId/votes", buildJsonObject { putJsonArray("choices") { choices.forEach { add(JsonPrimitive(it.toString())) } } }, t)
-                return@authed p.copy(poll = poll.copy(voted = choices, options = r["options"].list.map { PollOption(it["title"].str.orEmpty(), it["votes_count"].int) }.ifEmpty { poll.options }))
-            }
             Network.Misskey -> choices.forEach { c -> post("$h/api/notes/polls/vote", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)); put("choice", c) }) }
             else -> error("${networkName(a.network, a.host)} polls can't be voted on from here.")
         }
