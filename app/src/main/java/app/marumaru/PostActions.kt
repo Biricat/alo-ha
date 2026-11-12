@@ -4,8 +4,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Things you do to a post beyond like/repost: delete your own, bookmark, vote in a poll. Blocking; run on Dispatchers.IO. */
 object PostActions {
@@ -93,7 +91,7 @@ object PostActions {
                 send(
                     "$h/api/v3/${if (comment) "comment" else "post"}/save", "PUT",
                     buildJsonObject { put(if (comment) "comment_id" else "post_id", Social.localId(a, p).toInt()); put("save", on) }.toString()
-                        .toRequestBody("application/json".toMediaType()),
+                        .toBody(JSON_TYPE),
                     t,
                 )
             }

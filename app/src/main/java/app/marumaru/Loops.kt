@@ -3,7 +3,6 @@ package app.marumaru
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.RequestBody
 
 /**
  * Loops (joinloops.org): short vertical video, federated over ActivityPub. Its own REST API under /api/v1, with
@@ -141,7 +140,7 @@ object Loops {
         }, a.token)
     }
 
-    fun upload(a: Account, video: RequestBody, name: String, caption: String, sensitive: Boolean, lang: String?) {
+    fun upload(a: Account, video: Upload, name: String, caption: String, sensitive: Boolean, lang: String?) {
         postMultipart(
             "${base(a.host)}/v1/studio/upload",
             listOfNotNull("description" to caption.take(200), "is_sensitive" to if (sensitive) "1" else "0", lang?.let { "lang" to it }),

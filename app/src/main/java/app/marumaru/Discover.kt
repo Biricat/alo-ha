@@ -382,10 +382,7 @@ object FediBuzz {
         return Regex("""<h3>([^<]+)</h3>""").findAll(page).map { html(it.groupValues[1]).replace(" ", "") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toList()
     }
 
-    private fun fetchHtml(url: String): String = http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "MaruMaru/0.1 (Android)").build()).execute().use {
-        if (!it.isSuccessful) error("HTTP ${it.code}")
-        it.body.string()
-    }
+    private fun fetchHtml(url: String): String = fetchText(Req(url))
 
     private val mastodonUrl = Regex("""^https://([^/]+)/@[^/]+/(\d+)$""")
 

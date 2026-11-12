@@ -46,11 +46,15 @@ val json = Json { ignoreUnknownKeys = true }
 sealed class Body {
     class Bytes(val bytes: ByteArray, val type: String) : Body()
     class Form(val fields: List<Pair<String, String>>) : Body()
-    class Multipart(val fields: List<Pair<String, String>>, val fileField: String, val fileName: String, val file: Upload) : Body()
+    class Multipart(val fields: List<Pair<String, String>>, val files: List<FilePart>) : Body()
 }
 
-/** A file to upload: its type, and its bytes (read when sent, so a video never sits in memory twice). */
-class Upload(val type: String, val read: () -> ByteArray)
+class FilePart(val field: String, val name: String, val file: Upload)
+
+/** A file to upload: its type, size if known, and its bytes, streamed from [open] when sent (a video is never all in memory). */
+class Upload(val type: String, val size: Long? = null, val open: () -> io.ktor.utils.io.ByteReadChannel) {
+    constructor(type: String, bytes: ByteArray) : this(type, bytes.size.toLong(), { io.ktor.utils.io.ByteReadChannel(bytes) })
+}
 
 fun String.toBody(type: String): Body = Body.Bytes(encodeToByteArray(), type)
 fun ByteArray.toBody(type: String): Body = Body.Bytes(this, type)
@@ -88,10 +92,12 @@ fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlockin
             is Body.Form -> setBody(FormDataContent(Parameters.build { b.fields.forEach { (k, v) -> append(k, v) } }))
             is Body.Multipart -> setBody(MultiPartFormDataContent(formData {
                 b.fields.forEach { (k, v) -> append(k, v) }
-                append(b.fileField, b.file.read(), Headers.build {
-                    append(HttpHeaders.ContentType, b.file.type)
-                    append(HttpHeaders.ContentDisposition, "filename=\"${b.fileName}\"")
-                })
+                b.files.forEach { f ->
+                    append(f.field, io.ktor.client.request.forms.ChannelProvider(f.file.size, f.file.open), Headers.build {
+                        append(HttpHeaders.ContentType, f.file.type)
+                        append(HttpHeaders.ContentDisposition, "filename=\"${f.name}\"")
+                    })
+                }
             }))
         }
     }
@@ -122,10 +128,10 @@ fun postBytes(url: String, bytes: ByteArray, contentType: String, token: String?
 fun postForm(url: String, vararg fields: Pair<String, String>, token: String? = null) = call(Req(url).post(Body.Form(fields.toList())), token)
 
 fun postMultipart(url: String, fields: List<Pair<String, String>>, file: ByteArray, fileName: String, token: String?, fileField: String = "file") =
-    postMultipart(url, fields, Upload("image/jpeg") { file }, fileName, token, fileField)
+    postMultipart(url, fields, Upload("image/jpeg", file), fileName, token, fileField)
 
 fun postMultipart(url: String, fields: List<Pair<String, String>>, file: Upload, fileName: String, token: String?, fileField: String = "file") =
-    call(Req(url).post(Body.Multipart(fields, fileField, fileName, file)), token)
+    call(Req(url).post(Body.Multipart(fields, listOf(FilePart(fileField, fileName, file)))), token)
 
 /** GET that also returns the next page's URL from a Link header (Mastodon paginates follower lists this way). */
 fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> {

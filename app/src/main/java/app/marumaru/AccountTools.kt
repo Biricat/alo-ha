@@ -4,8 +4,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Editing your own profile and answering follow requests. Blocking; run on Dispatchers.IO. */
 object AccountTools {
@@ -17,7 +15,7 @@ object AccountTools {
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
                 "$h/api/v1/accounts/update_credentials", "PATCH",
-                okhttp3.FormBody.Builder().add("display_name", name).add("note", bio).build(), t,
+                formBody("display_name" to name, "note" to bio), t,
             )
             Network.Misskey -> post("$h/api/i/update", buildJsonObject { put("i", t); put("name", name); put("description", bio) })
             Network.Bluesky -> {
@@ -32,11 +30,11 @@ object AccountTools {
             }
             Network.Lemmy -> send(
                 "$h/api/v3/user/save_user_settings", "PUT",
-                buildJsonObject { put("display_name", name); put("bio", bio) }.toString().toRequestBody("application/json".toMediaType()), t,
+                buildJsonObject { put("display_name", name); put("bio", bio) }.toString().toBody(JSON_TYPE), t,
             )
             Network.PeerTube -> send(
                 "$h/api/v1/users/me", "PUT",
-                buildJsonObject { put("displayName", name); put("description", bio) }.toString().toRequestBody("application/json".toMediaType()), t,
+                buildJsonObject { put("displayName", name); put("description", bio) }.toString().toBody(JSON_TYPE), t,
             )
             Network.Loops -> post("$h/api/v1/account/settings/profile-bio", buildJsonObject { put("name", name); put("bio", bio) }, t)
             Network.Hubzilla -> error("Edit your Hubzilla profile on ${a.host}.")
@@ -59,14 +57,13 @@ object AccountTools {
     fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
         if (avatar == null && banner == null) return@authed
         val h = "https://${a.host}"
-        val jpeg = "image/jpeg".toMediaType()
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
                 "$h/api/v1/accounts/update_credentials", "PATCH",
-                okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM).apply {
-                    avatar?.let { addFormDataPart("avatar", "avatar.jpg", it.toRequestBody(jpeg)) }
-                    banner?.let { addFormDataPart("header", "header.jpg", it.toRequestBody(jpeg)) }
-                }.build(), t,
+                Body.Multipart(emptyList(), listOfNotNull(
+                    avatar?.let { FilePart("avatar", "avatar.jpg", Upload("image/jpeg", it)) },
+                    banner?.let { FilePart("header", "header.jpg", Upload("image/jpeg", it)) },
+                )), t,
             )
             Network.Misskey -> {
                 fun upload(b: ByteArray) = postMultipart("$h/api/drive/files/create", listOf("i" to t), b, "image.jpg", null)["id"].str
@@ -89,7 +86,7 @@ object AccountTools {
                 send("$h/api/v3/user/save_user_settings", "PUT", buildJsonObject {
                     avatar?.let { put("avatar", upload(it)) }
                     banner?.let { put("banner", upload(it)) }
-                }.toString().toRequestBody("application/json".toMediaType()), t)
+                }.toString().toBody(JSON_TYPE), t)
             }
             Network.PeerTube -> avatar?.let { postMultipart("$h/api/v1/users/me/avatar/pick", emptyList(), it, "avatar.jpg", t, fileField = "avatarfile") }
             Network.Loops -> avatar?.let { postMultipart("$h/api/v1/account/settings/update-avatar", emptyList(), it, "avatar.jpg", t, fileField = "avatar") }

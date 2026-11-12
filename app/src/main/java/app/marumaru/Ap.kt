@@ -10,14 +10,13 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.Request
 
 /**
  * Public ActivityPub, read without an account: group actors (Friendica groups, Hubzilla forums) and their outboxes,
  * which servers serve to anyone. Blocking unless suspend; run on Dispatchers.IO.
  */
 internal object Ap {
-    fun fetch(url: String): JsonElement = call(Request.Builder().url(url).header("Accept", "application/activity+json"), null)
+    fun fetch(url: String): JsonElement = call(Req(url).header("Accept", "application/activity+json"), null)
 
     /** Actors seen recently (authors in an outbox write many of its posts), so each is asked for once. */
     private val actors = java.util.concurrent.ConcurrentHashMap<String, JsonElement>()
@@ -141,7 +140,7 @@ internal object Ap {
     private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
 
     private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
-        val xml = runInterruptible(Dispatchers.IO) { http.newCall(Request.Builder().url(feedUrl).header("User-Agent", "MaruMaru/0.1 (Android)").build()).execute().use { it.body.string() } }
+        val xml = runInterruptible(Dispatchers.IO) { fetchText(Req(feedUrl)) }
         atomEntries(xml).map { e ->
             async(Dispatchers.IO) {
                 // Atom has no pictures or handles; the author's ActivityPub profile does (asked once per author).

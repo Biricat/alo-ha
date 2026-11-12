@@ -10,8 +10,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Threads, profiles, search, notifications, actions and publishing for every network. All blocking or suspend; run off the main thread. */
 
@@ -32,7 +30,7 @@ data class SearchResults(val posts: List<Post>, val people: List<Person>, val er
 class ImageAttachment(val bytes: ByteArray, val alt: String)
 
 /** A video to upload (PeerTube), streamed from the picker so it never sits in memory. */
-class VideoAttachment(val body: okhttp3.RequestBody, val name: String)
+class VideoAttachment(val body: Upload, val name: String)
 
 data class DraftPoll(val options: List<String>, val hours: Int = 24, val multiple: Boolean = false)
 
@@ -137,7 +135,7 @@ object Social {
                 post("$h/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", if (on) 1 else 0) }, t)
             }
             Network.Loops -> Loops.like(a.copy(token = t), p, on)
-            Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toRequestBody("application/json".toMediaType()), t)
+            Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toBody(JSON_TYPE), t)
             Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
             Network.Private -> PrivateNet.setLiked(a, p, on)
             Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
@@ -926,13 +924,13 @@ object Social {
         when (a.network) {
             Network.Mastodon -> send(
                 "$h/api/v1/statuses/$id", "PUT",
-                okhttp3.FormBody.Builder().add("status", d.text).add("spoiler_text", d.cw.orEmpty()).apply { d.lang?.let { add("language", it) } }.build(), t,
+                Body.Form(listOfNotNull("status" to d.text, "spoiler_text" to d.cw.orEmpty(), d.lang?.let { "language" to it })), t,
             )
             Network.Misskey -> post("$h/api/notes/update", buildJsonObject { put("i", t); put("noteId", id); put("text", d.text); d.cw?.let { put("cw", it) } })
             Network.Lemmy -> if (p.id.startsWith("lemmy-c:")) {
-                send("$h/api/v3/comment", "PUT", buildJsonObject { put("comment_id", id.toInt()); put("content", d.text) }.toString().toRequestBody("application/json".toMediaType()), t)
+                send("$h/api/v3/comment", "PUT", buildJsonObject { put("comment_id", id.toInt()); put("content", d.text) }.toString().toBody(JSON_TYPE), t)
             } else {
-                send("$h/api/v3/post", "PUT", buildJsonObject { put("post_id", id.toInt()); d.title?.takeIf { it.isNotBlank() }?.let { put("name", it) }; put("body", d.text) }.toString().toRequestBody("application/json".toMediaType()), t)
+                send("$h/api/v3/post", "PUT", buildJsonObject { put("post_id", id.toInt()); d.title?.takeIf { it.isNotBlank() }?.let { put("name", it) }; put("body", d.text) }.toString().toBody(JSON_TYPE), t)
             }
             Network.Private -> PrivateNet.edit(a, p, d.text, d.cw?.takeIf { it.isNotBlank() })
             else -> error("${networkName(a.network, a.host)} posts can't be edited from here")

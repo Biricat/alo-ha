@@ -78,7 +78,7 @@ object Lists {
     fun remove(a: Account, l: UserList, memberRef: String, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Friendica -> send("$h/api/v1/lists/${l.id}/accounts", "DELETE", okhttp3.FormBody.Builder().add("account_ids[]", memberRef).build(), t)
+            Network.Mastodon, Network.Friendica -> send("$h/api/v1/lists/${l.id}/accounts", "DELETE", formBody("account_ids[]" to memberRef), t)
             Network.Bluesky -> Social.bskyDelete(a, t, memberRef)
             Network.Misskey -> post("$h/api/users/lists/pull", buildJsonObject { put("i", t); put("listId", l.id); put("userId", memberRef) })
             else -> Unit

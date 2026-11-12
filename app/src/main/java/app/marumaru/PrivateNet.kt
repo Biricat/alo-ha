@@ -8,9 +8,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Private networks: anyone's own social network, added in MaruMaru by its address. The server implements
@@ -52,13 +49,6 @@ object PrivateNet {
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
     }
 
-    /** OkHttp interceptor for the image loader: adds the token for private-network hosts only. */
-    val imageAuth = okhttp3.Interceptor { chain ->
-        val req = chain.request()
-        val t = tokens[req.url.host]
-        chain.proceed(if (t != null && req.header("Authorization") == null && req.url.isHttps) req.newBuilder().header("Authorization", "Bearer $t").build() else req)
-    }
-    private val jsonType = "application/json".toMediaType()
 
     fun parse(text: String): NetManifest = json.decodeFromString(NetManifest.serializer(), text)
 
@@ -69,10 +59,9 @@ object PrivateNet {
     /** Reads `/.well-known/marumaru.json` from [input]: a domain, a URL or an invite link. */
     fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
-        val body = http.newCall(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", "MaruMaru/0.1 (Android)").build()).execute().use {
-            if (!it.isSuccessful) error("$host isn't set up for MaruMaru.")
-            it.body.string()
-        }
+        val res = execute(Req("https://$host/.well-known/marumaru.json"))
+        if (!res.ok) error("$host isn't set up for MaruMaru.")
+        val body = res.body
         return host to parse(body).also { remember(host, it) }
     }
 
@@ -189,7 +178,7 @@ object PrivateNet {
     }
 
     fun updateProfile(a: Account, name: String, bio: String) {
-        send(url(a, "/me"), "PATCH", buildJsonObject { put("name", name); put("bio", bio) }.toString().toRequestBody(jsonType), a.token)
+        send(url(a, "/me"), "PATCH", buildJsonObject { put("name", name); put("bio", bio) }.toString().toBody(JSON_TYPE), a.token)
     }
 
     fun uploadAvatar(a: Account, jpeg: ByteArray) {
@@ -222,7 +211,7 @@ object PrivateNet {
     /** Changes your post's text (needs the network's "edit" feature). */
     fun edit(a: Account, p: Post, text: String, cw: String?) {
         if (!of(a).has("edit")) error("${of(a).name} doesn't let you edit posts.")
-        send(url(a, "/posts/${enc(p.nativeId)}"), "PATCH", buildJsonObject { put("text", text); cw?.let { put("cw", it) } }.toString().toRequestBody(jsonType), a.token)
+        send(url(a, "/posts/${enc(p.nativeId)}"), "PATCH", buildJsonObject { put("text", text); cw?.let { put("cw", it) } }.toString().toBody(JSON_TYPE), a.token)
     }
 
     fun setLiked(a: Account, p: Post, on: Boolean) {
@@ -256,15 +245,9 @@ object PrivateNet {
             put("username", username.removePrefix("@").trim()); put("password", password)
             if (signUp) invite?.takeIf { it.isNotBlank() }?.let { put("invite", it.trim()) }
         }
-        val r = http.newCall(
-            Request.Builder().url(base(m, host) + if (signUp) "/signup" else "/login").post(body.toString().toRequestBody(jsonType))
-                .header("User-Agent", "MaruMaru/0.1 (Android)").build(),
-        ).execute().use { res ->
-            val text = res.body.string()
-            val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
-            if (!res.isSuccessful) throw HttpError(res.code, text, parsed["error"].str ?: parsed["message"].str ?: "HTTP ${res.code}")
-            parsed
-        }
+        val res = execute(Req(base(m, host) + if (signUp) "/signup" else "/login").post(jsonBody(body)))
+        val r = runCatching { json.parseToJsonElement(res.body) }.getOrNull()
+        if (!res.ok) throw HttpError(res.code, res.body, r["error"].str ?: r["message"].str ?: "HTTP ${res.code}")
         val token = r["token"].str ?: error("${m.name} didn't send back a sign-in token.")
         val me = r["user"]?.let { person(host, "", it) }
         return Account(Network.Private, host, me?.handle ?: "@${username.removePrefix("@")}", token, extra = json.encodeToString(NetManifest.serializer(), m))

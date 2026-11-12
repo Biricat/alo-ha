@@ -90,7 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.RequestBody
+import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import okio.BufferedSink
 import okio.source
 
@@ -210,7 +210,7 @@ fun ComposeScreen(
         text = text, cw = cw.takeIf { cwOn }, images = images.map { ImageAttachment(ByteArray(0), it.alt) }, title = title, community = community,
         replyTo = replyTo, quote = quote, editing = editing, lang = lang ?: detected,
         poll = poll?.let { DraftPoll(it.options.toList(), it.hours, it.multiple) },
-        video = video?.let { VideoAttachment(RequestBody.EMPTY, "") },
+        video = video?.let { VideoAttachment(Upload("video/mp4", ByteArray(0)), "") },
         audiences = audiences.toMap(),
     )
     val blockers = targets.mapNotNull { a -> Social.blocker(a, draft)?.let { a to it } }
@@ -708,13 +708,7 @@ private fun fileName(ctx: Context, uri: Uri): String? =
 private fun videoBody(ctx: Context, uri: Uri): VideoAttachment {
     val type = ctx.contentResolver.getType(uri) ?: "video/mp4"
     val size = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else -1L } ?: -1L
-    val body = object : RequestBody() {
-        override fun contentType() = type.toMediaTypeOrNull()
-        override fun contentLength() = size
-        override fun writeTo(sink: BufferedSink) {
-            ctx.contentResolver.openInputStream(uri)!!.source().use { sink.writeAll(it) }
-        }
-    }
+    val body = Upload(type, size.takeIf { it >= 0 }) { ctx.contentResolver.openInputStream(uri)!!.toByteReadChannel() }
     return VideoAttachment(body, fileName(ctx, uri) ?: "video.mp4")
 }
 

@@ -18,7 +18,7 @@ object Messages {
     private const val BSKY_CHAT = "did:web:api.bsky.chat#bsky_chat"
 
     private fun chatGet(a: Account, t: String, path: String) =
-        call(okhttp3.Request.Builder().url("https://${a.host}/xrpc/$path").header("atproto-proxy", BSKY_CHAT), t)
+        call(Req("https://${a.host}/xrpc/$path").header("atproto-proxy", BSKY_CHAT), t)
 
     fun conversations(a: Account, renewed: Renewed): List<Conversation> = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"

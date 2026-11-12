@@ -3,9 +3,6 @@ package app.marumaru
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Groups across the fediverse: Lemmy communities, Friendica groups and Hubzilla forums. Finding them, joining them
@@ -20,7 +17,7 @@ object Groups {
 
     /** Friendica groups matching [q], from the Friendica directory (it covers every Friendica server that lists itself). */
     fun friendica(q: String): List<Showcase> =
-        call(Request.Builder().url("https://dir.friendica.social/search/Group?${query("q" to q)}").header("Accept", "application/json"), null)["profiles"].list.mapNotNull { p ->
+        call(Req("https://dir.friendica.social/search/Group?${query("q" to q)}").header("Accept", "application/json"), null)["profiles"].list.mapNotNull { p ->
             val url = p["profile_url"].str ?: return@mapNotNull null
             val addr = p["addr"].str.orEmpty()
             val tags = p["tags"].str.orEmpty().split(' ').filter { it.isNotBlank() }.take(4).joinToString(" ") { "#$it" }
@@ -29,7 +26,7 @@ object Groups {
 
     /** Friendica groups as the Friendica directory lists them (its group page, newest activity first). */
     fun friendicaListed(page: Int = 1): List<Showcase> {
-        val html = http.newCall(Request.Builder().url("https://dir.friendica.social/Group?page=$page").header("User-Agent", "MaruMaru/0.1 (Android)").build()).execute().use { it.body.string() }
+        val html = fetchText(Req("https://dir.friendica.social/Group?page=$page"))
         fun unescape(s: String) = s.replace("&#x3A;", ":").replace("&#x2F;", "/").replace("&amp;", "&").replace("&#x3F;", "?").replace("&#x3D;", "=").trim()
         return Regex("""<figure id="profile-\d+".*?</figure>""", RegexOption.DOT_MATCHES_ALL).findAll(html).mapNotNull { m ->
             val card = m.value
@@ -94,7 +91,7 @@ object Groups {
     fun isLocked(s: Showcase): Boolean = s.locked || (s.kind == "group" && lockedCache.getOrPut(s.param) {
         runCatching { Ap.actor(s.param)["manuallyApprovesFollowers"].bool }.getOrDefault(false) ||
             (s.network == Network.Hubzilla && runCatching {
-                call(Request.Builder().url(s.param).header("Accept", "application/x-zot+json"), null)["channel_role"].str.orEmpty().let { "restricted" in it || "private" in it }
+                call(Req(s.param).header("Accept", "application/x-zot+json"), null)["channel_role"].str.orEmpty().let { "restricted" in it || "private" in it }
             }.getOrDefault(false))
     })
 
@@ -219,10 +216,8 @@ object Groups {
 
     fun resolve(a: Account, r: Report) {
         send("https://${a.host}/api/v3/${if (r.isComment) "comment" else "post"}/report/resolve", "PUT",
-            buildJsonObject { put("report_id", r.id); put("resolved", true) }.toString().toRequestBody(jsonType), a.token)
+            buildJsonObject { put("report_id", r.id); put("resolved", true) }.toString().toBody(JSON_TYPE), a.token)
     }
-
-    private val jsonType = "application/json".toMediaType()
 
     data class Settings(val title: String, val description: String, val nsfw: Boolean, val modsOnly: Boolean)
 
@@ -245,7 +240,7 @@ object Groups {
     fun save(a: Account, id: Int, s: Settings) {
         send("https://${a.host}/api/v3/community", "PUT", buildJsonObject {
             put("community_id", id); put("title", s.title); put("description", s.description); put("nsfw", s.nsfw); put("posting_restricted_to_mods", s.modsOnly)
-        }.toString().toRequestBody(jsonType), a.token)
+        }.toString().toBody(JSON_TYPE), a.token)
     }
 
     fun setModerator(a: Account, id: Int, handle: String, on: Boolean) {

@@ -227,7 +227,7 @@ object Moderation {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> if (on) postForm("$h/api/v1/domain_blocks", "domain" to domain, token = t)
-                else send("$h/api/v1/domain_blocks", "DELETE", okhttp3.FormBody.Builder().add("domain", domain).build(), t)
+                else send("$h/api/v1/domain_blocks", "DELETE", formBody("domain" to domain), t)
             Network.Misskey -> {
                 val current = post("$h/api/i", buildJsonObject { put("i", t) })["mutedInstances"].list.mapNotNull { it.str }
                 val next = if (on) (current + domain).distinct() else current - domain

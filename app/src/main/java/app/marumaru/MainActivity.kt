@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
                 // checks and scrolling queue behind each other).
                 add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
                     okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = 256; maxRequestsPerHost = 32 })
-                        .addInterceptor(PrivateNet.imageAuth).build()
+                        .addInterceptor(privateImageAuth).build()
                 }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }.build()
