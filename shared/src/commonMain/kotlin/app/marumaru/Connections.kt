@@ -11,19 +11,13 @@ enum class Connection(val label: String) { Followers("Followers"), Following("Fo
 
 /** Who follows someone, who they follow, and the overlap. Blocking or suspend; run off the main thread. */
 object Connections {
-    fun supported(n: Network) = n.client?.capabilities(null)?.connections ?: (n in setOf(Network.Misskey, Network.Nostr, Network.Private))
+    fun supported(n: Network) = n.client.capabilities(null).connections
 
     /** One page of followers or following; the cursor is null at the end. */
     suspend fun page(ref: ProfileRef, kind: Connection, a: Account?, cursor: String?): Pair<List<Person>, String?> {
-        val same = a != null && a.host == ref.host && a.network == ref.network
-        val following = kind == Connection.Following
-        ref.network.client?.timeline?.let { return it.connections(ref, following, a, cursor) }
-        return when (ref.network) {
-            else -> emptyList<Person>() to null
-        }
+        return ref.network.client.timeline?.connections(ref, kind == Connection.Following, a, cursor) ?: (emptyList<Person>() to null)
     }
 
-    /** People who follow [ref] and whom [ref] follows back, from up to [maxPages] pages of each list. */
     /**
      * People who follow [ref] and whom [ref] follows back. Both lists are paged through at the same time, and [show]
      * gets the mutuals found so far after every page, new ones added at the end.

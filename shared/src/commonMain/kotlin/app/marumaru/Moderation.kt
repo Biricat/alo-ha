@@ -35,105 +35,28 @@ enum class BlockKind(val label: String) { Blocked("Blocked"), Muted("Muted"), Se
 /** One block or mute stored on a server, with how to undo it. */
 class BlockEntry(val kind: BlockKind, val label: String, val detail: String, val undo: suspend () -> Unit)
 
-/** Reporting, blocking and muting through each network's own moderation. Blocking; run on Dispatchers.IO. */
+/** Reporting, blocking and muting through each network's own moderation. */
 object Moderation {
 
-    fun canReport(n: Network, post: Boolean) = n.client?.moderation?.canReport(post) ?: true
-    fun canMute(n: Network) = n.client?.moderation?.canMute ?: (n in setOf(Network.Misskey, Network.Nostr, Network.PeerTube))
-    fun canBlockServer(n: Network) = n.client?.moderation?.canBlockServer ?: (n in setOf(Network.Misskey, Network.PeerTube))
+    fun canReport(n: Network, post: Boolean) = n.client.moderation?.canReport(post) ?: false
+    fun canMute(n: Network) = n.client.moderation?.canMute ?: false
+    fun canBlockServer(n: Network) = n.client.moderation?.canBlockServer ?: false
 
-    // ---------- resolving ids on your own server ----------
+    /** Whether [n] keeps muted words that MaruMaru can set. */
+    fun canMuteWords(n: Network) = n.client.moderation?.canMuteWords ?: false
 
-    // ---------- reports ----------
+    private fun of(a: Account, doing: String) = a.network.client.moderation ?: error("$doing on ${a.host}.")
 
-    suspend fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) {
-        a.network.client?.moderation?.let { return it.report(a, x, reason, comment, forward) }
-        reportLegacy(a, x, reason, comment, forward)
-    }
-
-    private fun reportLegacy(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
-        when (a.network) {
-            Network.Private, Network.Hubzilla -> error("Report it on ${a.host}.")
-            else -> Unit
-        }
-    }
-
-    // ---------- people ----------
-
-    suspend fun block(a: Account, x: Target, on: Boolean) {
-        a.network.client?.moderation?.let { return it.block(a, x, on) }
-        blockLegacy(a, x, on)
-    }
-
-    private fun blockLegacy(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            // Nostr has no blocks; a mute list entry is the closest thing (see [block]).
-            Network.Private, Network.Hubzilla -> error("Block people on ${a.host}.")
-            else -> Unit
-        }
-    }
-
-    suspend fun mute(a: Account, x: Target, on: Boolean) {
-        a.network.client?.moderation?.let { return it.mute(a, x, on) }
-        muteLegacy(a, x, on)
-    }
-
-    private fun muteLegacy(a: Account, x: Target, on: Boolean): Any? = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> Unit
-        }
-    }
-
-    // ---------- muted words ----------
-
-    /** Whether [a]'s network keeps muted words that MaruMaru can set. */
-    fun canMuteWords(n: Network) = n.client?.moderation?.canMuteWords ?: (n in setOf(Network.Misskey, Network.Nostr))
+    suspend fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) = of(a, "Report it").report(a, x, reason, comment, forward)
+    suspend fun block(a: Account, x: Target, on: Boolean) = of(a, "Block people").block(a, x, on)
+    suspend fun mute(a: Account, x: Target, on: Boolean) = of(a, "Mute people").mute(a, x, on)
 
     /** Mutes (or unmutes) [word] on [a]'s server, so that network's own apps and timelines hide it too. */
-    suspend fun muteWord(a: Account, word: String, on: Boolean) {
-        a.network.client?.moderation?.let { return it.muteWord(a, word, on) }
-        muteWordLegacy(a, word, on)
-    }
-
-    private fun muteWordLegacy(a: Account, word: String, on: Boolean): Any? = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> error("${networkName(a.network, a.host)} can't mute words from apps.")
-        }
-    }
-
-    // ---------- servers and communities ----------
-
-    suspend fun blockServer(a: Account, domain: String, on: Boolean) {
-        a.network.client?.moderation?.let { return it.blockServer(a, domain, on) }
-        blockServerLegacy(a, domain, on)
-    }
-
-    private fun blockServerLegacy(a: Account, domain: String, on: Boolean): Any? = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> error("${networkName(a.network, a.host)} can't block whole servers.")
-        }
-    }
+    suspend fun muteWord(a: Account, word: String, on: Boolean) = of(a, "Mute words").muteWord(a, word, on)
+    suspend fun blockServer(a: Account, domain: String, on: Boolean) = of(a, "Block servers").blockServer(a, domain, on)
 
     /** Lemmy only. [name] is community@host. */
     suspend fun blockCommunity(a: Account, name: String, on: Boolean) = LemmyModeration.blockCommunity(a, name, on)
 
-    // ---------- what's blocked ----------
-
-    suspend fun blocks(a: Account): List<BlockEntry> = a.network.client?.moderation?.blocks(a) ?: blocksLegacy(a)
-
-    private fun blocksLegacy(a: Account): List<BlockEntry> = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
-        when (a.network) {
-            Network.Private, Network.Hubzilla -> emptyList()
-            else -> emptyList()
-        }
-    }
+    suspend fun blocks(a: Account): List<BlockEntry> = a.network.client.moderation?.blocks(a).orEmpty()
 }
-

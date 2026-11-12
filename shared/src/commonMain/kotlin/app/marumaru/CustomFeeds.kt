@@ -223,23 +223,18 @@ data class CustomFeed(
     companion object { const val CUSTOM = "custom" }
 }
 
-/** Loads custom feed sources from whichever networks they live on. Suspend/blocking; run on Dispatchers.IO. */
+/** Loads custom feed sources from whichever networks they live on. */
 object CustomFeeds {
 
     /** What software a server runs, from its NodeInfo. */
-    fun software(host: String): Network {
-        val links = get("https://$host/.well-known/nodeinfo")["links"].list
+    suspend fun software(host: String): Network {
+        val links = Req("https://$host/.well-known/nodeinfo").fetch()["links"].list
         // Servers can list other links too (PeerTube adds its ActivityPub actor); take the newest NodeInfo schema.
         val href = links.filter { it["rel"].str.orEmpty().contains("nodeinfo.diaspora.software/ns/schema") }.maxByOrNull { it["rel"].str.orEmpty() }?.get("href").str
-        val info = get(href ?: error("$host doesn't say what it runs."))
+        val info = Req(href ?: error("$host doesn't say what it runs.")).fetch()
         val name = info["software"]["name"].str.orEmpty().lowercase()
-        Network.entries.firstOrNull { n -> n.client?.directory?.software?.contains(name) == true }?.let { return it }
-        return when {
-            name == "peertube" -> Network.PeerTube
-            name == "loops" -> Network.Loops
-            name == "hubzilla" -> Network.Hubzilla
-            else -> error("$host runs ${name.ifBlank { "something" }} MaruMaru can't read yet.")
-        }
+        return Network.entries.firstOrNull { n -> n.client.directory?.software?.contains(name) == true }
+            ?: error("$host runs ${name.ifBlank { "something" }} MaruMaru can't read yet.")
     }
 
     /** "@user@server" on any software, a Bluesky handle, or a Nostr npub/key: who it is. Blocking. */
@@ -272,8 +267,8 @@ object CustomFeeds {
     fun everyServerOf(feed: CustomFeed, s: CustomSource): List<Network> {
         if (s.servers.isNotEmpty()) return emptyList()
         val nets = when (s.kind) {
-            CustomSource.Kind.Tag -> Network.entries.filter { n -> n.client?.capabilities(null)?.tags ?: (n == Network.Misskey) }
-            CustomSource.Kind.Keyword -> Network.entries.filter { n -> n.client?.capabilities(null)?.search ?: (n == Network.Misskey || n == Network.PeerTube) }
+            CustomSource.Kind.Tag -> Network.entries.filter { n -> n.client.capabilities(null).tags }
+            CustomSource.Kind.Keyword -> Network.entries.filter { n -> n.client.capabilities(null).search }
             else -> emptyList()
         }
         // Networks a step below drops (or doesn't keep) aren't asked at all.
@@ -311,8 +306,9 @@ object CustomFeeds {
     private fun only(s: CustomSource) = s.networks.singleOrNull()
 
     /** Each of [s]'s servers with its software, as the "Network|host" keys [Links.tagPage] takes. */
-    private fun serverKeys(s: CustomSource): List<String> = s.servers.mapNotNull { h ->
-        runCatching { software(cleanHost(h)) }.getOrNull()?.takeIf { s.networks.isEmpty() || it in s.networks }?.let { "${it.name}|${cleanHost(h)}" }
+    private suspend fun serverKeys(s: CustomSource): List<String> = kotlinx.coroutines.coroutineScope {
+        s.servers.map { h -> async { runCatching { software(cleanHost(h)) }.getOrNull()?.takeIf { s.networks.isEmpty() || it in s.networks }?.let { "${it.name}|${cleanHost(h)}" } } }
+            .mapNotNull { it.await() }
     }
 
     /** The first page from every key at once, with each one's cursor for the next. */
@@ -378,11 +374,7 @@ object CustomFeeds {
         CustomSource.Kind.Server -> {
             val host = cleanHost(s.value)
             val n = software(host)
-            n.client?.timeline?.let { return it.local(host, accounts.firstOrNull { a -> a.network == n && a.host == host }, cursor) }
-            when (n) {
-                // Hubzilla has no public timeline; its public forums stand in for the hub.
-                else -> error("$host isn't a server MaruMaru can read a timeline from.")
-            }
+            (n.client.timeline ?: error("$host isn't a server MaruMaru can read a timeline from.")).local(host, accounts.firstOrNull { a -> a.network == n && a.host == host }, cursor)
         }
     }
 }

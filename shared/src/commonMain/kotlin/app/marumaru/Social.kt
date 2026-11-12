@@ -58,93 +58,49 @@ object Social {
     /** The account that should act on [p]: the one that fetched it, else one on the same server, else any account on that network. */
     fun accountFor(p: Post, accounts: List<Account>): Account? =
         // A private network's posts are reachable only by your account on that network.
-        if (p.network == Network.Private) accounts.firstOrNull { it.network == Network.Private && it.host == p.host } else
+        if (p.network.client.federation == Federation.None) accounts.firstOrNull { it.network == p.network && it.host == p.host } else
         accounts.firstOrNull { it.key == p.via }
             ?: accounts.firstOrNull { it.network == p.network && it.preferred }
             ?: accounts.firstOrNull { it.network == p.network && it.host == p.host }
-            ?: accounts.firstOrNull { it.network == p.network && it.network != Network.Nostr && it.network != Network.PeerTube }
-            // No account on the post's own network: any fediverse account can reach it through federation.
+            // Then any account that can reach it: its own network's first, then fediverse accounts through federation.
             ?: actors(p, accounts).firstOrNull()
 
     /** ActivityPub networks: their posts can be looked up, liked, boosted and replied to from any of them. */
-    val fediverse = fediverseNetworks
-
-    /** Where [n]'s accounts rank among those whose servers can fetch any fediverse post by its link (lowest first); null if they can't. */
-    private fun reachRank(n: Network) = n.client?.let { it.reachRank } ?: (if (n == Network.Misskey) 2 else null)
+    val fediverse get() = fediverseNetworks
 
     fun canActOn(a: Account, p: Post) =
-        if (p.network == Network.Private || a.network == Network.Private) a.network == p.network && a.host == p.host
-        else a.network == p.network || (reachRank(a.network) != null && p.network in fediverse)
+        if (p.network.client.federation == Federation.None || a.network.client.federation == Federation.None) a.network == p.network && a.host == p.host
+        else a.network == p.network || (a.network.client.reachRank != null && p.network in fediverse)
 
-    private fun nativeQuotes(n: Network) = n.client?.capabilities(null)?.nativeQuotes ?: (n in setOf(Network.Misskey, Network.Nostr))
+    private fun nativeQuotes(n: Network) = n.client.capabilities(null).nativeQuotes
 
     /** [a] can quote [q] the network's own way (a real quote post). */
     fun quotesNatively(a: Account, q: Post) = nativeQuotes(a.network) && canActOn(a, q)
 
     /** [a] can quote [q]: natively, or across networks as a link MaruMaru shows as a quote. Private posts never leave. */
-    fun canQuote(a: Account, q: Post) = q.network != Network.Private &&
-        (quotesNatively(a, q) || ((nativeQuotes(a.network) || a.network == Network.Private) && (a.network != Network.Nostr || a.secret != null) && q.url != null))
+    fun canQuote(a: Account, q: Post) = q.network.client.federation != Federation.None && a.network.client.capabilities(a).canWrite &&
+        (quotesNatively(a, q) || ((nativeQuotes(a.network) || a.network.client.federation == Federation.None) && q.url != null))
 
     /** Accounts that can quote [q], native quoters first. */
     fun quoters(q: Post, accounts: List<Account>) = accounts.filter { canQuote(it, q) }.sortedBy { !quotesNatively(it, q) }
 
     /** Every account that can interact with [p]: its own network's first, then other fediverse accounts. */
     fun actors(p: Post, accounts: List<Account>): List<Account> =
-        accounts.filter { canActOn(it, p) }.sortedWith(compareBy({ it.network != p.network }, { reachRank(it.network) ?: 9 }))
+        accounts.filter { canActOn(it, p) }.sortedWith(compareBy({ it.network != p.network }, { it.network.client.reachRank ?: 9 }))
+
+    private fun Network.tl() = client.timeline ?: error("$label has no posts.")
 
     /** [p]'s id as seen from [a]'s server, fetching it through federation if the post lives elsewhere. */
-    fun localId(a: Account, p: Post): String {
-        if (p.host == a.host) return p.nativeId
-        val url = p.url ?: error("This post has no link to look up on ${a.host}.")
-        a.network.client?.timeline?.let { return kotlinx.coroutines.runBlocking { it.resolvePost(a, p) } }
-        return when (a.network) {
-            else -> null
-        } ?: error("${a.host} couldn't find this post.")
-    }
+    suspend fun localId(a: Account, p: Post): String = a.network.tl().idOn(a, p)
 
     // ================= actions =================
 
     /** Lemmy: votes [p] up (1), down (-1) or takes the vote back (0). */
     suspend fun setVote(a: Account, p: Post, score: Int) = LemmyClient.vote(a, p, score)
 
-    suspend fun setLiked(a: Account, p: Post, on: Boolean): Post {
-        a.network.client?.timeline?.let { return it.like(a, p, on) }
-        return setLikedLegacy(a, p, on)
-    }
-
-    private fun setLikedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> Unit
-        }
-        p.copy(liked = on)
-    }
-
-    suspend fun setReposted(a: Account, p: Post, on: Boolean): Post {
-        a.network.client?.timeline?.let { return it.repost(a, p, on) }
-        return setRepostedLegacy(a, p, on)
-    }
-
-    private fun setRepostedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> error("${p.sourceName} doesn't have reposts.")
-        }
-        p.copy(reposted = on)
-    }
-
-    suspend fun setFollowing(a: Account, person: Person, on: Boolean): Person {
-        a.network.client?.timeline?.let { return it.follow(a, person, on) }
-        return setFollowingLegacy(a, person, on)
-    }
-
-    private fun setFollowingLegacy(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> error("You can't follow people on ${networkName(a.network, a.host)} from here.")
-        }
-        person.copy(isFollowing = on)
-    }
+    suspend fun setLiked(a: Account, p: Post, on: Boolean): Post = a.network.tl().like(a, p, on)
+    suspend fun setReposted(a: Account, p: Post, on: Boolean): Post = a.network.tl().repost(a, p, on)
+    suspend fun setFollowing(a: Account, person: Person, on: Boolean): Person = a.network.tl().follow(a, person, on)
 
     /** Lemmy: whether [a] follows community [name] (name@server), and following or leaving it. */
     suspend fun communityFollowed(a: Account, name: String): Boolean = LemmyClient.communityFollowed(a, name)
@@ -166,26 +122,15 @@ object Social {
     // ================= threads =================
 
     suspend fun thread(p: Post, a: Account?): Thread {
-        val sameHost = a != null && a.host == p.host
         // A hub's own items have URL ids: read them through its API when signed in there, before the ActivityPub fallback.
-        if (p.network == Network.Hubzilla && a?.network == Network.Hubzilla && sameHost) return HubzillaClient.ownThread(a, p)
+        if (p.network == Network.Hubzilla && a?.network == Network.Hubzilla && a.host == p.host) return HubzillaClient.ownThread(a, p)
         // Read straight from ActivityPub (a group's outbox): its replies come the same way.
         if (p.nativeId.startsWith("http")) return Thread(emptyList(), p, runCatching { Ap.replies(p.nativeId, p.network) }.getOrDefault(emptyList()).map { it to 1 })
-        p.network.client?.timeline?.let { return it.thread(p, a) }
-        return when (p.network) {
-            Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
-            else -> error("unreachable: ported networks return above")
-        }
+        return p.network.tl().thread(p, a)
     }
 
     /** One page of replies to [p] on the networks that page them; [cursor] is the previous page's [Thread.next]. */
-    suspend fun moreReplies(p: Post, a: Account?, cursor: String?): Pair<List<Pair<Post, Int>>, String?> {
-        p.network.client?.timeline?.let { return it.moreReplies(p, a, cursor) }
-        val t = a?.token.takeIf { a != null && a.host == p.host }
-        return when (p.network) {
-            else -> emptyList<Pair<Post, Int>>() to null
-        }
-    }
+    suspend fun moreReplies(p: Post, a: Account?, cursor: String?) = p.network.tl().moreReplies(p, a, cursor)
 
     // ================= profiles =================
 
@@ -193,41 +138,23 @@ object Social {
      * A person and their posts. The requests a network needs run side by side, not one after another. With
      * [withPosts] false only the person is fetched (and whether you follow them), for a follow button or a header.
      */
-    suspend fun profile(ref: ProfileRef, a: Account?, withPosts: Boolean = true): Profile = kotlinx.coroutines.coroutineScope {
-        val sameHost = a != null && a.host == ref.host
-        val t = a?.token.takeIf { sameHost }
-        val via = ref.via ?: a?.key.takeIf { sameHost }
-        fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
-        val noPosts = Page(emptyList(), null)
-        // Hubzilla channels, and anyone known only by their ActivityPub address (authors in a group's outbox).
-        if (ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
-        ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
-        when (ref.network) {
-            else -> error("unreachable: ported networks return above")
-        }
-    }
+    suspend fun profile(ref: ProfileRef, a: Account?, withPosts: Boolean = true): Profile =
+        // Anyone known only by their ActivityPub address (Hubzilla channels, authors in a group's outbox).
+        if (ref.id.startsWith("http")) apProfile(ref, withPosts) else ref.network.tl().profile(ref, a, withPosts)
 
     /**
      * A page of [ref]'s posts: the newest with [cursor] null, then each older page from the one before's [Page.next].
      * For Mastodon, [ref] holds the id the profile resolved to (it can differ from the one a relayed post carried).
      */
-    suspend fun profilePosts(ref: ProfileRef, a: Account?, cursor: String?): Page {
-        if (ref.id.startsWith("http")) return Ap.outbox(ref.id, ref.network, cursor, topOnly = false)
-        ref.network.client?.timeline?.let { return it.profilePosts(ref, a, cursor) }
-        val sameHost = a != null && a.host == ref.host
-        val t = a?.token.takeIf { sameHost }
-        val via = ref.via ?: a?.key.takeIf { sameHost }
-        return when (ref.network) {
-            Network.Private, Network.Hubzilla -> Page(emptyList(), null)
-            else -> error("unreachable: ported networks return above")
-        }
-    }
+    suspend fun profilePosts(ref: ProfileRef, a: Account?, cursor: String?): Page =
+        if (ref.id.startsWith("http")) Ap.outbox(ref.id, ref.network, cursor, topOnly = false) else ref.network.tl().profilePosts(ref, a, cursor)
 
     // ================= search =================
 
-    /** Searches every network in parallel, from your own server where you have one. */
-    /** Searches every network, or only [only] (a trend tapped on that network's Discover tab). */
-    /** [onPart] gets each network's results (and each network's feeds) as they answer. */
+    /**
+     * Searches every network, or only [only] (a trend tapped on that network's Discover tab), from your own server
+     * where you have one. [onPart] gets each network's results (and each network's feeds) as they answer.
+     */
     suspend fun search(q: String, accounts: List<Account>, only: Network? = null, onPart: suspend (SearchResults) -> Unit = {}): SearchResults = kotlinx.coroutines.coroutineScope {
         val jobs: List<Pair<Network, suspend () -> Pair<Page, List<Person>>>> = publicNetworks.filter { only == null || it == only }.map { n ->
             val a = accounts.firstOrNull { it.network == n }
@@ -259,55 +186,32 @@ object Social {
 
     /** Posts and people at once; the posts come with the cursor for [searchPosts]. */
     private suspend fun searchOne(n: Network, a: Account?, q: String): Pair<Page, List<Person>> = kotlinx.coroutines.coroutineScope {
-        val people = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { searchPeople(n, a, q) }.getOrDefault(emptyList()) }
+        val people = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { n.tl().searchPeople(a?.host ?: Browse.host(n), a, q) }.getOrDefault(emptyList()) }
         searchPosts(n, a, q, null) to people.await()
     }
 
-    private suspend fun searchPeople(n: Network, a: Account?, q: String): List<Person> = n.client?.timeline?.searchPeople(a?.host ?: Browse.host(n), a, q) ?: when (n) {
-        else -> emptyList()
-    }
-
-    /** One page of posts matching [q] on [n]; [cursor] is the previous page's [Page.next]. */
+    /** One page of posts matching [q] on [n]; [cursor] is the previous page's [Page.next]. [host]: search that server instead of yours. */
     suspend fun searchPosts(n: Network, a0: Account?, q: String, cursor: String?, host: String? = null): Page {
-        // [host]: search that server instead of yours (your account only counts there if it lives there).
+        // Your account only counts there if it lives there.
         val a = a0?.takeIf { host == null || it.host == host }
-        fun Account?.hostOr(n: Network) = host ?: this?.host ?: Browse.host(n)
-        return searchOn(n, a, q, cursor) { hostOr(it) }
+        return n.tl().searchPosts(host ?: a?.host ?: Browse.host(n), a, q, cursor)
     }
-
-    private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = n.client?.timeline?.searchPosts(a.hostFor(n), a, q, cursor) ?: when (n) {
-        // Post search is closed to signed-out apps.
-        Network.Private, Network.Hubzilla -> Page(emptyList(), null)
-        // NIP-50 search needs a relay that supports it.
-        else -> Page(emptyList(), null)
-    }
-
 
     // ================= notifications =================
 
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when a network can't page back). */
-    suspend fun notifications(a: Account, older: Notice? = null): List<Notice> {
-        a.network.client?.let { return it.notifications(a, older) }
-        val oldId = older?.id?.removePrefix(a.key + ":")
-        val h = "https://${a.host}"
-        return when (a.network) {
-            // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
-            else -> emptyList()
-        }
-    }
+    suspend fun notifications(a: Account, older: Notice? = null): List<Notice> = a.network.client.notifications(a, older)
 
     // ================= publishing =================
 
-    fun charLimit(n: Network) = n.client?.capabilities(null)?.charLimit ?: when (n) {
-        else -> 10_000
-    }
+    fun charLimit(n: Network) = n.client.capabilities(null).charLimit
 
     /** Bluesky counts user-perceived characters, not UTF-16 units. */
     fun length(text: String): Int = graphemeCount(text)
 
     /** Why [a] can't publish [d] as it stands, or null if it can. */
     fun blocker(a: Account, d: Draft): String? {
-        val caps = a.network.client?.capabilities(a) ?: return legacyBlocker(a, d)
+        val caps = a.network.client.capabilities(a)
         val name = networkName(a.network, a.host)
         return when {
             !caps.canWrite -> "Add your $name private key in Accounts to post"
@@ -329,22 +233,8 @@ object Social {
         }
     }
 
-    private fun legacyBlocker(a: Account, d: Draft): String? = when {
-        d.editing != null -> when (a.network) {
-            Network.Nostr, Network.PeerTube, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
-            else -> if (d.text.isBlank()) "Write something first" else null
-        }
-        d.poll != null && a.network != Network.Misskey -> "${networkName(a.network, a.host)} doesn't support polls"
-        d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
-        d.quote != null && !canQuote(a, d.quote) -> "${networkName(a.network, a.host)} can't quote this"
-        d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
-        d.text.isBlank() && d.images.isEmpty() -> "Write something first"
-        length(d.text) > charLimit(a.network) -> "Too long for ${networkName(a.network, a.host)}"
-        else -> null
-    }
-
     /** Whether a post on [n] can be followed by more posts replying to it, as one thread. */
-    fun threadable(n: Network) = n.client?.capabilities(null)?.threads ?: (n in setOf(Network.Misskey, Network.Nostr, Network.Private))
+    fun threadable(n: Network) = n.client.capabilities(null).threads
 
     /** Just enough of a post we published to reply to it: the next part of a thread. */
     internal fun posted(a: Account, id: String?, d: Draft, cid: String? = null, author: String = "") = id?.let {
@@ -366,30 +256,8 @@ object Social {
         blocker(a, draft)?.let { error(it) }
         // Across networks a quote is the post's link; MaruMaru shows the link as a quote.
         val d = draft.quote?.takeIf { asLink || !quotesNatively(a, it) }?.let { q -> draft.copy(text = draft.text.trimEnd() + "\n\n" + q.url, quote = null) } ?: draft
-        a.network.client?.timeline?.let { tl ->
-            d.editing?.let { tl.edit(a, it, d); return null }
-            return tl.publish(a, d, d.replyTo?.let { tl.idOn(a, it) })
-        }
-        return publishLegacy(a, d)
+        val tl = a.network.tl()
+        d.editing?.let { tl.edit(a, it, d); return null }
+        return tl.publish(a, d, d.replyTo?.let { tl.idOn(a, it) })
     }
-
-    private fun publishLegacy(a: Account, d: Draft): Post? = Sources.authed(a) { t ->
-        d.editing?.let { edit(a, t, it, d); return@authed null }
-        val h = "https://${a.host}"
-        val reply = d.replyTo?.let { localId(a, it) }
-        val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
-        when (a.network) {
-            else -> null
-        }
-    }
-
-    private fun edit(a: Account, t: String, p: Post, d: Draft): String? {
-        val h = "https://${a.host}"
-        val id = localId(a, p)
-        when (a.network) {
-            else -> error("${networkName(a.network, a.host)} posts can't be edited from here")
-        }
-        return p.url
-    }
-
 }

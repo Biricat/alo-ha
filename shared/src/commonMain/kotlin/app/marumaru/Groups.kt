@@ -84,18 +84,14 @@ object Groups {
     enum class Joined { No, Requested, Yes }
 
     /** Whether [a] is in [s]. */
-    suspend fun joined(a: Account, s: Showcase): Joined = a.network.client?.groups?.joined(a, s) ?: when (a.network) {
-        else -> Joined.No
-    }
+    suspend fun joined(a: Account, s: Showcase): Joined = a.network.client.groups?.joined(a, s) ?: Joined.No
 
     /** Which accounts can join [s], in words: "a Mastodon, Friendica, Misskey or Hubzilla account". */
     fun joinableFrom(s: Showcase): String = listOfNotNull("Mastodon", "Friendica", "Misskey", "Lemmy".takeIf { s.network == Network.Lemmy }, "Hubzilla".takeIf { s.kind == "group" })
         .let { it.dropLast(1).joinToString(", ") + " or " + it.last() }
 
     /** Joins (or leaves) [s] as [a]. Closed groups first have to accept you: then it's [Joined.Requested]. */
-    suspend fun join(a: Account, s: Showcase, on: Boolean): Joined = a.network.client?.groups?.join(a, s, on) ?: when (a.network) {
-        else -> error("Join ${s.title} from a ${joinableFrom(s)} account.")
-    }
+    suspend fun join(a: Account, s: Showcase, on: Boolean): Joined = (a.network.client.groups ?: error("Join ${s.title} from a ${joinableFrom(s)} account.")).join(a, s, on)
 
     /** How to post in [s]: Lemmy takes a community; Friendica groups and Hubzilla forums share posts that mention them. */
     fun mention(s: Showcase) = if (s.kind == "group") "@${s.name} " else ""

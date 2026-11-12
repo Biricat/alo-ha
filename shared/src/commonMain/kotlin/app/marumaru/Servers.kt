@@ -54,22 +54,20 @@ object Browse {
      * A default server that speaks [lang] (your translation language, which starts as the phone's) and shares its public
      * posts with signed-out apps. shortcut: a handful of languages; others get the big general servers.
      */
-    fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
-        else -> error("unreachable: ported networks answer above")
-    }
+    fun default(n: Network, lang: String): String = (n.client.directory ?: error("${n.label} has no servers.")).defaultServer(lang)
 }
 
-/** Server directories, server details and sign-up. Blocking; run on Dispatchers.IO. */
+/** Server directories, server details and sign-up. */
 object Servers {
 
-    fun hasDirectory(n: Network) = n != Network.Nostr
+    fun hasDirectory(n: Network) = n.client.directory != null
 
     /** Servers running [slug] (a Misskey fork, Friendica, Hubzilla), from FediDB ([pages] of 40 each), as [n]'s. */
-    fun forkServers(slug: String, pages: Int, n: Network = Network.Misskey): List<ServerInfo> {
+    suspend fun forkServers(slug: String, pages: Int, n: Network = Network.Misskey): List<ServerInfo> {
         val out = mutableListOf<ServerInfo>()
         var url: String? = "https://api.fedidb.org/v1/servers?software=$slug&limit=40"
         repeat(pages) {
-            val r = runCatching { get(url ?: return@repeat) }.getOrNull() ?: return@repeat
+            val r = runCatching { Req(url ?: return@repeat).fetch() }.getOrNull() ?: return@repeat
             r["data"].list.forEach {
                 val host = it["domain"].str ?: return@forEach
                 out += ServerInfo(n, host, host, it["description"].str.orEmpty(), it["stats"]["user_count"].int, it["open_registration"].bool, false,
@@ -80,16 +78,10 @@ object Servers {
         return out
     }
 
-    suspend fun directory(n: Network): List<ServerInfo> = n.client?.directory?.servers() ?: when (n) {
-        else -> emptyList()
-    }
+    suspend fun directory(n: Network): List<ServerInfo> = n.client.directory?.servers().orEmpty()
 
     suspend fun details(n: Network, host: String): ServerDetails {
-        n.client?.directory?.let { return it.details(host) }
-        val h = "https://$host"
-        return when (n) {
-            else -> error("unreachable: ported networks answer above")
-        }
+        return (n.client.directory ?: error("${n.label} has no servers.")).details(host)
     }
 
     /** What a server's NodeInfo says about it, for networks with no richer server API. */
@@ -102,12 +94,10 @@ object Servers {
     }
 
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
-    fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
-        else -> error("unreachable: ported networks answer above")
-    }
+    fun signUpPage(n: Network, host: String): String = (n.client.directory ?: error("${n.label} has no servers.")).signUpPage(host)
 
     /** Networks whose sign-up runs inside MaruMaru. */
-    fun nativeSignUp(n: Network) = n.client?.directory?.nativeSignUp ?: (n == Network.PeerTube || n == Network.Nostr)
+    fun nativeSignUp(n: Network) = n == Network.Nostr || n.client.directory?.nativeSignUp == true
 
 
 }

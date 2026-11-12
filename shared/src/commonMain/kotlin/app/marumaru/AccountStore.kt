@@ -49,9 +49,9 @@ object Session {
      */
     suspend fun <T> withToken(a: Account, block: suspend (String) -> T): T = withToken(a, renewer(a.network), block)
 
-    /** How [n] renews an expired token: its client, or the shared code for networks not yet ported. */
+    /** How [n] renews an expired token, when its tokens expire. */
     private fun renewer(n: Network): (suspend (Account) -> Account)? =
-        n.client?.let { c -> if (c.renews) ({ x: Account -> c.renew(x) }) else null } ?: Sources.renewer(n)?.let { r -> { x: Account -> blocking { r(x) } } }
+        n.client.let { c -> if (c.renews) ({ x: Account -> c.renew(x) }) else null }
 
     internal suspend fun <T> withToken(a: Account, renew: (suspend (Account) -> Account)?, block: suspend (String) -> T): T {
         val used = current(a)

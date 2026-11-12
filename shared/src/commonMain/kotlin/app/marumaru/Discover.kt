@@ -32,7 +32,7 @@ data class DiscoverPage(
 object Discover {
 
     /** Big open servers whose trends together stand in for the whole fediverse; your own server is asked first. */
-    private fun wide(n: Network) = n.client?.directory?.bigServers.orEmpty()
+    private fun wide(n: Network) = n.client.directory?.bigServers.orEmpty()
 
     /**
      * Asks [n]'s servers in waves: yours, then the big ones, then every other server in [n]'s directory, a dozen at a
@@ -93,7 +93,7 @@ object Discover {
     }
 
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
-    val fediverse: List<Network> by lazy { Network.entries.filter { n -> n.client?.discovery?.trendsPerServer == true } }
+    val fediverse: List<Network> by lazy { Network.entries.filter { n -> n.client.discovery?.trendsPerServer == true } }
 
     /** Servers you've blocked (here or on an account): never asked, so their trends and timelines don't come in. */
     @kotlin.concurrent.Volatile var blockedServers: Set<String> = emptySet()
@@ -126,9 +126,7 @@ object Discover {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
         trendingSeen[key]?.takeIf { nowMillis() - it.first < 5 * 60_000 }?.let { return it.second }
-        return (n.client?.discovery?.trending(host, mine) ?: when (n) {
-            else -> emptyList()
-        }).also {
+        return n.client.discovery?.trending(host, mine).orEmpty().also {
             val now = nowMillis()
             if (trendingSeen.size > 600) trendingSeen.entries.filter { e -> now - e.value.first > 5 * 60_000 }.forEach { e -> trendingSeen.remove(e.key) }
             trendingSeen[key] = now to it
@@ -141,21 +139,13 @@ object Discover {
             .sortedByDescending { (it.appreciations ?: 0) + 2 * (it.forwards ?: 0) + (it.replies ?: 0) }
 
     /** What the showcase section is called on each network. */
-    fun showcaseTitle(n: Network) = n.client?.discovery?.showcaseTitle ?: when (n) {
-        Network.Misskey, Network.PeerTube -> "Channels"
-        else -> "Feeds"
-    }
+    fun showcaseTitle(n: Network) = n.client.discovery?.showcaseTitle ?: "Feeds"
 
     /** [n]'s feeds, communities or channels matching [q] (from your own server where you have one); empty where it has none. */
     suspend fun searchFeeds(n: Network, q: String, a: Account?): List<Showcase> {
-        val h = a?.host ?: Browse.host(n)
-        n.client?.discovery?.let { return it.searchShowcases(h, a, q) }
-        return when (n) {
-            else -> emptyList()
-        }
+        return n.client.discovery?.searchShowcases(a?.host ?: Browse.host(n), a, q).orEmpty()
     }
 
-    /** Every section of a network's page is fetched at the same time; one that fails is just left empty. */
     /** Popular posts kept on a page; with every server answering there would otherwise be thousands. */
     internal const val MAX_POSTS = 150
 
@@ -177,28 +167,17 @@ object Discover {
         val pending = mutableListOf<kotlinx.coroutines.Job>()
         // A section that shows up in the page the moment it answers.
         val b = DiscoverBuilder(this, n, a, tick, failures, pending)
-        fun <T> soon(empty: T, load: suspend () -> T) = b.soon(empty, load)
-        fun posts() = b.posts()
-        fun tags() = b.tags()
-        val noPage = Page(emptyList(), null)
-        val ported = n.client?.discovery
-        if (ported != null) now = ported.page(b) else when (n) {
-            else -> Unit
-        }
+        n.client.discovery?.let { now = it.page(b) }
         pending.joinAll()
         // Nothing came at all and something failed: say why, rather than an empty page.
         now().also { if (it.isEmpty) failures.firstOrNull()?.let { e -> throw e } }
     }
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
-    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> FriendicaGroups.groupPosts(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else s.network.client?.discovery?.showcasePosts(s, a, cursor) ?: when (s.network) {
-        else -> Page(emptyList(), null)
-    }
+    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> FriendicaGroups.groupPosts(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else s.network.client.discovery?.showcasePosts(s, a, cursor) ?: Page(emptyList(), null)
 
     /** Turns a showcase into a pinnable feed for [a], finding Lemmy communities on your own server first. */
-    suspend fun pinnable(s: Showcase, a: Account): FeedSource? = if (s.network.client?.discovery != null) s.network.client?.discovery?.pinnable(s, a) else when (s.network) {
-        else -> null
-    }
+    suspend fun pinnable(s: Showcase, a: Account): FeedSource? = s.network.client.discovery?.pinnable(s, a)
 }
 
 /** Builds a Discover page: each section lands the moment it answers ([soon]); [waves] asks server after server. */

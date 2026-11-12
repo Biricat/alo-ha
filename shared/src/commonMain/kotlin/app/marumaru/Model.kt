@@ -172,7 +172,7 @@ fun authorAddress(n: Network, handle: String, host: String) =
 
 /** ActivityPub networks: one person is one address on all of them. */
 val fediverseNetworks: Set<Network> by lazy {
-    Network.entries.filterTo(LinkedHashSet()) { n -> n.client?.let { it.federation == Federation.ActivityPub } ?: (n == Network.Hubzilla) }
+    Network.entries.filterTo(LinkedHashSet()) { n -> n.client.federation == Federation.ActivityPub }
 }
 
 /** A community or group however it's written ("c/name@host", "!name@host", "@name@host"): name@host, lowercase. */

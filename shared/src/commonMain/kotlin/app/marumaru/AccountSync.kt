@@ -14,30 +14,7 @@ object AccountSync {
     const val PAGES = 25
 
     /** Null when the network keeps no such lists (Hubzilla, private networks). Throws when the server can't be reached. */
-    suspend fun fetch(a: Account): AccountBlocks? {
-        a.network.client?.moderation?.let { return it.synced(a) }
-        val h = "https://${a.host}"
-        return when (a.network) {
-            else -> null
-        }
-    }
+    suspend fun fetch(a: Account): AccountBlocks? = a.network.client.moderation?.synced(a)
 
     fun address(acct: String?, host: String) = acct.orEmpty().removePrefix("@").lowercase().let { if ('@' in it) it else "$it@$host" }
-
-    /** Every page of a Mastodon-style list (Link header paging). */
-    private fun pages(first: String, t: String): List<JsonElement> {
-        val out = mutableListOf<JsonElement>()
-        var url: String? = first
-        repeat(PAGES) {
-            val u = url ?: return out
-            val (page, next) = getPaged(u, t)
-            out += page.list
-            url = next
-        }
-        return out
-    }
-
-    private fun expired(at: String?) = at != null && runCatching { Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
-
-
 }

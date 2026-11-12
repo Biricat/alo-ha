@@ -1,66 +1,25 @@
 package app.marumaru
 
-import kotlinx.coroutines.IO
-
 import kotlin.time.Instant
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonObject
 
 /** A private conversation. [ref] is the network's id for it: a conversation id, or the other person's id. */
 data class Conversation(val account: String, val network: Network, val ref: String, val people: List<Person>, val last: String, val at: Instant, val unread: Boolean)
 
 data class Message(val id: String, val mine: Boolean, val text: String, val at: Instant)
 
-/** Direct messages on every network that has them. Blocking; run on Dispatchers.IO. */
+/** Direct messages on every network that has them. */
 object Messages {
-    fun supported(n: Network) = n.client?.let { it.messages != null } ?: (n != Network.PeerTube && n != Network.Loops)
+    fun supported(n: Network) = n.client.messages != null
 
-    private const val BSKY_CHAT = "did:web:api.bsky.chat#bsky_chat"
+    private fun of(a: Account) = a.network.client.messages ?: error("${networkName(a.network, a.host)} has no direct messages.")
 
-    private fun chatGet(a: Account, t: String, path: String) =
-        call(Req("https://${a.host}/xrpc/$path").header("atproto-proxy", BSKY_CHAT), t)
-
-    suspend fun conversations(a: Account): List<Conversation> = a.network.client?.messages?.conversations(a) ?: conversationsLegacy(a)
-
-    private fun conversationsLegacy(a: Account): List<Conversation> = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> emptyList()
-        }
-    }
+    suspend fun conversations(a: Account): List<Conversation> = of(a).conversations(a)
 
     /** [c]'s messages, oldest first; opening a conversation marks it read. */
-    suspend fun messages(a: Account, c: Conversation): List<Message> = a.network.client?.messages?.let { m -> m.messages(a, c).also { m.markRead(a, c) } } ?: messagesLegacy(a, c)
+    suspend fun messages(a: Account, c: Conversation): List<Message> = of(a).let { m -> m.messages(a, c).also { m.markRead(a, c) } }
 
-    private fun messagesLegacy(a: Account, c: Conversation): List<Message> = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> emptyList()
-        }
-    }
-
-    suspend fun send(a: Account, c: Conversation, text: String) { a.network.client?.messages?.let { return it.send(a, c, text) }; sendLegacy(a, c, text) }
-
-    private fun sendLegacy(a: Account, c: Conversation, text: String): Unit = Sources.authed(a) { t ->
-        val h = "https://${a.host}"
-        when (a.network) {
-            else -> Unit
-        }
-        Unit
-    }
+    suspend fun send(a: Account, c: Conversation, text: String) = of(a).send(a, c, text)
 
     /** Opens (or finds) the conversation with [person], ready for [send]. */
-    suspend fun start(a: Account, person: Person): Conversation = a.network.client?.messages?.start(a, person) ?: startLegacy(a, person)
-
-    private fun startLegacy(a: Account, person: Person): Conversation = Sources.authed(a) { t ->
-        val ref = when (a.network) {
-            else -> null
-        } ?: error("Can't message ${person.handle} from ${a.host}.")
-        Conversation(a.key, a.network, ref, listOf(person), "", kotlin.time.Clock.System.now(), false)
-    }
-
-    // ---------- helpers ----------
-
+    suspend fun start(a: Account, person: Person): Conversation = of(a).start(a, person)
 }

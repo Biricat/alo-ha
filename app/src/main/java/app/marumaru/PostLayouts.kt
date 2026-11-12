@@ -254,7 +254,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             if (vm != null) {
                 if (own != null) {
                     HorizontalDivider(thickness = 0.5.dp)
-                    if (p.network in setOf(Network.Mastodon, Network.Misskey, Network.Lemmy) || (p.network == Network.Private && PrivateNet.manifest(p.host)?.has("edit") == true)) item("Edit", Ix.Edit) { vm.push(Route.Compose(null, editing = p)) }()
+                    if (p.network.client.capabilities(own).edits) item("Edit", Ix.Edit) { vm.push(Route.Compose(null, editing = p)) }()
                     item("Delete", Ix.Trash, danger = true) { dialog = "delete" }()
                 } else {
                     HorizontalDivider(thickness = 0.5.dp)
@@ -484,7 +484,7 @@ private fun Modifier.postActions(p: Post): Modifier {
     val actions = buildList {
         add(CustomAccessibilityAction(if (p.liked) "Undo ${p.network.appreciations.removeSuffix("s")}" else p.network.appreciations.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.like(p); true })
         add(CustomAccessibilityAction("Reply") { env.reply(p); true })
-        if (p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey)) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
+        if (p.network.client.capabilities(null).reposts) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
         env.vm?.takeIf { PostActions.canBookmark(p.network) }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) "Remove bookmark" else "Bookmark") { vm.toggleBookmark(p); true }) }
         add(CustomAccessibilityAction("Open profile") { env.openProfile(p); true })
         if (p.network != Network.Private) add(CustomAccessibilityAction("Share") { env.share(p); true })
@@ -590,8 +590,8 @@ internal fun Counts(p: Post) {
         } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
         Stat(Ix.Message.vec(), p.replies, "replies", false, "Reply") { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
-        val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
-            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
+        val boostable = p.network.client.capabilities(null).reposts ||
+            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network.client.reachRank != null } == true)
         val quotable = p.network != Network.Private && env.vm != null
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }

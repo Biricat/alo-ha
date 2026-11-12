@@ -55,9 +55,7 @@ object CommentGuard {
 
     private suspend fun peertube(ctx: Context, a: Account): Set<String> {
         val me = a.handle.removePrefix("@").lowercase()
-        val videos = withContext(Dispatchers.IO) {
-            Sources.authed(a) { t -> get("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt", t)["data"].list.map { peertubePost(a.host, it, a.key) } }
-        }
+        val videos = withContext(Dispatchers.IO) { PeerTubeClient.ownVideos(a) }
         return videos.flatMap { v ->
             val comments = withContext(Dispatchers.IO) { Social.thread(v, a) }.replies.map { it.first }
                 .filter { c -> c.handle.removePrefix("@").lowercase().let { h -> h != me && h != "$me@${a.host}" } } // never your own

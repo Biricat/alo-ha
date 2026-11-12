@@ -103,6 +103,11 @@ object PeerTubeClient : NetworkClient, Timeline, Discovery {
         null, a.key, cursor,
     )
 
+    /** [a]'s ten newest uploads. */
+    suspend fun ownVideos(a: Account): List<Post> = Session.withToken(a) { t ->
+        Req("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt").fetch(t)["data"].list.map { peertubePost(a.host, it, a.key) }
+    }
+
     override suspend fun ownId(a: Account) = a.handle.removePrefix("@")
 
     /** Videos point at their watch page; the server gives the HLS playlist or the best MP4. */

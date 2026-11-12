@@ -4,8 +4,8 @@ private val mastodon = MastodonApi(Network.Mastodon)
 private val pixelfed = MastodonApi(Network.Pixelfed)
 private val friendica = MastodonApi(Network.Friendica)
 
-/** The network's client; null for networks not yet ported (their code is still in the shared `when`s). */
-val Network.client: NetworkClient? get() = when (this) {
+/** The network's client. Adding a network adds a line here (the `when` is exhaustive). */
+val Network.client: NetworkClient get() = when (this) {
     Network.Mastodon -> mastodon
     Network.Pixelfed -> pixelfed
     Network.Friendica -> friendica
@@ -17,5 +17,4 @@ val Network.client: NetworkClient? get() = when (this) {
     Network.Hubzilla -> HubzillaClient
     Network.Nostr -> NostrClient
     Network.Private -> PrivateNet
-    else -> null
 }

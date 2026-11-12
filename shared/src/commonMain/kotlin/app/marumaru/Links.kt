@@ -13,17 +13,15 @@ import kotlinx.serialization.json.put
 /** Opening mentions, hashtags and post links inside the app instead of a browser. Blocking; run on Dispatchers.IO. */
 object Links {
 
-    private val bskyPost = Regex("""^https://bsky\.app/profile/([^/]+)/post/([^/?#]+)""")
     private val bskyProfile = Regex("""^https://bsky\.app/profile/([^/?#]+)/?$""")
     private val bskyTag = Regex("""^https://bsky\.app/hashtag/([^/?#]+)""")
-    private val misskeyNote = Regex("""^https://([^/]+)/notes/([a-z0-9]+)/?$""")
     private val fediProfile = Regex("""^https://([^/]+)/@([^/@?#]+)(?:@([^/?#]+))?/?$""")
     private val lemmyUser = Regex("""^https://([^/]+)/u/([^/?#]+)/?$""")
     private val wikipedia = Regex("""^https?://([a-z\-]+\.)(m\.)?wikipedia\.org/wiki/([^?#]+)""")
     private val fediTag = Regex("""^https://[^/]+/tags?/([^/?#]+)/?$""")
 
     /** A link to a post this app can show inline and open, or null. */
-    fun isPostLink(url: String) = Network.entries.any { it.client?.timeline?.isPostLink(url) == true } || listOf(bskyPost, misskeyNote).any { it.containsMatchIn(url) }
+    fun isPostLink(url: String) = Network.entries.any { it.client.timeline?.isPostLink(url) == true }
 
     /** The first post link in [p]'s text or links, for embedding it like a quote. */
     fun firstPostLink(p: Post): String? =
@@ -59,44 +57,21 @@ object Links {
     suspend fun profile(network: Network?, host: String, handle: String, accounts: List<Account>): ProfileRef {
         val h = handle.removePrefix("@")
         val via = { n: Network -> accounts.firstOrNull { it.network == n && it.host == host }?.key }
-        suspend fun mastodon(n: Network): ProfileRef = n.client!!.findPerson(host, h, via(n))
-        fun misskey(): ProfileRef {
-            val (user, server) = h.split('@').let { it[0] to it.getOrNull(1) }
-            val id = post("https://$host/api/users/show", buildJsonObject { put("username", user); server?.takeIf { it != host }?.let { put("host", it) } })["id"].str
-                ?: error("$host couldn't find @$h.")
-            return ProfileRef(Network.Misskey, host, id, via(Network.Misskey))
-        }
+        suspend fun find(n: Network): ProfileRef = n.client.findPerson(host, h, via(n))
         // Servers without a public API of their own (Threads, for one) are read through your fediverse server, which fetches them.
         suspend fun viaAccount(): ProfileRef {
-            accounts.filter { it.network.client?.reachRank != null }.minByOrNull { it.network.client!!.reachRank!! }?.let { a -> a.network.client?.resolvePerson(a, h)?.let { return it } }
-            accounts.firstOrNull { it.network == Network.Misskey }?.let { a ->
-                val (user, server) = h.split('@').let { it[0] to it.getOrNull(1) }
-                val id = post("https://${a.host}/api/users/show", buildJsonObject { put("i", a.token); put("username", user); server?.let { put("host", it) } })["id"].str
-                    ?: error("${a.host} couldn't find @$h. It may block $host.")
-                return ProfileRef(Network.Misskey, a.host, id, a.key)
-            }
+            accounts.mapNotNull { a -> a.network.client.reachRank?.let { a to it } }.sortedBy { it.second }
+                .forEach { (a, _) -> runCatching { a.network.client.resolvePerson(a, h) }.getOrNull()?.let { return it } }
             error("Sign in to a Mastodon or Misskey account to see @$h. $host can only be read through a fediverse server.")
         }
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
-        network?.client?.let { return it.findPerson(host, h, via(network)) }
-        return when (network) {
-            null -> runCatching { mastodon(Network.Mastodon) }.recoverCatching { misskey() }.getOrElse { viaAccount() }
-            else -> error("unreachable: ported networks answer above")
-        }
+        network?.let { return find(it) }
+        return runCatching { find(Network.Mastodon) }.recoverCatching { find(Network.Misskey) }.getOrElse { viaAccount() }
     }
 
     /** The post behind a post link, fetched from its own server without signing in. */
     suspend fun post(url: String): Post? {
-        Network.entries.forEach { n -> n.client?.timeline?.takeIf { it.isPostLink(url) }?.let { return it.postFromLink(url) } }
-        bskyPost.find(url)?.let { m ->
-            val actor = m.groupValues[1]
-            val did = if (actor.startsWith("did:")) actor else get("https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?${query("handle" to actor)}")["did"].str ?: return null
-            val p = get("https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?${query("uris" to "at://$did/app.bsky.feed.post/${m.groupValues[2]}")}")["posts"][0] ?: return null
-            return blueskyPost(p, null)
-        }
-        misskeyNote.find(url)?.let { m ->
-            return misskeyPost(post("https://${m.groupValues[1]}/api/notes/show", buildJsonObject { put("noteId", m.groupValues[2]) }), m.groupValues[1], null)
-        }
+        Network.entries.forEach { n -> n.client.timeline?.takeIf { it.isPostLink(url) }?.let { return it.postFromLink(url) } }
         return null
     }
 
