@@ -143,7 +143,6 @@ object Discover {
     /** What the showcase section is called on each network. */
     fun showcaseTitle(n: Network) = n.client?.discovery?.showcaseTitle ?: when (n) {
         Network.Misskey, Network.PeerTube -> "Channels"
-        Network.Hubzilla -> "Groups"
         else -> "Feeds"
     }
 
@@ -152,7 +151,6 @@ object Discover {
         val h = a?.host ?: Browse.host(n)
         n.client?.discovery?.let { return it.searchShowcases(h, a, q) }
         return when (n) {
-            Network.Hubzilla -> Groups.hubzilla(q)
             else -> emptyList()
         }
     }
@@ -185,12 +183,6 @@ object Discover {
         val noPage = Page(emptyList(), null)
         val ported = n.client?.discovery
         if (ported != null) now = ported.page(b) else when (n) {
-            Network.Hubzilla -> {
-                // Hubzilla has no public timeline or trends: its public forums, and their newest posts.
-                val forums = soon(emptyList()) { Groups.hubzilla(null) }
-                val first = soon(noPage) { Groups.hubzillaPublic(null) }
-                now = { DiscoverPage(showcases = forums.get(), posts = first.get().posts, next = first.get().next) }
-            }
             Network.Private -> error("Private networks aren't in Discover.")
             Network.Nostr -> {
                 val first = soon(noPage) { Sources.public(n, a, null) }

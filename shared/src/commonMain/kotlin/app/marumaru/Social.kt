@@ -115,7 +115,6 @@ object Social {
     private fun setLikedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
             Network.Private -> PrivateNet.setLiked(a, p, on)
             Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
@@ -173,7 +172,7 @@ object Social {
     suspend fun followCommunity(a: Account, name: String, on: Boolean) = LemmyClient.followCommunity(a, name, on)
 
     /** Someone known by their ActivityPub address: a Hubzilla channel, or an author in a group's outbox. */
-    private suspend fun apProfile(ref: ProfileRef, withPosts: Boolean): Profile {
+    internal suspend fun apProfile(ref: ProfileRef, withPosts: Boolean): Profile {
         val a = Ap.actor(ref.id)
         val handle = Ap.handle(a, ref.id)
         val person = Person(
@@ -188,13 +187,13 @@ object Social {
 
     suspend fun thread(p: Post, a: Account?): Thread {
         val sameHost = a != null && a.host == p.host
-        if (p.network == Network.Hubzilla && a?.network == Network.Hubzilla && sameHost) return Hubzilla.thread(a, p)
+        // A hub's own items have URL ids: read them through its API when signed in there, before the ActivityPub fallback.
+        if (p.network == Network.Hubzilla && a?.network == Network.Hubzilla && sameHost) return HubzillaClient.ownThread(a, p)
         // Read straight from ActivityPub (a group's outbox): its replies come the same way.
         if (p.nativeId.startsWith("http")) return Thread(emptyList(), p, runCatching { Ap.replies(p.nativeId, p.network) }.getOrDefault(emptyList()).map { it to 1 })
         p.network.client?.timeline?.let { return it.thread(p, a) }
         return when (p.network) {
             Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
-            Network.Hubzilla -> Thread(emptyList(), p, emptyList())
             Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
             else -> error("unreachable: ported networks return above")
         }
@@ -228,10 +227,9 @@ object Social {
         fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
         val noPosts = Page(emptyList(), null)
         // Hubzilla channels, and anyone known only by their ActivityPub address (authors in a group's outbox).
-        if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
+        if (ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
         ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
-            Network.Hubzilla -> apProfile(ref, withPosts)
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
             Network.Nostr -> {
                 val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, null) }
@@ -246,7 +244,7 @@ object Social {
      * For Mastodon, [ref] holds the id the profile resolved to (it can differ from the one a relayed post carried).
      */
     suspend fun profilePosts(ref: ProfileRef, a: Account?, cursor: String?): Page {
-        if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return Ap.outbox(ref.id, ref.network, cursor, topOnly = false)
+        if (ref.id.startsWith("http")) return Ap.outbox(ref.id, ref.network, cursor, topOnly = false)
         ref.network.client?.timeline?.let { return it.profilePosts(ref, a, cursor) }
         val sameHost = a != null && a.host == ref.host
         val t = a?.token.takeIf { sameHost }
@@ -334,7 +332,6 @@ object Social {
         val h = "https://${a.host}"
         return when (a.network) {
             // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
-            Network.Hubzilla -> emptyList()
             Network.Private -> PrivateNet.notifications(a, older?.at)
             Network.Nostr -> {
                 val events = nostrQuery("""{"kinds":[1,6,7],"#p":["${a.token}"],"limit":40${older?.let { ",\"until\":${it.at.epochSeconds - 1}" } ?: ""}}""")
@@ -374,6 +371,7 @@ object Social {
             d.quote != null && !canQuote(a, d.quote) -> "$name can't quote this"
             d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
             caps.needsPhoto && d.images.isEmpty() -> "$name needs a photo"
+            caps.maxImages?.let { d.images.size > it } == true -> "$name takes ${if (caps.maxImages == 1) "one picture" else "${caps.maxImages} pictures"} per post from apps"
             caps.needsTitleAndCommunity && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "$name needs a title and community"
             caps.needsVideo && d.video == null -> "$name needs a video"
             caps.needsTitle && d.title.isNullOrBlank() -> "$name needs a title"
@@ -395,7 +393,6 @@ object Social {
         d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
         d.quote != null && !canQuote(a, d.quote) -> "${networkName(a.network, a.host)} can't quote this"
         d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
-        a.network == Network.Hubzilla && d.images.size > 1 -> "Hubzilla takes one picture per post from apps"
         d.text.isBlank() && d.images.isEmpty() -> "Write something first"
         length(d.text) > charLimit(a.network) -> "Too long for ${networkName(a.network, a.host)}"
         else -> null
@@ -437,7 +434,6 @@ object Social {
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.Hubzilla -> { Hubzilla.publish(a, d, d.replyTo); null }
             Network.Private -> { PrivateNet.publish(a, d.text, d.replyTo, d.cw?.takeIf { it.isNotBlank() }, d.images.map { PrivateNet.upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }, d.audiences[a.key])["id"].str.let { posted(a, it, d) } }
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()

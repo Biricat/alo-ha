@@ -28,6 +28,10 @@ data class Capabilities(
     val needsTitle: Boolean = false,
     /** Profiles have a banner picture. */
     val banner: Boolean = true,
+    /** Apps can like posts. */
+    val likes: Boolean = true,
+    /** The most pictures one post can carry from apps; null when the network doesn't limit it here. */
+    val maxImages: Int? = null,
 )
 
 /** How a network's posts and people reach other networks. */

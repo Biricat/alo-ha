@@ -80,7 +80,6 @@ object Links {
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
         network?.client?.let { return it.findPerson(host, h, via(network)) }
         return when (network) {
-            Network.Hubzilla -> ProfileRef(Network.Hubzilla, host, "https://$host/channel/${h.substringBefore('@')}", null)
             Network.Private -> null ?: error("Open private profiles from their posts.")
             Network.Nostr -> ProfileRef(Network.Nostr, "relays", nostrPubkeyHex(h) ?: h, null)
             null -> runCatching { mastodon(Network.Mastodon) }.recoverCatching { misskey() }.getOrElse { viaAccount() }

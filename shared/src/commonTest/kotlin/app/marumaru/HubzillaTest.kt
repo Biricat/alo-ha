@@ -7,13 +7,13 @@ import kotlin.test.Test
 
 class HubzillaTest {
     @Test fun bbcodeBecomesHtmlAndMedia() {
-        val (html, media) = Hubzilla.bbcode("[b]Hi[/b] <x> & [url=https://a.b]link[/url]\n[img]https://p.q/1.jpg[/img][quote]said[/quote]")
+        val (html, media) = HubzillaClient.bbcode("[b]Hi[/b] <x> & [url=https://a.b]link[/url]\n[img]https://p.q/1.jpg[/img][quote]said[/quote]")
         assertEquals("<b>Hi</b> &lt;x&gt; &amp; <a href=\"https://a.b\">link</a><br><blockquote>said</blockquote>", html)
         assertEquals(listOf("https://p.q/1.jpg"), media.map { it.url })
     }
 
     @Test fun listsAndVideos() {
-        val (html, media) = Hubzilla.bbcode("[list][*]one[*]two[/list][video]https://v.w/a.mp4[/video]")
+        val (html, media) = HubzillaClient.bbcode("[list][*]one[*]two[/list][video]https://v.w/a.mp4[/video]")
         assertEquals("<ul><li>one<li>two</ul>", html)
         assertEquals(true, media.single().video)
     }

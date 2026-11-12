@@ -381,7 +381,6 @@ object CustomFeeds {
             n.client?.timeline?.let { return it.local(host, accounts.firstOrNull { a -> a.network == n && a.host == host }, cursor) }
             when (n) {
                 // Hubzilla has no public timeline; its public forums stand in for the hub.
-                Network.Hubzilla -> if (cursor == null) Groups.hubzillaPublic(null).let { p -> p.copy(posts = p.posts.filter { it.host == host }, next = null) } else Page(emptyList(), null)
                 else -> error("$host isn't a server MaruMaru can read a timeline from.")
             }
         }

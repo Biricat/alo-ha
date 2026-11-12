@@ -9,7 +9,7 @@ import org.junit.Test
  * only fall: when it drops, lower [MAX] to the new count so it can't creep back.
  */
 class NetworkRatchetTest {
-    private val MAX = 456
+    private val MAX = 424
 
     @Test fun networkReferencesOnlyFall() {
         val root = File("..").canonicalFile

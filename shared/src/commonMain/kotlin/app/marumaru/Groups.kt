@@ -85,7 +85,6 @@ object Groups {
 
     /** Whether [a] is in [s]. */
     suspend fun joined(a: Account, s: Showcase): Joined = a.network.client?.groups?.joined(a, s) ?: when (a.network) {
-        Network.Hubzilla -> if (Hubzilla.connection(a, s.param, s.name) != null) Joined.Yes else Joined.No
         else -> Joined.No
     }
 
@@ -95,13 +94,6 @@ object Groups {
 
     /** Joins (or leaves) [s] as [a]. Closed groups first have to accept you: then it's [Joined.Requested]. */
     suspend fun join(a: Account, s: Showcase, on: Boolean): Joined = a.network.client?.groups?.join(a, s, on) ?: when (a.network) {
-        Network.Hubzilla -> {
-            val have = Hubzilla.connection(a, s.param, s.name)
-            if (on && have == null) Hubzilla.connect(a, s.name.ifBlank { s.param })
-            if (!on && have != null) Hubzilla.disconnect(a, have)
-            // A private forum's admins still have to accept you; Hubzilla's API doesn't say when they have.
-            if (!on) Joined.No else if (have == null && isLocked(s)) Joined.Requested else Joined.Yes
-        }
         else -> error("Join ${s.title} from a ${joinableFrom(s)} account.")
     }
 

@@ -57,7 +57,6 @@ object Browse {
     fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
         Network.Private -> "private"
         Network.Nostr -> "relays"
-        Network.Hubzilla -> "hub.netzgemeinde.eu"
         else -> error("unreachable: ported networks answer above")
     }
 }
@@ -84,7 +83,6 @@ object Servers {
     }
 
     suspend fun directory(n: Network): List<ServerInfo> = n.client?.directory?.servers() ?: when (n) {
-        Network.Hubzilla -> forkServers("hubzilla", 3, n).sortedByDescending { it.users ?: 0 }
         else -> emptyList()
     }
 
@@ -92,7 +90,6 @@ object Servers {
         n.client?.directory?.let { return it.details(host) }
         val h = "https://$host"
         return when (n) {
-            Network.Hubzilla -> kotlinx.coroutines.runBlocking { nodeinfoDetails(n, host) }
             Network.Private -> error("Private networks are added by their address.")
             Network.Nostr -> error("Nostr has relays, not servers.")
             else -> error("unreachable: ported networks answer above")
@@ -110,7 +107,6 @@ object Servers {
 
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
-        Network.Hubzilla -> "https://$host/register"
         Network.Private -> error("Private networks are joined by their address.")
         Network.Nostr -> error("Nostr accounts are created on the device.")
         else -> error("unreachable: ported networks answer above")
