@@ -53,8 +53,6 @@ data class Draft(
     val editing: Post? = null,
 )
 
-typealias Renewed = (Account) -> Unit
-
 object Social {
 
     /** The account that should act on [p]: the one that fetched it, else one on the same server, else any account on that network. */
@@ -110,13 +108,13 @@ object Social {
     // ================= actions =================
 
     /** Lemmy: votes [p] up (1), down (-1) or takes the vote back (0). */
-    fun setVote(a: Account, p: Post, score: Int, renewed: Renewed) = Sources.authed(a, renewed) { t ->
+    fun setVote(a: Account, p: Post, score: Int) = Sources.authed(a) { t ->
         val comment = p.id.startsWith("lemmy-c:")
         post("https://${a.host}/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", score) }, t)
         p
     }
 
-    fun setLiked(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
+    fun setLiked(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "favourite" else "unfavourite"}", token = t)
@@ -176,7 +174,7 @@ object Social {
         return p.copy(reactions = (others + added).sortedByDescending { it.count }, liked = on)
     }
 
-    fun setReposted(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
+    fun setReposted(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "reblog" else "unreblog"}", token = t)
@@ -201,7 +199,7 @@ object Social {
         p.copy(reposted = on)
     }
 
-    fun setFollowing(a: Account, person: Person, on: Boolean, renewed: Renewed): Person = Sources.authed(a, renewed) { t ->
+    fun setFollowing(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
@@ -277,7 +275,7 @@ object Social {
 
     // ================= threads =================
 
-    suspend fun thread(p: Post, a: Account?, renewed: Renewed): Thread {
+    suspend fun thread(p: Post, a: Account?): Thread {
         val sameHost = a != null && a.host == p.host
         if (p.network == Network.Hubzilla && a?.network == Network.Hubzilla && sameHost) return Hubzilla.thread(a, p)
         // Read straight from ActivityPub (a group's outbox): its replies come the same way.
@@ -296,7 +294,7 @@ object Social {
             }
             Network.Bluesky -> {
                 val url = "app.bsky.feed.getPostThread?${query("uri" to p.nativeId, "depth" to "6", "parentHeight" to "10")}"
-                val root = if (a != null) Sources.authed(a, renewed) { t -> get("https://${a.host}/xrpc/$url", t) } else get("https://public.api.bsky.app/xrpc/$url")
+                val root = if (a != null) Sources.authed(a) { t -> get("https://${a.host}/xrpc/$url", t) } else get("https://public.api.bsky.app/xrpc/$url")
                 val node = root["thread"]
                 val ancestors = generateSequence(node["parent"]) { it["parent"] }.mapNotNull { n -> n["post"]?.let { blueskyPost(it, p.via) } }.toList().reversed()
                 val replies = mutableListOf<Pair<Post, Int>>()
@@ -363,7 +361,7 @@ object Social {
      * A person and their posts. The requests a network needs run side by side, not one after another. With
      * [withPosts] false only the person is fetched (and whether you follow them), for a follow button or a header.
      */
-    suspend fun profile(ref: ProfileRef, a: Account?, renewed: Renewed, withPosts: Boolean = true): Profile = kotlinx.coroutines.coroutineScope {
+    suspend fun profile(ref: ProfileRef, a: Account?, withPosts: Boolean = true): Profile = kotlinx.coroutines.coroutineScope {
         val sameHost = a != null && a.host == ref.host
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
@@ -379,7 +377,7 @@ object Social {
                     fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
                     val person = io { mastodonPerson(ref.network, ref.host, get("$h/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/$id", t), via) }
                     val following = io { runCatching { t?.let { get("$h/api/v1/accounts/relationships?${query("id[]" to id)}", it)[0]["following"].bool } }.getOrNull() }
-                    val posts = io { if (!withPosts) noPosts else profilePosts(ref.copy(id = id), a, renewed, null) }
+                    val posts = io { if (!withPosts) noPosts else profilePosts(ref.copy(id = id), a, null) }
                     Profile(person.await().copy(isFollowing = following.await()), posts.await().posts, posts.await().next)
                 }
                 try {
@@ -393,16 +391,16 @@ object Social {
             }
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
-                val fetch = { path: String -> if (bsky != null) Sources.authed(bsky, renewed) { tok -> get("https://${bsky.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path") }
+                val fetch = { path: String -> if (bsky != null) Sources.authed(bsky) { tok -> get("https://${bsky.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path") }
                 val person = io { blueskyPerson(fetch("app.bsky.actor.getProfile?${query("actor" to ref.id)}"), bsky?.key) }
-                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
+                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, null) }
                 Profile(person.await(), posts.await().posts, posts.await().next)
             }
             Network.Misskey -> {
                 val h = "https://${ref.host}"
                 val body = buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }
                 val person = io { misskeyPerson(post("$h/api/users/show", body), ref.host, via) }
-                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
+                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, null) }
                 Profile(person.await(), posts.await().posts, posts.await().next)
             }
             Network.Lemmy -> {
@@ -429,7 +427,7 @@ object Social {
             Network.Hubzilla -> apProfile(ref, withPosts)
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
             Network.Nostr -> {
-                val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
+                val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, null) }
                 Profile(nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]), posts.await().posts, posts.await().next)
             }
         }
@@ -439,7 +437,7 @@ object Social {
      * A page of [ref]'s posts: the newest with [cursor] null, then each older page from the one before's [Page.next].
      * For Mastodon, [ref] holds the id the profile resolved to (it can differ from the one a relayed post carried).
      */
-    suspend fun profilePosts(ref: ProfileRef, a: Account?, renewed: Renewed, cursor: String?): Page {
+    suspend fun profilePosts(ref: ProfileRef, a: Account?, cursor: String?): Page {
         if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return Ap.outbox(ref.id, ref.network, cursor, topOnly = false)
         val sameHost = a != null && a.host == ref.host
         val t = a?.token.takeIf { sameHost }
@@ -450,7 +448,7 @@ object Social {
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val path = "app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}"
-                if (bsky != null) Sources.authed(bsky, renewed) { tok -> Paged.bluesky("https://${bsky.host}", path, tok, bsky.key, cursor) }
+                if (bsky != null) Sources.authed(bsky) { tok -> Paged.bluesky("https://${bsky.host}", path, tok, bsky.key, cursor) }
                 else Paged.bluesky("https://public.api.bsky.app", path, null, null, cursor)
             }
             Network.Misskey -> Paged.misskey(ref.host, "users/notes", buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }, via, cursor)
@@ -467,7 +465,7 @@ object Social {
                 val list = try {
                     get("https://${ref.host}/api/v1/$path")["data"].list
                 } catch (e: HttpError) {
-                    if (cursor == null && e.code == 404) return profilePosts(ref, a, renewed, "account:0") else throw e
+                    if (cursor == null && e.code == 404) return profilePosts(ref, a, "account:0") else throw e
                 }
                 Page(list.map { peertubePost(ref.host, it, via) }, if (list.isEmpty()) null else "$kind:${start + list.size}")
             }
@@ -482,14 +480,14 @@ object Social {
     /** Searches every network in parallel, from your own server where you have one. */
     /** Searches every network, or only [only] (a trend tapped on that network's Discover tab). */
     /** [onPart] gets each network's results (and each network's feeds) as they answer. */
-    suspend fun search(q: String, accounts: List<Account>, renewed: Renewed, only: Network? = null, onPart: suspend (SearchResults) -> Unit = {}): SearchResults = kotlinx.coroutines.coroutineScope {
+    suspend fun search(q: String, accounts: List<Account>, only: Network? = null, onPart: suspend (SearchResults) -> Unit = {}): SearchResults = kotlinx.coroutines.coroutineScope {
         val jobs: List<Pair<Network, suspend () -> Pair<Page, List<Person>>>> = publicNetworks.filter { only == null || it == only }.map { n ->
             val a = accounts.firstOrNull { it.network == n }
-            n to suspend { searchOne(n, a, q, renewed) }
+            n to suspend { searchOne(n, a, q) }
         }
         val feeds = publicNetworks.filter { only == null || it == only }.map { n ->
             async(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }, renewed) }.getOrDefault(emptyList())
+                runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }) }.getOrDefault(emptyList())
                     .also { if (it.isNotEmpty()) onPart(SearchResults(emptyList(), emptyList(), emptyList(), it)) }
             }
         }
@@ -512,17 +510,17 @@ object Social {
     }
 
     /** Posts and people at once; the posts come with the cursor for [searchPosts]. */
-    private suspend fun searchOne(n: Network, a: Account?, q: String, renewed: Renewed): Pair<Page, List<Person>> = kotlinx.coroutines.coroutineScope {
-        val people = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { searchPeople(n, a, q, renewed) }.getOrDefault(emptyList()) }
-        searchPosts(n, a, q, renewed, null) to people.await()
+    private suspend fun searchOne(n: Network, a: Account?, q: String): Pair<Page, List<Person>> = kotlinx.coroutines.coroutineScope {
+        val people = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { searchPeople(n, a, q) }.getOrDefault(emptyList()) }
+        searchPosts(n, a, q, null) to people.await()
     }
 
-    private fun searchPeople(n: Network, a: Account?, q: String, renewed: Renewed): List<Person> = when (n) {
+    private fun searchPeople(n: Network, a: Account?, q: String): List<Person> = when (n) {
         Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
             val h = a?.host ?: Browse.host(n)
             get("https://$h/api/v2/search?${query("q" to q, "type" to "accounts", "limit" to "20", "resolve" to (a != null).toString())}", a?.token)["accounts"].list.map { mastodonPerson(n, h, it, a?.key) }
         }
-        Network.Bluesky -> Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}", t) }["actors"].list.map { blueskyPerson(it, a?.key) }
+        Network.Bluesky -> Sources.bsky(a) { base, t -> get("$base/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}", t) }["actors"].list.map { blueskyPerson(it, a?.key) }
         Network.Misskey -> {
             val h = a?.host ?: Browse.host(n)
             post("https://$h/api/users/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyPerson(it, h, a?.key) }
@@ -540,14 +538,14 @@ object Social {
     }
 
     /** One page of posts matching [q] on [n]; [cursor] is the previous page's [Page.next]. */
-    suspend fun searchPosts(n: Network, a0: Account?, q: String, renewed: Renewed, cursor: String?, host: String? = null): Page {
+    suspend fun searchPosts(n: Network, a0: Account?, q: String, cursor: String?, host: String? = null): Page {
         // [host]: search that server instead of yours (your account only counts there if it lives there).
         val a = a0?.takeIf { host == null || it.host == host }
         fun Account?.hostOr(n: Network) = host ?: this?.host ?: Browse.host(n)
-        return searchOn(n, a, q, renewed, cursor) { hostOr(it) }
+        return searchOn(n, a, q, cursor) { hostOr(it) }
     }
 
-    private suspend fun searchOn(n: Network, a: Account?, q: String, renewed: Renewed, cursor: String?, hostFor: Account?.(Network) -> String): Page = when (n) {
+    private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = when (n) {
         Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
             val h = a.hostFor(n)
             // Pixelfed won't search for signed-out apps; the words as a tag is the nearest it answers.
@@ -559,7 +557,7 @@ object Social {
         }
         // Post search is closed to signed-out apps.
         Network.Bluesky -> a?.let {
-            Sources.authed(it, renewed) { t ->
+            Sources.authed(it) { t ->
                 val r = get("https://${it.host}/xrpc/app.bsky.feed.searchPosts?${query("q" to q, "limit" to "25")}" + (cursor?.let { c -> "&cursor=${enc(c)}" } ?: ""), t)
                 val posts = r["posts"].list
                 Page(posts.map { p -> blueskyPost(p, it.key) }, r["cursor"].str?.takeIf { posts.isNotEmpty() })
@@ -597,7 +595,7 @@ object Social {
     // ================= notifications =================
 
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when a network can't page back). */
-    suspend fun notifications(a: Account, renewed: Renewed, older: Notice? = null): List<Notice> {
+    suspend fun notifications(a: Account, older: Notice? = null): List<Notice> {
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
@@ -612,7 +610,7 @@ object Social {
                 }
                 Notice("${a.key}:${n["id"].str}", a.network, kind, n["account"]?.let { mastodonPerson(a.network, a.host, it, a.key) }, status?.text.orEmpty(), time(n["created_at"].str), status)
             }
-            Network.Bluesky -> Sources.authed(a, renewed) { t ->
+            Network.Bluesky -> Sources.authed(a) { t ->
                 val items = get("$h/xrpc/app.bsky.notification.listNotifications?limit=30" + (older?.let { "&cursor=${enc(it.at.toString())}" } ?: ""), t)["notifications"].list
                 val subjects = items.mapNotNull { it["reasonSubject"].str }.distinct().take(25)
                 val posts = if (subjects.isEmpty()) emptyMap() else
@@ -651,7 +649,7 @@ object Social {
                     Notice("${a.key}:${kind.name}:${c.nativeId}", a.network, kind, Person(Network.Lemmy, c.authorId, c.author, c.handle, c.avatar, a.host), c.text, c.createdAt, c)
                 }
             }
-            Network.PeerTube -> if (older != null) emptyList() else Sources.authed(a, renewed) { t ->
+            Network.PeerTube -> if (older != null) emptyList() else Sources.authed(a) { t ->
                 get("$h/api/v1/users/me/notifications?count=20&sort=-createdAt", t)["data"].list.map { n ->
                     val comment = n["comment"]
                     val follow = n["actorFollow"]
@@ -669,7 +667,7 @@ object Social {
                 }
             }
             // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
-            Network.Loops -> if (older != null) emptyList() else Sources.authed(a, renewed) { t ->
+            Network.Loops -> if (older != null) emptyList() else Sources.authed(a) { t ->
                 get("$h/api/v1/account/notifications", t)["data"].list.mapNotNull { n ->
                     val type = n["type"].str ?: return@mapNotNull null
                     val kind = when {
@@ -750,16 +748,16 @@ object Social {
     }
 
     /** Publishes [d] as [a] (or saves the edit). Returns the new post where threads can continue from it. */
-    fun publish(a: Account, draft: Draft, renewed: Renewed): Post? = try {
-        publishOnce(a, draft, renewed, asLink = false)
+    fun publish(a: Account, draft: Draft): Post? = try {
+        publishOnce(a, draft, asLink = false)
     } catch (e: Exception) {
         // Servers can refuse a real quote (Mastodon only quotes posts whose author allows it): quote by link instead.
         val q = draft.quote
         if (q == null || !quotesNatively(a, q) || q.url == null) throw e
-        publishOnce(a, draft, renewed, asLink = true)
+        publishOnce(a, draft, asLink = true)
     }
 
-    private fun publishOnce(a: Account, draft: Draft, renewed: Renewed, asLink: Boolean): Post? = Sources.authed(a, renewed) { t ->
+    private fun publishOnce(a: Account, draft: Draft, asLink: Boolean): Post? = Sources.authed(a) { t ->
         blocker(a, draft)?.let { error(it) }
         // Across networks a quote is the post's link; MaruMaru shows the link as a quote.
         val d = draft.quote?.takeIf { asLink || !quotesNatively(a, it) }?.let { q -> draft.copy(text = draft.text.trimEnd() + "\n\n" + q.url, quote = null) } ?: draft

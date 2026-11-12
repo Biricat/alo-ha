@@ -12,7 +12,7 @@ object AccountTools {
 
     fun hasFollowRequests(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
 
-    fun updateProfile(a: Account, name: String, bio: String, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun updateProfile(a: Account, name: String, bio: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
@@ -56,7 +56,7 @@ object AccountTools {
     fun hasBanner(n: Network) = n != Network.PeerTube && n != Network.Loops
 
     /** Uploads a new profile picture and/or banner (JPEG bytes). */
-    fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?): Unit = Sources.authed(a) { t ->
         if (avatar == null && banner == null) return@authed
         val h = "https://${a.host}"
         when (a.network) {
@@ -111,7 +111,7 @@ object AccountTools {
     }
 
     /** People waiting for you to approve their follow. Person.id is what [answer] needs. */
-    fun followRequests(a: Account, renewed: Renewed): List<Person> = Sources.authed(a, renewed) { t ->
+    fun followRequests(a: Account): List<Person> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/follow_requests?limit=80", t).list.map { mastodonPerson(a.network, a.host, it, a.key) }
@@ -120,7 +120,7 @@ object AccountTools {
         }
     }
 
-    fun answer(a: Account, person: Person, accept: Boolean, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun answer(a: Account, person: Person, accept: Boolean): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/follow_requests/${person.id}/${if (accept) "authorize" else "reject"}", token = t)

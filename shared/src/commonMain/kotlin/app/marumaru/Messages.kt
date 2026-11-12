@@ -22,7 +22,7 @@ object Messages {
     private fun chatGet(a: Account, t: String, path: String) =
         call(Req("https://${a.host}/xrpc/$path").header("atproto-proxy", BSKY_CHAT), t)
 
-    fun conversations(a: Account, renewed: Renewed): List<Conversation> = Sources.authed(a, renewed) { t ->
+    fun conversations(a: Account): List<Conversation> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/conversations?limit=40", t).list.map { c ->
@@ -68,7 +68,7 @@ object Messages {
         }
     }
 
-    fun messages(a: Account, c: Conversation, renewed: Renewed): List<Message> = Sources.authed(a, renewed) { t ->
+    fun messages(a: Account, c: Conversation): List<Message> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
@@ -108,7 +108,7 @@ object Messages {
         }
     }
 
-    fun send(a: Account, c: Conversation, text: String, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun send(a: Account, c: Conversation, text: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
@@ -135,7 +135,7 @@ object Messages {
     }
 
     /** Opens (or finds) the conversation with [person], ready for [send]. */
-    fun start(a: Account, person: Person, renewed: Renewed): Conversation = Sources.authed(a, renewed) { t ->
+    fun start(a: Account, person: Person): Conversation = Sources.authed(a) { t ->
         val ref = when (a.network) {
             Network.Bluesky -> chatGet(a, t, "chat.bsky.convo.getConvoForMembers?${query("members" to person.id)}")["convo"]["id"].str
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> "new"

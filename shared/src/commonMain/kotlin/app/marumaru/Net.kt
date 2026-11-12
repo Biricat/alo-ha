@@ -105,8 +105,8 @@ class Resp(val code: Int, val body: String, val headers: Map<String, List<String
     fun header(name: String) = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
 }
 
-/** Sends [r] and waits for the answer. Blocking, like every call here: run it on Dispatchers.IO. */
-fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlocking {
+/** Sends [r]. Cancelling the caller stops the request (a slow server never holds a wave up). */
+suspend fun request(r: Req, token: String? = null): Resp {
     val res = httpClient.request(r.url) {
         method = HttpMethod.parse(r.method)
         r.timeoutMillis?.let { t -> timeout { requestTimeoutMillis = t } }
@@ -129,8 +129,11 @@ fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlockin
         }
     }
     val text = r.maxBytes?.let { max -> res.bodyAsChannel().readRemaining(max).readByteArray().decodeToString() } ?: res.bodyAsText()
-    Resp(res.status.value, text, res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
+    return Resp(res.status.value, text, res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
 }
+
+/** [request], blocking: for the clients not yet ported to suspend calls. Run it on Dispatchers.IO. */
+fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlocking { request(r, token) }
 
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
 fun call(r: Req, token: String?): JsonElement {

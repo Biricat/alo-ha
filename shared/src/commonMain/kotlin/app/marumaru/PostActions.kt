@@ -24,7 +24,7 @@ object PostActions {
         }
     }
 
-    fun delete(a: Account, p: Post, renewed: Renewed) = Sources.authed(a, renewed) { t ->
+    fun delete(a: Account, p: Post) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> delete("$h/api/v1/statuses/${Social.localId(a, p)}", t)
@@ -47,7 +47,7 @@ object PostActions {
      * Takes [reply] off your post [root] for everyone, where the network lets the author do that: Bluesky hides it
      * (threadgate `hiddenReplies`), PeerTube deletes comments on your own video. Elsewhere returns false.
      */
-    fun removeReply(a: Account, root: Post, reply: Post, renewed: Renewed): Boolean = Sources.authed(a, renewed) { t ->
+    fun removeReply(a: Account, root: Post, reply: Post): Boolean = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Bluesky -> {
@@ -78,7 +78,7 @@ object PostActions {
 
     val canBookmark = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Lemmy)
 
-    fun setBookmarked(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
+    fun setBookmarked(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${Social.localId(a, p)}/${if (on) "bookmark" else "unbookmark"}", token = t)
@@ -103,7 +103,7 @@ object PostActions {
     }
 
     /** Your saved posts on [a]. */
-    fun bookmarks(a: Account, renewed: Renewed): List<Post> = Sources.authed(a, renewed) { t ->
+    fun bookmarks(a: Account): List<Post> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/bookmarks?limit=40", t).list.map { mastodonPost(a.network, a.host, it, a.key) }
@@ -115,7 +115,7 @@ object PostActions {
         }
     }
 
-    fun vote(a: Account, p: Post, choices: Set<Int>, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
+    fun vote(a: Account, p: Post, choices: Set<Int>): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         val poll = p.poll ?: error("No poll here.")
         when (a.network) {

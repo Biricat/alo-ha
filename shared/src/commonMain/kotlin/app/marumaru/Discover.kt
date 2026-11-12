@@ -185,10 +185,10 @@ object Discover {
     )
 
     /** [n]'s feeds, communities or channels matching [q] (from your own server where you have one); empty where it has none. */
-    fun searchFeeds(n: Network, q: String, a: Account?, renewed: Renewed): List<Showcase> {
+    fun searchFeeds(n: Network, q: String, a: Account?): List<Showcase> {
         val h = a?.host ?: Browse.host(n)
         return when (n) {
-            Network.Bluesky -> Sources.bsky(a, renewed) { base, t ->
+            Network.Bluesky -> Sources.bsky(a) { base, t ->
                 get("$base/xrpc/app.bsky.unspecced.getPopularFeedGenerators?${query("query" to q, "limit" to "25")}", t)["feeds"].list.map(::feedShowcase)
             }
             Network.Lemmy -> get("https://$h/api/v3/search?${query("q" to q, "type_" to "Communities", "sort" to "TopAll", "limit" to "20")}", a?.token)["communities"].list
@@ -216,7 +216,7 @@ object Discover {
      * [n]'s Discover page. Every section, and on Mastodon, Misskey and Pixelfed every server ([waves]), lands as soon
      * as it answers: [emit] gets the page so far (at most every 0.4 s) and the finished page is returned.
      */
-    suspend fun page(n: Network, a: Account?, renewed: Renewed = {}, emit: suspend (DiscoverPage) -> Unit = {}): DiscoverPage = kotlinx.coroutines.coroutineScope {
+    suspend fun page(n: Network, a: Account?, emit: suspend (DiscoverPage) -> Unit = {}): DiscoverPage = kotlinx.coroutines.coroutineScope {
         var now: () -> DiscoverPage = { DiscoverPage() }
         val tick = Ticker { emit(now()) }
         val failures = SafeList<Throwable>()
@@ -230,7 +230,7 @@ object Discover {
         val noPage = Page(emptyList(), null)
         when (n) {
             Network.Bluesky -> {
-                fun xrpc(path: String) = Sources.bsky(a, renewed) { base, t -> get("$base/xrpc/$path", t) }
+                fun xrpc(path: String) = Sources.bsky(a) { base, t -> get("$base/xrpc/$path", t) }
                 val trends = soon(emptyList()) {
                     xrpc("app.bsky.unspecced.getTrends?limit=12")["trends"].list.mapNotNull { t ->
                         val name = t["displayName"].str ?: return@mapNotNull null
@@ -243,7 +243,7 @@ object Discover {
                 }
                 val people = soon(emptyList()) { xrpc("app.bsky.actor.getSuggestions?limit=15")["actors"].list.map { blueskyPerson(it, a?.key) } }
                 val feeds = soon(emptyList()) { xrpc("app.bsky.unspecced.getPopularFeedGenerators?limit=15")["feeds"].list.map(::feedShowcase) }
-                val first = soon(noPage) { Sources.public(n, a, null, renewed) }
+                val first = soon(noPage) { Sources.public(n, a, null) }
                 now = { DiscoverPage(trends.get(), people.get(), feeds.get(), posts = first.get().posts, next = first.get().next) }
             }
             Network.Mastodon, Network.Friendica -> {
@@ -348,8 +348,8 @@ object Discover {
     }
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
-    suspend fun posts(s: Showcase, a: Account?, cursor: String?, renewed: Renewed = {}): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> Ap.friendicaGroup(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else when (s.network) {
-        Network.Bluesky -> Sources.bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
+    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> Ap.friendicaGroup(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else when (s.network) {
+        Network.Bluesky -> Sources.bsky(a) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
         // A community is either an id on s.host or its name@server (from a post), which any Lemmy server can look up.
         Network.Lemmy -> Paged.lemmy(

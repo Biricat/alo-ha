@@ -13,7 +13,7 @@ data class UserList(val id: String, val title: String)
 object Lists {
     fun supported(n: Network) = n in setOf(Network.Mastodon, Network.Friendica, Network.Bluesky, Network.Misskey)
 
-    fun lists(a: Account, renewed: Renewed): List<UserList> = Sources.authed(a, renewed) { t ->
+    fun lists(a: Account): List<UserList> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Friendica -> get("$h/api/v1/lists", t).list.map { UserList(it["id"].str.orEmpty(), it["title"].str.orEmpty()) }
@@ -25,7 +25,7 @@ object Lists {
         }
     }
 
-    fun create(a: Account, title: String, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun create(a: Account, title: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Friendica -> postForm("$h/api/v1/lists", "title" to title, token = t)
@@ -36,7 +36,7 @@ object Lists {
         Unit
     }
 
-    fun delete(a: Account, l: UserList, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun delete(a: Account, l: UserList): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Friendica -> delete("$h/api/v1/lists/${l.id}", t)
@@ -48,7 +48,7 @@ object Lists {
     }
 
     /** Members, each with the id needed to remove them (Bluesky: the list-item record). */
-    fun members(a: Account, l: UserList, renewed: Renewed): List<Pair<Person, String>> = Sources.authed(a, renewed) { t ->
+    fun members(a: Account, l: UserList): List<Pair<Person, String>> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Friendica -> get("$h/api/v1/lists/${l.id}/accounts?limit=0", t).list.map { mastodonPerson(a.network, a.host, it, a.key).let { p -> p to p.id } }
@@ -62,7 +62,7 @@ object Lists {
         }
     }
 
-    fun add(a: Account, l: UserList, person: Person, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun add(a: Account, l: UserList, person: Person): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         val x = person.target()
         when (a.network) {
@@ -77,7 +77,7 @@ object Lists {
         Unit
     }
 
-    fun remove(a: Account, l: UserList, memberRef: String, renewed: Renewed): Unit = Sources.authed(a, renewed) { t ->
+    fun remove(a: Account, l: UserList, memberRef: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Friendica -> send("$h/api/v1/lists/${l.id}/accounts", "DELETE", formBody("account_ids[]" to memberRef), t)

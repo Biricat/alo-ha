@@ -105,7 +105,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs: KeyValues = AndroidKeyValues(app.getSharedPreferences("home", 0))
     private val json = Json { ignoreUnknownKeys = true }
-    private val store = AccountStore(app)
+    private val store = accountStore(app)
 
     // ---------- home ----------
 
@@ -197,7 +197,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What [s] brings into [feed] right now, for the editor (failure: why it brings nothing). */
     suspend fun previewCustom(feed: CustomFeed, s: CustomSource): Result<List<Post>> =
-        withContext(Dispatchers.IO) { runCatching { CustomFeeds.preview(feed, s, accounts, renewed) } }
+        withContext(Dispatchers.IO) { runCatching { CustomFeeds.preview(feed, s, accounts) } }
 
     /** Saves [f] (new or edited) and keeps it pinned on Home under its current name. */
     fun saveCustomFeed(f: CustomFeed) {
@@ -278,7 +278,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Groups matching [q] on every network that has them, biggest Lemmy ones first; a network that fails is left out. */
     suspend fun searchGroups(q: String): List<Showcase> = kotlinx.coroutines.coroutineScope {
         postableGroupNetworks.map { n ->
-            async(Dispatchers.IO) { runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }, renewed) }.getOrDefault(emptyList()) }
+            async(Dispatchers.IO) { runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }) }.getOrDefault(emptyList()) }
         }.flatMap { it.await() }
     }
 
@@ -316,7 +316,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Bans [p] from the group you run as [group]: the group blocks them, so it no longer shares what they post. */
-    suspend fun banFromGroup(group: Account, p: Person) = io { Moderation.block(group, p.target(), true, renewed) }?.let { message = "Banned ${p.handle}."; true } ?: false
+    suspend fun banFromGroup(group: Account, p: Person) = io { Moderation.block(group, p.target(), true) }?.let { message = "Banned ${p.handle}."; true } ?: false
 
     /** Your account that is the group [p] was shared in (a Friendica group you run). */
     fun groupOwner(p: Post) = p.groupUrl?.let { g -> p.community?.let { c -> accounts.firstOrNull { it.handle.removePrefix("@").equals(c, ignoreCase = true) && it.network in setOf(Network.Friendica, Network.Mastodon) } } }
@@ -364,8 +364,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun feed(tab: HomeTab) = feeds[tab.key] ?: FeedState()
 
-    var accounts by mutableStateOf(store.load().also { PrivateNet.useAccounts(it) })
+    var accounts by mutableStateOf(store.accounts.value.also { PrivateNet.useAccounts(it) })
         private set
+
+    // Renewed tokens (saved by Session from any request, here or in a background worker) reach the screens.
+    init { viewModelScope.launch { store.accounts.collect { accounts = it } } }
 
     /** Optimistic like/repost state, keyed by Post.id, laid over whatever the feeds hold. */
     var overrides by mutableStateOf(mapOf<String, Post>())
@@ -379,7 +382,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     val stack = mutableStateListOf<Route>()
 
-    private val renewed: Renewed = { a -> viewModelScope.launch(Dispatchers.Main) { replaceAccount(a) } }
 
     private val settings: KeyValues = AndroidKeyValues(app.getSharedPreferences("settings", 0))
 
@@ -399,7 +401,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshAvatars() = accounts.forEach { a ->
         viewModelScope.launch {
-            val url = runCatching { withContext(Dispatchers.IO) { Social.profile(Feeds.ownProfile(a), a, renewed).person.avatar } }.getOrNull() ?: return@launch
+            val url = runCatching { withContext(Dispatchers.IO) { Social.profile(Feeds.ownProfile(a), a).person.avatar } }.getOrNull() ?: return@launch
             avatars = avatars + (a.key to url)
             settings.edit { putString("avatars", json.encodeToString(avatars)) }
         }
@@ -447,7 +449,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         job("@${f.handle.removePrefix("@")}") { cursor ->
             // Page after page, like any timeline.
             val a = accounts.firstOrNull { it.network == f.network && it.host == f.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && f.network == Network.Bluesky }
-            Social.profilePosts(f.ref, a, renewed, cursor)
+            Social.profilePosts(f.ref, a, cursor)
         }
     }
 
@@ -469,14 +471,14 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         refreshing.remove(tab.key)?.cancel()
         val src = tab.source
         val jobs: List<Job> = when {
-            tab == FollowingTab -> Sources.following(accounts, renewed) + localJobs()
+            tab == FollowingTab -> Sources.following(accounts) + localJobs()
             tab == AllTab -> Sources.all(accounts)
             // For you draws from everything: your timelines and each network's public feed.
             // Private networks have their own tab, in time order; they're kept out of For you's ranking.
-            tab == ForYouTab -> Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs() + Sources.all(accounts)
-            src != null && src.account == CustomFeed.CUSTOM -> (draftFeed?.takeIf { tab.key.startsWith("custom-draft:") } ?: customFeeds.firstOrNull { it.id == src.param })?.let { CustomFeeds.jobs(it, accounts, renewed) }.orEmpty()
-            src != null && src.account == Groups.GROUP -> Groups.showcase(src, accounts).let { s -> listOf(job(src.title) { c -> Discover.posts(s, accountOn(s.network, s.host), c, renewed) }) }
-            src != null -> accounts.firstOrNull { it.key == src.account }?.let { a -> listOf(job(src.title) { c -> Feeds.fetch(src, a, renewed, c) }) }.orEmpty()
+            tab == ForYouTab -> Sources.following(accounts.filter { it.network != Network.Private }) + localJobs() + Sources.all(accounts)
+            src != null && src.account == CustomFeed.CUSTOM -> (draftFeed?.takeIf { tab.key.startsWith("custom-draft:") } ?: customFeeds.firstOrNull { it.id == src.param })?.let { CustomFeeds.jobs(it, accounts) }.orEmpty()
+            src != null && src.account == Groups.GROUP -> Groups.showcase(src, accounts).let { s -> listOf(job(src.title) { c -> Discover.posts(s, accountOn(s.network, s.host), c) }) }
+            src != null -> accounts.firstOrNull { it.key == src.account }?.let { a -> listOf(job(src.title) { c -> Feeds.fetch(src, a, c) }) }.orEmpty()
             else -> emptyList()
         }
         if (tab == ForYouTab) { refreshing[tab.key] = refreshRanked(jobs); return }
@@ -647,14 +649,14 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     for (group in big.chunked(12) + rest.chunked(12)) {
                         val pages = group.map { h ->
                             async(Dispatchers.IO) {
-                                h to kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, null) }.getOrNull() }
+                                h to kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { CustomFeeds.serverPage(feed, s, n, h, accounts, null) }.getOrNull() }
                             }
                         }.awaitAll()
                         if (feed(tab).version != version) return@launch // refreshed since
                         pages.forEach { (h, page) ->
                             val next = page?.next ?: return@forEach
                             val label = "${s.title}|${n.name}|$h"
-                            jobsFor[tab.key] = jobsFor[tab.key].orEmpty() + job(label) { c -> CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, c) }
+                            jobsFor[tab.key] = jobsFor[tab.key].orEmpty() + job(label) { c -> CustomFeeds.serverPage(feed, s, n, h, accounts, c) }
                             setFeed(tab) { st -> if (st.version != version) st else st.copy(next = st.next + (label to next)) }
                         }
                         val known = feed(tab).posts.mapTo(HashSet()) { it.id }
@@ -716,7 +718,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         setFeed(tab) { it.copy(loading = true, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
         val version = feed(tab).version
         jobsFor[tab.key] = jobs
-        val followingLabels = (Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs()).map { it.first }.toSet()
+        val followingLabels = (Sources.following(accounts.filter { it.network != Network.Private }) + localJobs()).map { it.first }.toSet()
         forYouFollowing = followingLabels
         val arrived = mutableListOf<Pair<String, Page>>()
         var shown = false
@@ -832,7 +834,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         save()
     }
 
-    suspend fun availableFeeds(a: Account) = withContext(Dispatchers.IO) { Feeds.available(a, renewed) }
+    suspend fun availableFeeds(a: Account) = withContext(Dispatchers.IO) { Feeds.available(a) }
 
     suspend fun ownProfile(a: Account) = withContext(Dispatchers.IO) { Feeds.ownProfile(a) }
 
@@ -846,7 +848,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Pulls every account's lists ([AccountSync]) into the filter; an account whose server can't be reached keeps its last lists. */
     private suspend fun syncAccountBlocks() {
         val got = withContext(Dispatchers.IO) {
-            accounts.map { a -> async { a.key to runCatching { AccountSync.fetch(a, renewed) } } }.awaitAll()
+            accounts.map { a -> async { a.key to runCatching { AccountSync.fetch(a) } } }.awaitAll()
         }
         val keep = accounts.mapTo(HashSet()) { it.key }
         val next = filter.fromAccounts.filterKeys { it in keep }.toMutableMap()
@@ -919,12 +921,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleLike(p0: Post) = also { if (!shown(p0).liked) learn(p0, ForYou.Action.Like) }.act(p0, { p ->
         if (p.network == Network.Lemmy) lemmyVote(p, if (p.liked) 0 else 1) else p.copy(liked = !p.liked, appreciations = p.appreciations?.plus(if (p.liked) -1 else 1))
     }) { a, p ->
-        Social.setLiked(a, p, !p.liked, renewed)
+        Social.setLiked(a, p, !p.liked)
     }
 
     /** Lemmy's downvote; For you takes it as "less like this". */
     fun toggleDownvote(p0: Post) = also { if (!shown(p0).disliked) learn(p0, ForYou.Action.NotInterested) }.act(p0, { p -> lemmyVote(p, if (p.disliked) 0 else -1) }) { a, p ->
-        Social.setVote(a, p, if (p.disliked) 0 else -1, renewed)
+        Social.setVote(a, p, if (p.disliked) 0 else -1)
     }
 
     /** [p] with your Lemmy vote set to up (1), down (-1) or none (0), its counts and score moving to match. */
@@ -942,7 +944,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private val reposters = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
 
     fun toggleRepost(p0: Post) = also { if (!shown(p0).reposted) learn(p0, ForYou.Action.Repost) }.act(p0, pick = { p -> Social.actors(p, accounts).firstOrNull { it.network in reposters } }, optimistic = { p -> p.copy(reposted = !p.reposted, forwards = p.forwards?.plus(if (p.reposted) -1 else 1)) }) { a, p ->
-        Social.setReposted(a, p, !p.reposted, renewed)
+        Social.setReposted(a, p, !p.reposted)
     }
 
     /** Shows the change at once, sends it, and rolls back with a message if the server says no. */
@@ -978,7 +980,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             return person.copy(isFollowing = on)
         }
         return try {
-            withContext(Dispatchers.IO) { Social.setFollowing(a, person, on, renewed) }
+            withContext(Dispatchers.IO) { Social.setFollowing(a, person, on) }
         } catch (e: Exception) {
             message = e.friendly
             null
@@ -1013,7 +1015,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * [p]'s thread as it comes from the network, shown at once: only pictures still to be checked are marked (they wait,
      * as in feeds). Language, topics and emotion follow from [labelled].
      */
-    suspend fun thread(p: Post) = withContext(Dispatchers.IO) { Social.thread(p, Social.accountFor(p, accounts), renewed) }.let { t ->
+    suspend fun thread(p: Post) = withContext(Dispatchers.IO) { Social.thread(p, Social.accountFor(p, accounts)) }.let { t ->
         t.updated(withPicturesPending(t.ancestors + t.focus + t.replies.map { it.first }))
     }
 
@@ -1041,7 +1043,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun profile(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
-            ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed)
+            ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky })
     }.let { it.copy(posts = quickLabels(it.posts)) }
 
     /** [profile]'s next page of posts, labelled like any feed (see [Social.profilePosts]). */
@@ -1051,13 +1053,13 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val at = if (ref.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica) && !ref.id.startsWith("http")) ref.copy(id = profile.person.id) else ref
         val a = accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
-        return withContext(Dispatchers.IO) { Social.profilePosts(at, a, renewed, cursor) }.let { it.copy(posts = quickLabels(it.posts)) }
+        return withContext(Dispatchers.IO) { Social.profilePosts(at, a, cursor) }.let { it.copy(posts = quickLabels(it.posts)) }
     }
 
     /** Just who someone is and whether you follow them: no posts, so it's one quick request (a follow button, an edit form). */
     suspend fun person(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
-            ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed, withPosts = false).person
+            ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, withPosts = false).person
     }
 
     /**
@@ -1092,7 +1094,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             val early = mutableListOf<SearchResults>()
             var gathering = true
             val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
-            Social.search(q, accounts, renewed, only) { part ->
+            Social.search(q, accounts, only) { part ->
                 val ready = part.copy(posts = quickLabels(part.posts))
                 withContext(Dispatchers.Main) { if (gathering) early += ready else add(this@coroutineScope, listOf(ready)) }
             }
@@ -1103,7 +1105,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun more() = kotlinx.coroutines.coroutineScope {
             cur.next.map { (n, cursor) ->
                 launch(Dispatchers.IO) {
-                    val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor) }
+                    val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, cursor) }
                         .onFailure { if (it !is CancellationException) withContext(Dispatchers.Main) { message = "Couldn't load more from ${n.label}: ${it.friendly}" } }.getOrNull()
                     val ready = page?.let { quickLabels(it.posts) }.orEmpty()
                     withContext(Dispatchers.Main) {
@@ -1198,7 +1200,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 try {
-                    arrived(withContext(Dispatchers.IO) { Discover.page(n, a, renewed) { pg -> withContext(Dispatchers.Main) { arrived(pg) } } })
+                    arrived(withContext(Dispatchers.IO) { Discover.page(n, a) { pg -> withContext(Dispatchers.Main) { arrived(pg) } } })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1235,7 +1237,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             discoverLoading = discoverLoading + net
             viewModelScope.launch {
                 try {
-                    val p = withContext(Dispatchers.IO) { Sources.public(net, accounts.firstOrNull { it.network == net }, cursor, renewed) }.taggedFully()
+                    val p = withContext(Dispatchers.IO) { Sources.public(net, accounts.firstOrNull { it.network == net }, cursor) }.taggedFully()
                     val known = (page.posts + discoverMore[net].orEmpty()).map { it.id }.toSet()
                     val fresh = p.posts.filterNot { it.id in known }
                     discoverMore = discoverMore + (net to discoverMore[net].orEmpty() + fresh)
@@ -1253,7 +1255,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun showcasePosts(s: Showcase, cursor: String?) =
-        withContext(Dispatchers.IO) { Discover.posts(s, accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }, cursor, renewed) }
+        withContext(Dispatchers.IO) { Discover.posts(s, accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }, cursor) }
 
     /** Pins a showcase as a Home tab, using your account on that network. Groups need no account. */
     suspend fun pin(s: Showcase): Boolean {
@@ -1303,7 +1305,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             accounts.map { a ->
                 launch {
                     try {
-                        val found = withContext(Dispatchers.IO) { Social.notifications(a, renewed) }
+                        val found = withContext(Dispatchers.IO) { Social.notifications(a) }
                         if (gathering) early += found else mergeNotices(found)
                     } catch (e: CancellationException) {
                         throw e
@@ -1347,7 +1349,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             todo.map { a ->
                 launch {
                     val oldest = notices.filter { it.id.startsWith(a.key + ":") }.minByOrNull { it.at } ?: return@launch run { inboxEnded += a.key }
-                    val more = runCatching { withContext(Dispatchers.IO) { Social.notifications(a, renewed, oldest) } }.getOrDefault(emptyList())
+                    val more = runCatching { withContext(Dispatchers.IO) { Social.notifications(a, oldest) } }.getOrDefault(emptyList())
                         .filter { n -> notices.none { it.id == n.id } }
                     if (more.isEmpty()) inboxEnded += a.key else mergeNotices(more)
                 }
@@ -1367,10 +1369,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         for (a in to) {
             try {
                 withContext(Dispatchers.IO) {
-                    var last = Social.publish(a, d, renewed)
+                    var last = Social.publish(a, d)
                     more.forEachIndexed { i, text ->
                         val parent = last ?: error("Posted part ${i + 1}, but couldn't continue the thread.")
-                        last = Social.publish(a, Draft(text, cw = d.cw, replyTo = parent, lang = d.lang), renewed)
+                        last = Social.publish(a, Draft(text, cw = d.cw, replyTo = parent, lang = d.lang))
                     }
                 }
             } catch (e: Exception) {
@@ -1612,7 +1614,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             val early = mutableListOf<Post>()
             var gathering = true
             val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
-            val errors = Links.tag(tag, accounts, renewed, only, allServers = true) { key, page ->
+            val errors = Links.tag(tag, accounts, only, allServers = true) { key, page ->
                 page.next?.let { next[key] = it }
                 val ready = quickLabels(page.posts)
                 withContext(Dispatchers.Main) { if (gathering) early += ready else add(this@coroutineScope, ready) }
@@ -1625,7 +1627,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun more() = kotlinx.coroutines.coroutineScope {
             next.toMap().map { (key, cursor) ->
                 launch(Dispatchers.IO) {
-                    val page = runCatching { Links.tagPage(key, tag, accounts, renewed, cursor) }.getOrNull()
+                    val page = runCatching { Links.tagPage(key, tag, accounts, cursor) }.getOrNull()
                     if (page?.next == null || page.next == cursor) next.remove(key) else next[key] = page.next!!
                     if (page != null) { val ready = quickLabels(page.posts); withContext(Dispatchers.Main) { add(this@coroutineScope, ready) } }
                 }
@@ -1654,7 +1656,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun report(x: Target, reason: ReportReason, comment: String, forward: Boolean): Boolean {
         val a = x.post?.let { Social.accountFor(it, accounts) } ?: accountOn(x.network, x.host)
             ?: run { needAccount = "Add a ${x.network.label} account to report."; return false }
-        return io { Moderation.report(a, x, reason, comment, forward, renewed) }?.let { message = "Reported. Thanks for keeping it safe."; true } ?: false
+        return io { Moderation.report(a, x, reason, comment, forward) }?.let { message = "Reported. Thanks for keeping it safe."; true } ?: false
     }
 
     /**
@@ -1668,7 +1670,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val targets = accounts.filter { canModerate(it, x) }
         if (targets.isEmpty()) return run { message = "$verb ${x.handle} on this device." }
         viewModelScope.launch {
-            val ok = targets.count { a -> io { if (mute) Moderation.mute(a, x, true, renewed) else Moderation.block(a, x, true, renewed) } != null }
+            val ok = targets.count { a -> io { if (mute) Moderation.mute(a, x, true) else Moderation.block(a, x, true) } != null }
             message = if (ok > 0) "$verb ${x.handle} here and on $ok account${if (ok > 1) "s" else ""}." else "$verb ${x.handle} on this device."
             if (ok > 0) syncAccountBlocks()
         }
@@ -1690,7 +1692,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
         if (targets.isEmpty()) return
         viewModelScope.launch {
-            val ok = targets.count { a -> io { Moderation.muteWord(a, w, true, renewed) } != null }
+            val ok = targets.count { a -> io { Moderation.muteWord(a, w, true) } != null }
             message = if (ok > 0) "Muted \"$w\" here and on $ok account${if (ok > 1) "s" else ""}." else "Muted \"$w\" on this device."
             if (ok > 0) syncAccountBlocks()
         }
@@ -1701,7 +1703,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         updateFilter(filter.copy(muted = filter.muted - w))
         val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
         viewModelScope.launch {
-            targets.forEach { a -> io { Moderation.muteWord(a, w, false, renewed) } }
+            targets.forEach { a -> io { Moderation.muteWord(a, w, false) } }
             syncAccountBlocks()
         }
     }
@@ -1715,7 +1717,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         updateFilter(filter.copy(blockedDomains = filter.blockedDomains + d))
         val targets = accounts.filter { Moderation.canBlockServer(it.network) && it.host != d }
         viewModelScope.launch {
-            val ok = targets.count { a -> io { Moderation.blockServer(a, d, true, renewed) } != null }
+            val ok = targets.count { a -> io { Moderation.blockServer(a, d, true) } != null }
             message = if (ok > 0) "Blocked $d here and on $ok account${if (ok > 1) "s" else ""}." else "Blocked $d on this device."
             if (ok > 0) syncAccountBlocks()
         }
@@ -1734,7 +1736,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val lemmy = accounts.filter { it.network == Network.Lemmy }
         if (lemmy.isEmpty()) return run { message = "Blocked $key on this device." }
         viewModelScope.launch {
-            val ok = lemmy.count { a -> io { Moderation.blockCommunity(a, key, true, renewed) } != null }
+            val ok = lemmy.count { a -> io { Moderation.blockCommunity(a, key, true) } != null }
             message = if (ok > 0) "Blocked $key here and on Lemmy." else "Blocked $key on this device."
             syncAccountBlocks()
         }
@@ -1742,7 +1744,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unblockCommunityLocally(key: String) = updateFilter(filter.copy(blockedCommunities = filter.blockedCommunities - key))
 
-    suspend fun blocks(a: Account) = withContext(Dispatchers.IO) { Moderation.blocks(a, renewed) }
+    suspend fun blocks(a: Account) = withContext(Dispatchers.IO) { Moderation.blocks(a) }
 
     /** Undoes a block on a server; the app stops hiding it as soon as the server agrees. */
     suspend fun undo(e: BlockEntry) = (io { e.undo() } != null).also { if (it) syncAccountBlocks() }
@@ -1975,7 +1977,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun deletePost(p: Post) {
         val a = owner(p) ?: return
         viewModelScope.launch {
-            io { PostActions.delete(a, p, renewed) } ?: return@launch
+            io { PostActions.delete(a, p) } ?: return@launch
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
             message = "Deleted."
             if (stack.lastOrNull() == Route.ThreadOf(p)) pop()
@@ -2049,7 +2051,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             kotlinx.coroutines.delay(5_000) // let the app finish starting first
             while (true) {
-                if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(getApplication(), accounts, renewed) }
+                if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(getApplication(), accounts) }
                 kotlinx.coroutines.delay(120_000)
             }
         }
@@ -2091,7 +2093,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (a != null && r.action == RuleAction.Remove) {
             val todo = broken.map { it.first }.filter { it.id !in removedReplies }
             if (todo.isNotEmpty()) viewModelScope.launch {
-                todo.forEach { c -> if (io { PostActions.removeReply(a, root, c, renewed) } != null) removedReplies += c.id }
+                todo.forEach { c -> if (io { PostActions.removeReply(a, root, c) } != null) removedReplies += c.id }
                 settings.edit { putStringSet("removedReplies", removedReplies.toList().takeLast(2000).toSet()) }
             }
         }
@@ -2119,18 +2121,18 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun toggleBookmark(p0: Post) {
         val p = shown(p0)
         if (!p.bookmarked) learn(p, ForYou.Action.Bookmark)
-        act(p, { it.copy(bookmarked = !it.bookmarked) }) { a, x -> PostActions.setBookmarked(a, x, !x.bookmarked, renewed) }
+        act(p, { it.copy(bookmarked = !it.bookmarked) }) { a, x -> PostActions.setBookmarked(a, x, !x.bookmarked) }
     }
 
     fun vote(p0: Post, choices: Set<Int>) {
         val p = shown(p0)
-        act(p, { it }) { a, x -> PostActions.vote(a, x, choices, renewed) }
+        act(p, { it }) { a, x -> PostActions.vote(a, x, choices) }
     }
 
     /** Bookmarks from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
     suspend fun bookmarks(show: (List<Post>) -> Unit): List<String> = gradually(
         accounts.filter { it.network in PostActions.canBookmark }, { it.handle }, { it.id }, { l -> l.sortedByDescending { it.createdAt } },
-        { a -> PostActions.bookmarks(a, renewed) }, show,
+        { a -> PostActions.bookmarks(a) }, show,
     )
 
     /**
@@ -2190,32 +2192,32 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Conversations from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
     suspend fun conversations(show: (List<Conversation>) -> Unit): List<String> = gradually(
         accounts.filter { Messages.supported(it.network) && (it.network != Network.Nostr || it.secret != null) }, { it.handle },
-        { it.account + it.ref }, { l -> l.sortedByDescending { it.at } }, { a -> Messages.conversations(a, renewed) }, show,
+        { it.account + it.ref }, { l -> l.sortedByDescending { it.at } }, { a -> Messages.conversations(a) }, show,
     )
 
-    suspend fun messages(c: Conversation) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c, renewed) }
-    suspend fun sendMessage(c: Conversation, text: String) = io { Messages.send(account(c.account)!!, c, text, renewed) } != null
+    suspend fun messages(c: Conversation) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c) }
+    suspend fun sendMessage(c: Conversation, text: String) = io { Messages.send(account(c.account)!!, c, text) } != null
 
     /** Opens a chat with [person] from your account on their network. */
     fun messagePerson(person: Person) {
         val a = accountOn(person.network, person.host)?.takeIf { Messages.supported(it.network) }
             ?: return run { needAccount = "Add a ${networkName(person.network, person.host)} account to send messages." }
-        viewModelScope.launch { io { Messages.start(a, person, renewed) }?.let { push(Route.ChatOf(it)) } }
+        viewModelScope.launch { io { Messages.start(a, person) }?.let { push(Route.ChatOf(it)) } }
     }
 
-    suspend fun lists(a: Account) = withContext(Dispatchers.IO) { Lists.lists(a, renewed) }
-    suspend fun createList(a: Account, title: String) = io { Lists.create(a, title, renewed) } != null
-    suspend fun deleteList(a: Account, l: UserList) = io { Lists.delete(a, l, renewed) } != null
-    suspend fun listMembers(a: Account, l: UserList) = withContext(Dispatchers.IO) { Lists.members(a, l, renewed) }
-    suspend fun removeFromList(a: Account, l: UserList, ref: String) = io { Lists.remove(a, l, ref, renewed) } != null
-    suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person, renewed) }?.let { message = "Added to ${l.title}."; true } } ?: false
-    suspend fun listsFor(person: Person) = accountOn(person.network)?.takeIf { Lists.supported(it.network) }?.let { io { Lists.lists(it, renewed) } }
+    suspend fun lists(a: Account) = withContext(Dispatchers.IO) { Lists.lists(a) }
+    suspend fun createList(a: Account, title: String) = io { Lists.create(a, title) } != null
+    suspend fun deleteList(a: Account, l: UserList) = io { Lists.delete(a, l) } != null
+    suspend fun listMembers(a: Account, l: UserList) = withContext(Dispatchers.IO) { Lists.members(a, l) }
+    suspend fun removeFromList(a: Account, l: UserList, ref: String) = io { Lists.remove(a, l, ref) } != null
+    suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person) }?.let { message = "Added to ${l.title}."; true } } ?: false
+    suspend fun listsFor(person: Person) = accountOn(person.network)?.takeIf { Lists.supported(it.network) }?.let { io { Lists.lists(it) } }
         ?: run { needAccount = "Lists need a ${networkName(person.network, person.host)} account."; null }
 
-    suspend fun followRequests(a: Account) = withContext(Dispatchers.IO) { AccountTools.followRequests(a, renewed) }
-    suspend fun answerRequest(a: Account, p: Person, accept: Boolean) = io { AccountTools.answer(a, p, accept, renewed) } != null
+    suspend fun followRequests(a: Account) = withContext(Dispatchers.IO) { AccountTools.followRequests(a) }
+    suspend fun answerRequest(a: Account, p: Person, accept: Boolean) = io { AccountTools.answer(a, p, accept) } != null
     suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) =
-        io { AccountTools.updateImages(a, avatar, banner, renewed) }?.also { refreshAvatars() } != null
+        io { AccountTools.updateImages(a, avatar, banner) }?.also { refreshAvatars() } != null
 
     suspend fun setNostrImages(a: Account, picture: String, banner: String) = io { AccountTools.setNostrImages(a, picture, banner) } != null
 
@@ -2223,12 +2225,12 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
 
     suspend fun connections(ref: ProfileRef, kind: Connection, cursor: String?) =
-        withContext(Dispatchers.IO) { Connections.page(ref, kind, connectionAccount(ref), renewed, cursor) }
+        withContext(Dispatchers.IO) { Connections.page(ref, kind, connectionAccount(ref), cursor) }
 
     suspend fun mutuals(ref: ProfileRef, show: (List<Person>) -> Unit = {}) =
-        Connections.mutuals(ref, connectionAccount(ref), renewed) { found -> withContext(Dispatchers.Main) { show(found) } }
+        Connections.mutuals(ref, connectionAccount(ref)) { found -> withContext(Dispatchers.Main) { show(found) } }
 
-    suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = "Profile saved."; true } ?: false
+    suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio) }?.let { message = "Profile saved."; true } ?: false
 
     fun setPreferred(a: Account) {
         accounts = accounts.map { if (it.network == a.network) it.copy(preferred = it.key == a.key) else it }
@@ -2390,7 +2392,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         // A private network gets its own Home tab with everything posted there.
         if (a.network == Network.Private) runCatching {
             // Its own tab, first by default (you can still reorder it in Home feeds).
-            val src = Feeds.available(a, renewed).first()
+            val src = Feeds.available(a).first()
             setPinned(src, true)
             tabOrder = listOf(src.key) + allTabs.map { it.key }.filter { it != src.key }
             prefs.edit { putString("tabOrder", tabOrder.joinToString("\n")) }
@@ -2404,8 +2406,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     internal fun replaceAccount(a: Account) {
-        accounts = accounts.map { if (it.key == a.key) a else it }
-        store.save(accounts)
+        store.replace(a)
+        accounts = store.accounts.value
     }
 
     private suspend fun <T> auth(progress: String, block: suspend () -> T): T? {

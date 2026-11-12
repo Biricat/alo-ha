@@ -128,7 +128,7 @@ object Links {
      * [key] is "Mastodon|host", "Pixelfed|host" or "Misskey|host" for one server, or "Bluesky", "PeerTube" (Sepia
      * Search, every PeerTube server), "Fediverse" (FediBuzz, every server it sees) or "Nostr".
      */
-    suspend fun tagPage(key: String, tag: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page {
+    suspend fun tagPage(key: String, tag: String, accounts: List<Account>, cursor: String?): Page {
         val t = tag.removePrefix("#")
         fun acct(n: Network) = accounts.firstOrNull { it.network == n }
         val name = key.substringBefore('|')
@@ -153,7 +153,7 @@ object Links {
             "Bluesky" -> {
                 val a = acct(Network.Bluesky)
                 val path = "app.bsky.feed.searchPosts?${query("q" to "#$t", "limit" to "30", "sort" to "latest")}" + (cursor?.let { "&cursor=${enc(it)}" } ?: "")
-                val r = if (a != null) Sources.authed(a, renewed) { tok -> get("https://${a.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path")
+                val r = if (a != null) Sources.authed(a) { tok -> get("https://${a.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path")
                 val posts = r["posts"].list.map { blueskyPost(it, a?.key) }
                 Page(posts, r["cursor"].str?.takeIf { posts.isNotEmpty() })
             }
@@ -180,18 +180,18 @@ object Links {
      * every one of their servers in waves ([Discover.everyServer]); otherwise just one server each.
      */
     suspend fun tag(
-        tag: String, accounts: List<Account>, renewed: Renewed, only: Network? = null, allServers: Boolean = false,
+        tag: String, accounts: List<Account>, only: Network? = null, allServers: Boolean = false,
         onPage: suspend (key: String, page: Page) -> Unit = { _, _ -> },
     ): Pair<List<Post>, List<String>> = coroutineScope {
         fun acct(n: Network) = accounts.firstOrNull { it.network == n }
         val found = SafeList<Post>()
         val errors = SafeList<String>()
-        suspend fun from(key: String) = runCatching { tagPage(key, tag, accounts, renewed, null) }
+        suspend fun from(key: String) = runCatching { tagPage(key, tag, accounts, null) }
             .onSuccess { found += it.posts; onPage(key, it) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; errors += "${key.substringBefore('|')}: ${it.friendly}" }
         suspend fun servers(n: Network) {
             if (!allServers) return from("${n.name}|${acct(n)?.host ?: Browse.host(n)}").let { }
             // Each server's request runs inside everyServer's five seconds, so a slow one holds nothing up.
-            Discover.everyServer(n, acct(n), { h -> kotlinx.coroutines.runBlocking { tagPage("${n.name}|$h", tag, accounts, renewed, null) } }) { h, page ->
+            Discover.everyServer(n, acct(n), { h -> kotlinx.coroutines.runBlocking { tagPage("${n.name}|$h", tag, accounts, null) } }) { h, page ->
                 found += page.posts
                 onPage("${n.name}|$h", page)
             }

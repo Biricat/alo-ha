@@ -64,7 +64,7 @@ object Moderation {
 
     // ---------- reports ----------
 
-    fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean, renewed: Renewed) = Sources.authed(a, renewed) { t ->
+    fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         when (a.network) {
@@ -137,7 +137,7 @@ object Moderation {
 
     // ---------- people ----------
 
-    fun block(a: Account, x: Target, on: Boolean, renewed: Renewed) = Sources.authed(a, renewed) { t ->
+    fun block(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "block" else "unblock"}", token = t)
@@ -156,11 +156,11 @@ object Moderation {
             Network.Loops -> if (x.host == a.host) Loops.block(a.copy(token = t), x.authorId, on) else error("Block people from other servers on ${a.host}.")
             // Nostr has no blocks; a mute list entry is the closest thing.
             Network.Private, Network.Hubzilla -> error("Block people on ${a.host}.")
-            Network.Nostr -> mute(a, x, on, renewed)
+            Network.Nostr -> mute(a, x, on)
         }
     }
 
-    fun mute(a: Account, x: Target, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->
+    fun mute(a: Account, x: Target, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "mute" else "unmute"}", token = t)
@@ -170,7 +170,7 @@ object Moderation {
                 NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == x.authorId } + if (on) listOf(listOf("p", x.authorId)) else emptyList() }
             }
             // Lemmy and PeerTube only block.
-            else -> block(a, x, on, renewed)
+            else -> block(a, x, on)
         }
     }
 
@@ -180,7 +180,7 @@ object Moderation {
     fun canMuteWords(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
 
     /** Mutes (or unmutes) [word] on [a]'s server, so that network's own apps and timelines hide it too. */
-    fun muteWord(a: Account, word: String, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->
+    fun muteWord(a: Account, word: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
@@ -225,7 +225,7 @@ object Moderation {
 
     // ---------- servers and communities ----------
 
-    fun blockServer(a: Account, domain: String, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->
+    fun blockServer(a: Account, domain: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> if (on) postForm("$h/api/v1/domain_blocks", "domain" to domain, token = t)
@@ -247,7 +247,7 @@ object Moderation {
     }
 
     /** Lemmy only. [name] is community@host. */
-    fun blockCommunity(a: Account, name: String, on: Boolean, renewed: Renewed) = Sources.authed(a, renewed) { t ->
+    fun blockCommunity(a: Account, name: String, on: Boolean) = Sources.authed(a) { t ->
         val id = get("https://${a.host}/api/v3/community?${query("name" to name.removePrefix("c/"))}", t)["community_view"]["community"]["id"].int
             ?: error("${a.host} couldn't find $name.")
         post("https://${a.host}/api/v3/community/block", buildJsonObject { put("community_id", id); put("block", on) }, t)
@@ -255,7 +255,7 @@ object Moderation {
 
     // ---------- what's blocked ----------
 
-    fun blocks(a: Account, renewed: Renewed): List<BlockEntry> = Sources.authed(a, renewed) { t ->
+    fun blocks(a: Account): List<BlockEntry> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
@@ -268,7 +268,7 @@ object Moderation {
                     }
                 }
                 people("blocks", BlockKind.Blocked, "unblock") + people("mutes", BlockKind.Muted, "unmute") +
-                    get("$h/api/v1/domain_blocks?limit=200", t).list.mapNotNull { it.str }.map { d -> BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false, renewed) } }
+                    get("$h/api/v1/domain_blocks?limit=200", t).list.mapNotNull { it.str }.map { d -> BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) } }
             }
             Network.Bluesky -> {
                 get("$h/xrpc/app.bsky.graph.getBlocks?limit=100", t)["blocks"].list.map { p ->
@@ -291,7 +291,7 @@ object Moderation {
                     val (name, handle) = user(m["mutee"])
                     BlockEntry(BlockKind.Muted, name, handle) { post("$h/api/mute/delete", buildJsonObject { put("i", t); put("userId", m["muteeId"].str) }) }
                 } + post("$h/api/i", buildJsonObject { put("i", t) })["mutedInstances"].list.mapNotNull { it.str }.map { d ->
-                    BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false, renewed) }
+                    BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) }
                 }
             }
             Network.Lemmy -> {
@@ -329,7 +329,7 @@ object Moderation {
                 val profiles = runCatching { nostrProfiles(list) }.getOrDefault(emptyMap())
                 list.map { pk ->
                     val person = nostrPerson(pk, profiles[pk])
-                    BlockEntry(BlockKind.Muted, person.name, person.handle) { mute(a, target(person.handle, pk), false, renewed) }
+                    BlockEntry(BlockKind.Muted, person.name, person.handle) { mute(a, target(person.handle, pk), false) }
                 }
             }
         }

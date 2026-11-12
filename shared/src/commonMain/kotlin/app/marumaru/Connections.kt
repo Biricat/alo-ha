@@ -14,7 +14,7 @@ object Connections {
     fun supported(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private)
 
     /** One page of followers or following; the cursor is null at the end. */
-    suspend fun page(ref: ProfileRef, kind: Connection, a: Account?, renewed: Renewed, cursor: String?): Pair<List<Person>, String?> {
+    suspend fun page(ref: ProfileRef, kind: Connection, a: Account?, cursor: String?): Pair<List<Person>, String?> {
         val same = a != null && a.host == ref.host && a.network == ref.network
         val following = kind == Connection.Following
         return when (ref.network) {
@@ -27,7 +27,7 @@ object Connections {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val path = "app.bsky.graph.${if (following) "getFollows" else "getFollowers"}?" +
                     query(*listOfNotNull("actor" to ref.id, "limit" to "100", cursor?.let { "cursor" to it }).toTypedArray())
-                val r = if (bsky != null) Sources.authed(bsky, renewed) { t -> get("https://${bsky.host}/xrpc/$path", t) } else get("https://public.api.bsky.app/xrpc/$path")
+                val r = if (bsky != null) Sources.authed(bsky) { t -> get("https://${bsky.host}/xrpc/$path", t) } else get("https://public.api.bsky.app/xrpc/$path")
                 r[if (following) "follows" else "followers"].list.map { blueskyPerson(it, bsky?.key) } to r["cursor"].str
             }
             Network.Misskey -> {
@@ -52,7 +52,7 @@ object Connections {
      * People who follow [ref] and whom [ref] follows back. Both lists are paged through at the same time, and [show]
      * gets the mutuals found so far after every page, new ones added at the end.
      */
-    suspend fun mutuals(ref: ProfileRef, a: Account?, renewed: Renewed, maxPages: Int = 8, show: suspend (List<Person>) -> Unit = {}): List<Person> = kotlinx.coroutines.coroutineScope {
+    suspend fun mutuals(ref: ProfileRef, a: Account?, maxPages: Int = 8, show: suspend (List<Person>) -> Unit = {}): List<Person> = kotlinx.coroutines.coroutineScope {
         val following = mutableListOf<Person>()
         val followers = HashSet<String>()
         val found = LinkedHashMap<String, Person>()
@@ -60,7 +60,7 @@ object Connections {
         suspend fun walk(kind: Connection, onPage: (List<Person>) -> Unit) {
             var cursor: String? = null
             repeat(maxPages) {
-                val (people, next) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { page(ref, kind, a, renewed, cursor) }
+                val (people, next) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { page(ref, kind, a, cursor) }
                 lock.lock()
                 try {
                     onPage(people)

@@ -29,8 +29,8 @@ import kotlinx.coroutines.withContext
  */
 class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val store = AccountStore(applicationContext)
-        var accounts = store.load()
+        val store = accountStore(applicationContext)
+        val accounts = store.accounts.value
         val seen = applicationContext.getSharedPreferences("push", Context.MODE_PRIVATE)
         // Blocks and mutes (yours and your accounts') apply to phone notifications too.
         val filter = applicationContext.getSharedPreferences("home", Context.MODE_PRIVATE).getString("filter", null)
@@ -38,14 +38,14 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         for (a in accounts) {
             val notices = runCatching {
                 withContext(Dispatchers.IO) {
-                    Social.notifications(a, renewed = { renewed -> accounts = accounts.map { if (it.key == renewed.key) renewed else it }; store.save(accounts) })
+                    Social.notifications(a)
                 }
             }.getOrNull() ?: continue
             val since = seen.getLong(a.key, -1)
             val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: continue
             // The first run only records where we are, so installing doesn't flood the shade.
             val fresh = if (since >= 0) notices.filter { it.at.toEpochMilliseconds() > since } else emptyList()
-            val removed = runCatching { CommentGuard.check(applicationContext, a, fresh) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) } }.getOrDefault(emptySet())
+            val removed = runCatching { CommentGuard.check(applicationContext, a, fresh) }.getOrDefault(emptySet())
             fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(a, it) }
             seen.edit { putLong(a.key, maxOf(newest, since)) }
         }

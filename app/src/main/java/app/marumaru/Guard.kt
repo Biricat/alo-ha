@@ -30,13 +30,13 @@ object CommentGuard {
         ?.takeIf { it.on && it.action == RuleAction.Remove }
 
     /** Checks every account's recent replies; returns the ids of the replies it removed. */
-    suspend fun run(ctx: Context, accounts: List<Account>, renewed: Renewed): Set<String> {
+    suspend fun run(ctx: Context, accounts: List<Account>): Set<String> {
         if (rules(ctx) == null) return emptySet()
         return accounts.flatMap { a ->
             runCatching {
                 when (a.network) {
-                    Network.Bluesky -> check(ctx, a, withContext(Dispatchers.IO) { Social.notifications(a, renewed) }, renewed)
-                    Network.PeerTube -> peertube(ctx, a, renewed)
+                    Network.Bluesky -> check(ctx, a, withContext(Dispatchers.IO) { Social.notifications(a) })
+                    Network.PeerTube -> peertube(ctx, a)
                     else -> emptySet()
                 }
             }.getOrDefault(emptySet())
@@ -44,24 +44,24 @@ object CommentGuard {
     }
 
     /** Bluesky replies among [notices] that break the rules, hidden for everyone. */
-    suspend fun check(ctx: Context, a: Account, notices: List<Notice>, renewed: Renewed): Set<String> {
+    suspend fun check(ctx: Context, a: Account, notices: List<Notice>): Set<String> {
         if (a.network != Network.Bluesky) return emptySet()
         val replies = notices.mapNotNull { n -> n.post?.takeIf { n.kind == NoticeKind.Reply && it.authorId != a.extra && it.replyRoot?.first?.startsWith("at://${a.extra}/") == true } }
         return enforce(ctx, replies) { p ->
             val (uri, cid) = p.replyRoot!!
-            PostActions.removeReply(a, p.copy(id = "bsky:$uri", nativeId = uri, cid = cid), p, renewed)
+            PostActions.removeReply(a, p.copy(id = "bsky:$uri", nativeId = uri, cid = cid), p)
         }
     }
 
-    private suspend fun peertube(ctx: Context, a: Account, renewed: Renewed): Set<String> {
+    private suspend fun peertube(ctx: Context, a: Account): Set<String> {
         val me = a.handle.removePrefix("@").lowercase()
         val videos = withContext(Dispatchers.IO) {
-            Sources.authed(a, renewed) { t -> get("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt", t)["data"].list.map { peertubePost(a.host, it, a.key) } }
+            Sources.authed(a) { t -> get("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt", t)["data"].list.map { peertubePost(a.host, it, a.key) } }
         }
         return videos.flatMap { v ->
-            val comments = withContext(Dispatchers.IO) { Social.thread(v, a, renewed) }.replies.map { it.first }
+            val comments = withContext(Dispatchers.IO) { Social.thread(v, a) }.replies.map { it.first }
                 .filter { c -> c.handle.removePrefix("@").lowercase().let { h -> h != me && h != "$me@${a.host}" } } // never your own
-            enforce(ctx, comments) { c -> PostActions.removeReply(a, v, c, renewed) }
+            enforce(ctx, comments) { c -> PostActions.removeReply(a, v, c) }
         }.toSet()
     }
 
@@ -100,9 +100,9 @@ object CommentGuard {
 
 class GuardWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val store = AccountStore(applicationContext)
-        var accounts = store.load()
-        CommentGuard.run(applicationContext, accounts) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) }
+        val store = accountStore(applicationContext)
+        val accounts = store.accounts.value
+        CommentGuard.run(applicationContext, accounts)
         return Result.success()
     }
 }

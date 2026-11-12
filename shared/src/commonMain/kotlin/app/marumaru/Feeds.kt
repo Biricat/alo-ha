@@ -10,11 +10,11 @@ import kotlinx.serialization.json.put
 object Feeds {
 
     /** Every extra feed [a] can pin: built-in timelines first, then the account's own lists, feeds, antennas, communities, channels. */
-    fun available(a: Account, renewed: Renewed): List<FeedSource> {
+    fun available(a: Account): List<FeedSource> {
         fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, a.network, kind, param, title, subtitle)
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Bluesky -> Sources.authed(a, renewed) { t ->
+            Network.Bluesky -> Sources.authed(a) { t ->
                 val prefs = get("$h/xrpc/app.bsky.actor.getPreferences", t)["preferences"].list
                 val saved = prefs.firstOrNull { it["\$type"].str == "app.bsky.actor.defs#savedFeedsPrefV2" }["items"].list
                 val feedUris = saved.filter { it["type"].str == "feed" }.mapNotNull { it["value"].str }
@@ -55,7 +55,7 @@ object Feeds {
                     add(src("community", c["id"].str.orEmpty(), c["title"].str ?: c["name"].str.orEmpty(), "c/${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}"))
                 }
             }
-            Network.PeerTube -> Sources.authed(a, renewed) { t ->
+            Network.PeerTube -> Sources.authed(a) { t ->
                 buildList {
                     add(src("local", "", "Local videos", "Uploaded to ${a.host}"))
                     add(src("trending", "", "Trending", "On ${a.host}"))
@@ -83,10 +83,10 @@ object Feeds {
                 listOfNotNull("by @${it["creator"]["handle"].str}", it["likeCount"].int?.let { n -> "${compact(n)} likes" }).joinToString(" · "))
         }
 
-    suspend fun fetch(f: FeedSource, a: Account, renewed: Renewed, cursor: String?): Page {
+    suspend fun fetch(f: FeedSource, a: Account, cursor: String?): Page {
         val h = a.host
         return when (a.network) {
-            Network.Bluesky -> Sources.authed(a, renewed) { t ->
+            Network.Bluesky -> Sources.authed(a) { t ->
                 val path = if (f.kind == "list") "app.bsky.feed.getListFeed?${query("list" to f.param, "limit" to "30")}" else "app.bsky.feed.getFeed?${query("feed" to f.param, "limit" to "30")}"
                 Paged.bluesky("https://$h", path, t, a.key, cursor)
             }
@@ -129,7 +129,7 @@ object Feeds {
                 },
                 null, a.key, cursor,
             )
-            Network.Loops -> Sources.authed(a, renewed) { t ->
+            Network.Loops -> Sources.authed(a) { t ->
                 val me = a.copy(token = t)
                 when (f.kind) {
                     "foryou" -> Loops.public(h, me, cursor)

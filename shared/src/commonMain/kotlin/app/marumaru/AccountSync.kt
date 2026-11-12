@@ -14,16 +14,16 @@ object AccountSync {
     private const val PAGES = 25
 
     /** Null when the network keeps no such lists (Hubzilla, private networks). Throws when the server can't be reached. */
-    fun fetch(a: Account, renewed: Renewed): AccountBlocks? {
+    fun fetch(a: Account): AccountBlocks? {
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Sources.authed(a, renewed) { t -> mastodon(h, a.host, t) }
-            Network.Bluesky -> Sources.authed(a, renewed) { t -> bluesky(h, t) }
-            Network.Misskey -> Sources.authed(a, renewed) { t -> misskey(h, t) }
-            Network.Lemmy -> Sources.authed(a, renewed) { t -> lemmy(h, t) }
-            Network.PeerTube -> Sources.authed(a, renewed) { t -> peertube(h, t) }
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Sources.authed(a) { t -> mastodon(h, a.host, t) }
+            Network.Bluesky -> Sources.authed(a) { t -> bluesky(h, t) }
+            Network.Misskey -> Sources.authed(a) { t -> misskey(h, t) }
+            Network.Lemmy -> Sources.authed(a) { t -> lemmy(h, t) }
+            Network.PeerTube -> Sources.authed(a) { t -> peertube(h, t) }
             Network.Nostr -> nostr(a.token)
-            Network.Loops -> Sources.authed(a, renewed) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
+            Network.Loops -> Sources.authed(a) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
             else -> null
         }
     }

@@ -10,8 +10,8 @@ import kotlinx.serialization.json.put
 object Sources {
 
     /** Following: each signed-in account's home timeline. */
-    fun following(accounts: List<Account>, onRefreshed: (Account) -> Unit): List<Job> =
-        accounts.map { a -> job("${networkName(a.network, a.host)} (${a.handle})") { cursor -> home(a, onRefreshed, cursor) } }
+    fun following(accounts: List<Account>): List<Job> =
+        accounts.map { a -> job("${networkName(a.network, a.host)} (${a.handle})") { cursor -> home(a, cursor) } }
 
     /** All: public posts from every network, from your own server where you have one. */
     fun all(accounts: List<Account>): List<Job> = publicNetworks.map { n ->
@@ -28,12 +28,12 @@ object Sources {
             .let { p -> p.copy(next = p.next?.let { TL + it }) }
 
     /** Bluesky's API as [a] when signed in (so results carry your likes and follows), else the public AppView. */
-    fun <T> bsky(a: Account?, renewed: Renewed, block: (base: String, token: String?) -> T): T =
-        if (a == null) block("https://public.api.bsky.app", null) else authed(a, renewed) { t -> block("https://${a.host}", t) }
+    fun <T> bsky(a: Account?, block: (base: String, token: String?) -> T): T =
+        if (a == null) block("https://public.api.bsky.app", null) else authed(a) { t -> block("https://${a.host}", t) }
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
-    suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (n) {
-        Network.Bluesky -> bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
+    suspend fun public(n: Network, a: Account?, cursor: String?): Page = when (n) {
+        Network.Bluesky -> bsky(a) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
         // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
         Network.Mastodon, Network.Friendica -> (a?.host ?: Browse.host(n)).let { h ->
@@ -64,11 +64,11 @@ object Sources {
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
     }
 
-    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?): Page = when (a.network) {
+    private suspend fun home(a: Account, cursor: String?): Page = when (a.network) {
         Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor)
         Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor)
         Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor)
-        Network.Bluesky -> authed(a, onRefreshed) { t ->
+        Network.Bluesky -> authed(a) { t ->
             // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).
             Paged.bluesky("https://${a.host}", "app.bsky.feed.getTimeline?limit=30", t, a.key, cursor) { item ->
                 val parent = item["reply"]["parent"]["author"] ?: return@bluesky true
@@ -76,8 +76,8 @@ object Sources {
                 did == a.extra || did == item["post"]["author"]["did"].str || parent["viewer"]["following"] != null
             }
         }
-        Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
-        Network.Loops -> authed(a, onRefreshed) { t -> Loops.following(a.copy(token = t), cursor) }
+        Network.PeerTube -> authed(a) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
+        Network.Loops -> authed(a) { t -> Loops.following(a.copy(token = t), cursor) }
         Network.Hubzilla -> Hubzilla.home(a, cursor)
         Network.Private -> PrivateNet.feed(a, cursor)
         Network.Nostr -> {
@@ -94,27 +94,15 @@ object Sources {
             ?.let { e -> e["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }.filter { nostrPubkeyHex(it) != null } }
             .orEmpty()
 
-    /**
-     * Runs [block] with the account's token. Bluesky and PeerTube tokens expire, so on an expiry
-     * error the token is renewed once and [onRefreshed] gets the updated account to persist.
-     */
-    fun <T> authed(a: Account, onRefreshed: (Account) -> Unit, block: (String) -> T): T {
-        val renew: ((Account) -> Account)? = when (a.network) {
-            Network.Bluesky -> ::refreshBluesky
-            Network.PeerTube -> ::refreshPeerTube
-            Network.Loops -> ::refreshLoops
-            else -> null
-        }
-        return try {
-            block(a.token)
-        } catch (e: HttpError) {
-            val expired = e.code == 401 || (e.code == 400 && "Expired" in e.body)
-            if (!expired || renew == null || a.refresh == null) throw e
-            val renewed = renew(a)
-            onRefreshed(renewed)
-            block(renewed.token)
-        }
+    /** How [n] renews an expired token, if its tokens expire. */
+    fun renewer(n: Network): ((Account) -> Account)? = when (n) {
+        Network.Bluesky -> ::refreshBluesky
+        Network.PeerTube -> ::refreshPeerTube
+        Network.Loops -> ::refreshLoops
+        else -> null
     }
+
+    fun <T> authed(a: Account, block: (String) -> T): T = Session.authed(a, block)
 
     private fun refreshBluesky(a: Account): Account {
         val r = call(Req("https://${a.host}/xrpc/com.atproto.server.refreshSession").post(ByteArray(0).toBody(JSON_TYPE)), a.refresh)

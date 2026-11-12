@@ -261,13 +261,13 @@ object CustomFeeds {
     }
 
     /** One paged job per source, labelled for errors. */
-    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
-        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) } }
+    fun jobs(feed: CustomFeed, accounts: List<Account>): List<Job> = feed.sources.map { s ->
+        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) } }
     }
 
     /** The first page of [s] as [feed] would show it: for the editor, to say at once whether a source works. */
-    suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed): List<Post> =
-        load(s, accounts, renewed, null).posts.filter { feed.keeps(s, it) }
+    suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>): List<Post> =
+        load(s, accounts, null).posts.filter { feed.keeps(s, it) }
 
     /**
      * The networks whose every server [s] should be asked, beyond the first page's one per network: hashtags and
@@ -286,8 +286,8 @@ object CustomFeeds {
     }
 
     /** One page of [s] from one server, [host] running [n], already filtered as [feed] shows it. */
-    suspend fun serverPage(feed: CustomFeed, s: CustomSource, n: Network, host: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
-        eachWord(s, cursor) { w, c -> if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", w.value, accounts, renewed, c) else keyword("${n.name}|$host", w.value, accounts, renewed, c) }
+    suspend fun serverPage(feed: CustomFeed, s: CustomSource, n: Network, host: String, accounts: List<Account>, cursor: String?): Page =
+        eachWord(s, cursor) { w, c -> if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", w.value, accounts, c) else keyword("${n.name}|$host", w.value, accounts, c) }
             .let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
 
     /**
@@ -338,34 +338,34 @@ object CustomFeeds {
     }
 
     /** A keyword page from [key]: "Network" for its usual search, "Network|host" for that server's. */
-    private suspend fun keyword(key: String, q: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page {
+    private suspend fun keyword(key: String, q: String, accounts: List<Account>, cursor: String?): Page {
         val n = Network.valueOf(key.substringBefore('|'))
-        return Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor, key.substringAfter('|', "").ifEmpty { null })
+        return Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, cursor, key.substringAfter('|', "").ifEmpty { null })
     }
 
-    private suspend fun load(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
-        if ((s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) && s.words.size > 1) eachWord(s, cursor) { w, c -> loadOne(w, accounts, renewed, c) }
-        else loadOne(s, accounts, renewed, cursor)
+    private suspend fun load(s: CustomSource, accounts: List<Account>, cursor: String?): Page =
+        if ((s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) && s.words.size > 1) eachWord(s, cursor) { w, c -> loadOne(w, accounts, c) }
+        else loadOne(s, accounts, cursor)
 
-    private suspend fun loadOne(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
+    private suspend fun loadOne(s: CustomSource, accounts: List<Account>, cursor: String?): Page = when (s.kind) {
         // Tags and keywords come from several sources at once; the cursor carries each one's own.
         CustomSource.Kind.Tag -> when {
-            cursor != null -> morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, renewed, c) }
+            cursor != null -> morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, c) }
             s.servers.isNotEmpty() -> firstPages(serverKeys(s).ifEmpty { error("None of those servers answer${s.networks.takeIf { it.isNotEmpty() }?.let { n -> " for " + n.joinToString { it.label } }.orEmpty()}.") }) { key ->
-                Links.tagPage(key, s.value, accounts, renewed, null)
+                Links.tagPage(key, s.value, accounts, null)
             }
             else -> {
                 val next = SafeMap<String, String>()
-                val (posts, errors) = Links.tag(s.value, accounts, renewed, only(s)) { key, page -> page.next?.let { next[key] = it } }
+                val (posts, errors) = Links.tag(s.value, accounts, only(s)) { key, page -> page.next?.let { next[key] = it } }
                 if (posts.isEmpty() && errors.isNotEmpty()) error(errors.first())
                 Page(posts, joinCursors(next.toMap()))
             }
         }
         CustomSource.Kind.Keyword -> when {
-            cursor != null -> morePages(cursor) { key, c -> keyword(key, s.value, accounts, renewed, c) }
-            s.servers.isNotEmpty() -> firstPages(serverKeys(s)) { key -> keyword(key, s.value, accounts, renewed, null) }
+            cursor != null -> morePages(cursor) { key, c -> keyword(key, s.value, accounts, c) }
+            s.servers.isNotEmpty() -> firstPages(serverKeys(s)) { key -> keyword(key, s.value, accounts, null) }
             else -> {
-                val r = Social.search(s.value, accounts, renewed, only(s))
+                val r = Social.search(s.value, accounts, only(s))
                 if (r.posts.isEmpty() && r.errors.isNotEmpty()) error(r.errors.first())
                 Page(r.posts, joinCursors(r.next.mapKeys { it.key.name }))
             }
@@ -373,7 +373,7 @@ object CustomFeeds {
         CustomSource.Kind.Person -> {
             val ref = resolvePerson(s.value, accounts)
             val a = accounts.firstOrNull { it.network == ref.network && it.host == ref.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
-            Social.profilePosts(ref, a, renewed, cursor)
+            Social.profilePosts(ref, a, cursor)
         }
         CustomSource.Kind.Community -> {
             val name = s.value.removePrefix("c/").removePrefix("!")
