@@ -172,6 +172,55 @@ object Moderation {
         }
     }
 
+    // ---------- muted words ----------
+
+    /** Whether [a]'s network keeps muted words that MaruMaru can set. */
+    fun canMuteWords(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
+
+    /** Mutes (or unmutes) [word] on [a]'s server, so that network's own apps and timelines hide it too. */
+    fun muteWord(a: Account, word: String, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->
+        val h = "https://${a.host}"
+        when (a.network) {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
+                // A filter of its own per word, hiding it everywhere; v1 filters on servers without v2 (Pixelfed, Friendica).
+                val contexts = listOf("home", "notifications", "public", "thread", "account")
+                val v2 = runCatching { get("$h/api/v2/filters", t).list }
+                if (v2.isSuccess) {
+                    val mine = v2.getOrThrow().filter { f -> f["keywords"].list.any { it["keyword"].str.equals(word, ignoreCase = true) } }
+                    if (on) { if (mine.isEmpty()) postForm("$h/api/v2/filters", "title" to word, *contexts.map { "context[]" to it }.toTypedArray(), "filter_action" to "hide",
+                        "keywords_attributes[][keyword]" to word, "keywords_attributes[][whole_word]" to "false", token = t) }
+                    else mine.forEach { f -> delete("$h/api/v2/filters/${f["id"].str}", t) }
+                } else {
+                    val mine = get("$h/api/v1/filters", t).list.filter { it["phrase"].str.equals(word, ignoreCase = true) }
+                    if (on) { if (mine.isEmpty()) postForm("$h/api/v1/filters", "phrase" to word, *contexts.map { "context[]" to it }.toTypedArray(), "irreversible" to "true", "whole_word" to "false", token = t) }
+                    else mine.forEach { f -> delete("$h/api/v1/filters/${f["id"].str}", t) }
+                }
+            }
+            Network.Bluesky -> {
+                val prefs = get("$h/xrpc/app.bsky.actor.getPreferences", t)["preferences"].list
+                val muted = prefs.firstOrNull { it["\$type"].str == "app.bsky.actor.defs#mutedWordsPref" }
+                val items = muted["items"].list.filterNot { it["value"].str.equals(word, ignoreCase = true) } + if (on) listOf(buildJsonObject {
+                    put("value", word); putJsonArray("targets") { add(JsonPrimitive("content")); add(JsonPrimitive("tag")) }; put("actorTarget", "all")
+                }) else emptyList()
+                val next = prefs.filterNot { it["\$type"].str == "app.bsky.actor.defs#mutedWordsPref" } + buildJsonObject {
+                    put("\$type", "app.bsky.actor.defs#mutedWordsPref"); put("items", kotlinx.serialization.json.JsonArray(items.filterNotNull()))
+                }
+                post("$h/xrpc/app.bsky.actor.putPreferences", buildJsonObject { put("preferences", kotlinx.serialization.json.JsonArray(next.filterNotNull())) }, t)
+            }
+            Network.Misskey -> {
+                val current = post("$h/api/i", buildJsonObject { put("i", t) })["mutedWords"].list.filterNot { w -> w.list.singleOrNull()?.str.equals(word, ignoreCase = true) }
+                post("$h/api/i/update", buildJsonObject {
+                    put("i", t)
+                    put("mutedWords", kotlinx.serialization.json.JsonArray(current.filterNotNull() + if (on) listOf(buildJsonArray { add(JsonPrimitive(word)) }) else emptyList()))
+                })
+            }
+            Network.Nostr -> kotlinx.coroutines.runBlocking {
+                NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "word" && it.getOrNull(1).equals(word, ignoreCase = true) } + if (on) listOf(listOf("word", word.lowercase())) else emptyList() }
+            }
+            else -> error("${networkName(a.network, a.host)} can't mute words from apps.")
+        }
+    }
+
     // ---------- servers and communities ----------
 
     fun blockServer(a: Account, domain: String, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->

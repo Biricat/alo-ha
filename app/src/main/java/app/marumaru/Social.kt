@@ -70,7 +70,7 @@ object Social {
             ?: actors(p, accounts).firstOrNull()
 
     /** ActivityPub networks: their posts can be looked up, liked, boosted and replied to from any of them. */
-    val fediverse = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Hubzilla, Network.Misskey, Network.Lemmy, Network.PeerTube, Network.Loops)
+    val fediverse = fediverseNetworks
 
     /** Accounts whose servers can fetch any fediverse post by its link, best first. */
     private val crossActors = listOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed)

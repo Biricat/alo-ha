@@ -13,7 +13,7 @@ object AccountSync {
     // shortcut: at most this many pages per list (thousands of entries); enough for nearly everyone, raise if not.
     private const val PAGES = 25
 
-    /** Null when the network keeps no such lists (Nostr, Hubzilla). Throws when the server can't be reached. */
+    /** Null when the network keeps no such lists (Hubzilla, private networks). Throws when the server can't be reached. */
     fun fetch(a: Account, renewed: Renewed): AccountBlocks? {
         val h = "https://${a.host}"
         return when (a.network) {
@@ -22,6 +22,7 @@ object AccountSync {
             Network.Misskey -> Sources.authed(a, renewed) { t -> misskey(h, t) }
             Network.Lemmy -> Sources.authed(a, renewed) { t -> lemmy(h, t) }
             Network.PeerTube -> Sources.authed(a, renewed) { t -> peertube(h, t) }
+            Network.Nostr -> nostr(a.token)
             Network.Loops -> Sources.authed(a, renewed) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
             else -> null
         }
@@ -112,13 +113,15 @@ object AccountSync {
         }
         val people = (all("blocking/list", "blockee") + all("mute/list", "mutee")).mapTo(HashSet()) { user(it) }
         val me = post("$h/api/i", buildJsonObject { put("i", t) })
-        // Each muted word is a list of words that must all appear, or a "/regex/flags" string.
-        val words = me["mutedWords"].list.mapNotNull { w ->
+        // Each muted word is a list of words that must all appear, or a "/regex/flags" string. Hard mutes too.
+        val words = (me["mutedWords"].list + me["hardMutedWords"].list).mapNotNull { w ->
             w.str?.let { s -> Regex("^/(.+)/([a-z]*)$").find(s)?.groupValues?.get(1)?.let { listOf(it) } }
                 ?: w.list.mapNotNull { it.str?.takeIf { s -> s.isNotBlank() }?.let { s -> Regex.escape(s) } }.takeIf { it.isNotEmpty() }
         }
         val servers = me["mutedInstances"].list.mapNotNullTo(HashSet()) { it.str?.lowercase() }
-        return AccountBlocks(people = people, servers = servers, words = words)
+        // Renote mutes: their own notes still show, what they renote doesn't.
+        val reposters = runCatching { all("renote-mute/list", "mutee").mapTo(HashSet()) { user(it) } }.getOrDefault(emptySet())
+        return AccountBlocks(people = people, servers = servers, words = words, reposters = reposters)
     }
 
     private fun lemmy(h: String, t: String): AccountBlocks {
@@ -132,7 +135,26 @@ object AccountSync {
             "c/${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}".lowercase()
         }
         val servers = me["instance_blocks"].list.mapNotNullTo(HashSet()) { it["instance"]["domain"].str?.lowercase() }
-        return AccountBlocks(people = people, servers = servers, communities = communities)
+        // Blocked keywords (newer Lemmy): whole posts with them are hidden there.
+        val words = (me["keyword_blocks"].list + me["local_user_view"]["keyword_blocks"].list).mapNotNull { k ->
+            (k.str ?: k["keyword"].str)?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it, false)) }
+        }
+        return AccountBlocks(people = people, servers = servers, communities = communities, words = words)
+    }
+
+    /**
+     * Nostr's public mute list (NIP-51, kind 10000): people, hashtags and words. Entries kept private (encrypted in
+     * the list's content) aren't read. shortcut: public entries only; decrypt the content with the key when one is added.
+     */
+    private fun nostr(pubkey: String): AccountBlocks {
+        val list = kotlinx.coroutines.runBlocking { nostrQuery("""{"kinds":[10000],"authors":["$pubkey"],"limit":1}""") }
+            .maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 } ?: return AccountBlocks()
+        val tags = list["tags"].list
+        fun values(kind: String) = tags.filter { it[0].str == kind }.mapNotNull { it[1].str?.takeIf { v -> v.isNotBlank() } }
+        return AccountBlocks(
+            people = values("p").mapTo(HashSet()) { it.lowercase() },
+            words = values("t").map { listOf(AccountBlocks.word("#$it", false)) } + values("word").map { listOf(AccountBlocks.word(it, true)) },
+        )
     }
 
     private fun peertube(h: String, t: String): AccountBlocks {

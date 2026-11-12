@@ -72,6 +72,8 @@ data class Post(
     /** You voted it down (Lemmy). */
     val disliked: Boolean = false,
     val repostBy: String? = null,
+    /** Who reposted it, as a handle (repostBy is their display name): a repost by someone you blocked is hidden too. */
+    val repostByHandle: String? = null,
     val isReply: Boolean = false,
     val community: String? = null,
     /** The id this post has on [host]'s API: status id, AT-URI, note id, post id, video uuid, event id. */
@@ -133,7 +135,7 @@ data class Post(
     val sensitive get() = nsfw || nudity || media.any { it.sensitive }
 
     /** The author's server, from the handle (`@user@host`), or the Bluesky handle's domain. */
-    val authorDomain get() = handle.removePrefix("@").substringAfterLast('@').lowercase()
+    val authorDomain get() = authorAddress(network, handle, host).substringAfterLast('@')
 }
 
 @Serializable
@@ -153,6 +155,22 @@ data class Poll(
 
 /** Key for hiding a person everywhere, whichever server their posts come through. */
 fun personKey(n: Network, handle: String) = "${n.name}:${handle.removePrefix("@").lowercase()}"
+
+/** The same, by full address: a server's own users ("@bob" on Mastodon) get the server they were read from. */
+fun personKey(n: Network, handle: String, host: String) = personKey(n, authorAddress(n, handle, host))
+
+/**
+ * Who someone is, as name@server, lowercase. ActivityPub servers name their own users without the server ("bob"),
+ * so [host] (where the post or profile was read) fills it in; other networks keep their handle as it is.
+ */
+fun authorAddress(n: Network, handle: String, host: String) =
+    handle.removePrefix("@").lowercase().let { if ('@' in it || n !in fediverseNetworks || host.isEmpty()) it else "$it@${host.lowercase()}" }
+
+/** ActivityPub networks: one person is one address on all of them. */
+val fediverseNetworks = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Hubzilla, Network.Misskey, Network.Lemmy, Network.PeerTube, Network.Loops)
+
+/** A community or group however it's written ("c/name@host", "!name@host", "@name@host"): name@host, lowercase. */
+fun communityKey(c: String) = c.trim().lowercase().removePrefix("!").removePrefix("c/").removePrefix("@")
 
 data class Person(
     val network: Network,
@@ -219,6 +237,8 @@ data class FilterSpec(
     val blockedDomains: Set<String> = emptySet(),
     /** People hidden everywhere ([personKey]); blocks and mutes also go to their server when you have an account there. */
     val hiddenPeople: Set<String> = emptySet(),
+    /** Communities and groups hidden everywhere ([communityKey]); also blocked on your Lemmy accounts. */
+    val blockedCommunities: Set<String> = emptySet(),
     /** [Topics] and [Emotions] ids whose posts and comments are hidden. */
     val hiddenTopics: Set<String> = emptySet(),
     val hiddenEmotions: Set<String> = emptySet(),
@@ -237,10 +257,50 @@ data class FilterSpec(
     /** Hidden because of a block, mute or muted word on one of your accounts. */
     fun blockedByAccounts(p: Post) = accountBlocks.hides(p)
 
+    /** Fediverse addresses hidden here, whichever ActivityPub network they were hidden from. */
+    private val hiddenAddresses by lazy {
+        hiddenPeople.mapNotNullTo(HashSet()) { k ->
+            k.substringAfter(':').takeIf { '@' in it && runCatching { Network.valueOf(k.substringBefore(':')) }.getOrNull() in fediverseNetworks }
+        }
+    }
+
+    /**
+     * Whether someone is hidden: by you here (on any ActivityPub network, if fediverse), by their server being blocked
+     * here, or by a block or mute on one of your accounts. [id] is the network's own id for them (a Bluesky DID).
+     */
+    fun hidesAuthor(n: Network, handle: String, host: String, id: String = ""): Boolean {
+        val addr = authorAddress(n, handle, host)
+        return personKey(n, handle) in hiddenPeople || personKey(n, addr) in hiddenPeople ||
+            (n in fediverseNetworks && addr in hiddenAddresses) ||
+            (n != Network.Nostr && n != Network.Private && domainBlocked(addr.substringAfterLast('@'), blockedDomains)) ||
+            accountBlocks.hidesAuthor(n, handle, host, id)
+    }
+
+    /** Reposts by someone whose reposts one of your accounts mutes (Misskey's renote mute). */
+    fun mutesRepostsBy(n: Network, handle: String, host: String) = authorAddress(n, handle, host) in accountBlocks.reposters
+
+    /**
+     * A notification from someone hidden, or about a post that would be hidden for its words: left out of the inbox
+     * and never shown as a phone notification.
+     */
+    fun hidesNotice(n: Notice) = n.who?.let { hidesAuthor(it.network, it.handle, it.host, it.id) } == true ||
+        n.post?.let { p -> p.handle != "" && listOf(p).filtered(copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, showSensitive = true, cw = CwMode.Show), keepOrder = true).isEmpty() } == true
+
+    /** Every server blocked here or on one of your accounts. */
+    fun blockedServers() = blockedDomains + accountBlocks.servers
+
+    /** A community or group blocked here or on an account, or on a blocked server. */
+    fun hidesCommunity(c: String?) = c != null && communityKey(c).let { k ->
+        k in blockedCommunities || k in accountBlocks.communityKeys || domainBlocked(k.substringAfterLast('@'), blockedServers())
+    }
+
+    /** A group or community suggested in Discover or search that you've blocked: not suggested. */
+    fun hidesShowcase(s: Showcase) = (s.kind == "community" || s.kind == "group") && hidesCommunity(s.name.ifBlank { null })
+
     /** With sensitive content off, [p] is left out: marked sensitive by its author or network, or found so on the device. */
     fun hidesSensitive(p: Post) = !showSensitive && !trusts(p) && (p.nsfw || p.nudity || p.media.any { it.sensitive })
 
-    fun trusts(p: Post) = personKey(p.network, p.handle) in trustedPeople ||
+    fun trusts(p: Post) = personKey(p.network, p.handle) in trustedPeople || personKey(p.network, p.handle, p.host) in trustedPeople ||
         (if (p.network == Network.Private) p.host in trustedServers else domainBlocked(p.authorDomain, trustedServers))
 }
 
@@ -383,12 +443,18 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         !f.hidesSensitive(p) &&
         !f.blockedByAccounts(p) &&
         (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
-        !domainBlocked(p.authorDomain, f.blockedDomains) &&
-        (p.community == null || !domainBlocked(p.community.substringAfterLast('@'), f.blockedDomains)) &&
-        personKey(p.network, p.handle) !in f.hiddenPeople &&
+        !f.hidesAuthor(p.network, p.handle, p.host, p.authorId) &&
+        !f.hidesCommunity(p.community) &&
+        // Reposted by, quoting, or answering someone you've blocked or muted: hidden as well.
+        (p.repostByHandle == null || !f.hidesAuthor(p.network, p.repostByHandle, p.host) && !f.mutesRepostsBy(p.network, p.repostByHandle, p.host)) &&
+        (p.quoted == null || !f.hidesAuthor(p.quoted.network, p.quoted.handle, p.quoted.host, p.quoted.authorId)) &&
+        (p.parent == null || !f.hidesAuthor(p.parent.network, p.parent.handle, p.parent.host, p.parent.authorId)) &&
         (f.trusts(p) || (p.topics.none { it in f.hiddenTopics } && p.emotion !in f.hiddenEmotions)) &&
         !(f.cw == CwMode.Hide && p.cw != null) &&
-        f.muted.none { w -> p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true || p.imageLabels.any { it.equals(w, ignoreCase = true) } }
+        f.muted.none { w ->
+            p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true || p.cw?.contains(w, ignoreCase = true) == true ||
+                p.imageLabels.any { it.equals(w, ignoreCase = true) } || p.quoted?.text?.contains(w, ignoreCase = true) == true
+        }
 }.let { list ->
     if (keepOrder) return@let list
     when (f.sort) {
@@ -462,29 +528,41 @@ data class AccountBlocks(
     val servers: Set<String> = emptySet(),
     val communities: Set<String> = emptySet(),
     val words: List<List<String>> = emptyList(),
+    /** People whose reposts are muted (not their own posts): Misskey's renote mute. */
+    val reposters: Set<String> = emptySet(),
 ) {
     private val regexes by lazy { words.mapNotNull { all -> runCatching { all.map { Regex(it, RegexOption.IGNORE_CASE) } }.getOrNull() } }
 
+    val communityKeys by lazy { communities.mapTo(HashSet(), ::communityKey) }
+
+    /** Someone blocked or muted on one of your accounts, or on a server one of them blocks. */
+    fun hidesAuthor(n: Network, handle: String, host: String, id: String = ""): Boolean {
+        val addr = authorAddress(n, handle, host)
+        if (people.isNotEmpty() && (id.lowercase() in people || addr in people)) return true
+        return servers.isNotEmpty() && n != Network.Nostr && domainBlocked(addr.substringAfterLast('@'), servers)
+    }
+
     fun hides(p: Post): Boolean {
-        if (people.isNotEmpty() && (p.authorId.lowercase() in people || address(p) in people)) return true
-        if (servers.isNotEmpty() && (domainBlocked(address(p).substringAfterLast('@'), servers) ||
-                p.community?.let { domainBlocked(it.substringAfterLast('@').lowercase(), servers) } == true)) return true
-        if (p.community != null && p.community.lowercase() in communities) return true
+        if (hidesAuthor(p.network, p.handle, p.host, p.authorId)) return true
+        p.community?.let { c ->
+            val key = communityKey(c)
+            if (key in communityKeys || (servers.isNotEmpty() && domainBlocked(key.substringAfterLast('@'), servers))) return true
+        }
         if (regexes.isEmpty()) return false
-        val text = listOfNotNull(p.title, p.cw, p.text).joinToString("\n")
+        val text = listOfNotNull(p.title, p.cw, p.text, p.quoted?.text).joinToString("\n")
         return regexes.any { all -> all.all { it.containsMatchIn(text) } }
     }
 
     companion object {
         fun merge(all: Collection<AccountBlocks>) = AccountBlocks(
             all.flatMapTo(HashSet()) { it.people }, all.flatMapTo(HashSet()) { it.servers },
-            all.flatMapTo(HashSet()) { it.communities }, all.flatMap { it.words }.distinct(),
+            all.flatMapTo(HashSet()) { it.communities }, all.flatMap { it.words }.distinct(), all.flatMapTo(HashSet()) { it.reposters },
         )
 
         /** A muted word as a regex: whole words only when [wholeWord] (letters and digits around it don't count). */
         fun word(w: String, wholeWord: Boolean) = Regex.escape(w.trim()).let { if (wholeWord) "(?<![\\p{L}\\p{N}])$it(?![\\p{L}\\p{N}])" else it }
 
         /** The author as user@host (a local Mastodon handle has no host, so the post's server is added). */
-        fun address(p: Post) = p.handle.removePrefix("@").lowercase().let { if ('@' in it || p.network == Network.Bluesky || p.host.isEmpty()) it else "$it@${p.host.lowercase()}" }
+        fun address(p: Post) = authorAddress(p.network, p.handle, p.host)
     }
 }

@@ -148,8 +148,8 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             }
         } else if (stats.isNotEmpty()) Text(stats.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
         if (person.bio.isNotBlank()) PostBody(bioPost, maxLines = 8, style = MaterialTheme.typography.bodyMedium)
-        val key = personKey(person.network, person.handle)
-        if (key in vm.filter.hiddenPeople) {
+        val key = listOf(personKey(person.network, person.handle, person.host), personKey(person.network, person.handle)).firstOrNull { it in vm.filter.hiddenPeople }
+        if (key != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Hidden everywhere in MaruMaru.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { vm.unhide(key) }) { Text("Unhide") }

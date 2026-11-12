@@ -9,3 +9,6 @@ local.properties
 keystore.properties
 *.jks
 .DS_Store
+
+# Notes for Claude, kept local.
+CLAUDE.md

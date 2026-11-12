@@ -42,6 +42,7 @@ internal fun mastodonPost(n: Network, host: String, outer: JsonElement, via: Str
         forwards = s["reblogs_count"].int,
         appreciations = s["favourites_count"].int,
         repostBy = if (boost != null) outer["account"].let { it["display_name"].str?.ifBlank { null } ?: it["username"].str } else null,
+        repostByHandle = if (boost != null) outer["account"]["acct"].str?.let { "@$it" } else null,
         isReply = s["in_reply_to_id"] != null,
         replyingTo = s["in_reply_to_account_id"].str?.let { id ->
             s["mentions"].list.firstOrNull { it["id"].str == id }?.get("acct").str?.let { "@$it" }
@@ -124,6 +125,7 @@ internal fun blueskyPost(item: JsonElement, via: String?): Post {
         forwards = p["repostCount"].int,
         appreciations = p["likeCount"].int,
         repostBy = item["reason"]["by"].let { it["displayName"].str?.ifBlank { null } ?: it["handle"].str },
+        repostByHandle = item["reason"]["by"]["handle"].str?.let { "@$it" },
         isReply = r["reply"] != null,
         replyingTo = item["reply"]["parent"]["author"]["handle"].str?.let { "@$it" },
         // Feeds send the replied-to post (a deleted or blocked one has no record to show).
@@ -244,6 +246,7 @@ internal fun misskeyPost(outer: JsonElement, host: String, via: String?): Post {
         forwards = n["renoteCount"].int,
         appreciations = n["reactionCount"].int,
         repostBy = if (pureRenote) outer["user"].let { it["name"].str?.ifBlank { null } ?: it["username"].str } else null,
+        repostByHandle = if (pureRenote) outer["user"].let { u -> "@${u["username"].str}" + (u["host"].str?.let { "@$it" } ?: "") } else null,
         isReply = n["replyId"] != null,
         replyingTo = n["reply"]["user"]?.let { ru -> "@${ru["username"].str}" + (ru["host"].str?.let { "@$it" } ?: "") },
         nativeId = n["id"].str.orEmpty(),

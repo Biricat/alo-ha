@@ -105,7 +105,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                     CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                             // What it answers appears once its pictures are checked (above the post, so nothing below moves).
-                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending && !vm.filter.hidesSensitive(it) && !vm.filter.blockedByAccounts(it) }, key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
+                            items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending }.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false), keepOrder = true), key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
                             item(key = "focus") {
                                 Box {
                                     // The copy you tapped was already checked; the thread's own copy may still be.

@@ -129,7 +129,7 @@ fun ModerationScreen(vm: FeedViewModel) {
             item {
                 val add = {
                     val w = word.trim()
-                    if (w.isNotEmpty() && w !in vm.filter.muted) vm.updateFilter(vm.filter.copy(muted = vm.filter.muted + w))
+                    vm.muteWord(w)
                     word = ""
                 }
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -141,12 +141,12 @@ fun ModerationScreen(vm: FeedViewModel) {
                     TextButton(enabled = word.isNotBlank(), onClick = add) { Text("Mute") }
                 }
                 Text(
-                    "Posts containing these are hidden in every feed, on every network. Matching ignores upper and lower case.",
+                    "Hidden in every feed, and muted on your accounts too.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
             items(vm.filter.muted, key = { "w:$it" }) { w ->
-                Entry(w, "Muted word", Ix.VolumeSlash) { vm.updateFilter(vm.filter.copy(muted = vm.filter.muted - w)) }
+                Entry(w, "Muted word", Ix.VolumeSlash) { vm.unmuteWord(w) }
             }
 
             item { PreferenceGroupHeader("Block a server") }
@@ -163,7 +163,10 @@ fun ModerationScreen(vm: FeedViewModel) {
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
-            if (vm.filter.blockedDomains.isNotEmpty() || vm.filter.hiddenPeople.isNotEmpty()) item { PreferenceGroupHeader("On this device") }
+            if (vm.filter.blockedDomains.isNotEmpty() || vm.filter.hiddenPeople.isNotEmpty() || vm.filter.blockedCommunities.isNotEmpty()) item { PreferenceGroupHeader("On this device") }
+            items(vm.filter.blockedCommunities.sorted(), key = { "c:$it" }) { c ->
+                Entry(c, "Community, hidden everywhere", Ix.People) { vm.unblockCommunityLocally(c) }
+            }
             items(vm.filter.blockedDomains.sorted(), key = { "d:$it" }) { d ->
                 Entry(d, "Server, hidden everywhere", Ix.Global) { vm.unblockServerLocally(d) }
             }

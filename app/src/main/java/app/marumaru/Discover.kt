@@ -110,10 +110,14 @@ object Discover {
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
     val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
 
-    private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct()
+    /** Servers you've blocked (here or on an account): never asked, so their trends and timelines don't come in. */
+    @Volatile var blockedServers: Set<String> = emptySet()
+    private fun allowed(h: String) = !domainBlocked(h.lowercase(), blockedServers)
+
+    private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct().filter(::allowed)
 
     /** [n]'s big servers that aren't yours. misskey.io is Japanese: only among them for Japanese. */
-    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && it !in own } }
+    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && it !in own && allowed(it) } }
 
     /** Each network's server directory, fetched once per run of the app. */
     private val directories = java.util.concurrent.ConcurrentHashMap<Network, List<String>>()
@@ -126,7 +130,7 @@ object Discover {
         val big = big(n, a)
         val seen = (yours(n, a) + big).toMutableSet()
         val all = directories[n] ?: runCatching { Servers.directory(n).map { it.domain.lowercase() }.filter { it.isNotBlank() } }.getOrNull()?.also { directories[n] = it }.orEmpty()
-        return big to all.filter { seen.add(it) }
+        return big to all.filter { allowed(it) && seen.add(it) }
     }
 
     /** Recent answers of [trendingOn], so All and For you asking the same servers moments apart costs one request. */

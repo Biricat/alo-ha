@@ -113,7 +113,8 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                     if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
                         Text("Couldn't load " + vm.inboxErrors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
                     }
-                    val shown = vm.notices.filter { it.kind in vm.inboxKinds }
+                    // Nothing from people or servers you've blocked or muted.
+                    val shown = vm.notices.filter { it.kind in vm.inboxKinds && !vm.filter.hidesNotice(it) }
                     PullToRefreshBox(isRefreshing = false, onRefresh = vm::refreshInbox, modifier = Modifier.fillMaxSize()) {
                         if (vm.notices.isEmpty() && !vm.inboxLoading && vm.inboxErrors.isNotEmpty()) {
                             NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)

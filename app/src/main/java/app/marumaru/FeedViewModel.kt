@@ -453,6 +453,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        Discover.blockedServers = filter.blockedServers()
         // Before the first feed loads: its posts' languages are detected as they arrive.
         Lang.keepIn(getApplication())
         nostrRelays = relays
@@ -855,6 +856,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateFilter(f: FilterSpec) {
+        Discover.blockedServers = f.blockedServers()
         // Choosing a different sort is the one time a feed is re-sorted; otherwise new posts only ever go below.
         if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key || key.startsWith("custom")) st else st.copy(posts = inOrder(st.posts, f.sort)) }
         filter = f
@@ -1656,16 +1658,52 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         return io { Moderation.report(a, x, reason, comment, forward, renewed) }?.let { message = "Reported. Thanks for keeping it safe."; true } ?: false
     }
 
-    /** Hides [x] everywhere at once, then blocks (or mutes) them on your server too when you have one there. */
+    /**
+     * Hides [x] everywhere at once, then blocks (or mutes) them on every signed-in account that can reach them:
+     * any fediverse account for fediverse people, your own network's accounts otherwise.
+     */
     fun block(x: Target, mute: Boolean) {
-        updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople + personKey(x.network, x.handle)))
+        updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople + personKey(x.network, x.handle, x.host)))
         x.post?.let { learn(it, ForYou.Action.NotInterested) }
-        val a = x.post?.let { Social.accountFor(it, accounts) } ?: accountOn(x.network, x.host)
         val verb = if (mute) "Muted" else "Blocked"
-        if (a == null) return run { message = "$verb ${x.handle} on this device." }
+        val targets = accounts.filter { canModerate(it, x) }
+        if (targets.isEmpty()) return run { message = "$verb ${x.handle} on this device." }
         viewModelScope.launch {
-            io { if (mute) Moderation.mute(a, x, true, renewed) else Moderation.block(a, x, true, renewed) }
-                ?.let { message = "$verb ${x.handle}." }
+            val ok = targets.count { a -> io { if (mute) Moderation.mute(a, x, true, renewed) else Moderation.block(a, x, true, renewed) } != null }
+            message = if (ok > 0) "$verb ${x.handle} here and on $ok account${if (ok > 1) "s" else ""}." else "$verb ${x.handle} on this device."
+            if (ok > 0) syncAccountBlocks()
+        }
+    }
+
+    /** Whether [a] can block or mute [x] on its server. */
+    private fun canModerate(a: Account, x: Target) = when {
+        a.network == Network.Private || x.network == Network.Private -> a.network == x.network && a.host == x.host
+        // Mastodon-family, Misskey and Lemmy servers fetch and block anyone on the fediverse.
+        x.network in fediverseNetworks -> a.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy) ||
+            (a.network == x.network && a.host == x.host && a.network != Network.Hubzilla)
+        else -> a.network == x.network
+    }
+
+    /** Mutes [w] in every feed here, and on each signed-in account whose network keeps muted words. */
+    fun muteWord(w: String) {
+        if (w.isBlank() || w in filter.muted) return
+        updateFilter(filter.copy(muted = filter.muted + w))
+        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            val ok = targets.count { a -> io { Moderation.muteWord(a, w, true, renewed) } != null }
+            message = if (ok > 0) "Muted \"$w\" here and on $ok account${if (ok > 1) "s" else ""}." else "Muted \"$w\" on this device."
+            if (ok > 0) syncAccountBlocks()
+        }
+    }
+
+    /** Unmutes [w] here and on the accounts that had it. */
+    fun unmuteWord(w: String) {
+        updateFilter(filter.copy(muted = filter.muted - w))
+        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
+        viewModelScope.launch {
+            targets.forEach { a -> io { Moderation.muteWord(a, w, false, renewed) } }
+            syncAccountBlocks()
         }
     }
 
@@ -1680,20 +1718,35 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val ok = targets.count { a -> io { Moderation.blockServer(a, d, true, renewed) } != null }
             message = if (ok > 0) "Blocked $d here and on $ok account${if (ok > 1) "s" else ""}." else "Blocked $d on this device."
+            if (ok > 0) syncAccountBlocks()
         }
     }
 
     fun unblockServerLocally(d: String) = updateFilter(filter.copy(blockedDomains = filter.blockedDomains - d))
 
+    /**
+     * Hides [p]'s community everywhere at once (every feed, every network, signed in or not), then blocks it on each
+     * of your Lemmy accounts too, so Lemmy itself leaves it out of your feeds there.
+     */
     fun blockCommunity(p: Post) {
         val name = p.community ?: return
-        val a = Social.accountFor(p, accounts) ?: return run { needAccount = "Add a Lemmy account to block communities." }
-        viewModelScope.launch { io { Moderation.blockCommunity(a, name, true, renewed) }?.let { message = "Blocked $name."; refresh(FollowingTab) } }
+        val key = communityKey(name)
+        updateFilter(filter.copy(blockedCommunities = filter.blockedCommunities + key))
+        val lemmy = accounts.filter { it.network == Network.Lemmy }
+        if (lemmy.isEmpty()) return run { message = "Blocked $key on this device." }
+        viewModelScope.launch {
+            val ok = lemmy.count { a -> io { Moderation.blockCommunity(a, key, true, renewed) } != null }
+            message = if (ok > 0) "Blocked $key here and on Lemmy." else "Blocked $key on this device."
+            syncAccountBlocks()
+        }
     }
+
+    fun unblockCommunityLocally(key: String) = updateFilter(filter.copy(blockedCommunities = filter.blockedCommunities - key))
 
     suspend fun blocks(a: Account) = withContext(Dispatchers.IO) { Moderation.blocks(a, renewed) }
 
-    suspend fun undo(e: BlockEntry) = io { e.undo() } != null
+    /** Undoes a block on a server; the app stops hiding it as soon as the server agrees. */
+    suspend fun undo(e: BlockEntry) = (io { e.undo() } != null).also { if (it) syncAccountBlocks() }
 
     // ---------- languages ----------
 

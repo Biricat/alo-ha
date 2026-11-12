@@ -241,11 +241,12 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                         }
                     }
                 }
-                if (page.people.isNotEmpty()) {
+                val people = page.people.filterNot { vm.filter.hidesAuthor(it.network, it.handle, it.host, it.id) }
+                if (people.isNotEmpty()) {
                     section("People to follow")
                     item {
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(page.people.distinctBy { "${it.network}:${it.id}" }, key = { "${it.network}:${it.id}" }) { p -> PersonCard(vm, p) }
+                            items(people.distinctBy { "${it.network}:${it.id}" }, key = { "${it.network}:${it.id}" }) { p -> PersonCard(vm, p) }
                         }
                     }
                 }
@@ -256,7 +257,7 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                     section(if (n == null) "Feeds, groups and channels" else Discover.showcaseTitle(n))
                     items(mine, key = { "mine:${it.network}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
                     if (creates) item { StartCommunityRow(vm) }
-                    items(page.showcases.filter { s -> mine.none { it.param == s.param || (it.name.isNotEmpty() && it.name == s.name) } }.distinctBy { "${it.network}:${it.kind}:${it.param}" }, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
+                    items(page.showcases.filter { s -> !vm.filter.hidesShowcase(s) && mine.none { it.param == s.param || (it.name.isNotEmpty() && it.name == s.name) } }.distinctBy { "${it.network}:${it.kind}:${it.param}" }, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
                 }
                 if (page.links.isNotEmpty()) {
                     section("In the news")
@@ -460,11 +461,12 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
         }
     }
     // Groups (Lemmy communities, Friendica groups, Hubzilla forums) get their own tab; Feeds keeps feeds and channels.
-    val groups = r.feeds.filter { it.kind == "group" || it.kind == "community" }
+    val groups = r.feeds.filter { (it.kind == "group" || it.kind == "community") && !vm.filter.hidesShowcase(it) }
     val feeds = r.feeds - groups.toSet()
     // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks (yours and your accounts').
     val matching = remember(r.posts, vm.filter) { r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true) }
-    val titles = listOf("Posts" to matching.size, "People" to r.people.size) +
+    val people = remember(r.people, vm.filter) { r.people.filterNot { vm.filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }
+    val titles = listOf("Posts" to matching.size, "People" to people.size) +
         (if (all.feeds.any { it.kind == "group" || it.kind == "community" }) listOf("Groups" to groups.size) else emptyList()) +
         (if (all.feeds.any { it.kind != "group" && it.kind != "community" }) listOf("Feeds" to feeds.size) else emptyList())
     val pager = rememberPagerState { titles.size }
@@ -504,8 +506,8 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
             "Feeds" -> if (feeds.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No feeds found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
                 items(feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
-            else -> if (r.people.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No people found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
-                items(r.people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p ->
+            else -> if (people.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No people found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
+                items(people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { vm.openProfile(p) }.padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,

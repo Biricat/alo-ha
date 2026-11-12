@@ -604,7 +604,7 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
         // A community typed in full (name@server) can be posted to even when search doesn't know it yet.
         val typed = term.takeIf { Regex("""[\w.-]+@[\w.-]+\.\w+""").matches(it) && results.none { r -> r.name.equals(it, true) } }
             ?.let { Showcase(Network.Lemmy, "community", it, it.substringAfter('@'), it, "c/$it", null, it) }
-        found = listOfNotNull(typed) + results
+        found = (listOfNotNull(typed) + results).filterNot(vm.filter::hidesShowcase)
     }
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
