@@ -11,6 +11,12 @@ interface NetworkClient {
     /** Reporting, blocking and muting through the network's own moderation; null where the network has none for apps. */
     val moderation: ModerationPart? get() = null
 
+    /** Lists of people; null where the network has none. */
+    val lists: ListsPart? get() = null
+
+    /** Direct messages; null where the network has none. */
+    val messages: MessagesPart? get() = null
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
 }
@@ -51,6 +57,29 @@ interface ModerationPart {
 
     /** What [a] has blocked or muted on its server, each with how to undo it. */
     suspend fun blocks(a: Account): List<BlockEntry>
+}
+
+interface ListsPart {
+    suspend fun lists(a: Account): List<UserList>
+    suspend fun create(a: Account, title: String)
+    suspend fun delete(a: Account, l: UserList)
+
+    /** Members, each with the id needed to remove them. */
+    suspend fun members(a: Account, l: UserList): List<Pair<Person, String>>
+    suspend fun add(a: Account, l: UserList, person: Person)
+    suspend fun remove(a: Account, l: UserList, memberRef: String)
+}
+
+interface MessagesPart {
+    suspend fun conversations(a: Account): List<Conversation>
+
+    /** [c]'s messages, oldest first. Reading them doesn't mark them read; see [markRead]. */
+    suspend fun messages(a: Account, c: Conversation): List<Message>
+    suspend fun markRead(a: Account, c: Conversation) {}
+    suspend fun send(a: Account, c: Conversation, text: String)
+
+    /** The conversation with [person], ready for [send]. */
+    suspend fun start(a: Account, person: Person): Conversation
 }
 
 /** [p]'s id on [a]'s server: its own id there, else looked up through federation. */

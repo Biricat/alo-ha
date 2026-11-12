@@ -11,12 +11,13 @@ data class UserList(val id: String, val title: String)
 
 /** Lists of people (Mastodon lists, Bluesky curation lists, Misskey user lists). Blocking; run on Dispatchers.IO. */
 object Lists {
-    fun supported(n: Network) = n in setOf(Network.Mastodon, Network.Friendica, Network.Bluesky, Network.Misskey)
+    fun supported(n: Network) = n.client?.let { it.lists != null } ?: (n in setOf(Network.Bluesky, Network.Misskey))
 
-    fun lists(a: Account): List<UserList> = Sources.authed(a) { t ->
+    suspend fun lists(a: Account): List<UserList> = a.network.client?.lists?.lists(a) ?: listsLegacy(a)
+
+    private fun listsLegacy(a: Account): List<UserList> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Friendica -> get("$h/api/v1/lists", t).list.map { UserList(it["id"].str.orEmpty(), it["title"].str.orEmpty()) }
             Network.Bluesky -> get("$h/xrpc/app.bsky.graph.getLists?${query("actor" to a.extra.orEmpty(), "limit" to "100")}", t)["lists"].list
                 .filter { it["purpose"].str == "app.bsky.graph.defs#curatelist" }
                 .map { UserList(it["uri"].str.orEmpty(), it["name"].str.orEmpty()) }
@@ -25,10 +26,11 @@ object Lists {
         }
     }
 
-    fun create(a: Account, title: String): Unit = Sources.authed(a) { t ->
+    suspend fun create(a: Account, title: String) { a.network.client?.lists?.let { return it.create(a, title) }; createLegacy(a, title) }
+
+    private fun createLegacy(a: Account, title: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Friendica -> postForm("$h/api/v1/lists", "title" to title, token = t)
             Network.Bluesky -> Social.bskyCreate(a, t, "app.bsky.graph.list", buildJsonObject { put("name", title); put("purpose", "app.bsky.graph.defs#curatelist") })
             Network.Misskey -> post("$h/api/users/lists/create", buildJsonObject { put("i", t); put("name", title) })
             else -> error("${networkName(a.network, a.host)} doesn't have lists.")
@@ -36,10 +38,11 @@ object Lists {
         Unit
     }
 
-    fun delete(a: Account, l: UserList): Unit = Sources.authed(a) { t ->
+    suspend fun delete(a: Account, l: UserList) { a.network.client?.lists?.let { return it.delete(a, l) }; deleteLegacy(a, l) }
+
+    private fun deleteLegacy(a: Account, l: UserList): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Friendica -> delete("$h/api/v1/lists/${l.id}", t)
             Network.Bluesky -> Social.bskyDelete(a, t, l.id)
             Network.Misskey -> post("$h/api/users/lists/delete", buildJsonObject { put("i", t); put("listId", l.id) })
             else -> Unit
@@ -48,10 +51,11 @@ object Lists {
     }
 
     /** Members, each with the id needed to remove them (Bluesky: the list-item record). */
-    fun members(a: Account, l: UserList): List<Pair<Person, String>> = Sources.authed(a) { t ->
+    suspend fun members(a: Account, l: UserList): List<Pair<Person, String>> = a.network.client?.lists?.members(a, l) ?: membersLegacy(a, l)
+
+    private fun membersLegacy(a: Account, l: UserList): List<Pair<Person, String>> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Friendica -> get("$h/api/v1/lists/${l.id}/accounts?limit=0", t).list.map { mastodonPerson(a.network, a.host, it, a.key).let { p -> p to p.id } }
             Network.Bluesky -> get("$h/xrpc/app.bsky.graph.getList?${query("list" to l.id, "limit" to "100")}", t)["items"].list.map { blueskyPerson(it["subject"]!!, a.key) to it["uri"].str.orEmpty() }
             Network.Misskey -> {
                 val ids = post("$h/api/users/lists/show", buildJsonObject { put("i", t); put("listId", l.id) })["userIds"].list.mapNotNull { it.str }
@@ -62,14 +66,12 @@ object Lists {
         }
     }
 
-    fun add(a: Account, l: UserList, person: Person): Unit = Sources.authed(a) { t ->
+    suspend fun add(a: Account, l: UserList, person: Person) { a.network.client?.lists?.let { return it.add(a, l, person) }; addLegacy(a, l, person) }
+
+    private fun addLegacy(a: Account, l: UserList, person: Person): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         val x = person.target()
         when (a.network) {
-            Network.Mastodon, Network.Friendica -> {
-                val id = if (person.host == a.host) person.id else get("$h/api/v2/search?${query("q" to "@" + x.fullHandle, "resolve" to "true", "type" to "accounts", "limit" to "1")}", t)["accounts"][0]["id"].str
-                postForm("$h/api/v1/lists/${l.id}/accounts", "account_ids[]" to (id ?: error("${a.host} couldn't find ${person.handle}.")), token = t)
-            }
             Network.Bluesky -> Social.bskyCreate(a, t, "app.bsky.graph.listitem", buildJsonObject { put("subject", person.id); put("list", l.id) })
             Network.Misskey -> post("$h/api/users/lists/push", buildJsonObject { put("i", t); put("listId", l.id); put("userId", person.id) })
             else -> Unit
@@ -77,10 +79,11 @@ object Lists {
         Unit
     }
 
-    fun remove(a: Account, l: UserList, memberRef: String): Unit = Sources.authed(a) { t ->
+    suspend fun remove(a: Account, l: UserList, memberRef: String) { a.network.client?.lists?.let { return it.remove(a, l, memberRef) }; removeLegacy(a, l, memberRef) }
+
+    private fun removeLegacy(a: Account, l: UserList, memberRef: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Friendica -> send("$h/api/v1/lists/${l.id}/accounts", "DELETE", formBody("account_ids[]" to memberRef), t)
             Network.Bluesky -> Social.bskyDelete(a, t, memberRef)
             Network.Misskey -> post("$h/api/users/lists/pull", buildJsonObject { put("i", t); put("listId", l.id); put("userId", memberRef) })
             else -> Unit

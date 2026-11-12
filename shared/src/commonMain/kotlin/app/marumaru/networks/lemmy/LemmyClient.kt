@@ -9,6 +9,7 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
     override val discovery get() = this
     override val moderation get() = LemmyModeration
+    override val messages get() = LemmyMessages
 
     override val showcaseTitle get() = "Communities"
 
@@ -292,5 +293,42 @@ object LemmyModeration : ModerationPart {
                 send(a, t, "site/block", buildJsonObject { put("instance_id", i["id"].int); put("block", false) })
             }
         }
+    }
+}
+
+/** Lemmy's private messages, grouped by the other person. */
+object LemmyMessages : MessagesPart {
+    private suspend fun me(a: Account, t: String) = Req("https://${a.host}/api/v3/site").fetch(t)["my_user"]["local_user_view"]["person"]["id"].int
+
+    override suspend fun conversations(a: Account) = Session.withToken(a) { t ->
+        val me = me(a, t)
+        Req("https://${a.host}/api/v3/private_message/list?unread_only=false&limit=50").fetch(t)["private_messages"].list
+            .groupBy { pm -> if (pm["creator"]["id"].int == me) pm["recipient"] else pm["creator"] }
+            .map { (_, msgs) ->
+                val newest = msgs.maxBy { it["private_message"]["published"].str.orEmpty() }
+                val other = if (newest["creator"]["id"].int == me) newest["recipient"] else newest["creator"]
+                Conversation(a.key, Network.Lemmy, other["id"].str.orEmpty(), listOf(lemmyPerson(buildJsonObject { put("person", other!!) }, a.host, a.key)),
+                    newest["private_message"]["content"].str.orEmpty(), time(newest["private_message"]["published"].str),
+                    msgs.any { !it["private_message"]["read"].bool && it["creator"]["id"].int != me })
+            }
+            .sortedByDescending { it.at }
+    }
+
+    override suspend fun messages(a: Account, c: Conversation) = Session.withToken(a) { t ->
+        val me = me(a, t)
+        Req("https://${a.host}/api/v3/private_message/list?unread_only=false&limit=50&creator_id=${c.ref}").fetch(t)["private_messages"].list
+            .filter { it["creator"]["id"].str == c.ref || it["recipient"]["id"].str == c.ref }
+            .map { pm -> Message(pm["private_message"]["id"].str.orEmpty(), pm["creator"]["id"].int == me, pm["private_message"]["content"].str.orEmpty(), time(pm["private_message"]["published"].str)) }
+            .sortedBy { it.at }
+    }
+
+    override suspend fun send(a: Account, c: Conversation, text: String) {
+        Session.withToken(a) { t -> Req("https://${a.host}/api/v3/private_message").post(jsonBody(buildJsonObject { put("content", text); put("recipient_id", c.ref.toInt()) })).fetch(t) }
+    }
+
+    override suspend fun start(a: Account, person: Person): Conversation {
+        val ref = Session.withToken(a) { t -> Req("https://${a.host}/api/v3/user?${query("username" to person.handle.removePrefix("@"))}").fetch(t)["person_view"]["person"]["id"].str }
+            ?: error("Can't message ${person.handle} from ${a.host}.")
+        return Conversation(a.key, Network.Lemmy, ref, listOf(person), "", kotlin.time.Clock.System.now(), false)
     }
 }

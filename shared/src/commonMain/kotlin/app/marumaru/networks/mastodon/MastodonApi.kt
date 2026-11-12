@@ -11,6 +11,10 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val discovery get() = this
     override val moderation = MastodonModeration(n)
 
+    // Pixelfed has no lists.
+    override val lists = if (n == Network.Pixelfed) null else MastodonLists(n)
+    override val messages = MastodonMessages(n)
+
     // Friendica's groups are its showcases; Mastodon and Pixelfed have none to list.
     override val showcaseTitle get() = if (n == Network.Friendica) "Groups" else "Feeds"
 
@@ -360,4 +364,65 @@ class MastodonModeration(private val n: Network) : ModerationPart {
         people("blocks", BlockKind.Blocked, "unblock") + people("mutes", BlockKind.Muted, "unmute") +
             Req("$h/api/v1/domain_blocks?limit=200").fetch(t).list.mapNotNull { it.str }.map { d -> BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) } }
     }
+}
+
+/** Mastodon and Friendica lists. */
+class MastodonLists(private val n: Network) : ListsPart {
+    override suspend fun lists(a: Account) = Session.withToken(a) { t -> Req("https://${a.host}/api/v1/lists").fetch(t).list.map { UserList(it["id"].str.orEmpty(), it["title"].str.orEmpty()) } }
+
+    override suspend fun create(a: Account, title: String) { Session.withToken(a) { t -> Req("https://${a.host}/api/v1/lists").post(Body.Form(listOf("title" to title))).fetch(t) } }
+
+    override suspend fun delete(a: Account, l: UserList) { Session.withToken(a) { t -> Req("https://${a.host}/api/v1/lists/${l.id}").delete().fetch(t) } }
+
+    override suspend fun members(a: Account, l: UserList) = Session.withToken(a) { t ->
+        Req("https://${a.host}/api/v1/lists/${l.id}/accounts?limit=0").fetch(t).list.map { mastodonPerson(n, a.host, it, a.key).let { p -> p to p.id } }
+    }
+
+    override suspend fun add(a: Account, l: UserList, person: Person) {
+        Session.withToken(a) { t ->
+            val h = "https://${a.host}"
+            val id = if (person.host == a.host) person.id else
+                Req("$h/api/v2/search?${query("q" to "@" + person.target().fullHandle, "resolve" to "true", "type" to "accounts", "limit" to "1")}").fetch(t)["accounts"][0]["id"].str
+            Req("$h/api/v1/lists/${l.id}/accounts").post(Body.Form(listOf("account_ids[]" to (id ?: error("${a.host} couldn't find ${person.handle}."))))).fetch(t)
+        }
+    }
+
+    override suspend fun remove(a: Account, l: UserList, memberRef: String) {
+        Session.withToken(a) { t -> Req("https://${a.host}/api/v1/lists/${l.id}/accounts").method("DELETE", Body.Form(listOf("account_ids[]" to memberRef))).fetch(t) }
+    }
+}
+
+/** Direct messages as Mastodon has them: posts visible only to the people they mention, grouped into conversations. */
+class MastodonMessages(private val n: Network) : MessagesPart {
+    private suspend fun list(a: Account, t: String) = Req("https://${a.host}/api/v1/conversations?limit=40").fetch(t).list
+
+    override suspend fun conversations(a: Account) = Session.withToken(a) { t ->
+        list(a, t).map { c ->
+            Conversation(a.key, n, c["id"].str.orEmpty(), c["accounts"].list.map { mastodonPerson(n, a.host, it, a.key) },
+                html(c["last_status"]["content"].str), time(c["last_status"]["created_at"].str), c["unread"].bool)
+        }
+    }
+
+    override suspend fun messages(a: Account, c: Conversation) = Session.withToken(a) { t ->
+        val last = list(a, t).firstOrNull { it["id"].str == c.ref }?.get("last_status") ?: return@withToken emptyList()
+        val ctx = Req("https://${a.host}/api/v1/statuses/${last["id"].str}/context").fetch(t)
+        (ctx["ancestors"].list + listOf(last) + ctx["descendants"].list).map { s ->
+            Message(s["id"].str.orEmpty(), s["account"]["id"].str == a.extra, html(s["content"].str), time(s["created_at"].str))
+        }
+    }
+
+    override suspend fun markRead(a: Account, c: Conversation) {
+        Session.withToken(a) { t -> Req("https://${a.host}/api/v1/conversations/${c.ref}/read").post(Body.Form(emptyList())).fetch(t) }
+    }
+
+    /** A direct message reaches whoever it mentions, as a reply to the conversation's last post. */
+    override suspend fun send(a: Account, c: Conversation, text: String) {
+        Session.withToken(a) { t ->
+            val last = list(a, t).firstOrNull { it["id"].str == c.ref }?.get("last_status")
+            val mentions = c.people.joinToString(" ") { it.handle }
+            Req("https://${a.host}/api/v1/statuses").post(Body.Form(listOfNotNull("status" to "$mentions $text", "visibility" to "direct", last?.get("id").str?.let { "in_reply_to_id" to it }))).fetch(t)
+        }
+    }
+
+    override suspend fun start(a: Account, person: Person) = Conversation(a.key, n, "new", listOf(person), "", kotlin.time.Clock.System.now(), false)
 }
