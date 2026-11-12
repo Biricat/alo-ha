@@ -46,14 +46,12 @@ import app.marumaru.mihon.HeadingItem
 import app.marumaru.mihon.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
-private val browserSignIn = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Loops)
-
-private fun howToSignIn(n: Network) = when (n) {
-    Network.Misskey -> "Misskey, Sharkey, Iceshrimp, CherryPick and other forks"
-    in browserSignIn -> "Pick your server, then sign in on its page"
-    Network.Bluesky -> "Handle and app password"
-    Network.Nostr -> "Private key to post, or npub to read"
-    Network.Hubzilla -> "Pick your hub, then your channel name and password"
+private fun howToSignIn(n: Network) = when {
+    n == Network.Misskey -> "Misskey, Sharkey, Iceshrimp, CherryPick and other forks"
+    n.client.signIn?.browser == true -> "Pick your server, then sign in on its page"
+    n == Network.Bluesky -> "Handle and app password"
+    n == Network.Nostr -> "Private key to post, or npub to read"
+    n == Network.Hubzilla -> "Pick your hub, then your channel name and password"
     else -> "Pick your server, then username and password"
 }
 
@@ -91,7 +89,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     supportingContent = {
                         Text(listOfNotNull(
                             a.network.label,
-                            if (a.network == Network.Nostr && a.secret == null) "read-only" else null,
+                            if (!a.network.client.capabilities(a).canWrite) "read-only" else null,
                             if (several && a.preferred) "acts for Discover and All" else null,
                         ).joinToString(" · "))
                     },
@@ -110,7 +108,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClickLabel = "Sign in to ${n.label}") {
                         vm.authMessage = null
-                        if (n == Network.Bluesky || n == Network.Nostr) adding = n else vm.push(Route.Servers(n, signUp = false))
+                        if (!n.client.needsServer) adding = n else vm.push(Route.Servers(n, signUp = false))
                     }.padding(horizontal = 8.dp),
                 )
             }
@@ -194,7 +192,7 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, onAddKe
         IconButton(onClick = { open = true }) { Icon(Ix.More.vec(), "Options for ${a.handle}") }
         DropdownMenu(open, { open = false }) {
             if (several && !a.preferred) DropdownMenuItem(text = { Text("Use for Discover and All") }, onClick = { open = false; vm.setPreferred(a) })
-            if (a.network == Network.Nostr && a.secret == null) DropdownMenuItem(text = { Text("Add private key to post") }, onClick = { open = false; onAddKey() })
+            if (!a.network.client.capabilities(a).canWrite) DropdownMenuItem(text = { Text("Add private key to post") }, onClick = { open = false; onAddKey() })
             if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text("Back up key") }, onClick = { open = false; onBackup() })
             DropdownMenuItem(text = { Text("Edit profile") }, onClick = { open = false; vm.push(Route.EditProfile(a.key)) })
             if (Lists.supported(a.network)) DropdownMenuItem(text = { Text("Lists") }, onClick = { open = false; vm.push(Route.ListsOf(a.key)) })
@@ -224,7 +222,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
     val count = vm.accounts.size
     LaunchedEffect(count) { if (count > before) onDismiss() }
 
-    val browser = n in browserSignIn
+    val browser = n.client.signIn?.browser == true
     val ready = when {
         browser -> true
         n == Network.Nostr -> user.isNotBlank()

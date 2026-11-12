@@ -403,6 +403,8 @@ object LoopsAccount : AccountPart {
 
 /** Laravel Passport OAuth. Apps register with a JSON list of redirect addresses. */
 object LoopsSignIn : SignInPart {
+    override val browser get() = true
+
     override suspend fun authorizeUrl(host: String, store: PendingStore): String {
         val app = Req("https://$host/api/v1/apps").post(jsonBody(buildJsonObject {
             put("client_name", "MaruMaru")

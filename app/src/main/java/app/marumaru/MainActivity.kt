@@ -183,8 +183,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         var inboxFilterOpen by rememberSaveable { mutableStateOf(false) }
         var scrollToTop by remember { mutableIntStateOf(0) }
         val snackbar = remember { SnackbarHostState() }
-        val top = vm.stack.lastOrNull()
-        LaunchedEffect(openInbox) { if (openInbox) { tab = Tab.Inbox; vm.stack.clear(); onInboxOpened() } }
+        val top = vm.nav.top
+        LaunchedEffect(openInbox) { if (openInbox) { tab = Tab.Inbox; vm.nav.clear(); onInboxOpened() } }
 
         LaunchedEffect(vm.message) {
             vm.message?.let {
@@ -232,8 +232,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
 
             // Pushed screens cover the tabs, like Mihon's manga and reader screens.
             // Screens under the top one stay alive (hidden, nothing plays), so coming back keeps their posts and scroll.
-            vm.stack.toList().forEachIndexed { i, top ->
-                val covered = i < vm.stack.lastIndex
+            vm.nav.entries.toList().forEachIndexed { i, top ->
+                val covered = i < vm.nav.entries.lastIndex
                 // A YouTube page can't be told to stay quiet, so it's rebuilt when you come back to it.
                 if (!covered || top !is Route.YouTube) key(i, top) { androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides covered) {
                 // imePadding: screens opened over the tabs shrink above the keyboard, so the focused field stays visible.

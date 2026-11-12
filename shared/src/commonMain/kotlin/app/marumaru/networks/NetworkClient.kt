@@ -51,6 +51,9 @@ interface NetworkClient {
      */
     val reachRank: Int? get() = null
 
+    /** Accounts live on a server you pick (not Bluesky's one network or Nostr's relays). */
+    val needsServer: Boolean get() = federation != Federation.AtProtocol && federation != Federation.Nostr
+
     /** What [a] (or, signed out, anyone) can do on this network. Synchronous: no network call. */
     fun capabilities(a: Account?): Capabilities
 
@@ -139,6 +142,12 @@ interface ModerationPart {
 
     /** What [a] has blocked or muted on its server, each with how to undo it. */
     suspend fun blocks(a: Account): List<BlockEntry>
+
+    /** Whether a whole community (Lemmy) can be blocked. */
+    val canBlockCommunity: Boolean get() = false
+
+    /** Whether the server fetches and blocks people from anywhere on the fediverse, not just its own. */
+    val blocksAnywhere: Boolean get() = false
 }
 
 interface ListsPart {
@@ -184,6 +193,9 @@ interface AccountPart {
 }
 
 interface SignInPart {
+    /** Signing in happens in the browser (OAuth or MiAuth), not with a password typed here. */
+    val browser: Boolean get() = false
+
     /** Browser sign-in: the page to open; [store] keeps what the redirect needs. Null where sign-in takes a password. */
     suspend fun authorizeUrl(host: String, store: PendingStore): String? = null
 

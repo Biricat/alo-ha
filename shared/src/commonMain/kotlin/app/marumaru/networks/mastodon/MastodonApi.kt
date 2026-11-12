@@ -353,6 +353,9 @@ fun mastodonApi(n: Network) = n.client as MastodonApi
 
 /** Mastodon-API moderation: reports, blocks, mutes, filters for muted words, and domain blocks. */
 class MastodonModeration(private val n: Network) : ModerationPart {
+    // The server fetches anyone on the fediverse, so it can block them.
+    override val blocksAnywhere get() = true
+
     override val canBlockServer get() = true
     override val canMuteWords get() = true
 
@@ -556,6 +559,8 @@ class MastodonAccount(private val n: Network) : AccountPart {
 /** OAuth: register this app on the server, send the person to its authorize page, then trade the code for a token. */
 class MastodonSignIn(private val n: Network) : SignInPart {
     private val scopes = "read write follow"
+
+    override val browser get() = true
 
     override suspend fun authorizeUrl(host: String, store: PendingStore): String {
         val app = Req("https://$host/api/v1/apps").post(Body.Form(listOf("client_name" to "MaruMaru", "redirect_uris" to REDIRECT_URI, "scopes" to scopes))).fetch()

@@ -16,6 +16,7 @@ import kotlin.time.Instant
 object NostrClient : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
     override val discovery get() = this
+    override val signIn get() = NostrSignIn
     override val moderation get() = NostrModeration
     override val messages get() = NostrMessages
     override val account get() = NostrAccount
@@ -293,4 +294,9 @@ object NostrAccount : AccountPart {
     override suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) {}
 
     suspend fun setImages(a: Account, picture: String, banner: String) = publishProfile(a, mapOf("picture" to picture, "banner" to banner))
+}
+
+/** Nostr has no servers to sign in to: "signing in" adds a key (an nsec to post, or an npub to read). */
+object NostrSignIn : SignInPart {
+    override suspend fun signIn(host: String, user: String, password: String, code: String?) = NostrClient.addKey(user)
 }

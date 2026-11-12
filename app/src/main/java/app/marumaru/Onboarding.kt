@@ -180,11 +180,11 @@ private fun CreatePick(onPrivate: () -> Unit, onBluesky: () -> Unit, onFediverse
 private fun SignInForm(vm: FeedViewModel, n: Network) {
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var host by rememberSaveable { mutableStateOf(Browse.host(n).takeIf { n != Network.Bluesky && n != Network.Nostr }.orEmpty()) }
+    var host by rememberSaveable { mutableStateOf(Browse.host(n).takeIf { n.client.needsServer }.orEmpty()) }
     var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    val browser = n in setOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
+    val browser = n.client.signIn?.browser == true
     Page(
         title = n.label,
         actions = {
@@ -203,7 +203,7 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
             }
         },
     ) {
-        if (n != Network.Bluesky && n != Network.Nostr) Field(host, { host = it }, "Server", KeyboardType.Uri)
+        if (n.client.needsServer) Field(host, { host = it }, "Server", KeyboardType.Uri)
         if (!browser) {
             when (n) {
                 Network.Bluesky -> {

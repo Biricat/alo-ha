@@ -247,7 +247,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     if (vm.accounts.any { Social.canQuote(it, p) }) vm.push(Route.Compose(null, quote = p)) else vm.needAccount = "Quote with a ${p.sourceName} account."
                 }()
             }
-            if (p.network != Network.Private) item("Share", Ix.Send) { env.share(p) }()
+            if (p.network.client.federation != Federation.None) item("Share", Ix.Send) { env.share(p) }()
             p.url?.let { url -> item("Copy link", Ix.Link) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }() }
             p.url?.let { item("Open on ${p.sourceName}", Ix.Open) { env.openUrl(it) }() }
             item("View profile", Ix.User) { env.openProfile(p) }()
@@ -264,7 +264,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     item("Don't recommend ${p.handle}", Ix.Minus) { vm.dontRecommend(p) }()
                     item("Mute ${p.handle}", Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
                     item("Block ${p.handle}", Ix.Forbidden, danger = true) { dialog = "block" }()
-                    p.authorDomain.takeIf { '.' in it && p.network != Network.Bluesky && p.network != Network.Nostr }?.let { d ->
+                    p.authorDomain.takeIf { '.' in it && p.network.client.needsServer }?.let { d ->
                         item("Block $d", Ix.Global, danger = true) { dialog = "server:$d" }()
                     }
                     vm.moderating(p)?.let { m ->
@@ -278,7 +278,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                         item("Ban ${p.handle} from $name", Ix.Forbidden, danger = true) { dialog = "modban" }()
                     }
                     if (vm.groupOwner(p) != null) item("Remove from group", Ix.Trash, danger = true) { vm.unshare(p) }()
-                    if (p.network == Network.Lemmy && p.community != null) item("Block ${p.community!!.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
+                    if (p.network.client.moderation?.canBlockCommunity == true && p.community != null) item("Block ${p.community!!.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
                     item("Report", Ix.Flag, danger = true) { dialog = "report" }()
                 }
             }
@@ -487,7 +487,7 @@ private fun Modifier.postActions(p: Post): Modifier {
         if (p.network.client.capabilities(null).reposts) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
         env.vm?.takeIf { PostActions.canBookmark(p.network) }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) "Remove bookmark" else "Bookmark") { vm.toggleBookmark(p); true }) }
         add(CustomAccessibilityAction("Open profile") { env.openProfile(p); true })
-        if (p.network != Network.Private) add(CustomAccessibilityAction("Share") { env.share(p); true })
+        if (p.network.client.federation != Federation.None) add(CustomAccessibilityAction("Share") { env.share(p); true })
     }
     return semantics { customActions = actions }
 }
@@ -592,7 +592,7 @@ internal fun Counts(p: Post) {
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
         val boostable = p.network.client.capabilities(null).reposts ||
             (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network.client.reachRank != null } == true)
-        val quotable = p.network != Network.Private && env.vm != null
+        val quotable = p.network.client.federation != Federation.None && env.vm != null
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }
@@ -611,7 +611,7 @@ internal fun Counts(p: Post) {
             }
         }
         // Private posts don't travel: no reposts (not boostable) and no sharing out.
-        if (p.network != Network.Private) Stat(Ix.Send.vec(), null, "", false, "Share") { env.share(p) }
+        if (p.network.client.federation != Federation.None) Stat(Ix.Send.vec(), null, "", false, "Share") { env.share(p) }
     }
 }
 

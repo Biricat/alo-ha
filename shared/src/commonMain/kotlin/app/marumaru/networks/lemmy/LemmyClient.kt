@@ -255,6 +255,10 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
 
 /** Lemmy moderation: reports on posts and comments, person, community and instance blocks. Lemmy only blocks (no mutes). */
 object LemmyModeration : ModerationPart {
+    // The server fetches anyone on the fediverse, so it can block them.
+    override val blocksAnywhere get() = true
+    override val canBlockCommunity get() = true
+
     override val canMute get() = false
     override val canBlockServer get() = true
     override fun canReport(post: Boolean) = post

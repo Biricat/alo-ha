@@ -378,7 +378,16 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     /** Why an action needs an account you don't have yet; shown with a way to add one. */
     var needAccount by mutableStateOf<String?>(null)
 
-    val stack = mutableStateListOf<Route>()
+    /** Screens opened over the tabs; what you open teaches For you. */
+    val nav = Navigator { r ->
+        when (r) {
+            is Route.ThreadOf -> learn(r.post, ForYou.Action.Open)
+            is Route.Compose -> { r.replyTo?.let { learn(it, ForYou.Action.Reply) }; r.quote?.let { learn(it, ForYou.Action.Quote) } }
+            is Route.MediaOf -> learn(r.post, ForYou.Action.Media)
+            is Route.Watch -> learn(r.post, ForYou.Action.Media)
+            else -> Unit
+        }
+    }
 
 
     private val settings: KeyValues = keyValues("settings")
@@ -898,17 +907,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     // ---------- navigation ----------
 
-    fun push(r: Route) {
-        when (r) {
-            is Route.ThreadOf -> learn(r.post, ForYou.Action.Open)
-            is Route.Compose -> { r.replyTo?.let { learn(it, ForYou.Action.Reply) }; r.quote?.let { learn(it, ForYou.Action.Quote) } }
-            is Route.MediaOf -> learn(r.post, ForYou.Action.Media)
-            is Route.Watch -> learn(r.post, ForYou.Action.Media)
-            else -> Unit
-        }
-        stack.add(r)
-    }
-    fun pop() = stack.removeLastOrNull()
+    fun push(r: Route) = nav.push(r)
+    fun pop() = nav.pop()
 
     fun openProfile(p: Post) {
         learn(p, ForYou.Action.Profile)
@@ -943,9 +943,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     }
 
     /** Reposts go out from an account whose network has them (a Lemmy post is boosted from Mastodon, say). */
-    private val reposters = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
 
-    fun toggleRepost(p0: Post) = also { if (!shown(p0).reposted) learn(p0, ForYou.Action.Repost) }.act(p0, pick = { p -> Social.actors(p, accounts).firstOrNull { it.network in reposters } }, optimistic = { p -> p.copy(reposted = !p.reposted, forwards = p.forwards?.plus(if (p.reposted) -1 else 1)) }) { a, p ->
+    fun toggleRepost(p0: Post) = also { if (!shown(p0).reposted) learn(p0, ForYou.Action.Repost) }.act(p0, pick = { p -> Social.actors(p, accounts).firstOrNull { it.network.client.capabilities(it).reposts } }, optimistic = { p -> p.copy(reposted = !p.reposted, forwards = p.forwards?.plus(if (p.reposted) -1 else 1)) }) { a, p ->
         Social.setReposted(a, p, !p.reposted)
     }
 
@@ -976,7 +975,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     suspend fun follow(person: Person, on: Boolean): Person? {
         val a = accounts.firstOrNull { it.key == person.via } ?: accounts.firstOrNull { it.network == person.network }
         // No account there (or one that can't sign, like a read-only Nostr key), or followed here already: on this device.
-        if (a == null || (a.network == Network.Nostr && a.secret == null) || (!on && followsLocally(person))) {
+        if (a == null || !a.network.client.capabilities(a).canWrite || (!on && followsLocally(person))) {
             setLocalFollow(person, on)
             if (on) message = "Following ${person.handle} on this device."
             return person.copy(isFollowing = on)
@@ -1529,9 +1528,9 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                 ?.let { learn(it, ForYou.Action.Open); Route.ThreadOf(it) }
             else -> null
         }
-        val i = stack.lastIndexOf(route)
-        if (next == null) return if (i >= 0) listOfNotNull("Couldn't open that here.", why).joinToString(" ") else null
-        if (i >= 0) stack[i] = next
+        val open = route in nav.entries
+        if (next == null) return if (open) listOfNotNull("Couldn't open that here.", why).joinToString(" ") else null
+        nav.replace(route, next)
         return null
     }
 
@@ -1673,8 +1672,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     private fun canModerate(a: Account, x: Target) = when {
         a.network == Network.Private || x.network == Network.Private -> a.network == x.network && a.host == x.host
         // Mastodon-family, Misskey and Lemmy servers fetch and block anyone on the fediverse.
-        x.network in fediverseNetworks -> a.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy) ||
-            (a.network == x.network && a.host == x.host && a.network != Network.Hubzilla)
+        x.network in fediverseNetworks -> a.network.client.moderation?.blocksAnywhere == true ||
+            (a.network == x.network && a.host == x.host && a.network.client.moderation != null)
         else -> a.network == x.network
     }
 
@@ -1682,7 +1681,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     fun muteWord(w: String) {
         if (w.isBlank() || w in filter.muted) return
         updateFilter(filter.copy(muted = filter.muted + w))
-        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
+        val targets = accounts.filter { Moderation.canMuteWords(it.network) && it.network.client.capabilities(it).canWrite }
         if (targets.isEmpty()) return
         viewModelScope.launch {
             val ok = targets.count { a -> io { Moderation.muteWord(a, w, true) } != null }
@@ -1694,7 +1693,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     /** Unmutes [w] here and on the accounts that had it. */
     fun unmuteWord(w: String) {
         updateFilter(filter.copy(muted = filter.muted - w))
-        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
+        val targets = accounts.filter { Moderation.canMuteWords(it.network) && it.network.client.capabilities(it).canWrite }
         viewModelScope.launch {
             targets.forEach { a -> io { Moderation.muteWord(a, w, false) } }
             syncAccountBlocks()
@@ -1962,7 +1961,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             io { PostActions.delete(a, p) } ?: return@launch
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
             message = "Deleted."
-            if (stack.lastOrNull() == Route.ThreadOf(p)) pop()
+            nav.popIf(Route.ThreadOf(p))
         }
     }
 
@@ -2179,7 +2178,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     /** Conversations from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
     suspend fun conversations(show: (List<Conversation>) -> Unit): List<String> = gradually(
-        accounts.filter { Messages.supported(it.network) && (it.network != Network.Nostr || it.secret != null) }, { it.handle },
+        accounts.filter { Messages.supported(it.network) && it.network.client.capabilities(it).canWrite }, { it.handle },
         { it.account + it.ref }, { l -> l.sortedByDescending { it.at } }, { a -> Messages.conversations(a) }, show,
     )
 
@@ -2260,7 +2259,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         updateFilter(f)
         settings.edit { putBoolean("onboarded", true) }
         onboarding = false
-        stack.clear()
+        nav.clear()
         // Your network's tab (first), or All when you're only looking around.
         homePage = if (accounts.isEmpty()) homeTabs.indexOf(AllTab).coerceAtLeast(0) else 0
     }
@@ -2334,18 +2333,12 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     fun signIn(n: Network, host: String, user: String, password: String, code: String? = null) = viewModelScope.launch {
         auth("Signing in…") {
-            when (n) {
-                Network.Bluesky -> BlueskySignIn.signIn("", user, password, null)
-                Network.Lemmy -> try {
-                    LemmySignIn.signIn(cleanHost(host), user, password, code).also { needsCode = false }
-                } catch (e: Sources.NeedsCode) {
-                    needsCode = true
-                    throw e
-                }
-                Network.PeerTube -> PeerTubeSignIn.signIn(cleanHost(host), user, password, null)
-                Network.Hubzilla -> HubzillaSignIn.signIn(cleanHost(host), user, password, null)
-                Network.Nostr -> NostrClient.addKey(user)
-                else -> error("${n.label} signs in through the browser.")
+            val part = n.client.signIn ?: error("${n.label} signs in through the browser.")
+            try {
+                part.signIn(cleanHost(host), user, password, code).also { needsCode = false }
+            } catch (e: Sources.NeedsCode) {
+                needsCode = true
+                throw e
             }
         }?.let(::addAccount)
     }

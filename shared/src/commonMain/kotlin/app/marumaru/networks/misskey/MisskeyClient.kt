@@ -313,6 +313,9 @@ object MisskeyClient : NetworkClient, Timeline, Discovery {
 
 /** Reports, blocks, mutes, muted words and muted servers, all set on the account. */
 object MisskeyModeration : ModerationPart {
+    // The server fetches anyone on the fediverse, so it can block them.
+    override val blocksAnywhere get() = true
+
     override val canBlockServer get() = true
     override val canMuteWords get() = true
 
@@ -468,6 +471,8 @@ object MisskeySignIn : SignInPart {
         "write:drive", "read:blocks", "write:blocks", "read:mutes", "write:mutes", "write:report-abuse", "read:favorites", "write:favorites",
         "write:votes", "read:chat", "write:chat", "read:messaging", "write:messaging", "read:channels",
     )
+
+    override val browser get() = true
 
     override suspend fun authorizeUrl(host: String, store: PendingStore): String {
         val session = newState()
