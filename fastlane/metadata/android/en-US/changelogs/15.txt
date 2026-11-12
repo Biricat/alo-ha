@@ -1,0 +1,4 @@
+- Blocks and mutes now work everywhere: feeds, threads, reposts, quotes, replies, the inbox, phone notifications and people lists.
+- Blocking a community hides it at once and blocks it on your Lemmy accounts.
+- Blocking a server also hides its own users, and server-wide searches skip it.
+- Blocks, mutes and muted words go to every signed-in account that supports them.
