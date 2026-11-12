@@ -52,13 +52,13 @@ expect fun httpEngine(): io.ktor.client.engine.HttpClientEngine
 
 /** The one HTTP client: 30 s per request unless a request asks for longer, and WebSockets for Nostr relays. */
 val httpClient: HttpClient = HttpClient(httpEngine()) {
-    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = 30_000 }
+    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = AppConfig.REQUEST_TIMEOUT_MS }
     install(io.ktor.client.plugins.websocket.WebSockets)
 }
 
 /** A client that keeps cookies, for web sign-in sessions (Hubzilla). */
 fun newCookieClient(): HttpClient = HttpClient(httpEngine()) {
-    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = 30_000 }
+    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = AppConfig.REQUEST_TIMEOUT_MS }
     install(io.ktor.client.plugins.cookies.HttpCookies)
 }
 val json = Json { ignoreUnknownKeys = true }
@@ -82,7 +82,6 @@ fun ByteArray.toBody(type: String): Body = Body.Bytes(this, type)
 fun jsonBody(o: JsonElement): Body = o.toString().toBody(JSON_TYPE)
 fun formBody(vararg fields: Pair<String, String>): Body = Body.Form(fields.toList())
 const val JSON_TYPE = "application/json"
-const val USER_AGENT = "MaruMaru/0.1"
 
 /** One HTTP request, built the way the network clients describe them. */
 class Req(val url: String) {
@@ -110,7 +109,7 @@ suspend fun request(r: Req, token: String? = null): Resp {
     val res = httpClient.request(r.url) {
         method = HttpMethod.parse(r.method)
         r.timeoutMillis?.let { t -> timeout { requestTimeoutMillis = t } }
-        if (r.headers.keys.none { it.equals("User-Agent", true) }) header(HttpHeaders.UserAgent, USER_AGENT)
+        if (r.headers.keys.none { it.equals("User-Agent", true) }) header(HttpHeaders.UserAgent, AppConfig.USER_AGENT)
         r.headers.forEach { (k, v) -> header(k, v) }
         token?.let { header(HttpHeaders.Authorization, auth(it)) }
         when (val b = r.body) {

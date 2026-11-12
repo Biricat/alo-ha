@@ -59,6 +59,8 @@ kotlin {
         androidMain.dependencies {
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
             implementation("app.cash.sqldelight:android-driver:2.4.1")
+            // Picture descriptions by Gemini Nano on phones that have it (AICore), as chosen for on-device AI.
+            implementation("com.google.mlkit:genai-image-description:1.0.0-beta1")
         }
         getByName("jvmSharedTest").dependencies {
             implementation("app.cash.sqldelight:sqlite-driver:2.4.1")

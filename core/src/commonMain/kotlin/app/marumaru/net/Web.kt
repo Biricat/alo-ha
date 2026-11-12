@@ -9,8 +9,8 @@ data class WebFeed(val title: String, val site: String, val items: List<FeedItem
 /** Link previews from a page's Open Graph tags, and RSS/Atom feeds for reading sites in the app. */
 object Web {
 
-    private suspend fun fetch(url: String, limit: Long = 512 * 1024): Pair<String, String> {
-        val r = request(Req(url).header("User-Agent", "$USER_AGENT (link preview)").header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").apply { maxBytes = limit })
+    private suspend fun fetch(url: String, limit: Long = AppConfig.LINK_PREVIEW_MAX_BYTES): Pair<String, String> {
+        val r = request(Req(url).header("User-Agent", "${AppConfig.USER_AGENT} (link preview)").header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").apply { maxBytes = limit })
         if (!r.ok) error("HTTP ${r.code}")
         return r.url to r.body
     }
@@ -46,7 +46,7 @@ object Web {
      * shortcut: paragraph heuristics, not a full readability port; good on news and blog layouts, rougher elsewhere.
      */
     suspend fun article(url: String): FeedItem {
-        val (finalUrl, page) = fetch(url, limit = 3 * 1024 * 1024)
+        val (finalUrl, page) = fetch(url, limit = AppConfig.ARTICLE_MAX_BYTES)
         val head = page.substringBefore("</head>", page)
         val metas = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE).findAll(head).map { it.value }.toList()
         fun meta(vararg keys: String) = keys.firstNotNullOfOrNull { k ->
@@ -98,15 +98,13 @@ object Web {
     data class WikiArticle(val title: String, val description: String, val html: String, val image: String?, val url: String)
 
     /** A Wikipedia article as simple HTML (headings, paragraphs, lists), via the MediaWiki API. */
-    // shortcut: Wikimedia's User-Agent policy wants a contact (site or email) here; add MaruMaru's once it has one.
-    private const val WIKI_UA = "MaruMaru/0.1 (Android app)"
 
     suspend fun wiki(host: String, title: String): WikiArticle {
         // Wikimedia refuses clients that don't name themselves with a contact (User-Agent policy), so this one does.
         val r = call(Req("https://$host/w/api.php?" + query(
             "action" to "query", "format" to "json", "formatversion" to "2", "redirects" to "1", "titles" to title.replace('_', ' '),
             "prop" to "extracts|pageimages|description|info", "inprop" to "url", "piprop" to "original",
-        )).header("Api-User-Agent", WIKI_UA).header("User-Agent", WIKI_UA), null)
+        )).header("Api-User-Agent", AppConfig.WIKI_USER_AGENT).header("User-Agent", AppConfig.WIKI_USER_AGENT), null)
         val page = r["query"]["pages"][0] ?: error("Wikipedia has no article called $title.")
         if (page["missing"].bool) error("Wikipedia has no article called ${title.replace('_', ' ')}.")
         return WikiArticle(
@@ -119,7 +117,7 @@ object Web {
     }
 
     /** Parses an RSS 2.0 or Atom feed. */
-    suspend fun feed(url: String): WebFeed = parseFeed(fetch(url, 4 * 1024 * 1024).second)
+    suspend fun feed(url: String): WebFeed = parseFeed(fetch(url, AppConfig.WEB_FEED_MAX_BYTES).second)
 
     private val block = Regex("""<(item|entry)\b[^>]*>(.*?)</\1\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val linkTag = Regex("""<link\b([^>]*?)/?>""", RegexOption.IGNORE_CASE)

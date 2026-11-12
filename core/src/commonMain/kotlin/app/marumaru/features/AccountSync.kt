@@ -11,7 +11,7 @@ import kotlin.time.Instant
  */
 object AccountSync {
     // shortcut: at most this many pages per list (thousands of entries); enough for nearly everyone, raise if not.
-    const val PAGES = 25
+    const val PAGES = AppConfig.ACCOUNT_SYNC_PAGES
 
     /** Null when the network keeps no such lists (Hubzilla, private networks). Throws when the server can't be reached. */
     suspend fun fetch(a: Account): AccountBlocks? = a.network.client.moderation?.synced(a)

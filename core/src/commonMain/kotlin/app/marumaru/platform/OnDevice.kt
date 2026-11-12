@@ -11,4 +11,10 @@ expect object OnDevice {
     fun canTranslate(code: String): Boolean
     suspend fun prepareTranslation(from: String, to: String)
     suspend fun translate(texts: List<String>, from: String, to: String): List<String>
+
+    /** Whether this phone describes pictures itself (Gemini Nano on Android, Apple Intelligence on iPhone); read at launch. */
+    val describesImages: Boolean
+
+    /** Alt text for a JPEG in [language], written on the phone; null when it couldn't. */
+    suspend fun describeImage(jpeg: ByteArray, language: String): String?
 }

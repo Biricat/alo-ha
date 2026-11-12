@@ -38,11 +38,11 @@ object Databases {
     fun evict() {
         runCatching {
             val u = user.userQueries
-            u.trimLabels(20_000)
-            u.trimTranslations(10_000)
-            u.trimSeen(50_000)
-            u.trimProgress(300)
+            u.trimLabels(AppConfig.LABELS_KEEP.toLong())
+            u.trimTranslations(AppConfig.TRANSLATIONS_KEEP.toLong())
+            u.trimSeen(AppConfig.SEEN_KEEP.toLong())
+            u.trimProgress(AppConfig.VIDEO_PROGRESS_KEEP.toLong())
         }
-        runCatching { cache.cacheQueries.dropLoosePosts(nowMillis() - 7 * 24 * 3_600_000L) }
+        runCatching { cache.cacheQueries.dropLoosePosts(nowMillis() - AppConfig.LOOSE_POST_DAYS * 24 * 3_600_000L) }
     }
 }

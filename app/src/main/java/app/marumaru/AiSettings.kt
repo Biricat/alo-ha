@@ -59,7 +59,9 @@ fun AiSettingsScreen(vm: FeedViewModel) {
                 "Use your own API keys. Add as many models as you like, from any provider. Keys are stored encrypted on this phone, and usage is billed by each provider.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
             )
-            if (vm.aiModels.isEmpty()) Text("No models yet.", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+            // The phone's own model, where it has one: nothing to set up, nothing leaves the phone.
+            if (vm.onDeviceAi) app.marumaru.mihon.TextPreferenceWidget(title = Ai.onDevice.title, subtitle = "Nothing leaves the phone", icon = Ix.Magic.vec())
+            if (vm.aiModels.isEmpty() && !vm.onDeviceAi) Text("No models yet.", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             vm.aiModels.forEach { c ->
                 app.marumaru.mihon.TextPreferenceWidget(
                     title = c.title,
@@ -109,7 +111,7 @@ fun AltTextScreen(vm: FeedViewModel) {
 fun AiModelScreen(vm: FeedViewModel, id: String?) {
     val scope = rememberCoroutineScope()
     val saved = vm.aiModels.firstOrNull { it.id == id }
-    var c by remember { mutableStateOf(saved ?: AiConfig(AiProvider.Anthropic, model = AiProvider.Anthropic.defaultModel)) }
+    var c by remember { mutableStateOf(saved ?: AiProvider.offered.first().let { p -> AiConfig(p, model = p.defaultModel) }) }
     var models by remember { mutableStateOf<List<String>?>(null) }
     var checking by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
@@ -128,7 +130,8 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
                 // The read-only field doesn't take taps itself; this layer opens the menu.
                 Box(Modifier.matchParentSize().clickable(onClickLabel = "Choose provider") { providers = true })
                 DropdownMenu(providers, { providers = false }) {
-                    AiProvider.entries.forEach { p ->
+                    // A saved model of a provider no longer offered still shows its own provider here.
+                    (AiProvider.offered + listOfNotNull(c.provider.takeIf { it.removed })).forEach { p ->
                         DropdownMenuItem(text = { Text(p.label) }, onClick = {
                             providers = false
                             if (p != c.provider) { c = c.copy(provider = p, model = p.defaultModel, baseUrl = ""); models = null; status = null }

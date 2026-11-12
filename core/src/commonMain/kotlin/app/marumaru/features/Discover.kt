@@ -44,13 +44,13 @@ object Discover {
         // Slow (5 s) or failing servers are left out.
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
                 tick()
             }
         }.joinAll()
         group(yours(n, a))
         group(big(n, a))
-        rest.await().chunked(12).forEach { group(it) }
+        rest.await().chunked(AppConfig.SERVER_WAVE).forEach { group(it) }
         tick.flush()
     }
 
@@ -83,13 +83,13 @@ object Discover {
         val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { ask(h) }.getOrNull() }
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { ask(h) }.getOrNull() }
                     ?.let { onEach(h, it) }
             }
         }.joinAll()
         group(yours(n, a))
         group(big(n, a))
-        rest.await().chunked(12).forEach { group(it) }
+        rest.await().chunked(AppConfig.SERVER_WAVE).forEach { group(it) }
     }
 
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
@@ -125,10 +125,10 @@ object Discover {
     suspend fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
-        trendingSeen[key]?.takeIf { nowMillis() - it.first < 5 * 60_000 }?.let { return it.second }
+        trendingSeen[key]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
         return n.client.discovery?.trending(host, mine).orEmpty().also {
             val now = nowMillis()
-            if (trendingSeen.size > 600) trendingSeen.entries.filter { e -> now - e.value.first > 5 * 60_000 }.forEach { e -> trendingSeen.remove(e.key) }
+            if (trendingSeen.size > 600) trendingSeen.entries.filter { e -> now - e.value.first > AppConfig.TRENDING_CACHE_MS }.forEach { e -> trendingSeen.remove(e.key) }
             trendingSeen[key] = now to it
         }
     }
@@ -147,7 +147,7 @@ object Discover {
     }
 
     /** Popular posts kept on a page; with every server answering there would otherwise be thousands. */
-    internal const val MAX_POSTS = 150
+    internal const val MAX_POSTS = AppConfig.DISCOVER_MAX_POSTS
 
     /** Adds one server's trending tags to [into], summing how many people use each across servers. */
     internal fun countTags(into: SafeMap<String, Int>, list: List<kotlinx.serialization.json.JsonElement>, name: String, count: (kotlinx.serialization.json.JsonElement) -> Int) =

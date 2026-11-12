@@ -1867,10 +1867,17 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     var altTextModel by mutableStateOf(settings.getString("altTextModel", null))
         private set
 
-    /** The alt-text model, or the first ready one. */
-    val ai: AiConfig get() = aiModels.firstOrNull { it.id == altTextModel && it.ready } ?: aiModels.firstOrNull { it.ready } ?: AiConfig()
+    /** Whether the phone's own model describes pictures; read once at launch and kept. */
+    var onDeviceAi by mutableStateOf(false)
+        private set
 
-    val readyAi get() = aiModels.filter { it.ready }
+    /** The phone's own model (first, where it has one), then yours. */
+    private val allAi get() = (if (onDeviceAi) listOf(Ai.onDevice) else emptyList()) + aiModels
+
+    /** The alt-text model you chose, or the first ready one in the providers' order (on the device first). */
+    val ai: AiConfig get() = allAi.firstOrNull { it.id == altTextModel && it.ready } ?: readyAi.firstOrNull() ?: AiConfig()
+
+    val readyAi get() = allAi.filter { it.ready }.sortedBy { it.provider.ordinal }
 
     private fun loadAi(): List<AiConfig> {
         store.secret("aiList")?.let { s -> runCatching { return json.decodeFromString<List<AiConfig>>(s) } }
@@ -2428,6 +2435,13 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             }
         }
         refresh(ForYouTab)
-        viewModelScope.launch { firstScreenReady(); launch(Dispatchers.IO) { Migration.done.await(); Databases.evict() }; loadDiscover(); loadModerates() }
+        viewModelScope.launch {
+            firstScreenReady()
+            launch(Dispatchers.IO) { Migration.done.await(); Databases.evict() }
+            // The phone answers whether it has a model within moments of launch; asked a few times, then kept.
+            launch { repeat(10) { if (OnDevice.describesImages) { onDeviceAi = true; return@launch }; kotlinx.coroutines.delay(1_000) } }
+            loadDiscover()
+            loadModerates()
+        }
     }
 }

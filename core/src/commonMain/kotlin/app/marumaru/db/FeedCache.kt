@@ -3,7 +3,7 @@ package app.marumaru
 /** Feeds kept in the cache database, so Home opens on what you saw last while fresh posts load. */
 object FeedCache {
     /** Newest kept per feed. */
-    const val KEEP = 500
+    const val KEEP = AppConfig.FEED_KEEP
 
     /** [limit] posts of [feed] from [offset], in order; empty when there's nothing saved (or it can't be read). */
     fun load(feed: String, limit: Long, offset: Long = 0): List<Post> = runCatching {
