@@ -26,14 +26,12 @@ object HomeSoftware {
     private val asked = SafeSet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lookups = Semaphore(4)
-    @kotlin.concurrent.Volatile private var file: String? = null
-    @kotlin.concurrent.Volatile private var saveQueued = false
-
-    /** Loads what's known from [dir] and keeps saving there. */
-    fun keepIn(dir: String) {
-        file = joinPath(dir, "software.json")
+    /** Loads what's known from the cache database, in the background. */
+    fun load() {
         scope.launch {
-            val saved = runCatching { json.decodeFromString<Map<String, Network>>(readFileText(file!!)!!) }.getOrNull() ?: return@launch
+            val saved = runCatching {
+                Databases.cache.cacheQueries.cachedLike("software|%").executeAsList().mapNotNull { r -> runCatching { r.key.removePrefix("software|") to Network.valueOf(r.json) }.getOrNull() }
+            }.getOrNull() ?: return@launch
             withContext(Dispatchers.Main) { saved.forEach { (h, n) -> if (h !in known) known[h] = n } }
         }
     }
@@ -47,22 +45,10 @@ object HomeSoftware {
         if (asked.add(home)) scope.launch {
             val n = lookups.withPermit { runCatching { CustomFeeds.software(home) }.getOrNull() } ?: return@launch
             withContext(Dispatchers.Main) { known[home] = n }
-            saveSoon()
+            runCatching { Databases.cache.cacheQueries.putCached("", "software|$home", n.name, nowMillis()) }
         }
         return network
     }
 
     fun of(p: Post) = of(p.network, p.handle, p.host)
-
-    private fun saveSoon() {
-        val f = file ?: return
-        if (saveQueued) return
-        saveQueued = true
-        scope.launch {
-            delay(5_000)
-            saveQueued = false
-            val snapshot = withContext(Dispatchers.Main) { known.toMap() }
-            runCatching { writeFileText(f, json.encodeToString(snapshot)) }
-        }
-    }
 }

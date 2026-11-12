@@ -7,5 +7,7 @@ class MaruMaruApp : Application() {
         super.onCreate()
         AppContext.init(this)
         Classify.install(AndroidClassifier(this))
+        // Older versions' files and settings move into the databases, once; the first reads wait for it (Migration.done).
+        Thread { runCatching { Migration.run() } }.start()
     }
 }

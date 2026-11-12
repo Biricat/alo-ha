@@ -20,3 +20,4 @@ actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArr
     javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
         init(if (encrypt) javax.crypto.Cipher.ENCRYPT_MODE else javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
     }.doFinal(data)
+actual fun deleteFile(path: String) { java.io.File(path).deleteRecursively() }

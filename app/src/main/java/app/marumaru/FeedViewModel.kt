@@ -456,7 +456,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     init {
         Discover.blockedServers = filter.blockedServers()
         // Before the first feed loads: its posts' languages are detected as they arrive.
-        getApplication<Application>().let { FastText.init(it); Bergamot.init(it); Lang.keepIn(filesDir()) }
+        getApplication<Application>().let { FastText.init(it); Bergamot.init(it); HomeSoftware.load() }
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) InboxWorker.schedule(app, true)
@@ -749,7 +749,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         // (as long as enough remains), so every pull brings a different feed.
         // Only posts you haven't seen anywhere: fresh pages plus anything you hadn't reached last time.
         // If that leaves little, the list is short and loading more pages tops it up.
-        saveSeen()
         val pages = arrived.toList()
         shown = true
         val pool = (pages.flatMap { it.second.posts } + previous).distinctBy { it.id }.filter { it.id !in seenIds && it.id !in shownForYou }
@@ -803,19 +802,23 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- saved feeds: Home opens on what you saw last, while the fresh posts load ----------
 
-    private val feedDir = java.io.File(cacheDir(), "feeds")
-    private fun feedFile(key: String) = java.io.File(feedDir, key.hashCode().toUInt().toString() + ".json")
-
-    private fun restoreFeeds() = allTabs.forEach { tab ->
-        val posts = runCatching { json.decodeFromString<List<Post>>(feedFile(tab.key).readText()) }.getOrNull() ?: return@forEach
-        // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
-        setFeed(tab) { it.copy(posts = posts) }
+    /** The tab on screen first (its first 30 posts at once, so the first frame has them), then the rest in the background. */
+    private fun restoreFeeds() {
+        val first = homeTabs.getOrNull(homePage)
+        first?.let { tab -> FeedCache.load(tab.key, 30).takeIf { it.isNotEmpty() }?.let { posts -> setFeed(tab) { it.copy(posts = posts) } } }
+        viewModelScope.launch(Dispatchers.IO) {
+            allTabs.forEach { tab ->
+                val posts = FeedCache.load(tab.key, FeedCache.KEEP.toLong()).takeIf { it.isNotEmpty() } ?: return@forEach
+                // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
+                withContext(Dispatchers.Main) { if (!feed(tab).loaded) setFeed(tab) { it.copy(posts = posts) } }
+            }
+        }
     }
 
     private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
         if (key.startsWith("custom-draft:")) return@launch
         // Only posts whose pictures were checked, so the next start can show all of them at once.
-        runCatching { feedDir.mkdirs(); feedFile(key).writeText(json.encodeToString(posts.filter { !it.picturesPending }.take(60))) }
+        FeedCache.save(key, posts.filter { !it.picturesPending })
     }
 
     // Here, not in the first init: properties initialise top to bottom, and this needs the ones above.
@@ -1399,26 +1402,17 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         markSeen(p)
     }
 
-    /** Every post you've scrolled past on any Home tab (newest 5,000, kept between launches); For you leaves them out. */
-    private val seenFile = java.io.File(filesDir(), "seen.txt")
-    private val seenIds: LinkedHashSet<String> = runCatching { LinkedHashSet(seenFile.readLines().filter { it.isNotBlank() }) }.getOrDefault(LinkedHashSet())
-    private var seenDirty = 0
+    /** Every post you've scrolled past on any Home tab (kept in the user database; the newest 5,000 here); For you leaves them out. */
+    private val seenIds: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet())
+    private val seenWrites = Batched<String> { ids ->
+        val q = Databases.user.userQueries
+        val now = nowMillis()
+        q.transaction { ids.forEach { q.markSeen(it, now) } }
+    }
 
     fun markSeen(p: Post) {
         if (!seenIds.add(p.id)) return
-        while (seenIds.size > 5000) seenIds.remove(seenIds.first())
-        if (++seenDirty >= 25) saveSeen()
-    }
-
-    private fun saveSeen() {
-        seenDirty = 0
-        val snapshot = seenIds.toList()
-        viewModelScope.launch(Dispatchers.IO) { runCatching { seenFile.writeText(snapshot.joinToString("\n")) } }
-    }
-
-    override fun onCleared() {
-        saveSeen()
-        super.onCleared()
+        seenWrites.add(p.id)
     }
 
     private fun learn(p: Post, a: ForYou.Action) {
@@ -1827,7 +1821,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun translateNow(p: Post) {
         val key = "${p.id}|${Lang.target}"
-        savedTranslations[key]?.let { translations = translations + (p.id to Result.success(it)); return }
+        (savedTranslations[key] ?: withContext(Dispatchers.IO) { runCatching { Databases.user.userQueries.translation(p.id, Lang.target).executeAsOneOrNull() }.getOrNull() })
+            ?.let { savedTranslations[key] = it; translations = translations + (p.id to Result.success(it)); return }
         val from = langOf(p) ?: return
         val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
         val text = runCatching { Lang.translate(source, from) }.getOrNull() ?: return
@@ -1835,26 +1830,14 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (text.trim().equals(source.trim(), ignoreCase = true)) { originals += p.id; detectedLangs = detectedLangs + (p.id to Lang.target); return }
         translations = translations + (p.id to Result.success(text))
         savedTranslations[key] = text
-        saveTranslationsSoon()
+        val lang = Lang.target
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.putTranslation(p.id, lang, text, nowMillis()) } }
     }
 
-    /** Translations by post id and target language, kept on disk so nothing is translated twice; the newest 10,000. */
+    /** Recent translations by "post id|language", for instant reads; all of them are in the user database. */
     private val savedTranslations: MutableMap<String, String> = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 10_000
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 2_000
     })
-    private val translationsFile get() = java.io.File(filesDir(), "translations.json")
-    private var translationsSaveQueued = false
-
-    private fun saveTranslationsSoon() {
-        if (translationsSaveQueued) return
-        translationsSaveQueued = true
-        viewModelScope.launch(Dispatchers.IO) {
-            kotlinx.coroutines.delay(3_000)
-            translationsSaveQueued = false
-            val snapshot = synchronized(savedTranslations) { LinkedHashMap(savedTranslations) }
-            runCatching { translationsFile.writeText(json.encodeToString(snapshot)) }
-        }
-    }
 
     /** Posts you switched back to the original, so auto-translate leaves them alone. */
     private val originals = mutableSetOf<String>()
@@ -1985,7 +1968,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Where you got to in each video (by URL), with its length, kept between launches (newest 300). */
-    var videoProgress by mutableStateOf(settings.getString("videoProgress", null)?.let { runCatching { json.decodeFromString<Map<String, List<Long>>>(it) }.getOrNull() }.orEmpty())
+    var videoProgress by mutableStateOf(emptyMap<String, List<Long>>())
         private set
 
     fun videoPosition(url: String): Long = videoProgress[url]?.getOrNull(0) ?: 0L
@@ -1995,7 +1978,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         // Watched to the end: start over next time.
         val pos = if (position >= duration * 0.95) 0L else position
         videoProgress = (videoProgress - url + (url to listOf(pos, duration))).entries.toList().takeLast(300).associate { it.toPair() }
-        settings.edit { putString("videoProgress", json.encodeToString(videoProgress)) }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.putProgress(url, json.encodeToString(listOf(pos, duration)), nowMillis()) } }
     }
 
     /** One mute switch for every video; starts muted. */
@@ -2171,18 +2154,24 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     @kotlinx.serialization.Serializable
     data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = System.currentTimeMillis())
 
-    var drafts by mutableStateOf(prefs.getString("drafts", null)?.let { runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull() }.orEmpty())
+    var drafts by mutableStateOf(emptyList<SavedDraft>())
         private set
 
     fun saveDraft(d: SavedDraft) {
         if (d.text.isBlank() && d.title.isBlank()) return
-        drafts = (listOf(d) + drafts.filterNot { it.text == d.text && it.title == d.title }).take(30)
-        prefs.edit { putString("drafts", json.encodeToString(drafts)) }
+        val replaced = drafts.filter { it.text == d.text && it.title == d.title }
+        drafts = (listOf(d) + drafts - replaced.toSet()).take(30)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val u = Databases.user.userQueries
+                u.transaction { replaced.forEach { u.deleteDraft(it.savedAt.toString()) }; u.putDraft(d.savedAt.toString(), "", json.encodeToString(d), d.savedAt) }
+            }
+        }
     }
 
     fun deleteDraft(d: SavedDraft) {
         drafts = drafts - d
-        prefs.edit { putString("drafts", json.encodeToString(drafts)) }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.deleteDraft(d.savedAt.toString()) } }
     }
 
     // ---------- messages, lists, profile tools ----------
@@ -2375,6 +2364,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     fun remove(a: Account) {
         accounts = accounts.filterNot { it.key == a.key }
+        viewModelScope.launch(Dispatchers.IO) { FeedCache.forget(a.key) }
         PrivateNet.useAccounts(accounts)
         pinned = pinned.filterNot { it.account == a.key }
         save()
@@ -2435,9 +2425,17 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { json.decodeFromString<Map<String, String>>(translationsFile.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
+            Migration.done.await()
+            val u = Databases.user.userQueries
+            runCatching { u.seenIds(5_000).executeAsList() }.getOrNull()?.let { ids -> seenIds.addAll(ids) }
+            val progress = runCatching { u.recentProgress(300).executeAsList().associate { it.post_id to json.decodeFromString<List<Long>>(it.json) } }.getOrNull().orEmpty()
+            val saved = runCatching { u.drafts().executeAsList().map { json.decodeFromString<SavedDraft>(it.json) } }.getOrNull().orEmpty()
+            withContext(Dispatchers.Main) {
+                videoProgress = progress + videoProgress
+                drafts = (drafts + saved).distinctBy { it.savedAt }.sortedByDescending { it.savedAt }
+            }
         }
         refresh(ForYouTab)
-        viewModelScope.launch { firstScreenReady(); loadDiscover(); loadModerates() }
+        viewModelScope.launch { firstScreenReady(); launch(Dispatchers.IO) { Migration.done.await(); Databases.evict() }; loadDiscover(); loadModerates() }
     }
 }

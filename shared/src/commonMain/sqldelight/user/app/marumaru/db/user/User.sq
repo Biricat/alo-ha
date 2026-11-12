@@ -1,0 +1,108 @@
+-- Posts you've seen (For you and "new" counts), newest kept.
+CREATE TABLE seen (
+    post_id TEXT NOT NULL PRIMARY KEY,
+    at INTEGER NOT NULL
+);
+CREATE INDEX seen_at ON seen(at);
+
+markSeen:
+INSERT OR REPLACE INTO seen(post_id, at) VALUES (?, ?);
+
+seenIds:
+SELECT post_id FROM seen ORDER BY at DESC LIMIT :limit;
+
+trimSeen:
+DELETE FROM seen WHERE post_id NOT IN (SELECT post_id FROM seen ORDER BY at DESC LIMIT :keep);
+
+-- Translations by post and target language, evicted by last use.
+CREATE TABLE translation (
+    post_id TEXT NOT NULL,
+    lang TEXT NOT NULL,
+    text TEXT NOT NULL,
+    used_at INTEGER NOT NULL,
+    PRIMARY KEY (post_id, lang)
+);
+CREATE INDEX translation_used ON translation(used_at);
+
+putTranslation:
+INSERT OR REPLACE INTO translation(post_id, lang, text, used_at) VALUES (?, ?, ?, ?);
+
+translation:
+SELECT text FROM translation WHERE post_id = ? AND lang = ?;
+
+translationsFor:
+SELECT post_id, text FROM translation WHERE lang = ? AND post_id IN ?;
+
+trimTranslations:
+DELETE FROM translation WHERE rowid NOT IN (SELECT rowid FROM translation ORDER BY used_at DESC LIMIT :keep);
+
+-- Picture and text labels by post id (+ whether its pictures were checked), evicted by last use.
+CREATE TABLE label (
+    key TEXT NOT NULL PRIMARY KEY,
+    json TEXT NOT NULL,
+    used_at INTEGER NOT NULL
+);
+CREATE INDEX label_used ON label(used_at);
+
+putLabel:
+INSERT OR REPLACE INTO label(key, json, used_at) VALUES (?, ?, ?);
+
+label:
+SELECT json FROM label WHERE key = ?;
+
+hasLabel:
+SELECT count(*) FROM label WHERE key = ?;
+
+trimLabels:
+DELETE FROM label WHERE key NOT IN (SELECT key FROM label ORDER BY used_at DESC LIMIT :keep);
+
+-- The language detected for a post.
+CREATE TABLE post_lang (
+    post_id TEXT NOT NULL PRIMARY KEY,
+    lang TEXT NOT NULL
+);
+
+putLang:
+INSERT OR REPLACE INTO post_lang(post_id, lang) VALUES (?, ?);
+
+lang:
+SELECT lang FROM post_lang WHERE post_id = ?;
+
+-- Unsent posts and messages; never evicted.
+CREATE TABLE draft (
+    id TEXT NOT NULL PRIMARY KEY,
+    account_key TEXT NOT NULL,
+    json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+putDraft:
+INSERT OR REPLACE INTO draft(id, account_key, json, updated_at) VALUES (?, ?, ?, ?);
+
+drafts:
+SELECT * FROM draft ORDER BY updated_at DESC;
+
+deleteDraft:
+DELETE FROM draft WHERE id = ?;
+
+deleteDraftsOf:
+DELETE FROM draft WHERE account_key = ?;
+
+-- Where you stopped in a video.
+CREATE TABLE video_progress (
+    post_id TEXT NOT NULL PRIMARY KEY,
+    json TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+
+putProgress:
+INSERT OR REPLACE INTO video_progress(post_id, json, at) VALUES (?, ?, ?);
+
+progress:
+SELECT json FROM video_progress WHERE post_id = ?;
+
+recentProgress:
+SELECT post_id, json FROM video_progress ORDER BY at DESC LIMIT :limit;
+
+trimProgress:
+DELETE FROM video_progress WHERE post_id NOT IN (SELECT post_id FROM video_progress ORDER BY at DESC LIMIT :keep);

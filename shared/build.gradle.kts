@@ -5,6 +5,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("app.cash.sqldelight")
 }
 
 kotlin {
@@ -51,6 +52,7 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             // Nostr signing (Schnorr over secp256k1), on Android and iOS.
             implementation("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
+            implementation("app.cash.sqldelight:runtime:2.4.1")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -60,10 +62,15 @@ kotlin {
             implementation("com.squareup.okhttp3:okhttp:5.5.1")
             implementation("androidx.activity:activity-compose:1.13.0")
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
+            implementation("app.cash.sqldelight:android-driver:2.4.1")
+        }
+        getByName("androidHostTest").dependencies {
+            implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
         }
         iosMain.dependencies {
             implementation("io.ktor:ktor-client-darwin:3.6.1")
             implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
+            implementation("app.cash.sqldelight:native-driver:2.4.1")
         }
     }
 }
@@ -72,4 +79,20 @@ compose.resources {
     publicResClass = true
     packageOfResClass = "app.marumaru.res"
     generateResClass = always
+}
+
+sqldelight {
+    databases {
+        // App data the OS never evicts: drafts, seen posts, translations, labels, languages, video progress.
+        create("UserDb") {
+            packageName.set("app.marumaru.db.user")
+            srcDirs.setFrom("src/commonMain/sqldelight/user")
+        }
+        // Safe to lose (the OS cache folder): posts, feeds, cursors, notifications, cached lookups.
+        create("CacheDb") {
+            packageName.set("app.marumaru.db.cache")
+            srcDirs.setFrom("src/commonMain/sqldelight/cache")
+        }
+    }
+    linkSqlite.set(true)
 }

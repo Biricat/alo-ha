@@ -69,8 +69,9 @@ object Lang {
         posts.map { p ->
             async {
                 val known = detectedLock.withLock { detected[p.id] }
+                    ?: runCatching { Databases.user.userQueries.lang(p.id).executeAsOneOrNull() }.getOrNull()?.also { remember(p.id, it) }
                 val seen = if (known != null) known.ifEmpty { null }
-                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { remember(p.id, it.orEmpty()); saveSoon() }
+                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { keep(p.id, it.orEmpty()) }
                 when {
                     seen == null -> p
                     p.lang == null || base(p.lang!!) != base(seen) -> p.copy(lang = seen)
@@ -81,40 +82,25 @@ object Lang {
     }
 
     /**
-     * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk ([keepIn]) across
-     * launches; the most recently used 20,000.
+     * Post id -> detected language ("" for none), so no post is detected twice: kept in the user database, with the
+     * newest few thousand in memory for instant reads while scrolling.
      */
     private val detected = LinkedHashMap<String, String>()
     private val detectedLock = Lock()
     private fun remember(id: String, lang: String) = detectedLock.withLock {
         detected[id] = lang
-        if (detected.size > 20_000) detected.keys.take(detected.size - 20_000).forEach { detected.remove(it) }
+        if (detected.size > 5_000) detected.remove(detected.keys.first())
     }
-    @kotlin.concurrent.Volatile private var file: String? = null
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-    @kotlin.concurrent.Volatile private var saveQueued = false
 
-    /** Loads what was detected before (in the background) and keeps saving it; readies the on-device models. */
-    fun keepIn(dir: String) {
-        HomeSoftware.keepIn(dir)
-        file = joinPath(dir, "languages.json")
-        saving.launch {
-            runCatching { json.decodeFromString<Map<String, String>>(readFileText(file!!)!!) }.getOrNull()?.let { saved ->
-                detectedLock.withLock { saved.forEach { (k, v) -> if (k !in detected) detected[k] = v } }
-            }
-        }
+    private val writes = Batched<Pair<String, String>> { batch ->
+        val q = Databases.user.userQueries
+        q.transaction { batch.forEach { (id, lang) -> q.putLang(id, lang) } }
     }
 
-    private fun saveSoon() {
-        val f = file ?: return
-        if (saveQueued) return
-        saveQueued = true
-        saving.launch {
-            kotlinx.coroutines.delay(3_000)
-            saveQueued = false
-            val snapshot = detectedLock.withLock { LinkedHashMap(detected) }
-            runCatching { writeFileText(f, json.encodeToString(snapshot)) }
-        }
+    private fun keep(id: String, lang: String) {
+        remember(id, lang)
+        writes.add(id to lang)
     }
 
     fun base(code: String) = code.substringBefore('-').lowercase()

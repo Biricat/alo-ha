@@ -78,3 +78,5 @@ actual fun filesDir(): String =
 
 actual fun cacheDir(): String =
     (platform.Foundation.NSSearchPathForDirectoriesInDomains(platform.Foundation.NSCachesDirectory, platform.Foundation.NSUserDomainMask, true).first() as String)
+
+actual fun deleteFile(path: String) { platform.Foundation.NSFileManager.defaultManager.removeItemAtPath(path, null) }

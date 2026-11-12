@@ -10,7 +10,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -91,41 +90,38 @@ object Classify {
     data class Saved(val topics: Set<String> = emptySet(), val emotion: String? = null, val imageLabels: List<String> = emptyList(), val nudity: Boolean = false)
 
     /**
-     * Labels by post id (+ whether its pictures were checked), kept on disk so no post is ever labelled twice, even
-     * across launches. The most recently used [KEEP] are kept (insertion order, refreshed on use).
+     * Labels by post id (+ whether its pictures were checked), kept in the user database so no post is ever labelled
+     * twice, even across launches. The newest few thousand also stay in memory for instant reads while scrolling.
      */
-    private val results: LinkedHashMap<String, Saved> by lazy {
-        LinkedHashMap(runCatching { json.decodeFromString<Map<String, Saved>>(readFileText(resultsFile)!!) }.getOrNull().orEmpty())
-    }
+    private val recent = LinkedHashMap<String, Saved>()
     private val lock = Lock()
-    private val resultsFile get() = joinPath(filesDir(), "labels.json")
     private val saving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    @Volatile private var saveQueued = false
 
-    private fun used(key: String): Saved? = results.remove(key)?.also { results[key] = it }
-    private fun keep(key: String, s: Saved) {
-        results.remove(key)
-        results[key] = s
-        if (results.size > KEEP) results.remove(results.keys.first())
+    private fun remember(key: String, s: Saved) = lock.withLock {
+        recent.remove(key)
+        recent[key] = s
+        if (recent.size > RECENT) recent.remove(recent.keys.first())
     }
 
-    /** Writes the labels to disk a few seconds after the latest change, at most once per few seconds. */
-    private fun saveSoon() {
-        if (saveQueued) return
-        saveQueued = true
-        saving.launch {
-            delay(3_000)
-            saveQueued = false
-            val snapshot = lock.withLock { LinkedHashMap(results) }
-            runCatching { writeFileText(resultsFile, json.encodeToString(snapshot)) }
-        }
+    private fun saved(key: String): Saved? = lock.withLock { recent[key] }
+        ?: runCatching { Databases.user.userQueries.label(key).executeAsOneOrNull()?.let { json.decodeFromString<Saved>(it) } }.getOrNull()?.also { remember(key, it) }
+
+    private val writes = Batched<Pair<String, Saved>> { batch ->
+        val q = Databases.user.userQueries
+        val now = nowMillis()
+        q.transaction { batch.forEach { (k, s) -> q.putLabel(k, json.encodeToString(s), now) } }
+    }
+
+    private fun keep(key: String, s: Saved) {
+        remember(key, s)
+        writes.add(key to s)
     }
 
     /** Whether [id]'s pictures were already checked (this run or an earlier one). */
-    fun picturesKnown(id: String) = lock.withLock { results.containsKey(id + true) }
+    fun picturesKnown(id: String) = saved(id + true) != null
 
-    /** Starts reading the saved labels from disk now, so the first feed doesn't wait for it. */
-    fun warmUp() = saving.launch { lock.withLock { results.size } }
+    /** Opens the database now, so the first feed doesn't wait for it. */
+    fun warmUp() = saving.launch { runCatching { Databases.user } }
 
     /**
      * Labels every post (and the post it quotes); pictures only when [images]. Results are remembered by post id.
@@ -138,7 +134,7 @@ object Classify {
 
     private suspend fun label(p: Post, images: Boolean, priority: Int = 0): Post {
         // A post whose pictures were checked has its text labels too.
-        lock.withLock { used(p.id + images) ?: if (!images) used(p.id + true) else null }
+        (saved(p.id + images) ?: if (!images) saved(p.id + true) else null)
             ?.let { done -> return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) }) }
         // Two pictures at most, by thumbnail (GIFs and videos by their still).
         val e = engine ?: return p
@@ -146,12 +142,11 @@ object Classify {
         val labels = seen.flatMap { it.labels }.distinct()
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
-        lock.withLock { keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity)) }
-        saveSoon()
+        keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity))
         return out
     }
 
-    private const val KEEP = 20_000
+    private const val RECENT = 3_000
     private const val TOPIC_MIN = 0.35
     private const val EMOTION_MIN = 0.55
 }

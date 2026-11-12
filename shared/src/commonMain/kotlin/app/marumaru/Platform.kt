@@ -96,3 +96,6 @@ expect fun filesDir(): String
 
 /** The app's cache folder: the system may clear it. */
 expect fun cacheDir(): String
+
+/** Deletes the file or folder (with everything in it) at [path], if there is one. */
+expect fun deleteFile(path: String)
