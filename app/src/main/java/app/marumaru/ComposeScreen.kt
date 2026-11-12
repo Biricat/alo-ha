@@ -110,6 +110,9 @@ private class PollDraft {
  * (photos, video, poll, content warning, language, drafts) sits in a toolbar above the keyboard.
  * Also the reply, quote and edit screen.
  */
+/** Networks whose posts can go into a group or community. */
+private val groupNetworks = setOf(Network.Lemmy, Network.Friendica, Network.Hubzilla, Network.Mastodon, Network.Misskey)
+
 @Composable
 fun ComposeScreen(
     vm: FeedViewModel,
@@ -195,7 +198,7 @@ fun ComposeScreen(
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { video = it ?: video }
 
     val targets = choices.filter { it.key in selected }
-    // Private networks with audiences: start on your own default there; changeable per post.
+    // Private networks with audiences: posts go to your own default there (no picker).
     val audiences = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { it.network == Network.Private && PrivateNet.of(it).audiences.isNotEmpty() }
     LaunchedEffect(audienceTargets.map { it.key }) {
@@ -333,31 +336,11 @@ fun ComposeScreen(
                         }
                     }
 
-                    audienceTargets.forEach { a ->
-                        val options = PrivateNet.of(a).audiences
-                        var open by remember { mutableStateOf(false) }
-                        Box {
-                            Row(
-                                Modifier.clip(CircleShape).border(0.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                    .clickable(onClickLabel = "Choose who sees this on ${PrivateNet.of(a).name}") { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Ix.People.vec(), null, Modifier.size(14.dp))
-                                Text(
-                                    (if (audienceTargets.size > 1) PrivateNet.of(a).name + ": " else "") + (options.firstOrNull { it.id == audiences[a.key] }?.label ?: "…"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                                Icon(Ix.ChevronDown.vec(), null, Modifier.size(14.dp))
-                            }
-                            androidx.compose.material3.DropdownMenu(open, { open = false }) {
-                                options.forEach { o -> androidx.compose.material3.DropdownMenuItem(text = { Text(o.label) }, onClick = { audiences[a.key] = o.id; open = false }) }
-                            }
-                        }
-                    }
                     if (needsTitle) {
                         Plain(title, { title = it }, "Title", MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
-                    if (replyTo == null && editing == null && quote == null) {
+                    // Only networks that have groups: posting in one reaches it as a community or a mention.
+                    if (replyTo == null && editing == null && quote == null && (community.isNotBlank() || targets.any { it.network in groupNetworks })) {
                         val chosen = group?.title ?: community.ifBlank { null }
                         Row(
                             Modifier.clip(CircleShape).border(0.5.dp, if (chosen != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
