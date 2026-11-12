@@ -107,7 +107,7 @@ fun PostFeed(
     val dwell by rememberUpdatedState(onDwell)
     val loadMore by rememberUpdatedState(onLoadMore)
     val footer = @Composable {
-        if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+        if (loadingMore) Loading()
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
     val visual = display.layout in setOf(Layout.Gallery, Layout.Grid, Layout.Video, Layout.Shorts)
@@ -185,35 +185,6 @@ fun PostFeed(
                 }
             }
         }
-    }
-}
-
-/**
- * An empty or error message inside a list. EmptyScreen scrolls by itself, and a scrolling view inside a list's
- * item crashes Compose (infinite height), so lists use this instead.
- */
-@Composable
-fun EmptyItem(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    androidx.compose.foundation.layout.Column(
-        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
-    ) {
-        androidx.compose.material3.Text(text, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action != null && onAction != null) androidx.compose.material3.OutlinedButton(onClick = onAction) { androidx.compose.material3.Text(action) }
-    }
-}
-
-/** The one loading indicator: a small spinner, centred, instead of a bar across the screen. */
-@Composable
-fun Loading(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            Modifier.size(22.dp).semantics { contentDescription = "Loading" },
-            strokeWidth = 2.dp,
-            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-            trackColor = androidx.compose.ui.graphics.Color.Transparent,
-        )
     }
 }
 

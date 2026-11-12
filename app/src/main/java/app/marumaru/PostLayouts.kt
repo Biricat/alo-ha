@@ -160,67 +160,6 @@ fun Avatar(p: Post, size: Int = 40) {
     }
 }
 
-/** A round profile picture, with the letter stand-in underneath for when there's none (or it hasn't loaded). */
-@Composable
-fun PersonPicture(url: Any?, name: String, key: String, modifier: Modifier) {
-    Box(modifier.clip(CircleShape)) {
-        LetterAvatar(name, key, Modifier.fillMaxSize())
-        if (url != null) AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-    }
-}
-
-/** Stand-in for a missing (or not yet loaded) profile picture: the name's first letter on a colour picked from the handle. */
-@Composable
-fun LetterAvatar(name: String, key: String, modifier: Modifier = Modifier) {
-    val hue = ((key.hashCode() % 360) + 360) % 360
-    Box(modifier.background(Color.hsl(hue.toFloat(), 0.45f, 0.42f)), contentAlignment = Alignment.Center) {
-        val letter = name.trim().removePrefix("@").firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
-        androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
-            Text(letter, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (maxWidth.value * 0.42f).sp, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-fun NetworkBadge(n: Network, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .size(16.dp)
-            .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
-            .background(n.tint, CircleShape)
-            .semantics { contentDescription = n.label },
-        contentAlignment = Alignment.Center,
-    ) { NetworkLogo(n, Modifier.size(10.dp), Color.White) }
-}
-
-/** Posts from Threads accounts, which reach the fediverse through ActivityPub. */
-@Composable
-fun ThreadsBadge(modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(16.dp).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape).background(Color.Black, CircleShape)
-            .semantics { contentDescription = "Threads" },
-        contentAlignment = Alignment.Center,
-    ) { Icon(org.jetbrains.compose.resources.painterResource(Res.drawable.ic_net_threads), null, Modifier.size(10.dp), Color.White) }
-}
-
-/** The network's logo (Simple Icons, CC0). Nostr has no logo in any open icon set, so it gets the zap bolt. */
-@Composable
-fun NetworkLogo(n: Network, modifier: Modifier = Modifier, tint: Color = n.tint) {
-    val res = when (n) {
-        Network.Bluesky -> Res.drawable.ic_net_bluesky
-        Network.Mastodon -> Res.drawable.ic_net_mastodon
-        Network.Misskey -> Res.drawable.ic_net_misskey
-        Network.Pixelfed -> Res.drawable.ic_net_pixelfed
-        Network.Lemmy -> Res.drawable.ic_net_lemmy
-        Network.PeerTube -> Res.drawable.ic_net_peertube
-        Network.Loops -> Res.drawable.ic_net_loops
-        Network.Private -> Ix.Lock
-        Network.Nostr -> null
-        Network.Friendica -> Res.drawable.ic_net_friendica
-        Network.Hubzilla -> Res.drawable.ic_net_hubzilla
-    }
-    if (res == null) Icon(Ix.FlashBold.vec(), n.label, modifier, tint) else Icon(org.jetbrains.compose.resources.painterResource(res), n.label, modifier, tint)
-}
 
 @Composable
 private fun Meta(p: Post, showHandle: Boolean = true) {
