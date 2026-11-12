@@ -11,9 +11,9 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val discovery get() = this
 
     private val caps = when (n) {
-        Network.Pixelfed -> Capabilities(charLimit = 500, bookmarks = true, followRequests = true, needsPhoto = true)
-        Network.Friendica -> Capabilities(bookmarks = true, followRequests = true)
-        else -> Capabilities(charLimit = 500, nativeQuotes = true, polls = true, edits = true, bookmarks = true, threads = true, followRequests = true)
+        Network.Pixelfed -> Capabilities(charLimit = 500, bookmarks = true, followRequests = true, connections = true, needsPhoto = true)
+        Network.Friendica -> Capabilities(bookmarks = true, followRequests = true, connections = true)
+        else -> Capabilities(charLimit = 500, nativeQuotes = true, polls = true, edits = true, bookmarks = true, threads = true, followRequests = true, connections = true)
     }
     override fun capabilities(a: Account?) = caps
     override val moderation = MastodonModeration(n)
@@ -22,6 +22,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val lists = if (n == Network.Pixelfed) null else MastodonLists(n)
     override val messages = MastodonMessages(n)
     override val groups = MastodonGroups(n)
+    override val account = MastodonAccount(n)
 
     // Friendica's groups are its showcases; Mastodon and Pixelfed have none to list.
     override val showcaseTitle get() = if (n == Network.Friendica) "Groups" else "Feeds"
@@ -177,6 +178,13 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
             put("choices", kotlinx.serialization.json.JsonArray(choices.map { kotlinx.serialization.json.JsonPrimitive(it.toString()) }))
         })).fetch(t)
         p.copy(poll = poll.copy(voted = choices, options = r["options"].list.map { PollOption(it["title"].str.orEmpty(), it["votes_count"].int) }.ifEmpty { poll.options }))
+    }
+
+    override suspend fun connections(ref: ProfileRef, following: Boolean, a: Account?, cursor: String?): Pair<List<Person>, String?> {
+        val same = a != null && a.host == ref.host && a.network == ref.network
+        val url = cursor ?: "https://${ref.host}/api/v1/accounts/${ref.id}/${if (following) "following" else "followers"}?limit=80"
+        val (list, next) = Req(url).fetchPage(a?.token.takeIf { same })
+        return list.list.map { mastodonPerson(n, ref.host, it, a?.key.takeIf { same }) } to next
     }
 
     override suspend fun thread(p: Post, a: Account?): Thread =
@@ -362,6 +370,37 @@ class MastodonModeration(private val n: Network) : ModerationPart {
         Session.withToken(a) { t -> Req("https://${a.host}/api/v1/domain_blocks").method(if (on) "POST" else "DELETE", Body.Form(listOf("domain" to domain))).fetch(t) }
     }
 
+    override suspend fun synced(a: Account): AccountBlocks = Session.withToken(a) { t ->
+        val h = "https://${a.host}"
+        suspend fun pages(first: String): List<kotlinx.serialization.json.JsonElement> {
+            val out = mutableListOf<kotlinx.serialization.json.JsonElement>()
+            var url: String? = first
+            repeat(AccountSync.PAGES) {
+                val (page, next) = Req(url ?: return out).fetchPage(t)
+                out += page.list
+                url = next
+            }
+            return out
+        }
+        fun expired(at: String?) = at != null && runCatching { kotlin.time.Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
+        val people = (pages("$h/api/v1/blocks?limit=80") + pages("$h/api/v1/mutes?limit=80")).mapTo(HashSet()) { AccountSync.address(it["acct"].str, a.host) }
+        val servers = runCatching { pages("$h/api/v1/domain_blocks?limit=200").mapNotNullTo(HashSet()) { it.str?.lowercase() } }.getOrDefault(emptySet())
+        // Keyword filters: v2 on Mastodon 4+, v1 elsewhere (Pixelfed, Friendica, older servers). Warn-only ones too,
+        // since a filtered post here would otherwise show with no warning at all.
+        val words = runCatching {
+            Req("$h/api/v2/filters").fetch(t).list.filter { !expired(it["expires_at"].str) }.flatMap { f ->
+                f["keywords"].list.mapNotNull { k -> k["keyword"].str?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it, k["whole_word"].bool)) } }
+            }
+        }.getOrElse {
+            runCatching {
+                Req("$h/api/v1/filters").fetch(t).list.filter { !expired(it["expires_at"].str) }.mapNotNull { f ->
+                    f["phrase"].str?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it, f["whole_word"].bool)) }
+                }
+            }.getOrDefault(emptyList())
+        }
+        AccountBlocks(people = people, servers = servers, words = words)
+    }
+
     override suspend fun blocks(a: Account): List<BlockEntry> = Session.withToken(a) { t ->
         val h = "https://${a.host}"
         suspend fun people(path: String, kind: BlockKind, undo: String) = Req("$h/api/v1/$path?limit=80").fetch(t).list.map { p ->
@@ -453,5 +492,30 @@ class MastodonGroups(private val n: Network) : GroupsPart {
         Req("https://${a.host}/api/v1/accounts/${id(a, s)}/${if (on) "follow" else "unfollow"}").post(Body.Form(emptyList())).fetch(t).let {
             if (it["following"].bool) Groups.Joined.Yes else if (it["requested"].bool || on) Groups.Joined.Requested else Groups.Joined.No
         }
+    }
+}
+
+/** Your Mastodon-API profile and follow requests. */
+class MastodonAccount(private val n: Network) : AccountPart {
+    override suspend fun updateProfile(a: Account, name: String, bio: String) {
+        Session.withToken(a) { t -> Req("https://${a.host}/api/v1/accounts/update_credentials").method("PATCH", Body.Form(listOf("display_name" to name, "note" to bio))).fetch(t) }
+    }
+
+    override suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) {
+        if (avatar == null && banner == null) return
+        Session.withToken(a) { t ->
+            Req("https://${a.host}/api/v1/accounts/update_credentials").method("PATCH", Body.Multipart(emptyList(), listOfNotNull(
+                avatar?.let { FilePart("avatar", "avatar.jpg", Upload("image/jpeg", it)) },
+                banner?.let { FilePart("header", "header.jpg", Upload("image/jpeg", it)) },
+            ))).fetch(t)
+        }
+    }
+
+    override suspend fun followRequests(a: Account) = Session.withToken(a) { t ->
+        Req("https://${a.host}/api/v1/follow_requests?limit=80").fetch(t).list.map { mastodonPerson(n, a.host, it, a.key) }
+    }
+
+    override suspend fun answer(a: Account, person: Person, accept: Boolean) {
+        Session.withToken(a) { t -> Req("https://${a.host}/api/v1/follow_requests/${person.id}/${if (accept) "authorize" else "reject"}").post(Body.Form(emptyList())).fetch(t) }
     }
 }

@@ -11,16 +11,15 @@ import kotlin.time.Instant
  */
 object AccountSync {
     // shortcut: at most this many pages per list (thousands of entries); enough for nearly everyone, raise if not.
-    private const val PAGES = 25
+    const val PAGES = 25
 
     /** Null when the network keeps no such lists (Hubzilla, private networks). Throws when the server can't be reached. */
-    fun fetch(a: Account): AccountBlocks? {
+    suspend fun fetch(a: Account): AccountBlocks? {
+        a.network.client?.moderation?.let { return it.synced(a) }
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Sources.authed(a) { t -> mastodon(h, a.host, t) }
             Network.Bluesky -> Sources.authed(a) { t -> bluesky(h, t) }
             Network.Misskey -> Sources.authed(a) { t -> misskey(h, t) }
-            Network.Lemmy -> Sources.authed(a) { t -> lemmy(h, t) }
             Network.PeerTube -> Sources.authed(a) { t -> peertube(h, t) }
             Network.Nostr -> nostr(a.token)
             Network.Loops -> Sources.authed(a) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
@@ -28,7 +27,7 @@ object AccountSync {
         }
     }
 
-    private fun address(acct: String?, host: String) = acct.orEmpty().removePrefix("@").lowercase().let { if ('@' in it) it else "$it@$host" }
+    fun address(acct: String?, host: String) = acct.orEmpty().removePrefix("@").lowercase().let { if ('@' in it) it else "$it@$host" }
 
     /** Every page of a Mastodon-style list (Link header paging). */
     private fun pages(first: String, t: String): List<JsonElement> {
@@ -44,23 +43,6 @@ object AccountSync {
     }
 
     private fun expired(at: String?) = at != null && runCatching { Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
-
-    private fun mastodon(h: String, host: String, t: String): AccountBlocks {
-        val people = (pages("$h/api/v1/blocks?limit=80", t) + pages("$h/api/v1/mutes?limit=80", t)).mapTo(HashSet()) { address(it["acct"].str, host) }
-        val servers = runCatching { pages("$h/api/v1/domain_blocks?limit=200", t).mapNotNullTo(HashSet()) { it.str?.lowercase() } }.getOrDefault(emptySet())
-        // Keyword filters: v2 on Mastodon 4+, v1 elsewhere (Pixelfed, Friendica, older servers). Warn-only ones too,
-        // since a filtered post here would otherwise show with no warning at all.
-        val words = runCatching {
-            get("$h/api/v2/filters", t).list.filter { !expired(it["expires_at"].str) }.flatMap { f ->
-                f["keywords"].list.mapNotNull { k -> k["keyword"].str?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it, k["whole_word"].bool)) } }
-            }
-        }.recoverCatching {
-            get("$h/api/v1/filters", t).list.filter { !expired(it["expires_at"].str) }.mapNotNull { f ->
-                f["phrase"].str?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it, f["whole_word"].bool)) }
-            }
-        }.getOrDefault(emptyList())
-        return AccountBlocks(people = people, servers = servers, words = words)
-    }
 
     /** Every page of a Bluesky list call ([key] holds the items; cursor paging). */
     private fun bskyPages(url: String, key: String, t: String): List<JsonElement> {
@@ -122,24 +104,6 @@ object AccountSync {
         // Renote mutes: their own notes still show, what they renote doesn't.
         val reposters = runCatching { all("renote-mute/list", "mutee").mapTo(HashSet()) { user(it) } }.getOrDefault(emptySet())
         return AccountBlocks(people = people, servers = servers, words = words, reposters = reposters)
-    }
-
-    private fun lemmy(h: String, t: String): AccountBlocks {
-        val me = get("$h/api/v3/site", t)["my_user"]
-        val people = me["person_blocks"].list.mapTo(HashSet()) { b ->
-            val p = b["target"] ?: b["person"]
-            "${p["name"].str}@${cleanHost(p["actor_id"].str.orEmpty())}".lowercase()
-        }
-        val communities = me["community_blocks"].list.mapTo(HashSet()) { b ->
-            val c = b["community"]
-            "c/${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}".lowercase()
-        }
-        val servers = me["instance_blocks"].list.mapNotNullTo(HashSet()) { it["instance"]["domain"].str?.lowercase() }
-        // Blocked keywords (newer Lemmy): whole posts with them are hidden there.
-        val words = (me["keyword_blocks"].list + me["local_user_view"]["keyword_blocks"].list).mapNotNull { k ->
-            (k.str ?: k["keyword"].str)?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it, false)) }
-        }
-        return AccountBlocks(people = people, servers = servers, communities = communities, words = words)
     }
 
     /**

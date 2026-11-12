@@ -12,13 +12,14 @@ object AccountTools {
 
     fun hasFollowRequests(n: Network) = n.client?.capabilities(null)?.followRequests ?: (n == Network.Misskey)
 
-    fun updateProfile(a: Account, name: String, bio: String): Unit = Sources.authed(a) { t ->
+    suspend fun updateProfile(a: Account, name: String, bio: String) {
+        a.network.client?.account?.let { return it.updateProfile(a, name, bio) }
+        updateProfileLegacy(a, name, bio)
+    }
+
+    private fun updateProfileLegacy(a: Account, name: String, bio: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
-                "$h/api/v1/accounts/update_credentials", "PATCH",
-                formBody("display_name" to name, "note" to bio), t,
-            )
             Network.Misskey -> post("$h/api/i/update", buildJsonObject { put("i", t); put("name", name); put("description", bio) })
             Network.Bluesky -> {
                 // Keep the avatar and banner: rewrite the profile record with only the text changed.
@@ -30,10 +31,6 @@ object AccountTools {
                     put("repo", a.extra); put("collection", "app.bsky.actor.profile"); put("rkey", "self"); put("record", record)
                 }, t)
             }
-            Network.Lemmy -> send(
-                "$h/api/v3/user/save_user_settings", "PUT",
-                buildJsonObject { put("display_name", name); put("bio", bio) }.toString().toBody(JSON_TYPE), t,
-            )
             Network.PeerTube -> send(
                 "$h/api/v1/users/me", "PUT",
                 buildJsonObject { put("displayName", name); put("description", bio) }.toString().toBody(JSON_TYPE), t,
@@ -47,6 +44,7 @@ object AccountTools {
                 val content = JsonObject(old + mapOf("name" to JsonPrimitive(name), "display_name" to JsonPrimitive(name), "about" to JsonPrimitive(bio)))
                 NostrSign.publish(NostrSign.event(key, 0, content.toString()))
             }
+            else -> Unit
         }
         Unit
     }
@@ -56,17 +54,15 @@ object AccountTools {
     fun hasBanner(n: Network) = n != Network.PeerTube && n != Network.Loops
 
     /** Uploads a new profile picture and/or banner (JPEG bytes). */
-    fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?): Unit = Sources.authed(a) { t ->
+    suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) {
+        a.network.client?.account?.let { return it.updateImages(a, avatar, banner) }
+        updateImagesLegacy(a, avatar, banner)
+    }
+
+    private fun updateImagesLegacy(a: Account, avatar: ByteArray?, banner: ByteArray?): Unit = Sources.authed(a) { t ->
         if (avatar == null && banner == null) return@authed
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
-                "$h/api/v1/accounts/update_credentials", "PATCH",
-                Body.Multipart(emptyList(), listOfNotNull(
-                    avatar?.let { FilePart("avatar", "avatar.jpg", Upload("image/jpeg", it)) },
-                    banner?.let { FilePart("header", "header.jpg", Upload("image/jpeg", it)) },
-                )), t,
-            )
             Network.Misskey -> {
                 fun upload(b: ByteArray) = postMultipart("$h/api/drive/files/create", listOf("i" to t), b, "image.jpg", null)["id"].str
                 post("$h/api/i/update", buildJsonObject {
@@ -83,13 +79,6 @@ object AccountTools {
                 val record = JsonObject(old + listOfNotNull(avatar?.let { "avatar" to blob(it) }, banner?.let { "banner" to blob(it) }))
                 post("$h/xrpc/com.atproto.repo.putRecord", buildJsonObject { put("repo", a.extra); put("collection", "app.bsky.actor.profile"); put("rkey", "self"); put("record", record) }, t)
             }
-            Network.Lemmy -> {
-                fun upload(b: ByteArray) = "$h/pictrs/image/" + postMultipart("$h/pictrs/image", emptyList(), b, "image.jpg", t, fileField = "images[]")["files"][0]["file"].str
-                send("$h/api/v3/user/save_user_settings", "PUT", buildJsonObject {
-                    avatar?.let { put("avatar", upload(it)) }
-                    banner?.let { put("banner", upload(it)) }
-                }.toString().toBody(JSON_TYPE), t)
-            }
             Network.PeerTube -> avatar?.let { postMultipart("$h/api/v1/users/me/avatar/pick", emptyList(), it, "avatar.jpg", t, fileField = "avatarfile") }
             Network.Loops -> avatar?.let { postMultipart("$h/api/v1/account/settings/update-avatar", emptyList(), it, "avatar.jpg", t, fileField = "avatar") }
             Network.Private -> {
@@ -97,7 +86,7 @@ object AccountTools {
                 avatar?.let { PrivateNet.uploadAvatar(a, it) }
             }
             Network.Hubzilla -> error("Change your Hubzilla pictures on ${a.host}.")
-            Network.Nostr -> Unit
+            else -> Unit
         }
         Unit
     }
@@ -111,19 +100,24 @@ object AccountTools {
     }
 
     /** People waiting for you to approve their follow. Person.id is what [answer] needs. */
-    fun followRequests(a: Account): List<Person> = Sources.authed(a) { t ->
+    suspend fun followRequests(a: Account): List<Person> = a.network.client?.account?.followRequests(a) ?: followRequestsLegacy(a)
+
+    private fun followRequestsLegacy(a: Account): List<Person> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/follow_requests?limit=80", t).list.map { mastodonPerson(a.network, a.host, it, a.key) }
             Network.Misskey -> post("$h/api/following/requests/list", buildJsonObject { put("i", t); put("limit", 100) }).list.mapNotNull { r -> r["follower"]?.let { misskeyPerson(it, a.host, a.key) } }
             else -> emptyList()
         }
     }
 
-    fun answer(a: Account, person: Person, accept: Boolean): Unit = Sources.authed(a) { t ->
+    suspend fun answer(a: Account, person: Person, accept: Boolean) {
+        a.network.client?.account?.let { return it.answer(a, person, accept) }
+        answerLegacy(a, person, accept)
+    }
+
+    private fun answerLegacy(a: Account, person: Person, accept: Boolean): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/follow_requests/${person.id}/${if (accept) "authorize" else "reject"}", token = t)
             Network.Misskey -> post("$h/api/following/requests/${if (accept) "accept" else "reject"}", buildJsonObject { put("i", t); put("userId", person.id) })
             else -> Unit
         }

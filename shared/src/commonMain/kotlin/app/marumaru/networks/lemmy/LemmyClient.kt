@@ -14,6 +14,7 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
     override val moderation get() = LemmyModeration
     override val messages get() = LemmyMessages
     override val groups get() = LemmyGroups
+    override val account get() = LemmyAccount
 
     override val showcaseTitle get() = "Communities"
 
@@ -279,6 +280,24 @@ object LemmyModeration : ModerationPart {
         }
     }
 
+    override suspend fun synced(a: Account): AccountBlocks = Session.withToken(a) { t ->
+        val me = Req("https://${a.host}/api/v3/site").fetch(t)["my_user"]
+        val people = me["person_blocks"].list.mapTo(HashSet()) { b ->
+            val p = b["target"] ?: b["person"]
+            "${p["name"].str}@${cleanHost(p["actor_id"].str.orEmpty())}".lowercase()
+        }
+        val communities = me["community_blocks"].list.mapTo(HashSet()) { b ->
+            val c = b["community"]
+            "c/${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}".lowercase()
+        }
+        val servers = me["instance_blocks"].list.mapNotNullTo(HashSet()) { it["instance"]["domain"].str?.lowercase() }
+        // Blocked keywords (newer Lemmy): whole posts with them are hidden there.
+        val words = (me["keyword_blocks"].list + me["local_user_view"]["keyword_blocks"].list).mapNotNull { k ->
+            (k.str ?: k["keyword"].str)?.takeIf { it.isNotBlank() }?.let { listOf(AccountBlocks.word(it, false)) }
+        }
+        AccountBlocks(people = people, servers = servers, communities = communities, words = words)
+    }
+
     override suspend fun blocks(a: Account): List<BlockEntry> = Session.withToken(a) { t ->
         val me = Req("https://${a.host}/api/v3/site").fetch(t)["my_user"]
         me["person_blocks"].list.map { b ->
@@ -350,5 +369,26 @@ object LemmyGroups : GroupsPart {
     override suspend fun join(a: Account, s: Showcase, on: Boolean): Groups.Joined {
         LemmyClient.followCommunity(a, Groups.lemmyName(s), on)
         return if (on) Groups.Joined.Yes else Groups.Joined.No
+    }
+}
+
+/** Your Lemmy profile (display name, bio, pictures). Lemmy has no follow requests. */
+object LemmyAccount : AccountPart {
+    private suspend fun save(a: Account, t: String, body: kotlinx.serialization.json.JsonObject) =
+        Req("https://${a.host}/api/v3/user/save_user_settings").method("PUT", jsonBody(body)).fetch(t)
+
+    override suspend fun updateProfile(a: Account, name: String, bio: String) {
+        Session.withToken(a) { t -> save(a, t, buildJsonObject { put("display_name", name); put("bio", bio) }) }
+    }
+
+    override suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) {
+        if (avatar == null && banner == null) return
+        Session.withToken(a) { t ->
+            suspend fun upload(b: ByteArray) = "https://${a.host}/pictrs/image/" +
+                Req("https://${a.host}/pictrs/image").post(Body.Multipart(emptyList(), listOf(FilePart("images[]", "image.jpg", Upload("image/jpeg", b))))).fetch(t)["files"][0]["file"].str
+            val av = avatar?.let { upload(it) }
+            val bn = banner?.let { upload(it) }
+            save(a, t, buildJsonObject { av?.let { put("avatar", it) }; bn?.let { put("banner", it) } })
+        }
     }
 }

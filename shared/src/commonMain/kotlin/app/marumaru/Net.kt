@@ -171,11 +171,15 @@ fun postMultipart(url: String, fields: List<Pair<String, String>>, file: Upload,
     call(Req(url).post(Body.Multipart(fields, listOf(FilePart(fileField, fileName, file)))), token)
 
 /** GET that also returns the next page's URL from a Link header (Mastodon paginates follower lists this way). */
-fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> {
-    val r = execute(Req(url), token)
-    if (!r.ok) throw HttpError(r.code, r.body, "HTTP ${r.code}")
-    val next = r.header("Link")?.split(',')?.firstOrNull { l -> "rel=\"next\"" in l }?.substringAfter('<')?.substringBefore('>')
-    return json.parseToJsonElement(r.body) to next
+fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> = execute(Req(url), token).linkPaged()
+
+/** [fetch] for lists paged through the Link header: the page and the next page's URL. */
+suspend fun Req.fetchPage(token: String? = null): Pair<JsonElement, String?> = request(this, token).linkPaged()
+
+private fun Resp.linkPaged(): Pair<JsonElement, String?> {
+    if (!ok) throw HttpError(code, body, "HTTP $code")
+    val next = header("Link")?.split(',')?.firstOrNull { l -> "rel=\"next\"" in l }?.substringAfter('<')?.substringBefore('>')
+    return json.parseToJsonElement(body) to next
 }
 
 fun delete(url: String, token: String?) = call(Req(url).delete(), token)

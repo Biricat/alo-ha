@@ -12,6 +12,8 @@ data class Capabilities(
     /** A post can be followed by more posts replying to it, as one thread. */
     val threads: Boolean = false,
     val followRequests: Boolean = false,
+    /** Followers and following can be listed. */
+    val connections: Boolean = false,
     /** Every new post needs a photo (Pixelfed). */
     val needsPhoto: Boolean = false,
     /** Every new post needs a title and a community (Lemmy). */
@@ -40,6 +42,9 @@ interface NetworkClient {
 
     /** Joining groups and communities from this network's accounts; null where it can't. */
     val groups: GroupsPart? get() = null
+
+    /** Editing your own profile and answering follow requests; null where apps can't. */
+    val account: AccountPart? get() = null
 
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
@@ -79,6 +84,9 @@ interface ModerationPart {
     suspend fun muteWord(a: Account, word: String, on: Boolean): Unit = error("${networkName(a.network, a.host)} can't mute words from apps.")
     suspend fun blockServer(a: Account, domain: String, on: Boolean): Unit = error("${networkName(a.network, a.host)} can't block whole servers.")
 
+    /** What [a] has blocked and muted there (people, servers, communities, words), so MaruMaru hides them everywhere. */
+    suspend fun synced(a: Account): AccountBlocks? = null
+
     /** What [a] has blocked or muted on its server, each with how to undo it. */
     suspend fun blocks(a: Account): List<BlockEntry>
 }
@@ -112,6 +120,17 @@ interface GroupsPart {
 
     /** Joins (or leaves) [s] as [a]. Closed groups first have to accept you: then it's [Groups.Joined.Requested]. */
     suspend fun join(a: Account, s: Showcase, on: Boolean): Groups.Joined
+}
+
+interface AccountPart {
+    suspend fun updateProfile(a: Account, name: String, bio: String)
+
+    /** Uploads a new profile picture and/or banner (JPEG bytes). */
+    suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?)
+
+    /** People waiting for you to approve their follow; Person.id is what [answer] needs. */
+    suspend fun followRequests(a: Account): List<Person> = emptyList()
+    suspend fun answer(a: Account, person: Person, accept: Boolean) {}
 }
 
 /** [p]'s id on [a]'s server: its own id there, else looked up through federation. */
@@ -158,6 +177,9 @@ interface Timeline {
     suspend fun bookmarks(a: Account): List<Post> = emptyList()
 
     suspend fun votePoll(a: Account, p: Post, choices: Set<Int>): Post = error("${networkName(a.network, a.host)} polls can't be voted on from here.")
+
+    /** One page of who [ref] follows ([following]) or who follows them; the cursor is null at the end. */
+    suspend fun connections(ref: ProfileRef, following: Boolean, a: Account?, cursor: String?): Pair<List<Person>, String?> = emptyList<Person>() to null
 
     suspend fun thread(p: Post, a: Account?): Thread
 
