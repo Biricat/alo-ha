@@ -32,6 +32,7 @@ kotlin {
         }
         androidMain.dependencies {
             implementation("io.ktor:ktor-client-okhttp:3.6.1")
+            implementation("com.squareup.okhttp3:okhttp:5.5.1")
         }
         iosMain.dependencies {
             implementation("io.ktor:ktor-client-darwin:3.6.1")
