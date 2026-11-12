@@ -108,9 +108,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)))
                 else -> {
                     if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
-                    if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
-                        Text("Couldn't load " + vm.inboxErrors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
-                    }
+                    LaunchedEffect(vm.inboxErrors, vm.notices.isNotEmpty()) { if (vm.notices.isNotEmpty()) vm.reportOnce(vm.inboxErrors) }
                     // Nothing from people or servers you've blocked or muted.
                     val shown = vm.notices.filter { it.kind in vm.inboxKinds && !vm.filter.hidesNotice(it) }
                     PullToRefreshBox(isRefreshing = false, onRefresh = vm::refreshInbox, modifier = Modifier.fillMaxSize()) {

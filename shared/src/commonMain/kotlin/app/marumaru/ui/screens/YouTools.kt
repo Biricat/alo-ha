@@ -107,7 +107,7 @@ fun MessagesScreen(vm: FeedViewModel) {
             if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Gradual }
             PullToRefreshBox(isRefreshing = false, onRefresh = retry, modifier = Modifier.fillMaxSize().padding(pad)) {
                 LazyColumn(Modifier.fillMaxSize()) {
-                    if (errors.isNotEmpty()) item { Text("Couldn't load " + errors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
+                    if (convs.isNotEmpty()) item { LaunchedEffect(errors) { vm.reportOnce(errors) } }
                     if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem("No conversations yet. Start one from someone's profile.") }
                     items(convs.distinctBy { it.account + it.ref }, key = { it.account + it.ref }) { c ->
                         ListItem(

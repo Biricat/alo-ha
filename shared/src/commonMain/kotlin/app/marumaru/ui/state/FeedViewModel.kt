@@ -375,6 +375,18 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     /** One-line feedback shown as a snackbar. */
     var message by mutableStateOf<String?>(null)
 
+    /** Servers whose failure was already shown this session ("Mastodon", "PeerTube"): each is told once. */
+    private val reportedSources = mutableSetOf<String>()
+
+    /**
+     * On a screen that has content, sources that failed ("PeerTube: The server took too long to answer.") show as one
+     * snackbar, once per server per session, instead of a line in the list. Empty screens say why themselves.
+     */
+    fun reportOnce(errors: List<String>) {
+        val fresh = errors.filter { reportedSources.add(it.substringBefore(':')) }
+        if (fresh.isNotEmpty()) message = "Couldn't load " + fresh.joinToString("; ")
+    }
+
     /** Why an action needs an account you don't have yet; shown with a way to add one. */
     var needAccount by mutableStateOf<String?>(null)
 

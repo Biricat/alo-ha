@@ -412,13 +412,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
     // Pinned feeds load the first time their tab is shown.
     LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {
-        if (state.errors.isNotEmpty() && state.posts.isNotEmpty()) {
-            Text(
-                "Couldn't load " + state.errors.joinToString("; "),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha(),
-            )
-        }
+        LaunchedEffect(state.errors, state.posts.isNotEmpty()) { if (state.posts.isNotEmpty()) vm.reportOnce(state.errors) }
         // The spinner only answers a pull: it shows from the pull until fresh posts are on screen (or nothing comes).
         // Loading that carries on underneath, and the automatic first load, don't show it.
         var pulled by remember(tab.key) { mutableStateOf(false) }
