@@ -8,7 +8,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
@@ -25,7 +27,8 @@ fun AdaptiveSheet(
     enableImplicitDismiss: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val isTabletUi = LocalConfiguration.current.smallestScreenWidthDp >= 720
+    val window = LocalWindowInfo.current.containerSize
+    val isTabletUi = with(LocalDensity.current) { minOf(window.width, window.height).toDp() } >= 720.dp
 
     Dialog(
         onDismissRequest = onDismissRequest,
@@ -44,5 +47,4 @@ fun AdaptiveSheet(
 
 private val dialogProperties = DialogProperties(
     usePlatformDefaultWidth = false,
-    decorFitsSystemWindows = true,
 )

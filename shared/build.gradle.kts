@@ -8,6 +8,16 @@ plugins {
 }
 
 kotlin {
+    compilerOptions {
+        // Same opt-ins Mihon builds with, so its copied UI compiles unchanged.
+        optIn.addAll(
+            "androidx.compose.material3.ExperimentalMaterial3Api",
+            "androidx.compose.foundation.ExperimentalFoundationApi",
+            "androidx.compose.foundation.layout.ExperimentalLayoutApi",
+            "androidx.compose.animation.ExperimentalAnimationApi",
+            "androidx.compose.ui.ExperimentalComposeUiApi",
+        )
+    }
     android {
         namespace = "app.marumaru.shared"
         compileSdk = 37
@@ -34,6 +44,8 @@ kotlin {
             api(compose.components.resources)
             // Pictures (AsyncImage) on every platform; each platform plugs in its own network fetcher.
             api("io.coil-kt.coil3:coil-compose:3.6.3")
+            // Material icons for the components from Mihon (the last multiplatform release of the icon set).
+            api("org.jetbrains.compose.material:material-icons-extended:1.7.3")
             api("io.ktor:ktor-client-core:3.6.1")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
@@ -46,6 +58,7 @@ kotlin {
         androidMain.dependencies {
             implementation("io.ktor:ktor-client-okhttp:3.6.1")
             implementation("com.squareup.okhttp3:okhttp:5.5.1")
+            implementation("androidx.activity:activity-compose:1.13.0")
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
         }
         iosMain.dependencies {

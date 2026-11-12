@@ -5,7 +5,8 @@ package app.marumaru.mihon
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -100,7 +101,7 @@ fun Modifier.clearFocusOnSoftKeyboardHide(
     var isFocused by remember { mutableStateOf(false) }
     var keyboardShowedSinceFocused by remember { mutableStateOf(false) }
     if (isFocused) {
-        val imeVisible = WindowInsets.isImeVisible
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val focusManager = LocalFocusManager.current
         LaunchedEffect(imeVisible) {
             if (imeVisible) {

@@ -80,7 +80,6 @@ kotlin {
 dependencies {
     implementation(platform("androidx.compose:compose-bom-beta:2026.10.01"))
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")

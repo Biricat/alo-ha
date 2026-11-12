@@ -2,7 +2,6 @@
 // Modified for MaruMaru: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.mihon
 
-import androidx.annotation.IntRange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -22,7 +21,7 @@ fun Slider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     valueRange: IntProgression = 0..1,
-    @IntRange(from = 0) steps: Int = with(valueRange) { (last - first) - 1 },
+    steps: Int = with(valueRange) { (last - first) - 1 },
     onValueChangeFinished: (() -> Unit)? = null,
     colors: SliderColors = SliderDefaults.colors(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -37,19 +36,14 @@ fun Slider(
         SliderDefaults.Track(colors = colors, enabled = enabled, sliderState = sliderState)
     },
 ) {
-    val state = key(steps, valueRange) {
-        rememberSliderState(
-            value = value.toFloat(),
-            steps = steps,
-            trackRange = with(valueRange) { first.toFloat()..last.toFloat() },
-        )
-    }
-    state.value = value.toFloat()
+    // The value-based Slider: the state-based one's signature differs between Compose versions.
     Slider(
-        state = state,
+        value = value.toFloat(),
+        onValueChange = { onValueChange(it.roundToInt()) },
         modifier = modifier,
         enabled = enabled,
-        onValueChange = { onValueChange(it.roundToInt()) },
+        valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
+        steps = steps,
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
         interactionSource = interactionSource,

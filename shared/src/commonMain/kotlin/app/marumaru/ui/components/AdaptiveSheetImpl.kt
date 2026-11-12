@@ -2,7 +2,8 @@
 // Modified for MaruMaru: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.mihon
 
-import androidx.activity.compose.BackHandler
+import app.marumaru.BackHandler
+import kotlin.jvm.JvmName
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
