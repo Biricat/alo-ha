@@ -1,8 +1,8 @@
 package app.marumaru
 
 import kotlin.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class CommentsTest {
     private fun reply(id: String, text: String = "hi", pending: Boolean = false) =

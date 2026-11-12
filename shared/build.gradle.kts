@@ -14,6 +14,8 @@ kotlin {
         minSdk = 26
         // Compose resources (the icons) are packed into the app only with Android resources on.
         androidResources { enable = true }
+        // commonTest also runs on the JVM, beside the app's unit tests.
+        withHostTest {}
     }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
@@ -35,6 +37,9 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             // Nostr signing (Schnorr over secp256k1), on Android and iOS.
             implementation("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
         }
         androidMain.dependencies {
             implementation("io.ktor:ktor-client-okhttp:3.6.1")

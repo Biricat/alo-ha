@@ -1,8 +1,8 @@
 package app.marumaru
 
 import kotlin.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class AccountBlocksTest {
     private fun post(handle: String, text: String = "hello", n: Network = Network.Mastodon, host: String = "home.social", authorId: String = "", community: String? = null) =

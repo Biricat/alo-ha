@@ -1,8 +1,8 @@
 package app.marumaru
 
 import kotlin.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class FilterTest {
     private fun post(id: String, n: Network, minutesAgo: Long, likes: Int = 0, media: Boolean = false, repost: Boolean = false, reply: Boolean = false, cw: String? = null, text: String = "hello") =

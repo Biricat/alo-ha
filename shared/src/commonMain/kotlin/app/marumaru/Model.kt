@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 
 enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video, Shorts }
 
+@Serializable
 enum class Network(
     val label: String,
     val badge: String,
