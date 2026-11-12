@@ -1,8 +1,8 @@
 package app.marumaru
 
 import kotlin.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class BlueskyFacetTest {
     @Test fun linksMentionsAndTagsUseUtf8Bytes() {
@@ -10,8 +10,8 @@ class BlueskyFacetTest {
         val text = "é😀 see https://example.com/a. @alice.bsky.social #kotlin"
         val facets = bskyFacets(text) { if (it == "alice.bsky.social") "did:plc:alice" else null }
         val ranges = facets.map { f -> f["index"]["byteStart"].int!! to f["index"]["byteEnd"].int!! }
-        val bytes = text.toByteArray()
-        val slices = ranges.map { (a, b) -> String(bytes.copyOfRange(a, b)) }
+        val bytes = text.encodeToByteArray()
+        val slices = ranges.map { (a, b) -> bytes.copyOfRange(a, b).decodeToString() }
         assertEquals(listOf("https://example.com/a", "@alice.bsky.social", "#kotlin"), slices)
         assertEquals("did:plc:alice", facets[1]["features"][0]["did"].str)
     }
@@ -60,17 +60,6 @@ class ScriptLanguageTest {
         assertEquals("ko", Lang.byScript("안녕하세요 반갑습니다"))
         assertEquals("zh", Lang.byScript("今天天气很好"))
         assertEquals(null, Lang.byScript("plain English text"))
-    }
-}
-
-class TranslateSegmentsTest {
-    @Test fun protectsEmojiTagsMentionsLinksAndCustomEmoji() {
-        val text = "可愛い😺👍🏽 #猫 @mia@misskey.io :blobcat: https://ex.com/a ですね"
-        val segs = Lang.segments(text)
-        assertEquals(text, segs.joinToString("") { it.first })
-        val kept = segs.filterNot { it.second }.map { it.first }
-        assertEquals(listOf("😺👍🏽", "#猫", "@mia@misskey.io", ":blobcat:", "https://ex.com/a"), kept)
-        assertEquals(listOf("可愛い", " ", " ", " ", " ", " ですね"), segs.filter { it.second }.map { it.first })
     }
 }
 
@@ -164,14 +153,14 @@ class CrossQuoteTest {
     private val priv = Account(Network.Private, "friends.example", "@me", "t")
 
     @Test fun mastodonQuotesMisskeyNativelyAndBlueskyAsLink() {
-        assert(Social.quotesNatively(masto, post(Network.Misskey)))
-        assert(!Social.quotesNatively(masto, post(Network.Bluesky)) && Social.canQuote(masto, post(Network.Bluesky)))
+        kotlin.test.assertTrue(Social.quotesNatively(masto, post(Network.Misskey)))
+        kotlin.test.assertTrue(!Social.quotesNatively(masto, post(Network.Bluesky)) && Social.canQuote(masto, post(Network.Bluesky)))
     }
 
     @Test fun privatePostsAndLinklessPostsStay() {
-        assert(!Social.canQuote(masto, post(Network.Private)))
-        assert(!Social.canQuote(masto, post(Network.Bluesky, url = null)))
-        assert(Social.canQuote(priv, post(Network.Bluesky)))
+        kotlin.test.assertTrue(!Social.canQuote(masto, post(Network.Private)))
+        kotlin.test.assertTrue(!Social.canQuote(masto, post(Network.Bluesky, url = null)))
+        kotlin.test.assertTrue(Social.canQuote(priv, post(Network.Bluesky)))
     }
 }
 

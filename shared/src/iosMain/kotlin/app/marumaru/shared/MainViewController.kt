@@ -10,5 +10,5 @@ fun MainViewController() = ComposeUIViewController {
         coil3.ImageLoader.Builder(ctx).components { add(coil3.network.ktor3.KtorNetworkFetcherFactory(httpClient = { app.marumaru.httpClient })) }
             .diskCache { app.marumaru.imageDiskCache() }.build()
     }
-    MaruMaruApp()
+    MaruMaruApp(app.marumaru.IosAppHost())
 }

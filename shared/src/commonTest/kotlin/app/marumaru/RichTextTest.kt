@@ -6,8 +6,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class RichTextTest {
     private val s = RichStyles(TextLinkStyles(), SpanStyle(), SpanStyle(), SpanStyle())

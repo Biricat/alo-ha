@@ -42,6 +42,8 @@ kotlin {
         }
     }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        // The databases (core) need the system SQLite in every iOS binary, tests included.
+        target.binaries.all { linkerOpts("-lsqlite3") }
         target.binaries.framework {
             baseName = "Shared"
             isStatic = true

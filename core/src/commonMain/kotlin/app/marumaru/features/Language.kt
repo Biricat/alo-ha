@@ -162,7 +162,9 @@ object Lang {
             """\$\[[\w.,=\-]+""", // MFM effect openers
             """nostr:[a-z0-9]+""",
             // Emoji and other pictographs, with their joiners, variation selectors and skin tones.
-            """(?:[\p{So}\p{Sk}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{1F1E6}-\x{1F1FF}][\x{FE0F}\x{200D}\x{1F3FB}-\x{1F3FF}\x{E0020}-\x{E007F}]*)+""",
+            // Ranges above U+FFFF are written as the characters themselves (U+1F000-U+1FAFF, skin tones U+1F3FB-U+1F3FF,
+            // tags U+E0020-U+E007F): Kotlin/Native's regex has no \x{...} escapes and matches whole code points.
+            """(?:[\p{So}\p{Sk}\u2600-\u27BF🀀-🫿][\uFE0F\u200D🏻-🏿󠀠-󠁿]*)+""",
         ).joinToString("|"),
     )
 
