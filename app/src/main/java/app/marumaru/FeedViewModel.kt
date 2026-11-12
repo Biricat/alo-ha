@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -104,7 +103,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     /** Each tab's load in progress, so a pull can start it over. */
     private val refreshing = mutableMapOf<String, kotlinx.coroutines.Job>()
 
-    private val prefs = app.getSharedPreferences("home", 0)
+    private val prefs: KeyValues = AndroidKeyValues(app.getSharedPreferences("home", 0))
     private val json = Json { ignoreUnknownKeys = true }
     private val store = AccountStore(app)
 
@@ -382,7 +381,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     private val renewed: Renewed = { a -> viewModelScope.launch(Dispatchers.Main) { replaceAccount(a) } }
 
-    private val settings = app.getSharedPreferences("settings", 0)
+    private val settings: KeyValues = AndroidKeyValues(app.getSharedPreferences("settings", 0))
 
     /** The on-device ranking model behind For you. */
     val forYou = ForYou(app)
@@ -889,7 +888,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             ?: return defaultViews
         // Views saved before Shorts existed get it once; remove it and it stays gone.
         if (prefs.getBoolean("shortsAdded", false) || saved.any { it.display.layout == Layout.Shorts }) return saved
-        prefs.edit().putBoolean("shortsAdded", true).apply()
+        prefs.edit { putBoolean("shortsAdded", true) }
         return saved + defaultViews.first { it.display.layout == Layout.Shorts }
     }
 
