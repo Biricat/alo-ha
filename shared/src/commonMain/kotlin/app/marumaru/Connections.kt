@@ -19,7 +19,6 @@ object Connections {
         val following = kind == Connection.Following
         ref.network.client?.timeline?.let { return it.connections(ref, following, a, cursor) }
         return when (ref.network) {
-            Network.Private -> PrivateNet.connections(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id, following, cursor)
             else -> emptyList<Person>() to null
         }
     }

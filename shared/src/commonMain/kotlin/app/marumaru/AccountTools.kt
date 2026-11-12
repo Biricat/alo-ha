@@ -20,7 +20,6 @@ object AccountTools {
     private fun updateProfileLegacy(a: Account, name: String, bio: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> PrivateNet.updateProfile(a, name, bio)
             else -> Unit
         }
         Unit
@@ -40,10 +39,6 @@ object AccountTools {
         if (avatar == null && banner == null) return@authed
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> {
-                if (banner != null) error("${PrivateNet.of(a).name} doesn't have banners.")
-                avatar?.let { PrivateNet.uploadAvatar(a, it) }
-            }
             else -> Unit
         }
         Unit

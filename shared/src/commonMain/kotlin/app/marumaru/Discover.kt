@@ -183,7 +183,6 @@ object Discover {
         val noPage = Page(emptyList(), null)
         val ported = n.client?.discovery
         if (ported != null) now = ported.page(b) else when (n) {
-            Network.Private -> error("Private networks aren't in Discover.")
             else -> Unit
         }
         pending.joinAll()

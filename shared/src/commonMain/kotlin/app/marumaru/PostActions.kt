@@ -14,7 +14,6 @@ object PostActions {
     fun owner(p: Post, accounts: List<Account>): Account? = accounts.firstOrNull { a ->
         a.network == p.network && when (a.network) {
             // Usernames are unique within one private network.
-            Network.Private -> p.host == a.host && p.handle.removePrefix("@").equals(a.handle.removePrefix("@"), ignoreCase = true)
             else -> {
                 val h = p.handle.removePrefix("@").lowercase()
                 (if ('@' in h) h else "$h@${p.host}") == a.handle.removePrefix("@").lowercase()
@@ -30,7 +29,6 @@ object PostActions {
     private fun deleteLegacy(a: Account, p: Post) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> PrivateNet.delete(a, p)
             else -> Unit
         }
     }
@@ -44,7 +42,6 @@ object PostActions {
     private fun removeReplyLegacy(a: Account, root: Post, reply: Post): Boolean = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> PrivateNet.removeReply(a, reply)
             else -> false
         }
     }

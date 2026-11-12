@@ -27,7 +27,6 @@ object Messages {
     private fun conversationsLegacy(a: Account): List<Conversation> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> emptyList()
             else -> emptyList()
         }
     }
@@ -38,7 +37,6 @@ object Messages {
     private fun messagesLegacy(a: Account, c: Conversation): List<Message> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> emptyList()
             else -> emptyList()
         }
     }
@@ -48,7 +46,6 @@ object Messages {
     private fun sendLegacy(a: Account, c: Conversation, text: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
             else -> Unit
         }
         Unit
@@ -59,7 +56,6 @@ object Messages {
 
     private fun startLegacy(a: Account, person: Person): Conversation = Sources.authed(a) { t ->
         val ref = when (a.network) {
-            Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
             else -> null
         } ?: error("Can't message ${person.handle} from ${a.host}.")
         Conversation(a.key, a.network, ref, listOf(person), "", kotlin.time.Clock.System.now(), false)

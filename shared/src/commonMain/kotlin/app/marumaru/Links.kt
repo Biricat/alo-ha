@@ -80,7 +80,6 @@ object Links {
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
         network?.client?.let { return it.findPerson(host, h, via(network)) }
         return when (network) {
-            Network.Private -> null ?: error("Open private profiles from their posts.")
             null -> runCatching { mastodon(Network.Mastodon) }.recoverCatching { misskey() }.getOrElse { viaAccount() }
             else -> error("unreachable: ported networks answer above")
         }

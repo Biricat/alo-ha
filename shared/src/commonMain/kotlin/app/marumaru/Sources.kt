@@ -21,12 +21,10 @@ object Sources {
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
     suspend fun public(n: Network, a: Account?, cursor: String?): Page = n.client?.timeline?.popular(a?.host ?: Browse.host(n), a, cursor) ?: when (n) {
-        Network.Private -> Page(emptyList(), null)
         else -> Page(emptyList(), null)
     }
 
     private suspend fun home(a: Account, cursor: String?): Page = a.network.client?.timeline?.home(a, cursor) ?: when (a.network) {
-        Network.Private -> PrivateNet.feed(a, cursor)
         else -> Page(emptyList(), null)
     }
 

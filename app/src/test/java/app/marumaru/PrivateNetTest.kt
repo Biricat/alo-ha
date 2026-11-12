@@ -2,6 +2,7 @@ package app.marumaru
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,7 +48,7 @@ class PrivateNetTest {
 
     @After fun stop() = server.stop(0)
 
-    private fun account() = PrivateNet.authenticate(host, m, "@alice", "pw", signUp = false, invite = null)
+    private fun account() = runBlocking { PrivateNet.authenticate(host, m, "@alice", "pw", signUp = false, invite = null) }
 
     @Test fun signsInAndKeepsTheDescription() {
         val a = account()
@@ -58,7 +59,7 @@ class PrivateNetTest {
         assertTrue(seen.first().startsWith("POST /login auth=null"))
     }
 
-    @Test fun pagesTheFeedAndMapsPosts() {
+    @Test fun pagesTheFeedAndMapsPosts() = runBlocking {
         val a = account()
         val first = PrivateNet.feed(a, null)
         assertEquals("c2", first.next)
@@ -75,19 +76,19 @@ class PrivateNetTest {
         assertEquals("p2", second.posts.single().nativeId)
     }
 
-    @Test fun threadsNestRepliesByWhatTheyAnswer() {
+    @Test fun threadsNestRepliesByWhatTheyAnswer() = runBlocking {
         val a = account()
-        val t = PrivateNet.thread(a, PrivateNet.feed(a, null).posts.single())
+        val t = PrivateNet.thread(PrivateNet.feed(a, null).posts.single(), a)
         assertEquals(listOf("r1" to 1, "r2" to 2), t.replies.map { it.first.nativeId to it.second })
     }
 
-    @Test fun likesSendTheToken() {
+    @Test fun likesSendTheToken() = runBlocking {
         val a = account()
-        PrivateNet.setLiked(a, PrivateNet.feed(a, null).posts.single(), true)
+        PrivateNet.like(a, PrivateNet.feed(a, null).posts.single(), true)
         assertTrue(seen.any { it == "POST /posts/p1/like auth=Bearer t0k" })
     }
 
-    @Test fun refusedRequestsShowTheServersMessage() {
+    @Test fun refusedRequestsShowTheServersMessage() = runBlocking {
         val a = account().copy(token = "wrong")
         val e = runCatching { PrivateNet.feed(a, null) }.exceptionOrNull()
         assertEquals("sign in first", e?.message)

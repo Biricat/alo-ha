@@ -55,7 +55,6 @@ object Browse {
      * posts with signed-out apps. shortcut: a handful of languages; others get the big general servers.
      */
     fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
-        Network.Private -> "private"
         else -> error("unreachable: ported networks answer above")
     }
 }
@@ -89,7 +88,6 @@ object Servers {
         n.client?.directory?.let { return it.details(host) }
         val h = "https://$host"
         return when (n) {
-            Network.Private -> error("Private networks are added by their address.")
             else -> error("unreachable: ported networks answer above")
         }
     }
@@ -105,7 +103,6 @@ object Servers {
 
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
-        Network.Private -> error("Private networks are joined by their address.")
         else -> error("unreachable: ported networks answer above")
     }
 

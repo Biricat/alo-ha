@@ -16,5 +16,6 @@ val Network.client: NetworkClient? get() = when (this) {
     Network.Loops -> LoopsClient
     Network.Hubzilla -> HubzillaClient
     Network.Nostr -> NostrClient
+    Network.Private -> PrivateNet
     else -> null
 }

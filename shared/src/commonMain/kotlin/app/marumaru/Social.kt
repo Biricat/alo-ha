@@ -115,7 +115,6 @@ object Social {
     private fun setLikedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> PrivateNet.setLiked(a, p, on)
             else -> Unit
         }
         p.copy(liked = on)
@@ -142,7 +141,6 @@ object Social {
     private fun setFollowingLegacy(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Private -> PrivateNet.follow(a, person.id, on)
             else -> error("You can't follow people on ${networkName(a.network, a.host)} from here.")
         }
         person.copy(isFollowing = on)
@@ -176,7 +174,6 @@ object Social {
         p.network.client?.timeline?.let { return it.thread(p, a) }
         return when (p.network) {
             Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
-            Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
             else -> error("unreachable: ported networks return above")
         }
     }
@@ -206,7 +203,6 @@ object Social {
         if (ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
         ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
-            Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
             else -> error("unreachable: ported networks return above")
         }
     }
@@ -296,7 +292,6 @@ object Social {
         val h = "https://${a.host}"
         return when (a.network) {
             // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
-            Network.Private -> PrivateNet.notifications(a, older?.at)
             else -> emptyList()
         }
     }
@@ -384,7 +379,6 @@ object Social {
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.Private -> { PrivateNet.publish(a, d.text, d.replyTo, d.cw?.takeIf { it.isNotBlank() }, d.images.map { PrivateNet.upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }, d.audiences[a.key])["id"].str.let { posted(a, it, d) } }
             else -> null
         }
     }
@@ -393,7 +387,6 @@ object Social {
         val h = "https://${a.host}"
         val id = localId(a, p)
         when (a.network) {
-            Network.Private -> PrivateNet.edit(a, p, d.text, d.cw?.takeIf { it.isNotBlank() })
             else -> error("${networkName(a.network, a.host)} posts can't be edited from here")
         }
         return p.url

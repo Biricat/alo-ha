@@ -18,7 +18,6 @@ object Feeds {
         fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, a.network, kind, param, title, subtitle)
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Private -> listOf(privateNetworkTab(a))
             else -> emptyList()
         }
     }
@@ -27,7 +26,6 @@ object Feeds {
         a.network.client?.timeline?.let { return it.feed(f, a, cursor) }
         val h = a.host
         return when (a.network) {
-            Network.Private -> if (f.kind == "network") PrivateNet.everything(a, cursor) else PrivateNet.feed(a, cursor)
             else -> Page(emptyList(), null)
         }
     }
@@ -35,7 +33,6 @@ object Feeds {
     /** Where [a]'s own profile lives. Older Mastodon/Misskey sign-ins didn't store the account id, so look it up. */
     suspend fun ownProfile(a: Account): ProfileRef {
         val id = a.network.client?.timeline?.ownId(a) ?: when (a.network) {
-            Network.Private -> PrivateNet.me(a).id
             else -> error("unreachable: ported networks return above")
         }
         return ProfileRef(a.network, a.network.client?.timeline?.profileHost(a) ?: a.host, id, a.key)
