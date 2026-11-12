@@ -1,0 +1,307 @@
+# MaruMaru — plan for organizing the code (revision 9)
+
+Goal: one shared codebase (Android, iOS and desktop; same design, responsive); a new federated network is added in one place; no duplicated
+code; no hard-coded values; every piece of text localizable; shared UI components.
+
+## Target layout (shared module)
+
+```
+core/       Post, Person, Account, filters, blocks; Network enum = pure metadata (id, colour, layout)
+net/        suspend HTTP (request), JSON helpers, Session (tokens), UserText
+platform/   expect/actual only: locks, files, crypto, settings, secure AccountStore, on-device engines, background work
+networks/   Clients.kt: `val Network.client get() = when (this) {…}` (exhaustive; clients are objects, no init cycle)
+            one folder per network: mastodon/ (Mastodon, Pixelfed, Friendica, Akkoma…), misskey/ (all forks),
+            bluesky/, lemmy/, peertube/, loops/, nostr/, hubzilla/, private/, activitypub/ (reading any server)
+features/   cross-network: feeds, all-servers fan-out, Discover, search, threads, moderation, messages, groups,
+            custom feeds, For you, language — no network names
+ui/theme/   design tokens;  ui/components/   shared components (see below);  ui/screens/
+text/  ai/  config/ (AppConfig: user agent, timeouts, page sizes, limits, cache times)
+composeResources/   icons (done), values/strings.xml + values-<lang>/
+```
+`app/` and `iosApp/` become thin shells. FastText and Bergamot stay in package `app.marumaru` (their native libraries
+are bound to that name: `Java_app_marumaru_FastText_load`).
+
+## How a network plugs in
+
+- `NetworkClient` (an object per network), every operation `suspend`:
+  - **Core:** feeds, thread and replies, profile, search, like, repost, follow, publish, delete, notifications.
+  - **Optional parts**, null when the network has no such code: `moderation`, `messages`, `groups`, `lists`,
+    `directory`, `signIn`.
+- **Capabilities:** `capabilities(account: Account?)` says what this account or server allows.
+  - It is synchronous with no network call, because the UI reads it while drawing. A private network's features
+    are already cached on the account.
+  - It covers read-only Nostr keys and the signed-out case.
+  - The UI asks only this. A facet answers "does code exist", capabilities answer "is it allowed here".
+- **Federation:** each client declares how it federates (ActivityPub, AT Protocol, Nostr, none), with `resolvePost`
+  and `resolvePerson`.
+  - Reads go to the post's network.
+  - Actions go to the acting account's network, which first resolves the post through federation.
+  - This replaces `localId`, `canActOn`, `crossActors` and the hard-coded network sets.
+- **Host:** reads take `host: String?`.
+  - The all-servers fan-out runs in `features/` only when the client has a `directory`.
+  - Otherwise there's one call with `null` and the client picks its endpoint: Bluesky AppView or PDS, Nostr relays,
+    a private network through its account.
+- **Shared API families:** one Mastodon-API client serves Mastodon, Pixelfed and Friendica; one Misskey client serves
+  all its forks.
+- **Adding a network** = one folder + one enum entry + one line in `Clients.kt` + logo + strings.
+
+## Networking, tokens, errors
+
+- **Suspend HTTP:** `request()` uses Ktor directly, so cancelling truly stops a slow server and the five-second
+  waves keep working. Ported clients use only `request`. The blocking `execute`, `blocking { }` and the leftover
+  `runBlocking` calls are deleted after the last port.
+- **Upgrade path:** nobody is signed out or loses AI keys on update.
+  - The Android account store keeps the same preference file, keys and `Vault` format: `sealed`, with the legacy
+    `list` fallback.
+  - Where a location does change (AI keys: `aiList`, with the `aiAll` and `ai` fallbacks), the old one is read once,
+    the new one written, then the old removed.
+  - Steps 2 and 4a include an upgrade check: install the released build, sign in and save an AI key, then install the
+    new build over it.
+- **AccountStore** moves to shared code, with secure storage per platform (Keystore vault on Android, Keychain on
+  iOS). It exposes the account list as a `StateFlow`, which the view model and the background workers observe.
+- **Session.withToken(account) { … }**:
+  - Looks up the current token by account key.
+  - Renews under a per-account lock, so parallel feeds never both renew and break a rotated refresh token.
+  - Saves through the store.
+  - Removes the `renewed` parameter everywhere. The current per-network renew code moves into each client in step 3.
+- **UserText = Res(resource, args) | Raw(text):**
+  - `friendly()` returns it. Server-written messages (Lemmy codes, readable server text) stay `Raw`.
+  - View model messages hold UserText, turned into words on screen.
+  - The 108 English `error("…")` texts are converted per network as each is ported, not all at once.
+
+## Shared UI components (design system)
+
+Today `mihon/` holds some components (Pill, AppBar, Tabs, settings items, empty screens, sheets), but screens still
+rebuild things by hand: 3 hand-made pills beside `Pill`, 9 inline spinners beside `Loading()`, 15 dialogs, 49 text
+fields, 54 corner-shape literals, 11 colour literals in screens (the other 31 are the theme in `MainActivity.kt`).
+
+- **Platform seams** the components need, in `platform/`:
+  - an expect `VideoPlayer` composable (Media3 on Android, AVPlayer on iOS);
+  - a media picker (photo and video picking, image re-encoding);
+  - a back handler (Compose Multiplatform's own if it covers `mihon/AppBar.kt`, else an expect);
+  - `dynamicScheme(): ColorScheme?` (Android's wallpaper colours; null on iOS).
+  - Plus: coil3 as a `shared` dependency, so `AsyncImage` works on both.
+- **`ui/theme/`:**
+  - The colour schemes and typography move out of `MainActivity.kt`.
+  - Tokens only where a value has meaning: avatar and icon sizes, the 0.5 dp hairline, corner radii, semantic
+    colours (liked, reposted, danger, success, muted, network tints).
+  - Padding is not tokenized: the 11 spacing values in use are the design, and collapsing them would change it.
+- **Leaf components** (no view model, no network names): Pill (selectable, icon, close), Loading, ConfirmDialog,
+  TextInputDialog, BottomSheet, TextInput and SearchField, Menu, AppBar, Tabs, Avatar, NetworkLogo/NetworkBadge,
+  TopicChip, the settings items. `mihon/` moves in here, keeping Mihon's licence notice.
+- **Post family and EmptyState** (later, after the view model moves):
+  - Timeline, Compact, Gallery, Video and Shorts cards from PostHeader, PostBody, MediaGrid and ActionBar, plus
+    PersonRow, PersonCard, ShowcaseRow.
+  - They take state, callbacks and `capabilities`, never the view model.
+  - EmptyState takes structured errors (source, UserText), not English "Network: reason" strings.
+- **Ratchet tests:**
+  - One JVM test walks the screen sources, counts matches per file and compares them with a checked-in baseline.
+  - It fails above the baseline, and also below it, so the baseline is lowered in the same commit. A file missing
+    from the baseline must be at zero. `ui/theme/` is exempt.
+  - Counted: `Color(0x`, `RoundedCornerShape(`, and UI strings (`Text("` and `title|label|text|placeholder|message|
+    subtitle = "`). Raw `dp` padding isn't counted.
+
+## Platforms: Android, iOS, desktop
+
+- **Targets in `shared`:** android, iosArm64 and iosSimulatorArm64, and `jvm("desktop")` (macOS, Windows, Linux).
+- **Source sets:** `commonMain`, `androidMain`, `iosMain`, `desktopMain`, plus `jvmSharedMain`, a folder shared by
+  Android and desktop:
+  - It holds the JVM-generic actuals (locks, files, crypto, OkHttp engine): about 45 lines from `PlatformAndroid.kt`
+    and `NetAndroid.kt`.
+  - A one-hour spike in step 4c proves the custom hierarchy works with the AGP multiplatform library plugin. If not,
+    the same folder is added as a source directory to both targets.
+- **Per-target dependencies:** `secp256k1-kmp-jni-jvm` and `kotlinx-coroutines-swing` (without it `Dispatchers.Main`
+  and `viewModelScope` crash) for desktop; `-jni-android` for Android.
+- **Desktop seams:**
+  - Settings: one JSON file in the app data folder, through the shared file seam. `java.util.prefs` caps values at
+    8 KB, and the app stores larger JSON (filters, pinned tabs, custom feeds, AI list, accounts).
+  - Secure storage: the OS keychain (macOS Keychain, Windows Credential Manager, libsecret). On Linux without
+    libsecret, tokens are kept for the session only, never in a plain file.
+  - Video: a player whose licence fits MaruMaru's Apache 2.0. Not VLCJ (GPL, and it needs VLC installed); JavaFX
+    media (GPL with Classpath Exception) or similar, to be chosen in step 8.
+  - Web pages and articles (`ReaderScreen` uses Android's WebView): an expect web view on each platform (WKWebView on
+    iOS); on desktop, the system browser.
+  - Media picking: file dialog. Background checks: while the app runs, with tray notifications. Dynamic colour and
+    on-device AI: none at first. Translation: Bergamot and fastText built for desktop later, off until then.
+- **Sign-in:**
+  - `PendingAuth` gains `redirect` (default `marumaru://auth`, so saved ones still load), used identically for app
+    registration, authorize and token exchange.
+  - Desktop binds a loopback port first (`http://127.0.0.1:<port>/auth`) and uses that address.
+  - Before relying on it, check per software that a loopback redirect is accepted: Mastodon, Pixelfed, Friendica,
+    Loops, and Misskey's `callback`.
+  - Private-network invite links (`marumaru://join`) register the scheme on desktop, or are pasted.
+- **Desktop app module:** `desktopApp/`, a thin shell with `main()`, window, menu bar and tray, packaged by Compose's
+  native distributions: dmg, msi and deb.
+
+## Responsive interface (phone, tablet, desktop)
+
+The desktop is not the phone layout stretched. One set of screens adapts to the window. The window size class
+(compact, medium, expanded) comes from Compose's adaptive library (1.3.0, published for Android, iOS and desktop);
+navigation and panes are our own.
+
+- **Navigation chrome:**
+  - Phone: the bottom bar, kept hand-drawn because of its long-press actions.
+  - Tablet: navigation rail.
+  - Desktop and wide windows: a sidebar with tabs, accounts and pinned feeds.
+  - On wide windows New post is a dialog, not a tab.
+- **One navigator, one history per tab:**
+  - A `Navigator` owns the stacks (the current tab moves out of `rememberSaveable` into it). Switching tabs keeps
+    each tab's open thread, profile and scroll.
+  - Each `Route` declares a role: list, detail or modal. On compact widths the top entry fills the screen, as now.
+    On medium and expanded widths the top detail entry shows beside the top list entry.
+  - Back pops the one stack. The stack is the same at every width, so resizing never loses your place.
+  - The ~130 `push`/`pop` call sites don't change.
+  - Two panes first: feed and thread, inbox and conversation, Discover and the opened tag or profile, settings list
+    and page. A third pane only after two panes ship.
+- **No reload on resize:**
+  - Each stack entry has a stable id, and its content is wrapped in `movableContentOf`. A screen moving between
+    full-screen and pane keeps its posts and scroll.
+  - `LocalCovered` becomes "not visible". Only the focused pane plays video with sound.
+- **Content width:** feeds and threads keep a readable maximum width. Gallery and Grid gain columns as width grows.
+  Shorts plays centred with comments in a side pane.
+- **Mouse and keyboard (desktop, and tablets with keyboards):**
+  - Hover states and tooltips, right-click post menus, scroll wheel and trackpad.
+  - Shortcuts: next/previous post, like, reply, new post, search, switch tabs, close pane; plus focus order.
+  - Drag and drop of images into New post.
+- **Components are responsive from the start.** `mihon/AdaptiveSheet` (sheet on phones, dialog when wide, unused
+  today) becomes the `BottomSheet` component.
+
+## Storage: settings, secure storage, database, cache, files
+
+A database only for the large keyed sets. Today's big sets are JSON files rewritten whole on every save and loaded
+whole at start: translations (10,000), labels (20,000), seen posts (5,000). Feeds keep only 60 posts per tab, with no
+cursors, so paging can't resume after a restart. Inbox, Discover, server directories and actors are memory-only and
+fetched again every launch.
+
+| Where | What |
+|---|---|
+| Secure storage | Accounts, AI keys, the pending sign-in |
+| Settings store (small, read before the first frame) | filters, views, current tab, pinned, tab order, hidden tabs, custom feeds, comment rules and filters, local follows, relays, browse servers, translate-to, alt-text model, toggles, push "since" per account, avatars |
+| User database (app data, never evicted by the OS) | drafts, seen posts, translations, labels, detected languages, video progress |
+| Cache database (OS cache folder, safe to lose) | posts, feed items, cursors per server, notifications, Discover pages, server directories, trending tags, actors, server software, locked groups, measured image shapes |
+| Files | Bergamot models and the fastText model (as now), For you's model state (one file, loaded whole), the image cache with an explicit size cap |
+| Memory only | Hubzilla sessions, running jobs, a small recent layer over labels and translations for instant reads while scrolling |
+
+- **Image shapes kept across restarts:** keeping the measured shapes means pictures don't resize again after a
+  restart (nothing jumps).
+- **Library:** SQLDelight. Plain `.sq` files, no KSP, drivers for Android, iOS and desktop. A spike first checks it
+  against Kotlin 2.4.21 and AGP 9.5. On iOS the framework needs `-lsqlite3` in the linker flags.
+- **Schema** (`Post` stays a JSON column, not mapped field by field):
+  - `post(account_key, id, network, host, created_at, json, fetched_at; PK account_key+id)`: posts are per viewer
+    (which account fetched them, liked state). Signed-out reads use account_key "".
+  - `feed_item(account_key, feed_key, position, post_id; PK account_key+feed_key+post_id; index feed_key+position)`
+  - `feed_cursor(account_key, feed_key, source, cursor, exhausted, updated_at; PK account_key+feed_key+source)`: one per server, since the
+    whole-fediverse fan-out pages each server separately.
+  - `notice(id PK, account_key, at, kind, json)`
+  - `kv_cache(key PK, json, fetched_at)`
+  - `seen(post_id PK, at)`
+  - `translation(post_id, lang, text, used_at; PK post_id+lang; index used_at)`
+  - `label(key PK, json, used_at; index used_at)`
+  - `post_lang(post_id PK, lang)`
+  - `draft(id PK, account_key, json, updated_at)`
+  - `video_progress(post_id PK, json, at)`
+- **Eviction:**
+  - Feed items: the newest 500 per feed. Posts: deleted when no feed uses them and older than 7 days.
+  - Cached entries: served stale and refreshed in the background (directories daily, trending every 15 minutes).
+  - Labels 20,000 and translations 10,000, by last use. Seen posts: up to 50,000. Drafts: never.
+  - Eviction runs after the first frame, never before.
+- **Removing an account** deletes its posts, feed items, cursors, notifications and drafts at once (private-network posts
+  included), not at the next eviction.
+- **Only checked posts are saved:** posts whose pictures are still being checked aren't written to `feed_item`, as
+  today, so nothing vanishes after launch.
+- **Restored feeds and fresh pages:** if the fresh first page overlaps the saved items, they merge and the saved
+  cursors stay. If not, that source's saved list and cursors are replaced, so paging never leaves a hole.
+- **Launch:** read settings, open the cache database, load the current tab's first 30 items and their labels (one
+  indexed lookup), draw, then refresh in the background. Other tabs load after.
+- **Folders:** a per-platform seam gives a cache folder and an app-data folder.
+  - Android: cacheDir and filesDir.
+  - iOS: Caches and Application Support.
+  - Desktop: the OS cache and app-data folders.
+- **Migration** (once, on first launch of the new version):
+  - Import seen, translations, labels, languages, server software, drafts and video progress. Each old file or setting
+    is deleted only after its import has committed.
+  - The old 60-post feed files are dropped; feeds refill at once.
+  - Settings file names stay unchanged.
+  - A migration test with fixture files, plus the install-over-released-build check.
+
+## Localization, values, aliases
+
+- **Strings:** every UI string goes into `strings.xml`, with plurals for counts. Network names and their verbs
+  ("boosts", "renotes") become resources too.
+- **Values:** `AppConfig` for app-wide values; each network's default servers and limits live in its own folder.
+- **Typealiases:** only where they help; no plain string aliases.
+
+## Safety
+
+- **Saved data:** a test freezes the network names stored in accounts, links, For you, custom feeds and the
+  server-software cache. There's no polymorphic serialization, so package moves don't change stored JSON.
+- **Tests:** `commonTest` in `shared` takes the mapper and filter tests, plus a recorded-JSON fixture per network
+  before that network is ported.
+- **Network-name ratchet:** the count of `Network.<Name>` outside `networks/` may only fall, and must reach 0 in
+  `features/` and `ui/`.
+
+## AI (as decided)
+
+- **Order:** on the device (Apple Intelligence on iPhone, Gemini Nano on Android), then Gemini, Anthropic, OpenAI,
+  then the open models (OpenRouter, Mistral).
+- **Removed providers:** OpenCode and Custom stay in the enum marked `removed`. The picker hides them, and saved ones
+  keep working and stay editable. Deleting them would make the whole saved list fail to load and wipe every AI key.
+  A test freezes the `AiProvider` names.
+- **On-device providers:**
+  - `AiApi.OnDevice`; for these, `ready` means "available on this phone".
+  - One built-in config with a fixed id is added when the phone supports it.
+  - The fallback model follows the catalogue order, so on-device comes first without the user choosing.
+  - Availability is read once at launch and kept as state. The picker never shows a checking state; a model that
+    needs downloading downloads in the background.
+- **`OnDevice.describeImage(jpeg, language): String?`**:
+  - Android: Gemini Nano through ML Kit GenAI image description. It writes English only, so other languages get the
+    description translated on the device with Bergamot. This brings back a closed Google library (and AICore)
+    on Android, as you chose.
+  - iOS: Apple's FoundationModels through a Kotlin interface implemented in Swift in `iosApp` and passed to
+    `MainViewController()`. Whether it accepts an image is checked in the iOS 27 SDK before relying on it.
+  - Desktop: none at first.
+- **AI keys** use the same secure storage as accounts.
+
+## Order
+
+Every step, before its commit:
+- Android builds, tests pass, emulator check.
+- The iOS framework compiles (`:shared:compileKotlinIosSimulatorArm64`).
+- From 4c, the desktop target compiles too.
+- The iOS simulator is run at the end of steps 2 and 4b and after each screen group in step 7.
+- All of it on the new-version branch.
+
+1. Finish and commit the open networking work (Nostr release check). Add `commonTest`, fixtures and the
+   network-name freeze and ratchet tests.
+   - 1b, in parallel with steps 2 to 4: theme out of `MainActivity.kt`, coil3 in `shared`, the platform seams,
+     and the leaf components (duplicates replaced).
+2. Suspend `request()`, shared AccountStore and Session, the UserText type and `friendly`.
+3. `NetworkClient`, designed while porting Mastodon and Lemmy first (cross-federation, shared Mastodon API).
+4. The other networks one by one (Bluesky, Misskey, PeerTube, Loops, Hubzilla, Nostr, private networks), deleting
+   their branches and converting their error texts. Then delete the blocking `execute`.
+   - 4a: what the view model needs moves first. `Ai.kt` goes to `shared/ai/` (Kotlin Base64 and uuid, suspend
+     `request()`), `ForYou` and `Guard` go to common, `Classify` goes behind an expect (nothing on iOS for now), and
+     `Application`/`Context` are replaced with the shared settings and file seams.
+     - The SQLDelight spike, then the user and cache databases, with the one-time migration of today's files and
+       settings, and the image cache size cap.
+   - 4b: `FeedViewModel` moves to common, and its 45 network references plus those in PostLayouts (32),
+     AccountsScreen (22) and Onboarding (19) switch to capabilities. A `Navigator` is extracted with today's
+     single-stack behaviour plus `replace`, `popIf`, `clear` and a listener for For you's learning on open. This is a
+     pure refactor; call sites stay.
+   - 4c: a desktop window early, so every screen is checked resizable as it moves:
+     - the `jvmSharedMain` spike;
+     - the desktop target with a first actual for every expect: the JVM SQLite driver and the folder seam,
+       JSON-file settings, a session-only AccountStore (the
+       keychain comes in step 8), a no-op video player, a file-dialog picker, and nothing for on-device AI and
+       Classify;
+     - a bare `desktopApp/` window.
+     - A tablet emulator joins the per-step check.
+5. Packages, moved once the files have settled.
+6. `AppConfig`, Mistral, the AI order and the on-device entries.
+7. Responsive navigation behind the `Navigator`: route roles, one stack per tab, stable entry ids with
+   `movableContentOf`, the adaptive chrome (bottom bar, rail, sidebar) and two panes. Then the post family and
+   EmptyState (state and callbacks, no view model). Then screens move to shared UI one group at a time, each
+   designed for compact, medium and expanded widths and checked on a phone, a tablet and a resizable desktop window,
+   with their strings in resources.
+8. Desktop completion: the remaining seams (keychain, video, web view, tray), loopback sign-in, menus, keyboard
+   shortcuts, drag and drop, packaging (dmg, msi, deb). Translation for desktop later.
