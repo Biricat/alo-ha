@@ -446,8 +446,8 @@ object Social {
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
-            // Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1.
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(ref.network, ref.host, "/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
+            // Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1; it allows 24 per page.
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(ref.network, ref.host, "/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/${ref.id}/statuses?limit=${if (ref.network == Network.Pixelfed) 24 else 30}&exclude_replies=true", t, via, cursor)
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val path = "app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}"
