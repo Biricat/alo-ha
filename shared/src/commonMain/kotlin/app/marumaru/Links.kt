@@ -80,7 +80,6 @@ object Links {
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
         network?.client?.let { return it.findPerson(host, h, via(network)) }
         return when (network) {
-            Network.Misskey -> misskey()
             Network.PeerTube -> ProfileRef(Network.PeerTube, host, if ('@' in h) h else "$h@$host", via(Network.PeerTube))
             Network.Loops -> ProfileRef(Network.Loops, host, if ('@' in h) h else "$h@$host", via(Network.Loops), handle = "@" + (if ('@' in h) h else "$h@$host"))
             Network.Hubzilla -> ProfileRef(Network.Hubzilla, host, "https://$host/channel/${h.substringBefore('@')}", null)
@@ -119,10 +118,6 @@ object Links {
         val host = key.substringAfter('|', "")
         Network.entries.firstOrNull { it.name == name }?.client?.timeline?.let { tl -> return tl.tag(host, acct(Network.valueOf(name))?.takeIf { host.isEmpty() || it.host == host }, t, cursor) }
         return when (name) {
-            "Misskey" -> {
-                val mine = acct(Network.Misskey)?.takeIf { it.host == host }
-                Paged.misskey(host, "notes/search-by-tag", buildJsonObject { put("tag", t); put("limit", 30); mine?.let { put("i", it.token) } }, mine?.key, cursor)
-            }
             "PeerTube" -> {
                 val start = cursor?.toIntOrNull() ?: 0
                 val q = query("tagsOneOf" to t, "count" to "30", "sort" to "-publishedAt", "start" to start.toString())

@@ -26,13 +26,6 @@ suspend fun continuing(first: Boolean = false, load: suspend () -> Page): Page =
 object Paged {
     fun join(url: String, param: String?) = if (param == null) url else url + (if ('?' in url) "&" else "?") + param
 
-    /** Misskey: older notes via untilId = the last note id. */
-    fun misskey(host: String, endpoint: String, body: JsonObject, via: String?, cursor: String?): Page {
-        val withCursor = if (cursor == null) body else JsonObject(body + ("untilId" to JsonPrimitive(cursor)))
-        val list = post("https://$host/api/$endpoint", withCursor).list
-        return Page(list.map { misskeyPost(it, host, via) }, list.lastOrNull()?.get("id").str)
-    }
-
     /** PeerTube: offset via start. */
     fun peertube(host: String, path: String, token: String?, via: String?, cursor: String?): Page {
         val start = cursor?.toIntOrNull() ?: 0

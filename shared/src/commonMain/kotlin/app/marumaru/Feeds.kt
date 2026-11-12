@@ -18,15 +18,6 @@ object Feeds {
         fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, a.network, kind, param, title, subtitle)
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Misskey -> buildList {
-                add(src("local", "", "Local", "Everyone on ${a.host}"))
-                add(src("social", "", "Social", "Home plus local"))
-                add(src("global", "", "Global", "Everyone ${a.host} knows about"))
-                val i = buildJsonObject { put("i", a.token); put("limit", 50) }
-                post("$h/api/antennas/list", buildJsonObject { put("i", a.token) }).list.forEach { add(src("antenna", it["id"].str.orEmpty(), it["name"].str.orEmpty(), "Antenna")) }
-                post("$h/api/users/lists/list", buildJsonObject { put("i", a.token) }).list.forEach { add(src("list", it["id"].str.orEmpty(), it["name"].str.orEmpty(), "Your list")) }
-                post("$h/api/channels/followed", i).list.forEach { add(src("channel", it["id"].str.orEmpty(), it["name"].str.orEmpty(), "Channel")) }
-            }
             Network.PeerTube -> Sources.authed(a) { t ->
                 buildList {
                     add(src("local", "", "Local videos", "Uploaded to ${a.host}"))
@@ -53,17 +44,6 @@ object Feeds {
         a.network.client?.timeline?.let { return it.feed(f, a, cursor) }
         val h = a.host
         return when (a.network) {
-            Network.Misskey -> {
-                val (endpoint, extra) = when (f.kind) {
-                    "local" -> "notes/local-timeline" to null
-                    "social" -> "notes/hybrid-timeline" to null
-                    "global" -> "notes/global-timeline" to null
-                    "antenna" -> "antennas/notes" to ("antennaId" to f.param)
-                    "list" -> "notes/user-list-timeline" to ("listId" to f.param)
-                    else -> "channels/timeline" to ("channelId" to f.param)
-                }
-                Paged.misskey(h, endpoint, buildJsonObject { put("i", a.token); put("limit", 30); extra?.let { (k, v) -> put(k, v) } }, a.key, cursor)
-            }
             Network.PeerTube -> Paged.peertube(
                 h,
                 when (f.kind) {
@@ -92,7 +72,6 @@ object Feeds {
     /** Where [a]'s own profile lives. Older Mastodon/Misskey sign-ins didn't store the account id, so look it up. */
     suspend fun ownProfile(a: Account): ProfileRef {
         val id = a.network.client?.timeline?.ownId(a) ?: when (a.network) {
-            Network.Misskey -> a.extra ?: post("https://${a.host}/api/i", buildJsonObject { put("i", a.token) })["id"].str.orEmpty()
             Network.Private -> PrivateNet.me(a).id
             Network.Nostr -> a.token
             Network.PeerTube -> a.handle.removePrefix("@")

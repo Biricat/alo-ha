@@ -235,7 +235,6 @@ object CustomFeeds {
         val name = info["software"]["name"].str.orEmpty().lowercase()
         Network.entries.firstOrNull { n -> n.client?.directory?.software?.contains(name) == true }?.let { return it }
         return when {
-            name in setOf("misskey", "sharkey", "firefish", "iceshrimp", "cherrypick", "foundkey", "calckey") -> Network.Misskey
             name == "peertube" -> Network.PeerTube
             name == "loops" -> Network.Loops
             name == "hubzilla" -> Network.Hubzilla
@@ -383,7 +382,6 @@ object CustomFeeds {
             when (n) {
                 // Hubzilla has no public timeline; its public forums stand in for the hub.
                 Network.Hubzilla -> if (cursor == null) Groups.hubzillaPublic(null).let { p -> p.copy(posts = p.posts.filter { it.host == host }, next = null) } else Page(emptyList(), null)
-                Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
                 Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)
                 else -> error("$host isn't a server MaruMaru can read a timeline from.")
             }

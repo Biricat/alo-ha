@@ -44,10 +44,6 @@ object Moderation {
 
     // ---------- resolving ids on your own server ----------
 
-    private fun misskeyId(a: Account, t: String, x: Target) = if (x.host == a.host) x.authorId else x.fullHandle.split('@').let { (user, host) ->
-        post("https://${a.host}/api/users/show", buildJsonObject { put("i", t); put("username", user); if (host != a.host) put("host", host) })["id"].str
-    } ?: error("${a.host} couldn't find ${x.handle}.")
-
     /** PeerTube people in this app are channels; blocks and reports apply to the account that owns one. */
     private fun peertubeAccount(a: Account, x: Target): JsonElement {
         val base = "https://${a.host}/api/v1"
@@ -66,11 +62,6 @@ object Moderation {
         val h = "https://${a.host}"
         val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         when (a.network) {
-            Network.Misskey -> post("$h/api/users/report-abuse", buildJsonObject {
-                put("i", t)
-                put("userId", misskeyId(a, t, x))
-                put("comment", listOfNotNull(text, x.post?.url).joinToString("\n"))
-            })
             Network.Loops -> post("$h/api/v1/report", buildJsonObject {
                 val p = x.post
                 put("type", when { p == null -> "profile"; p.id.startsWith("loops-c:") -> if (p.replyRoot != null) "reply" else "comment"; else -> "video" })
@@ -111,7 +102,6 @@ object Moderation {
     private fun blockLegacy(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/blocking/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
             Network.PeerTube -> {
                 val acct = peertubeAccount(a, x).let { "${it["name"].str}@${it["host"].str}" }
                 if (on) post("$h/api/v1/users/me/blocklist/accounts", buildJsonObject { put("accountName", acct) }, t)
@@ -134,7 +124,6 @@ object Moderation {
     private fun muteLegacy(a: Account, x: Target, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/mute/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == x.authorId } + if (on) listOf(listOf("p", x.authorId)) else emptyList() }
             }
@@ -156,13 +145,6 @@ object Moderation {
     private fun muteWordLegacy(a: Account, word: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> {
-                val current = post("$h/api/i", buildJsonObject { put("i", t) })["mutedWords"].list.filterNot { w -> w.list.singleOrNull()?.str.equals(word, ignoreCase = true) }
-                post("$h/api/i/update", buildJsonObject {
-                    put("i", t)
-                    put("mutedWords", kotlinx.serialization.json.JsonArray(current.filterNotNull() + if (on) listOf(buildJsonArray { add(JsonPrimitive(word)) }) else emptyList()))
-                })
-            }
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "word" && it.getOrNull(1).equals(word, ignoreCase = true) } + if (on) listOf(listOf("word", word.lowercase())) else emptyList() }
             }
@@ -180,11 +162,6 @@ object Moderation {
     private fun blockServerLegacy(a: Account, domain: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> {
-                val current = post("$h/api/i", buildJsonObject { put("i", t) })["mutedInstances"].list.mapNotNull { it.str }
-                val next = if (on) (current + domain).distinct() else current - domain
-                post("$h/api/i/update", buildJsonObject { put("i", t); putJsonArray("mutedInstances") { next.forEach { add(JsonPrimitive(it)) } } })
-            }
             Network.PeerTube -> if (on) post("$h/api/v1/users/me/blocklist/servers", buildJsonObject { put("host", domain) }, t)
                 else delete("$h/api/v1/users/me/blocklist/servers/${enc(domain)}", t)
             else -> error("${networkName(a.network, a.host)} can't block whole servers.")
@@ -202,19 +179,6 @@ object Moderation {
         val h = "https://${a.host}"
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
-            Network.Misskey -> {
-                val body = buildJsonObject { put("i", t); put("limit", 100) }
-                fun user(u: JsonElement?) = (u["name"].str?.ifBlank { null } ?: u["username"].str.orEmpty()) to "@${u["username"].str}${u["host"].str?.let { "@$it" } ?: ""}"
-                post("$h/api/blocking/list", body).list.map { b ->
-                    val (name, handle) = user(b["blockee"])
-                    BlockEntry(BlockKind.Blocked, name, handle) { post("$h/api/blocking/delete", buildJsonObject { put("i", t); put("userId", b["blockeeId"].str) }) }
-                } + post("$h/api/mute/list", body).list.map { m ->
-                    val (name, handle) = user(m["mutee"])
-                    BlockEntry(BlockKind.Muted, name, handle) { post("$h/api/mute/delete", buildJsonObject { put("i", t); put("userId", m["muteeId"].str) }) }
-                } + post("$h/api/i", buildJsonObject { put("i", t) })["mutedInstances"].list.mapNotNull { it.str }.map { d ->
-                    BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) }
-                }
-            }
             Network.PeerTube -> get("$h/api/v1/users/me/blocklist/accounts?count=100", t)["data"].list.map { b ->
                 val acc = b["blockedAccount"]
                 val name = "${acc["name"].str}@${acc["host"].str}"

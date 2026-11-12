@@ -81,6 +81,9 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
 
     override suspend fun searchShowcases(host: String, a: Account?, q: String): List<Showcase> = if (n == Network.Friendica) FriendicaGroups.search(q) else emptyList()
 
+    /** Page size: Pixelfed refuses more than 24. */
+    private val max = if (n == Network.Pixelfed) 24 else 30
+
     /** Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1. */
     private fun v1(token: String?) = if (n == Network.Pixelfed && token == null) "pixelfed/v1" else "v1"
 
@@ -133,32 +136,32 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
         person.copy(isFollowing = on)
     }
 
-    override suspend fun home(a: Account, cursor: String?) = Session.withToken(a) { t -> page(a.host, "/api/v1/timelines/home?limit=30", t, a.key, cursor) }
+    override suspend fun home(a: Account, cursor: String?) = Session.withToken(a) { t -> page(a.host, "/api/v1/timelines/home?limit=$max", t, a.key, cursor) }
 
     override suspend fun popular(host: String, a: Account?, cursor: String?): Page {
         val t = a?.token
         if (n == Network.Pixelfed) {
             return if (cursor == null) Page(Req("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily").fetch(t).list.map { mastodonPost(n, host, it, a?.key) }, TIMELINE)
-            else continuing { page(host, "/api/v1/timelines/public?remote=true&limit=30", t, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
+            else continuing { page(host, "/api/v1/timelines/public?remote=true&limit=$max", t, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
         }
         // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
-        if (cursor?.startsWith(TIMELINE) == true) return continuing { page(host, "/api/v1/timelines/public?limit=30", t, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
-        val trends = offsetPage(host, "/api/v1/trends/statuses?limit=30", t, a?.key, cursor)
-        return if (trends.posts.isEmpty()) continuing(first = cursor == null) { page(host, "/api/v1/timelines/public?limit=30", t, a?.key, null) } else trends
+        if (cursor?.startsWith(TIMELINE) == true) return continuing { page(host, "/api/v1/timelines/public?limit=$max", t, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
+        val trends = offsetPage(host, "/api/v1/trends/statuses?limit=$max", t, a?.key, cursor)
+        return if (trends.posts.isEmpty()) continuing(first = cursor == null) { page(host, "/api/v1/timelines/public?limit=$max", t, a?.key, null) } else trends
     }
 
     override suspend fun local(host: String, a: Account?, cursor: String?): Page =
         // Signed out, Pixelfed shows only its trending posts.
         if (n == Network.Pixelfed && a == null) { if (cursor == null) pixelfedTrending(host) else Page(emptyList(), null) }
-        else page(host, "/api/v1/timelines/public?local=true&limit=30", a?.token.takeIf { n == Network.Pixelfed }, a?.key.takeIf { n == Network.Pixelfed }, cursor)
+        else page(host, "/api/v1/timelines/public?local=true&limit=$max", a?.token.takeIf { n == Network.Pixelfed }, a?.key.takeIf { n == Network.Pixelfed }, cursor)
 
     override suspend fun tag(host: String, a: Account?, tag: String, cursor: String?): Page = when {
         // Friendica shows tags only to people signed in there.
         n == Network.Friendica && a == null -> error("Sign in to see #$tag on Friendica servers.")
         // Signed out, Pixelfed only answers tags through its discover page (numbered pages).
         n == Network.Pixelfed && a == null -> pixelfedTag(host, tag, cursor)
-        else -> page(host, "/api/v1/timelines/tag/${enc(tag)}?limit=30", a?.token, a?.key, cursor)
+        else -> page(host, "/api/v1/timelines/tag/${enc(tag)}?limit=$max", a?.token, a?.key, cursor)
     }
 
     override suspend fun feeds(a: Account): List<FeedSource> = Session.withToken(a) { t ->
@@ -175,10 +178,10 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
 
     override suspend fun feed(f: FeedSource, a: Account, cursor: String?): Page {
         val path = when (f.kind) {
-            "local" -> "timelines/public?local=true&limit=30"
-            "federated" -> "timelines/public?limit=30"
-            "list" -> "timelines/list/${f.param}?limit=30"
-            else -> "timelines/tag/${enc(f.param)}?limit=30"
+            "local" -> "timelines/public?local=true&limit=$max"
+            "federated" -> "timelines/public?limit=$max"
+            "list" -> "timelines/list/${f.param}?limit=$max"
+            else -> "timelines/tag/${enc(f.param)}?limit=$max"
         }
         return Session.withToken(a) { t -> page(a.host, "/api/v1/$path", t, a.key, cursor) }
     }
@@ -196,7 +199,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     }
 
     override suspend fun bookmarks(a: Account): List<Post> = Session.withToken(a) { t ->
-        Req("https://${a.host}/api/v1/bookmarks?limit=40").fetch(t).list.map { mastodonPost(n, a.host, it, a.key) }
+        Req("https://${a.host}/api/v1/bookmarks?limit=$max").fetch(t).list.map { mastodonPost(n, a.host, it, a.key) }
     }
 
     override suspend fun votePoll(a: Account, p: Post, choices: Set<Int>): Post = Session.withToken(a) { t ->
@@ -212,7 +215,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
 
     override suspend fun connections(ref: ProfileRef, following: Boolean, a: Account?, cursor: String?): Pair<List<Person>, String?> {
         val same = a != null && a.host == ref.host && a.network == ref.network
-        val url = cursor ?: "https://${ref.host}/api/v1/accounts/${ref.id}/${if (following) "following" else "followers"}?limit=80"
+        val url = cursor ?: "https://${ref.host}/api/v1/accounts/${ref.id}/${if (following) "following" else "followers"}?limit=${if (n == Network.Pixelfed) 24 else 80}"
         val (list, next) = Req(url).fetchPage(a?.token.takeIf { same })
         return list.list.map { mastodonPerson(n, ref.host, it, a?.key.takeIf { same }) } to next
     }
@@ -258,7 +261,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override suspend fun profilePosts(ref: ProfileRef, a: Account?, cursor: String?): Page {
         val t = a?.token.takeIf { a?.host == ref.host }
         val via = ref.via ?: a?.key.takeIf { a?.host == ref.host }
-        return page(ref.host, "/api/${v1(t)}/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
+        return page(ref.host, "/api/${v1(t)}/accounts/${ref.id}/statuses?limit=$max&exclude_replies=true", t, via, cursor)
     }
 
     override suspend fun searchPosts(host: String, a: Account?, q: String, cursor: String?): Page {
@@ -275,7 +278,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
 
     override suspend fun notifications(a: Account, older: Notice?): List<Notice> = Session.withToken(a) { t ->
         val oldId = older?.id?.removePrefix(a.key + ":")
-        Req("https://${a.host}/api/v1/notifications?limit=30" + (oldId?.let { "&max_id=${enc(it)}" } ?: "")).fetch(t).list.map { item ->
+        Req("https://${a.host}/api/v1/notifications?limit=$max" + (oldId?.let { "&max_id=${enc(it)}" } ?: "")).fetch(t).list.map { item ->
             val status = item["status"]?.let { mastodonPost(n, a.host, it, a.key) }
             val kind = when (item["type"].str) {
                 "mention" -> if (status?.isReply == true) NoticeKind.Reply else NoticeKind.Mention
@@ -413,8 +416,8 @@ class MastodonModeration(private val n: Network) : ModerationPart {
             return out
         }
         fun expired(at: String?) = at != null && runCatching { kotlin.time.Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
-        val people = (pages("$h/api/v1/blocks?limit=80") + pages("$h/api/v1/mutes?limit=80")).mapTo(HashSet()) { AccountSync.address(it["acct"].str, a.host) }
-        val servers = runCatching { pages("$h/api/v1/domain_blocks?limit=200").mapNotNullTo(HashSet()) { it.str?.lowercase() } }.getOrDefault(emptySet())
+        val people = (pages("$h/api/v1/blocks?limit=${if (n == Network.Pixelfed) 24 else 80}") + pages("$h/api/v1/mutes?limit=${if (n == Network.Pixelfed) 24 else 80}")).mapTo(HashSet()) { AccountSync.address(it["acct"].str, a.host) }
+        val servers = runCatching { pages("$h/api/v1/domain_blocks?limit=${if (n == Network.Pixelfed) 24 else 200}").mapNotNullTo(HashSet()) { it.str?.lowercase() } }.getOrDefault(emptySet())
         // Keyword filters: v2 on Mastodon 4+, v1 elsewhere (Pixelfed, Friendica, older servers). Warn-only ones too,
         // since a filtered post here would otherwise show with no warning at all.
         val words = runCatching {
@@ -433,13 +436,13 @@ class MastodonModeration(private val n: Network) : ModerationPart {
 
     override suspend fun blocks(a: Account): List<BlockEntry> = Session.withToken(a) { t ->
         val h = "https://${a.host}"
-        suspend fun people(path: String, kind: BlockKind, undo: String) = Req("$h/api/v1/$path?limit=80").fetch(t).list.map { p ->
+        suspend fun people(path: String, kind: BlockKind, undo: String) = Req("$h/api/v1/$path?limit=${if (n == Network.Pixelfed) 24 else 80}").fetch(t).list.map { p ->
             BlockEntry(kind, p["display_name"].str?.ifBlank { null } ?: p["username"].str.orEmpty(), "@" + p["acct"].str) {
                 form(a, t, "/api/v1/accounts/${p["id"].str}/$undo")
             }
         }
         people("blocks", BlockKind.Blocked, "unblock") + people("mutes", BlockKind.Muted, "unmute") +
-            Req("$h/api/v1/domain_blocks?limit=200").fetch(t).list.mapNotNull { it.str }.map { d -> BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) } }
+            Req("$h/api/v1/domain_blocks?limit=${if (n == Network.Pixelfed) 24 else 200}").fetch(t).list.mapNotNull { it.str }.map { d -> BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) } }
     }
 }
 
@@ -471,7 +474,7 @@ class MastodonLists(private val n: Network) : ListsPart {
 
 /** Direct messages as Mastodon has them: posts visible only to the people they mention, grouped into conversations. */
 class MastodonMessages(private val n: Network) : MessagesPart {
-    private suspend fun list(a: Account, t: String) = Req("https://${a.host}/api/v1/conversations?limit=40").fetch(t).list
+    private suspend fun list(a: Account, t: String) = Req("https://${a.host}/api/v1/conversations?limit=${if (n == Network.Pixelfed) 24 else 40}").fetch(t).list
 
     override suspend fun conversations(a: Account) = Session.withToken(a) { t ->
         list(a, t).map { c ->
@@ -542,7 +545,7 @@ class MastodonAccount(private val n: Network) : AccountPart {
     }
 
     override suspend fun followRequests(a: Account) = Session.withToken(a) { t ->
-        Req("https://${a.host}/api/v1/follow_requests?limit=80").fetch(t).list.map { mastodonPerson(n, a.host, it, a.key) }
+        Req("https://${a.host}/api/v1/follow_requests?limit=${if (n == Network.Pixelfed) 24 else 80}").fetch(t).list.map { mastodonPerson(n, a.host, it, a.key) }
     }
 
     override suspend fun answer(a: Account, person: Person, accept: Boolean) {

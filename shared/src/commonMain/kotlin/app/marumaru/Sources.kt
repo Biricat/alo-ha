@@ -21,14 +21,6 @@ object Sources {
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
     suspend fun public(n: Network, a: Account?, cursor: String?): Page = n.client?.timeline?.popular(a?.host ?: Browse.host(n), a, cursor) ?: when (n) {
-        Network.Misskey -> (a?.host ?: Browse.host(n)).let { h ->
-            val body = buildJsonObject { put("limit", 30); a?.let { put("i", it.token) } }
-            if (cursor?.startsWith(TIMELINE) == true) continuing { Paged.misskey(h, "notes/global-timeline", body, a?.key, cursor.removePrefix(TIMELINE).ifEmpty { null }) }
-            else Paged.misskey(h, "notes/featured", body, a?.key, cursor).let { p ->
-                // Featured notes stop early (or repeat); then switch to the global timeline (the whole fediverse as this server sees it).
-                if (p.posts.isEmpty() || p.next == null || p.next == cursor) p.copy(next = TIMELINE) else p
-            }
-        }
         Network.PeerTube -> Paged.peertube(a?.host ?: Browse.host(n), "videos?sort=-trending", null, a?.key, cursor)
         Network.Loops -> Loops.public(a?.host ?: Browse.host(n), a, cursor)
         Network.Hubzilla -> Groups.hubzillaPublic(cursor)
@@ -38,7 +30,6 @@ object Sources {
     }
 
     private suspend fun home(a: Account, cursor: String?): Page = a.network.client?.timeline?.home(a, cursor) ?: when (a.network) {
-        Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor)
         Network.PeerTube -> authed(a) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
         Network.Loops -> authed(a) { t -> Loops.following(a.copy(token = t), cursor) }
         Network.Hubzilla -> Hubzilla.home(a, cursor)
@@ -100,20 +91,6 @@ object Sources {
         )
     }
 
-    /** Misskey and forks: MiAuth. The session id doubles as the state check. */
-    fun misskeyAuthorizeUrl(host: String, store: PendingStore): String {
-        val session = newState()
-        store.pending = PendingAuth(Network.Misskey, host, session)
-        return "https://$host/miauth/$session?" + query(
-            "name" to "MaruMaru", "callback" to REDIRECT_URI,
-            "permission" to listOf(
-                "read:account", "write:account", "write:notes", "read:notifications", "write:reactions", "read:following", "write:following",
-                "write:drive", "read:blocks", "write:blocks", "read:mutes", "write:mutes", "write:report-abuse", "read:favorites", "write:favorites",
-                "write:votes", "read:chat", "write:chat", "read:messaging", "write:messaging", "read:channels",
-            ).joinToString(","),
-        )
-    }
-
     /** Completes a browser sign-in from the redirect back into the app. */
     suspend fun finishRedirect(redirect: String, p: PendingAuth): Account {
         val params = io.ktor.http.Url(redirect).parameters
@@ -122,12 +99,6 @@ object Sources {
     }
 
     private fun finishRedirect(uri: io.ktor.http.Parameters, p: PendingAuth): Account = when (p.network) {
-        Network.Misskey -> {
-            require(uri["session"] == p.state) { "That sign-in link doesn't match. Start again." }
-            val r = post("https://${p.host}/api/miauth/${p.state}/check", buildJsonObject {})
-            require(r["ok"].bool) { "${p.host} didn't approve the sign-in." }
-            Account(Network.Misskey, p.host, "@${r["user"]["username"].str}@${p.host}", r["token"].str!!, extra = r["user"]["id"].str)
-        }
         Network.Loops -> {
             uri["error"]?.let { error(uri["error_description"] ?: "Sign-in was cancelled.") }
             require(uri["state"] == p.state) { "That sign-in link doesn't match. Start again." }

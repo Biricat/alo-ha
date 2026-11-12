@@ -20,7 +20,6 @@ object AccountTools {
     private fun updateProfileLegacy(a: Account, name: String, bio: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/i/update", buildJsonObject { put("i", t); put("name", name); put("description", bio) })
             Network.PeerTube -> send(
                 "$h/api/v1/users/me", "PUT",
                 buildJsonObject { put("displayName", name); put("description", bio) }.toString().toBody(JSON_TYPE), t,
@@ -53,14 +52,6 @@ object AccountTools {
         if (avatar == null && banner == null) return@authed
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> {
-                fun upload(b: ByteArray) = postMultipart("$h/api/drive/files/create", listOf("i" to t), b, "image.jpg", null)["id"].str
-                post("$h/api/i/update", buildJsonObject {
-                    put("i", t)
-                    avatar?.let { put("avatarId", upload(it)) }
-                    banner?.let { put("bannerId", upload(it)) }
-                })
-            }
             Network.PeerTube -> avatar?.let { postMultipart("$h/api/v1/users/me/avatar/pick", emptyList(), it, "avatar.jpg", t, fileField = "avatarfile") }
             Network.Loops -> avatar?.let { postMultipart("$h/api/v1/account/settings/update-avatar", emptyList(), it, "avatar.jpg", t, fileField = "avatar") }
             Network.Private -> {
@@ -87,7 +78,6 @@ object AccountTools {
     private fun followRequestsLegacy(a: Account): List<Person> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/following/requests/list", buildJsonObject { put("i", t); put("limit", 100) }).list.mapNotNull { r -> r["follower"]?.let { misskeyPerson(it, a.host, a.key) } }
             else -> emptyList()
         }
     }
@@ -100,7 +90,6 @@ object AccountTools {
     private fun answerLegacy(a: Account, person: Person, accept: Boolean): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/following/requests/${if (accept) "accept" else "reject"}", buildJsonObject { put("i", t); put("userId", person.id) })
             else -> Unit
         }
         Unit

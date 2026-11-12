@@ -18,7 +18,6 @@ object Lists {
     private fun listsLegacy(a: Account): List<UserList> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/users/lists/list", buildJsonObject { put("i", t) }).list.map { UserList(it["id"].str.orEmpty(), it["name"].str.orEmpty()) }
             else -> emptyList()
         }
     }
@@ -28,7 +27,6 @@ object Lists {
     private fun createLegacy(a: Account, title: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/users/lists/create", buildJsonObject { put("i", t); put("name", title) })
             else -> error("${networkName(a.network, a.host)} doesn't have lists.")
         }
         Unit
@@ -39,7 +37,6 @@ object Lists {
     private fun deleteLegacy(a: Account, l: UserList): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/users/lists/delete", buildJsonObject { put("i", t); put("listId", l.id) })
             else -> Unit
         }
         Unit
@@ -51,11 +48,6 @@ object Lists {
     private fun membersLegacy(a: Account, l: UserList): List<Pair<Person, String>> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> {
-                val ids = post("$h/api/users/lists/show", buildJsonObject { put("i", t); put("listId", l.id) })["userIds"].list.mapNotNull { it.str }
-                if (ids.isEmpty()) emptyList() else post("$h/api/users/show", buildJsonObject { put("i", t); putJsonArray("userIds") { ids.forEach { add(JsonPrimitive(it)) } } })
-                    .list.map { misskeyPerson(it, a.host, a.key).let { p -> p to p.id } }
-            }
             else -> emptyList()
         }
     }
@@ -66,7 +58,6 @@ object Lists {
         val h = "https://${a.host}"
         val x = person.target()
         when (a.network) {
-            Network.Misskey -> post("$h/api/users/lists/push", buildJsonObject { put("i", t); put("listId", l.id); put("userId", person.id) })
             else -> Unit
         }
         Unit
@@ -77,7 +68,6 @@ object Lists {
     private fun removeLegacy(a: Account, l: UserList, memberRef: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/users/lists/pull", buildJsonObject { put("i", t); put("listId", l.id); put("userId", memberRef) })
             else -> Unit
         }
         Unit

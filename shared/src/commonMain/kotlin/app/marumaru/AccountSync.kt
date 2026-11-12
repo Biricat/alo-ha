@@ -18,7 +18,6 @@ object AccountSync {
         a.network.client?.moderation?.let { return it.synced(a) }
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Misskey -> Sources.authed(a) { t -> misskey(h, t) }
             Network.PeerTube -> Sources.authed(a) { t -> peertube(h, t) }
             Network.Nostr -> nostr(a.token)
             Network.Loops -> Sources.authed(a) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
@@ -42,33 +41,6 @@ object AccountSync {
     }
 
     private fun expired(at: String?) = at != null && runCatching { Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
-
-    private fun misskey(h: String, t: String): AccountBlocks {
-        fun user(u: JsonElement?) = "${u["username"].str}@${u["host"].str ?: h.removePrefix("https://")}".lowercase()
-        /** Every page of a Misskey list, newest first (untilId paging). */
-        fun all(path: String, key: String): List<JsonElement> {
-            val out = mutableListOf<JsonElement>()
-            var until: String? = null
-            repeat(PAGES) {
-                val page = post("$h/api/$path", buildJsonObject { put("i", t); put("limit", 100); until?.let { put("untilId", it) } }).list
-                page.mapNotNullTo(out) { it[key] }
-                until = page.lastOrNull()?.get("id")?.str ?: return out
-                if (page.size < 100) return out
-            }
-            return out
-        }
-        val people = (all("blocking/list", "blockee") + all("mute/list", "mutee")).mapTo(HashSet()) { user(it) }
-        val me = post("$h/api/i", buildJsonObject { put("i", t) })
-        // Each muted word is a list of words that must all appear, or a "/regex/flags" string. Hard mutes too.
-        val words = (me["mutedWords"].list + me["hardMutedWords"].list).mapNotNull { w ->
-            w.str?.let { s -> Regex("^/(.+)/([a-z]*)$").find(s)?.groupValues?.get(1)?.let { listOf(it) } }
-                ?: w.list.mapNotNull { it.str?.takeIf { s -> s.isNotBlank() }?.let { s -> Regex.escape(s) } }.takeIf { it.isNotEmpty() }
-        }
-        val servers = me["mutedInstances"].list.mapNotNullTo(HashSet()) { it.str?.lowercase() }
-        // Renote mutes: their own notes still show, what they renote doesn't.
-        val reposters = runCatching { all("renote-mute/list", "mutee").mapTo(HashSet()) { user(it) } }.getOrDefault(emptySet())
-        return AccountBlocks(people = people, servers = servers, words = words, reposters = reposters)
-    }
 
     /**
      * Nostr's public mute list (NIP-51, kind 10000): people, hashtags and words. Entries kept private (encrypted in

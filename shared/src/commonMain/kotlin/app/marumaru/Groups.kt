@@ -81,19 +81,10 @@ object Groups {
             (it.network == Network.Hubzilla && s.kind == "group") }
         .sortedWith(compareBy({ it.host != s.host }, { it.network != s.network }))
 
-    private fun misskeyId(a: Account, s: Showcase): String {
-        val id = if (s.kind == "group") post("https://${a.host}/api/ap/show", buildJsonObject { put("i", a.token); put("uri", s.param) })["object"]["id"].str
-            else lemmyName(s).split('@').let { (user, host) -> post("https://${a.host}/api/users/show", buildJsonObject { put("i", a.token); put("username", user); put("host", host) })["id"].str }
-        return id ?: error("${a.host} couldn't find ${s.title}.")
-    }
-
     enum class Joined { No, Requested, Yes }
 
     /** Whether [a] is in [s]. */
     suspend fun joined(a: Account, s: Showcase): Joined = a.network.client?.groups?.joined(a, s) ?: when (a.network) {
-        Network.Misskey -> post("https://${a.host}/api/users/relation", buildJsonObject { put("i", a.token); put("userId", misskeyId(a, s)) }).let {
-            if (it["isFollowing"].bool) Joined.Yes else if (it["hasPendingFollowRequestFromYou"].bool) Joined.Requested else Joined.No
-        }
         Network.Hubzilla -> if (Hubzilla.connection(a, s.param, s.name) != null) Joined.Yes else Joined.No
         else -> Joined.No
     }
@@ -104,10 +95,6 @@ object Groups {
 
     /** Joins (or leaves) [s] as [a]. Closed groups first have to accept you: then it's [Joined.Requested]. */
     suspend fun join(a: Account, s: Showcase, on: Boolean): Joined = a.network.client?.groups?.join(a, s, on) ?: when (a.network) {
-        Network.Misskey -> {
-            post("https://${a.host}/api/following/${if (on) "create" else "delete"}", buildJsonObject { put("i", a.token); put("userId", misskeyId(a, s)) })
-            if (on) Joined.Yes else Joined.No
-        }
         Network.Hubzilla -> {
             val have = Hubzilla.connection(a, s.param, s.name)
             if (on && have == null) Hubzilla.connect(a, s.name.ifBlank { s.param })

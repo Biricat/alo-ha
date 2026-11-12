@@ -27,7 +27,6 @@ object Messages {
     private fun conversationsLegacy(a: Account): List<Conversation> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> misskeyHistory(a, t)
             Network.Private -> emptyList()
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
@@ -51,12 +50,6 @@ object Messages {
     private fun messagesLegacy(a: Account, c: Conversation): List<Message> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> runCatching {
-                post("$h/api/chat/messages/user-timeline", buildJsonObject { put("i", t); put("userId", c.ref); put("limit", 100) }).list
-            }.getOrElse {
-                post("$h/api/messaging/messages", buildJsonObject { put("i", t); put("userId", c.ref); put("limit", 100) }).list
-            }.map { m -> Message(m["id"].str.orEmpty(), m["fromUserId"].str != c.ref, m["text"].str.orEmpty(), time(m["createdAt"].str)) }
-                .sortedBy { it.at }
             Network.Private -> emptyList()
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
@@ -74,9 +67,6 @@ object Messages {
     private fun sendLegacy(a: Account, c: Conversation, text: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> runCatching {
-                post("$h/api/chat/messages/create-to-user", buildJsonObject { put("i", t); put("toUserId", c.ref); put("text", text) })
-            }.getOrElse { post("$h/api/messaging/messages/create", buildJsonObject { put("i", t); put("userId", c.ref); put("text", text) }) }
             Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
@@ -95,9 +85,6 @@ object Messages {
 
     private fun startLegacy(a: Account, person: Person): Conversation = Sources.authed(a) { t ->
         val ref = when (a.network) {
-            Network.Misskey -> if (person.host == a.host) person.id else person.handle.removePrefix("@").split('@').let { parts ->
-                post("https://${a.host}/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.takeIf { it != a.host }?.let { put("host", it) } })["id"].str
-            }
             Network.Private -> error("Private networks don't have messages in MaruMaru yet.")
             Network.Nostr -> person.id
             else -> null
@@ -106,17 +93,6 @@ object Messages {
     }
 
     // ---------- helpers ----------
-
-    private fun misskeyHistory(a: Account, t: String): List<Conversation> {
-        val h = "https://${a.host}"
-        val list = runCatching { post("$h/api/chat/history", buildJsonObject { put("i", t); put("limit", 30) }).list }
-            .getOrElse { post("$h/api/messaging/history", buildJsonObject { put("i", t); put("limit", 30) }).list }
-        return list.mapNotNull { m ->
-            val other: JsonElement = (if (m["fromUserId"].str == a.extra) m["toUser"] else m["fromUser"]) ?: return@mapNotNull null
-            Conversation(a.key, a.network, other["id"].str.orEmpty(), listOf(misskeyPerson(other, a.host, a.key)), m["text"].str.orEmpty(), time(m["createdAt"].str),
-                !m["isRead"].bool && m["fromUserId"].str != a.extra)
-        }
-    }
 
     private suspend fun nostrDms(me: String) =
         (nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":200}""") + nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":200}""")).distinctBy { it["id"].str }

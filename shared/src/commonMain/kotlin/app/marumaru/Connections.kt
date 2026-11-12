@@ -19,12 +19,6 @@ object Connections {
         val following = kind == Connection.Following
         ref.network.client?.timeline?.let { return it.connections(ref, following, a, cursor) }
         return when (ref.network) {
-            Network.Misskey -> {
-                val list = post("https://${ref.host}/api/users/${if (following) "following" else "followers"}", buildJsonObject {
-                    put("userId", ref.id); put("limit", 100); cursor?.let { put("untilId", it) }; a?.takeIf { same }?.let { put("i", it.token) }
-                }).list
-                list.mapNotNull { it[if (following) "followee" else "follower"]?.let { u -> misskeyPerson(u, ref.host, a?.key.takeIf { same }) } } to list.lastOrNull()?.get("id").str
-            }
             Network.Private -> PrivateNet.connections(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id, following, cursor)
             Network.Nostr -> {
                 val keys = if (following) Sources.nostrFollows(ref.id) else

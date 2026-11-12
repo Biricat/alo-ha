@@ -31,7 +31,6 @@ object PostActions {
     private fun deleteLegacy(a: Account, p: Post) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/notes/delete", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)) })
             Network.PeerTube -> if (p.id.startsWith("tube-c:")) delete("$h/api/v1/videos/${p.threadId}/comments/${p.nativeId}", t) else delete("$h/api/v1/videos/${p.nativeId}", t)
             Network.Loops -> Loops.delete(a.copy(token = t), p)
             Network.Hubzilla -> error("Delete it on ${a.host}.")
@@ -63,7 +62,6 @@ object PostActions {
     private fun setBookmarkedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/notes/favorites/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)) })
             else -> error("${networkName(a.network, a.host)} doesn't have bookmarks.")
         }
         p.copy(bookmarked = on)
@@ -75,7 +73,6 @@ object PostActions {
     private fun bookmarksLegacy(a: Account): List<Post> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post("$h/api/i/favorites", buildJsonObject { put("i", t); put("limit", 50) }).list.mapNotNull { f -> f["note"]?.let { misskeyPost(it, a.host, a.key) } }
             else -> emptyList()
         }
     }
@@ -86,7 +83,6 @@ object PostActions {
         val h = "https://${a.host}"
         val poll = p.poll ?: error("No poll here.")
         when (a.network) {
-            Network.Misskey -> choices.forEach { c -> post("$h/api/notes/polls/vote", buildJsonObject { put("i", t); put("noteId", Social.localId(a, p)); put("choice", c) }) }
             else -> error("${networkName(a.network, a.host)} polls can't be voted on from here.")
         }
         p.copy(poll = poll.copy(voted = choices, options = poll.options.mapIndexed { i, o -> if (i in choices) o.copy(votes = (o.votes ?: 0) + 1) else o }))

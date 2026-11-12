@@ -55,7 +55,6 @@ object Browse {
      * posts with signed-out apps. shortcut: a handful of languages; others get the big general servers.
      */
     fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
-        Network.Misskey -> mapOf("ja" to "misskey.io", "de" to "misskey.de")[lang] ?: "misskey.social"
         Network.PeerTube -> if (lang == "fr") "framatube.org" else "tilvids.com"
         Network.Private -> "private"
         Network.Nostr -> "relays"
@@ -69,20 +68,6 @@ object Browse {
 object Servers {
 
     fun hasDirectory(n: Network) = n != Network.Nostr
-
-    private fun misskeyDirectory(): List<ServerInfo> = get("https://instanceapp.misskey.page/instances.json")["instancesInfos"].list
-            .filter { it["isAlive"].bool }
-            .sortedByDescending { it["value"].float ?: 0f }
-            .take(150)
-            .map {
-                val host = it["url"].str.orEmpty()
-                ServerInfo(Network.Misskey, host, it["name"].str ?: host, it["description"].str.orEmpty(), it["nodeinfo"]["usage"]["users"]["total"].int,
-                    it["nodeinfo"]["openRegistrations"].str?.toBooleanStrictOrNull(), false,
-                    if (it["banner"].bool) "https://instanceapp.misskey.page/instance-banners/$host.webp" else null, it["langs"].list.mapNotNull { l -> l.str }, software = "Misskey")
-            }
-
-    /** Misskey forks that keep its API, by their FediDB name. */
-    private val misskeyForks = listOf("sharkey" to 3, "iceshrimp" to 1, "cherrypick" to 1, "firefish" to 1, "catodon" to 1, "foundkey" to 1)
 
     /** Servers running [slug] (a Misskey fork, Friendica, Hubzilla), from FediDB ([pages] of 40 each), as [n]'s. */
     fun forkServers(slug: String, pages: Int, n: Network = Network.Misskey): List<ServerInfo> {
@@ -101,9 +86,6 @@ object Servers {
     }
 
     suspend fun directory(n: Network): List<ServerInfo> = n.client?.directory?.servers() ?: when (n) {
-        // Misskey itself plus its forks (Sharkey, Iceshrimp, CherryPick, ...), which all speak Misskey's API.
-        Network.Misskey -> (misskeyDirectory() + misskeyForks.flatMap { (slug, pages) -> forkServers(slug, pages) })
-            .distinctBy { it.domain }.sortedByDescending { it.users ?: 0 }
         Network.PeerTube -> get("https://instances.joinpeertube.org/api/v1/instances?start=0&count=150&sort=-totalUsers&healthy=true")["data"].list.map {
             ServerInfo(n, it["host"].str.orEmpty(), it["name"].str ?: it["host"].str.orEmpty(), it["shortDescription"].str.orEmpty(), it["totalUsers"].int,
                 it["signupAllowed"].bool, it["signupRequiresApproval"].bool, it["banners"][0]["url"].str, it["languages"].list.mapNotNull { l -> l.str })
@@ -122,16 +104,6 @@ object Servers {
                 ServerDetails(
                     ServerInfo(n, host, info["metadata"]["nodeName"].str ?: host, "", info["usage"]["users"]["total"].int, info["openRegistrations"].bool),
                     about = "", rules = emptyList(), admin = null, contact = null, version = info["software"]["version"].str,
-                )
-            }
-            Network.Misskey -> {
-                val m = post("$h/api/meta", buildJsonObject { put("detail", true) })
-                val users = runCatching { post("$h/api/stats", buildJsonObject {})["originalUsersCount"].int }.getOrNull()
-                ServerDetails(
-                    ServerInfo(n, host, m["name"].str ?: host, m["description"].str.orEmpty(), users, !m["disableRegistration"].bool, false, m["bannerUrl"].str),
-                    about = m["description"].str.orEmpty(), rules = m["serverRules"].list.mapNotNull { it.str },
-                    admin = m["maintainerName"].str, contact = m["maintainerEmail"].str, version = m["version"].str,
-                    emailRequired = m["emailRequiredForSignup"].bool,
                 )
             }
             Network.PeerTube -> {
@@ -156,7 +128,6 @@ object Servers {
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
         Network.Hubzilla -> "https://$host/register"
-        Network.Misskey -> "https://$host/"
         Network.PeerTube -> "https://$host/signup"
         Network.Loops -> "https://$host/register"
         Network.Private -> error("Private networks are joined by their address.")

@@ -11,5 +11,6 @@ val Network.client: NetworkClient? get() = when (this) {
     Network.Friendica -> friendica
     Network.Lemmy -> LemmyClient
     Network.Bluesky -> BlueskyClient
+    Network.Misskey -> MisskeyClient
     else -> null
 }

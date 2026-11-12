@@ -98,7 +98,6 @@ object Social {
         val url = p.url ?: error("This post has no link to look up on ${a.host}.")
         a.network.client?.timeline?.let { return kotlinx.coroutines.runBlocking { it.resolvePost(a, p) } }
         return when (a.network) {
-            Network.Misskey -> post("https://${a.host}/api/ap/show", buildJsonObject { put("i", a.token); put("uri", url) })["object"]["id"].str
             else -> null
         } ?: error("${a.host} couldn't find this post.")
     }
@@ -116,10 +115,6 @@ object Social {
     private fun setLikedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> post(
-                "$h/api/notes/reactions/${if (on) "create" else "delete"}",
-                buildJsonObject { put("i", t); put("noteId", localId(a, p)); if (on) put("reaction", "❤") },
-            )
             Network.Loops -> Loops.like(a.copy(token = t), p, on)
             Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toBody(JSON_TYPE), t)
             Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
@@ -140,28 +135,6 @@ object Social {
         p.copy(liked = on)
     }
 
-    /** Misskey: react with [emoji] (or take your reaction back). */
-    fun react(a: Account, p: Post, emoji: String, on: Boolean): Post {
-        val h = "https://${a.host}"
-        val id = localId(a, p)
-        if (on) {
-            // One reaction per note: replace any earlier one.
-            p.reactions.firstOrNull { it.mine }?.let { post("$h/api/notes/reactions/delete", buildJsonObject { put("i", a.token); put("noteId", id) }) }
-            post("$h/api/notes/reactions/create", buildJsonObject { put("i", a.token); put("noteId", id); put("reaction", emoji.replace("@.:", ":")) })
-        } else {
-            post("$h/api/notes/reactions/delete", buildJsonObject { put("i", a.token); put("noteId", id) })
-        }
-        val others = p.reactions.map { r ->
-            when {
-                r.mine -> r.copy(count = r.count - 1, mine = false)
-                r.emoji == emoji && on -> r.copy(count = r.count + 1, mine = true)
-                else -> r
-            }
-        }.filter { it.count > 0 }
-        val added = if (on && others.none { it.emoji == emoji }) listOf(Reaction(emoji, 1, p.reactions.firstOrNull { it.emoji == emoji }?.url, true)) else emptyList()
-        return p.copy(reactions = (others + added).sortedByDescending { it.count }, liked = on)
-    }
-
     suspend fun setReposted(a: Account, p: Post, on: Boolean): Post {
         a.network.client?.timeline?.let { return it.repost(a, p, on) }
         return setRepostedLegacy(a, p, on)
@@ -173,11 +146,6 @@ object Social {
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 require(on) { "Nostr reposts can't be undone from here." }
                 NostrSign.publish(NostrSign.event(a.nostrSecret(), 6, "", listOf(listOf("e", p.nativeId), listOf("p", p.authorId))))
-            }
-            Network.Misskey -> if (on) {
-                post("$h/api/notes/create", buildJsonObject { put("i", t); put("renoteId", localId(a, p)) })
-            } else {
-                post("$h/api/notes/unrenote", buildJsonObject { put("i", t); put("noteId", localId(a, p)) })
             }
             else -> error("${p.sourceName} doesn't have reposts.")
         }
@@ -192,12 +160,6 @@ object Social {
     private fun setFollowingLegacy(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Misskey -> {
-                val id = if (person.host == a.host) person.id else person.handle.removePrefix("@").split('@').let { parts ->
-                    post("$h/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.let { put("host", it) } })["id"].str
-                } ?: error("${a.host} couldn't find ${person.handle}.")
-                post("$h/api/following/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", id) })
-            }
             Network.Loops -> Loops.follow(a.copy(token = t), person, on)
             Network.PeerTube -> if (on) {
                 post("$h/api/v1/users/me/subscriptions", buildJsonObject { put("uri", person.id) }, t)
@@ -239,13 +201,6 @@ object Social {
         if (p.nativeId.startsWith("http")) return Thread(emptyList(), p, runCatching { Ap.replies(p.nativeId, p.network) }.getOrDefault(emptyList()).map { it to 1 })
         p.network.client?.timeline?.let { return it.thread(p, a) }
         return when (p.network) {
-            Network.Misskey -> {
-                val i = a?.token.takeIf { sameHost }
-                val body = { extra: Map<String, Any> -> buildJsonObject { put("noteId", p.nativeId); put("limit", 30); i?.let { put("i", it) } } }
-                val up = post("https://${p.host}/api/notes/conversation", body(emptyMap())).list.map { misskeyPost(it, p.host, p.via) }.reversed()
-                val (down, next) = moreReplies(p, a, null)
-                Thread(up, p, down, next)
-            }
             Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
             Network.Hubzilla -> Thread(emptyList(), p, emptyList())
             Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
@@ -258,11 +213,6 @@ object Social {
         p.network.client?.timeline?.let { return it.moreReplies(p, a, cursor) }
         val t = a?.token.takeIf { a != null && a.host == p.host }
         return when (p.network) {
-            Network.Misskey -> {
-                val body = buildJsonObject { put("noteId", p.nativeId); put("limit", 30); t?.let { put("i", it) }; cursor?.let { put("untilId", it) } }
-                val list = post("https://${p.host}/api/notes/children", body).list
-                list.map { misskeyPost(it, p.host, p.via) to 1 } to list.lastOrNull()?.get("id").str
-            }
             Network.Loops -> Loops.comments(p, cursor)
             Network.PeerTube -> {
                 val start = cursor?.toIntOrNull() ?: 0
@@ -295,13 +245,6 @@ object Social {
         if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
         ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
-            Network.Misskey -> {
-                val h = "https://${ref.host}"
-                val body = buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }
-                val person = io { misskeyPerson(post("$h/api/users/show", body), ref.host, via) }
-                val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, null) }
-                Profile(person.await(), posts.await().posts, posts.await().next)
-            }
             Network.Loops -> Loops.profile(ref, a, withPosts)
             Network.PeerTube -> {
                 // Channels and accounts share a shape; your own profile is an account, people you browse are channels.
@@ -339,7 +282,6 @@ object Social {
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
-            Network.Misskey -> Paged.misskey(ref.host, "users/notes", buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }, via, cursor)
             Network.PeerTube -> {
                 // "channel:<offset>" or "account:<offset>": a profile is a channel unless it turned out to be an account.
                 val kind = cursor?.substringBefore(':') ?: "channel"
@@ -400,10 +342,6 @@ object Social {
     }
 
     private suspend fun searchPeople(n: Network, a: Account?, q: String): List<Person> = n.client?.timeline?.searchPeople(a?.host ?: Browse.host(n), a, q) ?: when (n) {
-        Network.Misskey -> {
-            val h = a?.host ?: Browse.host(n)
-            post("https://$h/api/users/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyPerson(it, h, a?.key) }
-        }
         Network.PeerTube -> {
             val h = a?.host ?: Browse.host(n)
             get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "10")}")["data"].list.map { peertubeChannel(it, h, a?.key) }
@@ -422,10 +360,6 @@ object Social {
 
     private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = n.client?.timeline?.searchPosts(a.hostFor(n), a, q, cursor) ?: when (n) {
         // Post search is closed to signed-out apps.
-        Network.Misskey -> {
-            val h = a.hostFor(n)
-            Paged.misskey(h, "notes/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }, a?.key, cursor)
-        }
         Network.PeerTube -> {
             val h = a.hostFor(n)
             val start = cursor?.toIntOrNull() ?: 0
@@ -454,18 +388,6 @@ object Social {
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Misskey -> post("$h/api/i/notifications", buildJsonObject { put("i", a.token); put("limit", 30); oldId?.let { put("untilId", it) } }).list.map { n ->
-                val note = n["note"]?.let { misskeyPost(it, a.host, a.key) }
-                val kind = when (n["type"].str) {
-                    "reply" -> NoticeKind.Reply
-                    "mention", "quote" -> NoticeKind.Mention
-                    "renote" -> NoticeKind.Repost
-                    "reaction" -> NoticeKind.Reaction
-                    "follow", "receiveFollowRequest", "followRequestAccepted" -> NoticeKind.Follow
-                    else -> NoticeKind.Other
-                }
-                Notice("${a.key}:${n["id"].str}", a.network, kind, n["user"]?.let { misskeyPerson(it, a.host, a.key) }, note?.text.orEmpty(), time(n["createdAt"].str), note)
-            }
             Network.PeerTube -> if (older != null) emptyList() else Sources.authed(a) { t ->
                 get("$h/api/v1/users/me/notifications?count=20&sort=-createdAt", t)["data"].list.map { n ->
                     val comment = n["comment"]
@@ -520,7 +442,6 @@ object Social {
     // ================= publishing =================
 
     fun charLimit(n: Network) = n.client?.capabilities(null)?.charLimit ?: when (n) {
-        Network.Misskey -> 3000
         else -> 10_000
     }
 
@@ -604,23 +525,6 @@ object Social {
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.Misskey -> {
-                val ids = d.images.map { img -> postMultipart("$h/api/drive/files/create", listOf("i" to t, "comment" to img.alt), img.bytes, "image.jpg", null)["id"].str!! }
-                val note = post("$h/api/notes/create", buildJsonObject {
-                    put("i", t)
-                    if (d.text.isNotBlank()) put("text", d.text)
-                    d.cw?.takeIf { it.isNotBlank() }?.let { put("cw", it) }
-                    reply?.let { put("replyId", it) }
-                    d.quote?.let { put("renoteId", localId(a, it)) }
-                    if (ids.isNotEmpty()) putJsonArray("fileIds") { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
-                    if (options.isNotEmpty()) putJsonObject("poll") {
-                        putJsonArray("choices") { options.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
-                        put("multiple", d.poll!!.multiple)
-                        put("expiredAfter", d.poll.hours * 3_600_000L)
-                    }
-                })["createdNote"]
-                posted(a, note["id"].str, d)
-            }
             Network.PeerTube -> if (d.replyTo != null) {
                 val parent = d.replyTo
                 if (parent.id.startsWith("tube-c:")) {
@@ -674,7 +578,6 @@ object Social {
         val h = "https://${a.host}"
         val id = localId(a, p)
         when (a.network) {
-            Network.Misskey -> post("$h/api/notes/update", buildJsonObject { put("i", t); put("noteId", id); put("text", d.text); d.cw?.let { put("cw", it) } })
             Network.Private -> PrivateNet.edit(a, p, d.text, d.cw?.takeIf { it.isNotBlank() })
             else -> error("${networkName(a.network, a.host)} posts can't be edited from here")
         }

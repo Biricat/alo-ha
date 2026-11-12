@@ -2114,7 +2114,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         val on = p.reactions.none { it.mine && it.emoji == emoji }
         if (on) learn(p, ForYou.Action.Like)
         act(p, { it }, pick = { x -> accounts.firstOrNull { it.network == Network.Misskey && it.key == x.via } ?: accounts.firstOrNull { it.network == Network.Misskey } }) { a, x ->
-            Social.react(a, x, emoji, on)
+            MisskeyClient.react(a, x, emoji, on)
         }
     }
 
@@ -2328,7 +2328,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun browserSignInUrl(n: Network, host: String): String? = auth("Opening ${cleanHost(host)}…") {
         val h = cleanHost(host)
         when (n) {
-            Network.Misskey -> Sources.misskeyAuthorizeUrl(h, store)
             Network.Loops -> Sources.loopsAuthorizeUrl(h, store)
             else -> n.client?.signIn?.authorizeUrl(h, store) ?: error("${n.label} doesn't sign in through the browser.")
         }
