@@ -5,7 +5,10 @@ import Shared
 @main
 struct MaruMaruApp: App {
     // Apple's on-device models, before anything (background checks included) needs them.
-    init() { OnDevice.shared.install(bridge: AppleIntelligenceBridge()) }
+    init() {
+        OnDevice.shared.install(bridge: AppleIntelligenceBridge())
+        Classify.shared.install(e: IosClassifier(bridge: ClassifyBridgeImpl()))
+    }
 
     var body: some Scene {
         WindowGroup {

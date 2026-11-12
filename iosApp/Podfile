@@ -1,0 +1,15 @@
+# On-device models for post understanding on iOS (see AppleIntelligenceBridge / ClassifyBridge):
+# the Universal Sentence Encoder through MediaPipe (same vectors as Android), the NSFW model through LiteRT's C API.
+platform :ios, '18.5'
+
+target 'MaruMaru' do
+  pod 'MediaPipeTasksText', '0.10.14'
+  pod 'TensorFlowLiteC', '2.17.0'
+end
+
+# The pods declare iOS 12, below what Xcode builds; they follow the app's minimum.
+post_install do |installer|
+  installer.pods_project.targets.each do |t|
+    t.build_configurations.each { |c| c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '18.5' }
+  end
+end

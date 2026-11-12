@@ -47,6 +47,7 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
         }
         getByName("jvmSharedMain").dependencies {
             implementation("io.ktor:ktor-client-okhttp:3.6.1")

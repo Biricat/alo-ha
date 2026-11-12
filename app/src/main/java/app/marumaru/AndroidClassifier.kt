@@ -50,35 +50,6 @@ class AndroidClassifier(ctx: Context) : Classify.Engine {
 
     private val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
 
-    /**
-     * Thumbnails downloading at once, most urgent first: what's on screen or next (a low priority number) before
-     * what's further down or in another tab. A plain queue let background work starve what you were about to see.
-     */
-    private val downloads = Ranked(48)
-
-    /** Like a semaphore, but whoever waits with the lowest priority gets in first (first come among equals). */
-    private class Ranked(private var free: Int) {
-        private val waiting = java.util.PriorityQueue<Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>>(compareBy { it.first })
-        private var seq = 0L
-
-        suspend fun <T> run(priority: Int, block: suspend () -> T): T {
-            val turn = synchronized(this) {
-                if (free > 0) { free--; null }
-                else kotlinx.coroutines.CompletableDeferred<Unit>().also { waiting += (priority.coerceAtLeast(0).toLong() * 1_000_000_000L + seq++) to it }
-            }
-            if (turn != null) try {
-                turn.await()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // Given up while waiting: leave the queue, or pass on the turn if it had just arrived.
-                if (!synchronized(this) { waiting.removeIf { it.second === turn } }) release()
-                throw e
-            }
-            try { return block() } finally { release() }
-        }
-
-        private fun release() = synchronized(this) { waiting.poll()?.second?.complete(Unit) ?: run { free++ } }
-    }
-
     /** Pictures going through the models at once: one per processor core. */
     private val models = Semaphore(cores)
 
@@ -113,12 +84,10 @@ class AndroidClassifier(ctx: Context) : Classify.Engine {
     private val labelPool = Pool("efficientnet_lite0.tflite")
 
     /** What's in the picture at [url], from Coil's cache when the feed already loaded it. */
-    override suspend fun picture(url: String, priority: Int): Classify.Picture? {
-        val bmp = downloads.run(priority) {
-            withTimeoutOrNull(3_000) {
-                val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
-                r.image?.toBitmap()
-            }
+    override suspend fun picture(url: String): Classify.Picture? {
+        val bmp = withTimeoutOrNull(3_000) {
+            val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
+            r.image?.toBitmap()
         } ?: return null
         return models.withPermit { withContext(Dispatchers.Default) {
             val labels = runCatching { labels(bmp) }.getOrDefault(emptyList())

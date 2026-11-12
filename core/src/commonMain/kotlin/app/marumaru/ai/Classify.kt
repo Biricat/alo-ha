@@ -29,8 +29,8 @@ object Classify {
         /** The sentence vector for [text] (100 numbers, unit length); one model shared with For you. */
         fun embed(text: String): FloatArray?
 
-        /** What's in the picture at [url]; [priority] lower is sooner. */
-        suspend fun picture(url: String, priority: Int): Picture?
+        /** What's in the picture at [url] (downloaded small, from the picture cache when it's there). */
+        suspend fun picture(url: String): Picture?
 
         /** The topic and emotion heads (classifiers.json). */
         fun heads(): String
@@ -138,12 +138,45 @@ object Classify {
             ?.let { done -> return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) }) }
         // Two pictures at most, by thumbnail (GIFs and videos by their still).
         val e = engine ?: return p
-        val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { e.picture(m.thumb ?: m.url, priority) } }.awaitAll().filterNotNull() }
+        val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { downloads.run(priority) { e.picture(m.thumb ?: m.url) } } }.awaitAll().filterNotNull() }
         val labels = seen.flatMap { it.labels }.distinct()
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
         keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity))
         return out
+    }
+
+    /**
+     * Pictures checked at once, most urgent first: what's on screen or next (a low priority number) before what's
+     * further down or in another tab. A plain queue let background work starve what you were about to see.
+     */
+    private val downloads = Ranked(48)
+
+    /** Like a semaphore, but whoever waits with the lowest priority gets in first (first come among equals). */
+    internal class Ranked(private var free: Int) {
+        private val waiting = mutableListOf<Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>>()
+        private val lock = Lock()
+        private var seq = 0L
+
+        suspend fun <T> run(priority: Int, block: suspend () -> T): T {
+            val turn = lock.withLock {
+                if (free > 0) { free--; null }
+                else kotlinx.coroutines.CompletableDeferred<Unit>().also { d ->
+                    val key = priority.coerceAtLeast(0).toLong() * 1_000_000_000L + seq++
+                    waiting.add(waiting.indexOfFirst { it.first > key }.let { if (it < 0) waiting.size else it }, key to d)
+                }
+            }
+            if (turn != null) try {
+                turn.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Given up while waiting: leave the queue, or pass on the turn if it had just arrived.
+                if (!lock.withLock { waiting.removeAll { it.second === turn } }) release()
+                throw e
+            }
+            try { return block() } finally { release() }
+        }
+
+        private fun release() = lock.withLock { waiting.removeFirstOrNull()?.second?.complete(Unit) ?: run { free++ } }
     }
 
     private const val RECENT = 3_000

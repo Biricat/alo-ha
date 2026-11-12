@@ -36,7 +36,8 @@ suspend fun popular(): Pair<List<Post>, List<String>> = coroutineScope {
     val networks = listOf(Network.Bluesky, Network.Mastodon, Network.Nostr)
     val pages = networks.map { n -> n to async { runCatching { Sources.public(n, null, null) } } }
         .map { (n, d) -> n to d.await() }
-    val posts = pages.flatMap { (_, r) -> r.getOrNull()?.posts.orEmpty().take(15) }.sortedByDescending { it.createdAt }
+    // Labelled on the device, as the full app does: topics and tone from the text, what's pictured and nudity.
+    val posts = app.marumaru.Classify.tag(pages.flatMap { (_, r) -> r.getOrNull()?.posts.orEmpty().take(15) }, images = true).sortedByDescending { it.createdAt }
     posts to pages.mapNotNull { (n, r) -> r.exceptionOrNull()?.let { "${n.label}: ${it.friendly}" } }
 }
 
@@ -59,6 +60,8 @@ fun MaruMaruApp() {
                         Text("${p.author} · ${p.network.label}", style = MaterialTheme.typography.titleSmall)
                         Text(p.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(p.text, style = MaterialTheme.typography.bodyMedium, maxLines = 6)
+                        val labels = (p.topics + listOfNotNull(p.emotion) + p.imageLabels + listOfNotNull("nudity".takeIf { p.nudity })).joinToString(" · ")
+                        if (labels.isNotEmpty()) Text(labels, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                     HorizontalDivider()
                 }
