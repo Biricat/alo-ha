@@ -8,6 +8,9 @@ interface NetworkClient {
     /** The network's Discover page and its showcases (communities, channels, groups); null where Discover has none of its own. */
     val discovery: Discovery? get() = null
 
+    /** Reporting, blocking and muting through the network's own moderation; null where the network has none for apps. */
+    val moderation: ModerationPart? get() = null
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
 }
@@ -30,6 +33,24 @@ interface Discovery {
 
     /** [s] as a feed [a] can pin, or null when it can't be pinned from [a]. */
     suspend fun pinnable(s: Showcase, a: Account): FeedSource? = null
+}
+
+interface ModerationPart {
+    val canMute: Boolean get() = true
+    val canBlockServer: Boolean get() = false
+    val canMuteWords: Boolean get() = false
+    fun canReport(post: Boolean) = true
+
+    suspend fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean)
+    suspend fun block(a: Account, x: Target, on: Boolean)
+    suspend fun mute(a: Account, x: Target, on: Boolean)
+
+    /** Mutes (or unmutes) [word] on [a]'s server, so the network's own apps and timelines hide it too. */
+    suspend fun muteWord(a: Account, word: String, on: Boolean): Unit = error("${networkName(a.network, a.host)} can't mute words from apps.")
+    suspend fun blockServer(a: Account, domain: String, on: Boolean): Unit = error("${networkName(a.network, a.host)} can't block whole servers.")
+
+    /** What [a] has blocked or muted on its server, each with how to undo it. */
+    suspend fun blocks(a: Account): List<BlockEntry>
 }
 
 /** [p]'s id on [a]'s server: its own id there, else looked up through federation. */

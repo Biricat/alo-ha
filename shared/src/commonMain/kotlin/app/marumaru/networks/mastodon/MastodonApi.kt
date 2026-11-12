@@ -9,6 +9,7 @@ import kotlinx.coroutines.coroutineScope
 class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
     override val discovery get() = this
+    override val moderation = MastodonModeration(n)
 
     // Friendica's groups are its showcases; Mastodon and Pixelfed have none to list.
     override val showcaseTitle get() = if (n == Network.Friendica) "Groups" else "Feeds"
@@ -296,3 +297,67 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
 
 /** The Mastodon-API client for [n] (Mastodon, Pixelfed or Friendica). */
 fun mastodonApi(n: Network) = n.client as MastodonApi
+
+/** Mastodon-API moderation: reports, blocks, mutes, filters for muted words, and domain blocks. */
+class MastodonModeration(private val n: Network) : ModerationPart {
+    override val canBlockServer get() = true
+    override val canMuteWords get() = true
+
+    /** [x]'s account id on [a]'s server. */
+    private suspend fun id(a: Account, t: String, x: Target) = if (x.host == a.host) x.authorId else
+        Req("https://${a.host}/api/v2/search?${query("q" to "@" + x.fullHandle, "resolve" to "true", "type" to "accounts", "limit" to "1")}").fetch(t)["accounts"][0]["id"].str
+            ?: error("${a.host} couldn't find ${x.handle}.")
+
+    private suspend fun form(a: Account, t: String, path: String, vararg fields: Pair<String, String>) =
+        Req("https://${a.host}$path").post(Body.Form(fields.toList())).fetch(t)
+
+    override suspend fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) {
+        val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
+        val post = x.post?.let { mastodonApi(n).idOn(a, it) }
+        Session.withToken(a) { t ->
+            form(a, t, "/api/v1/reports", *listOfNotNull(
+                "account_id" to id(a, t, x),
+                post?.let { "status_ids[]" to it },
+                "comment" to text,
+                "category" to reason.mastodon,
+                "forward" to forward.toString(), // also tells the other server's moderators
+            ).toTypedArray())
+        }
+    }
+
+    override suspend fun block(a: Account, x: Target, on: Boolean) { Session.withToken(a) { t -> form(a, t, "/api/v1/accounts/${id(a, t, x)}/${if (on) "block" else "unblock"}") } }
+
+    override suspend fun mute(a: Account, x: Target, on: Boolean) { Session.withToken(a) { t -> form(a, t, "/api/v1/accounts/${id(a, t, x)}/${if (on) "mute" else "unmute"}") } }
+
+    /** A filter of its own per word, hiding it everywhere; v1 filters on servers without v2 (Pixelfed, Friendica). */
+    override suspend fun muteWord(a: Account, word: String, on: Boolean) = Session.withToken(a) { t ->
+        val h = "https://${a.host}"
+        val contexts = listOf("home", "notifications", "public", "thread", "account").map { "context[]" to it }
+        val v2 = runCatching { Req("$h/api/v2/filters").fetch(t).list }
+        if (v2.isSuccess) {
+            val mine = v2.getOrThrow().filter { f -> f["keywords"].list.any { it["keyword"].str.equals(word, ignoreCase = true) } }
+            if (on) { if (mine.isEmpty()) form(a, t, "/api/v2/filters", "title" to word, *contexts.toTypedArray(), "filter_action" to "hide",
+                "keywords_attributes[][keyword]" to word, "keywords_attributes[][whole_word]" to "false") }
+            else mine.forEach { f -> Req("$h/api/v2/filters/${f["id"].str}").delete().fetch(t) }
+        } else {
+            val mine = Req("$h/api/v1/filters").fetch(t).list.filter { it["phrase"].str.equals(word, ignoreCase = true) }
+            if (on) { if (mine.isEmpty()) form(a, t, "/api/v1/filters", "phrase" to word, *contexts.toTypedArray(), "irreversible" to "true", "whole_word" to "false") }
+            else mine.forEach { f -> Req("$h/api/v1/filters/${f["id"].str}").delete().fetch(t) }
+        }
+    }
+
+    override suspend fun blockServer(a: Account, domain: String, on: Boolean) {
+        Session.withToken(a) { t -> Req("https://${a.host}/api/v1/domain_blocks").method(if (on) "POST" else "DELETE", Body.Form(listOf("domain" to domain))).fetch(t) }
+    }
+
+    override suspend fun blocks(a: Account): List<BlockEntry> = Session.withToken(a) { t ->
+        val h = "https://${a.host}"
+        suspend fun people(path: String, kind: BlockKind, undo: String) = Req("$h/api/v1/$path?limit=80").fetch(t).list.map { p ->
+            BlockEntry(kind, p["display_name"].str?.ifBlank { null } ?: p["username"].str.orEmpty(), "@" + p["acct"].str) {
+                form(a, t, "/api/v1/accounts/${p["id"].str}/$undo")
+            }
+        }
+        people("blocks", BlockKind.Blocked, "unblock") + people("mutes", BlockKind.Muted, "unmute") +
+            Req("$h/api/v1/domain_blocks?limit=200").fetch(t).list.mapNotNull { it.str }.map { d -> BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) } }
+    }
+}

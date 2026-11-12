@@ -33,27 +33,20 @@ enum class ReportReason(val label: String, val mastodon: String, val bluesky: St
 enum class BlockKind(val label: String) { Blocked("Blocked"), Muted("Muted"), Server("Blocked servers"), Community("Blocked communities") }
 
 /** One block or mute stored on a server, with how to undo it. */
-class BlockEntry(val kind: BlockKind, val label: String, val detail: String, val undo: () -> Unit)
+class BlockEntry(val kind: BlockKind, val label: String, val detail: String, val undo: suspend () -> Unit)
 
 /** Reporting, blocking and muting through each network's own moderation. Blocking; run on Dispatchers.IO. */
 object Moderation {
 
-    fun canReport(n: Network, post: Boolean) = n != Network.Lemmy || post
-    fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube)
-    fun canBlockServer(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
+    fun canReport(n: Network, post: Boolean) = n.client?.moderation?.canReport(post) ?: true
+    fun canMute(n: Network) = n.client?.moderation?.canMute ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube))
+    fun canBlockServer(n: Network) = n.client?.moderation?.canBlockServer ?: (n in setOf(Network.Misskey, Network.PeerTube))
 
     // ---------- resolving ids on your own server ----------
-
-    private fun mastodonId(a: Account, t: String, x: Target) = if (x.host == a.host) x.authorId else
-        get("https://${a.host}/api/v2/search?${query("q" to "@" + x.fullHandle, "resolve" to "true", "type" to "accounts", "limit" to "1")}", t)["accounts"][0]["id"].str
-            ?: error("${a.host} couldn't find ${x.handle}.")
 
     private fun misskeyId(a: Account, t: String, x: Target) = if (x.host == a.host) x.authorId else x.fullHandle.split('@').let { (user, host) ->
         post("https://${a.host}/api/users/show", buildJsonObject { put("i", t); put("username", user); if (host != a.host) put("host", host) })["id"].str
     } ?: error("${a.host} couldn't find ${x.handle}.")
-
-    private fun lemmyPersonId(a: Account, t: String, x: Target) =
-        get("https://${a.host}/api/v3/user?${query("username" to x.fullHandle)}", t)["person_view"]["person"]["id"].int ?: error("${a.host} couldn't find ${x.handle}.")
 
     /** PeerTube people in this app are channels; blocks and reports apply to the account that owns one. */
     private fun peertubeAccount(a: Account, x: Target): JsonElement {
@@ -64,21 +57,15 @@ object Moderation {
 
     // ---------- reports ----------
 
-    fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) = Sources.authed(a) { t ->
+    suspend fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) {
+        a.network.client?.moderation?.let { return it.report(a, x, reason, comment, forward) }
+        reportLegacy(a, x, reason, comment, forward)
+    }
+
+    private fun reportLegacy(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm(
-                "$h/api/v1/reports",
-                *listOfNotNull(
-                    "account_id" to mastodonId(a, t, x),
-                    x.post?.let { "status_ids[]" to Social.localId(a, it) },
-                    "comment" to text,
-                    "category" to reason.mastodon,
-                    "forward" to forward.toString(), // also tells the other server's moderators
-                ).toTypedArray(),
-                token = t,
-            )
             Network.Bluesky -> post(
                 "$h/xrpc/com.atproto.moderation.createReport",
                 buildJsonObject {
@@ -99,14 +86,6 @@ object Moderation {
                 put("userId", misskeyId(a, t, x))
                 put("comment", listOfNotNull(text, x.post?.url).joinToString("\n"))
             })
-            Network.Lemmy -> {
-                val p = x.post ?: error("Lemmy takes reports on posts and comments, not people.")
-                val comment = p.id.startsWith("lemmy-c:")
-                post("$h/api/v3/${if (comment) "comment" else "post"}/report", buildJsonObject {
-                    put(if (comment) "comment_id" else "post_id", Social.localId(a, p).toInt())
-                    put("reason", text)
-                }, t)
-            }
             Network.Loops -> post("$h/api/v1/report", buildJsonObject {
                 val p = x.post
                 put("type", when { p == null -> "profile"; p.id.startsWith("loops-c:") -> if (p.replyRoot != null) "reply" else "comment"; else -> "video" })
@@ -132,72 +111,72 @@ object Moderation {
                 val tags = listOfNotNull(listOf("p", x.authorId, reason.nostr), x.post?.let { listOf("e", it.nativeId, reason.nostr) })
                 NostrSign.publish(NostrSign.event(a.nostrSecret(), 1984, comment.trim(), tags))
             }
+            else -> Unit
         }
     }
 
     // ---------- people ----------
 
-    fun block(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
+    suspend fun block(a: Account, x: Target, on: Boolean) {
+        a.network.client?.moderation?.let { return it.block(a, x, on) }
+        if (a.network == Network.Nostr) return mute(a, x, on)
+        blockLegacy(a, x, on)
+    }
+
+    private fun blockLegacy(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "block" else "unblock"}", token = t)
             Network.Bluesky -> if (on) {
                 Social.bskyCreate(a, t, "app.bsky.graph.block", buildJsonObject { put("subject", x.authorId) })
             } else {
                 get("$h/xrpc/app.bsky.actor.getProfile?${query("actor" to x.authorId)}", t)["viewer"]["blocking"].str?.let { Social.bskyDelete(a, t, it) }
             }
             Network.Misskey -> post("$h/api/blocking/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
-            Network.Lemmy -> post("$h/api/v3/user/block", buildJsonObject { put("person_id", lemmyPersonId(a, t, x)); put("block", on) }, t)
             Network.PeerTube -> {
                 val acct = peertubeAccount(a, x).let { "${it["name"].str}@${it["host"].str}" }
                 if (on) post("$h/api/v1/users/me/blocklist/accounts", buildJsonObject { put("accountName", acct) }, t)
                 else delete("$h/api/v1/users/me/blocklist/accounts/${enc(acct)}", t)
             }
             Network.Loops -> if (x.host == a.host) Loops.block(a.copy(token = t), x.authorId, on) else error("Block people from other servers on ${a.host}.")
-            // Nostr has no blocks; a mute list entry is the closest thing.
+            // Nostr has no blocks; a mute list entry is the closest thing (see [block]).
             Network.Private, Network.Hubzilla -> error("Block people on ${a.host}.")
-            Network.Nostr -> mute(a, x, on)
+            else -> Unit
         }
     }
 
-    fun mute(a: Account, x: Target, on: Boolean): Any? = Sources.authed(a) { t ->
+    suspend fun mute(a: Account, x: Target, on: Boolean) {
+        a.network.client?.moderation?.let { return it.mute(a, x, on) }
+        // Lemmy and PeerTube only block.
+        if (a.network == Network.PeerTube) return block(a, x, on)
+        muteLegacy(a, x, on)
+    }
+
+    private fun muteLegacy(a: Account, x: Target, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "mute" else "unmute"}", token = t)
             Network.Bluesky -> post("$h/xrpc/app.bsky.graph.${if (on) "muteActor" else "unmuteActor"}", buildJsonObject { put("actor", x.authorId) }, t)
             Network.Misskey -> post("$h/api/mute/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == x.authorId } + if (on) listOf(listOf("p", x.authorId)) else emptyList() }
             }
-            // Lemmy and PeerTube only block.
-            else -> block(a, x, on)
+            else -> Unit
         }
     }
 
     // ---------- muted words ----------
 
     /** Whether [a]'s network keeps muted words that MaruMaru can set. */
-    fun canMuteWords(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
+    fun canMuteWords(n: Network) = n.client?.moderation?.canMuteWords ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr))
 
     /** Mutes (or unmutes) [word] on [a]'s server, so that network's own apps and timelines hide it too. */
-    fun muteWord(a: Account, word: String, on: Boolean): Any? = Sources.authed(a) { t ->
+    suspend fun muteWord(a: Account, word: String, on: Boolean) {
+        a.network.client?.moderation?.let { return it.muteWord(a, word, on) }
+        muteWordLegacy(a, word, on)
+    }
+
+    private fun muteWordLegacy(a: Account, word: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                // A filter of its own per word, hiding it everywhere; v1 filters on servers without v2 (Pixelfed, Friendica).
-                val contexts = listOf("home", "notifications", "public", "thread", "account")
-                val v2 = runCatching { get("$h/api/v2/filters", t).list }
-                if (v2.isSuccess) {
-                    val mine = v2.getOrThrow().filter { f -> f["keywords"].list.any { it["keyword"].str.equals(word, ignoreCase = true) } }
-                    if (on) { if (mine.isEmpty()) postForm("$h/api/v2/filters", "title" to word, *contexts.map { "context[]" to it }.toTypedArray(), "filter_action" to "hide",
-                        "keywords_attributes[][keyword]" to word, "keywords_attributes[][whole_word]" to "false", token = t) }
-                    else mine.forEach { f -> delete("$h/api/v2/filters/${f["id"].str}", t) }
-                } else {
-                    val mine = get("$h/api/v1/filters", t).list.filter { it["phrase"].str.equals(word, ignoreCase = true) }
-                    if (on) { if (mine.isEmpty()) postForm("$h/api/v1/filters", "phrase" to word, *contexts.map { "context[]" to it }.toTypedArray(), "irreversible" to "true", "whole_word" to "false", token = t) }
-                    else mine.forEach { f -> delete("$h/api/v1/filters/${f["id"].str}", t) }
-                }
-            }
             Network.Bluesky -> {
                 val prefs = get("$h/xrpc/app.bsky.actor.getPreferences", t)["preferences"].list
                 val muted = prefs.firstOrNull { it["\$type"].str == "app.bsky.actor.defs#mutedWordsPref" }
@@ -225,20 +204,18 @@ object Moderation {
 
     // ---------- servers and communities ----------
 
-    fun blockServer(a: Account, domain: String, on: Boolean): Any? = Sources.authed(a) { t ->
+    suspend fun blockServer(a: Account, domain: String, on: Boolean) {
+        a.network.client?.moderation?.let { return it.blockServer(a, domain, on) }
+        blockServerLegacy(a, domain, on)
+    }
+
+    private fun blockServerLegacy(a: Account, domain: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> if (on) postForm("$h/api/v1/domain_blocks", "domain" to domain, token = t)
-                else send("$h/api/v1/domain_blocks", "DELETE", formBody("domain" to domain), t)
             Network.Misskey -> {
                 val current = post("$h/api/i", buildJsonObject { put("i", t) })["mutedInstances"].list.mapNotNull { it.str }
                 val next = if (on) (current + domain).distinct() else current - domain
                 post("$h/api/i/update", buildJsonObject { put("i", t); putJsonArray("mutedInstances") { next.forEach { add(JsonPrimitive(it)) } } })
-            }
-            Network.Lemmy -> {
-                val linked = get("$h/api/v3/federated_instances", t)["federated_instances"]["linked"].list
-                val id = linked.firstOrNull { it["domain"].str == domain }?.get("id").int ?: error("${a.host} doesn't know $domain yet.")
-                post("$h/api/v3/site/block", buildJsonObject { put("instance_id", id); put("block", on) }, t)
             }
             Network.PeerTube -> if (on) post("$h/api/v1/users/me/blocklist/servers", buildJsonObject { put("host", domain) }, t)
                 else delete("$h/api/v1/users/me/blocklist/servers/${enc(domain)}", t)
@@ -247,29 +224,16 @@ object Moderation {
     }
 
     /** Lemmy only. [name] is community@host. */
-    fun blockCommunity(a: Account, name: String, on: Boolean) = Sources.authed(a) { t ->
-        val id = get("https://${a.host}/api/v3/community?${query("name" to name.removePrefix("c/"))}", t)["community_view"]["community"]["id"].int
-            ?: error("${a.host} couldn't find $name.")
-        post("https://${a.host}/api/v3/community/block", buildJsonObject { put("community_id", id); put("block", on) }, t)
-    }
+    suspend fun blockCommunity(a: Account, name: String, on: Boolean) = LemmyModeration.blockCommunity(a, name, on)
 
     // ---------- what's blocked ----------
 
-    fun blocks(a: Account): List<BlockEntry> = Sources.authed(a) { t ->
+    suspend fun blocks(a: Account): List<BlockEntry> = a.network.client?.moderation?.blocks(a) ?: blocksLegacy(a)
+
+    private fun blocksLegacy(a: Account): List<BlockEntry> = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val people = { path: String, kind: BlockKind, undo: String ->
-                    get("$h/api/v1/$path?limit=80", t).list.map { p ->
-                        BlockEntry(kind, p["display_name"].str?.ifBlank { null } ?: p["username"].str.orEmpty(), "@" + p["acct"].str) {
-                            postForm("$h/api/v1/accounts/${p["id"].str}/$undo", token = t)
-                        }
-                    }
-                }
-                people("blocks", BlockKind.Blocked, "unblock") + people("mutes", BlockKind.Muted, "unmute") +
-                    get("$h/api/v1/domain_blocks?limit=200", t).list.mapNotNull { it.str }.map { d -> BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) } }
-            }
             Network.Bluesky -> {
                 get("$h/xrpc/app.bsky.graph.getBlocks?limit=100", t)["blocks"].list.map { p ->
                     BlockEntry(BlockKind.Blocked, p["displayName"].str?.ifBlank { null } ?: p["handle"].str.orEmpty(), "@" + p["handle"].str) {
@@ -294,25 +258,6 @@ object Moderation {
                     BlockEntry(BlockKind.Server, d, "") { blockServer(a, d, false) }
                 }
             }
-            Network.Lemmy -> {
-                val me = get("$h/api/v3/site", t)["my_user"]
-                me["person_blocks"].list.map { b ->
-                    val p = b["target"] ?: b["person"]
-                    BlockEntry(BlockKind.Blocked, p["display_name"].str ?: p["name"].str.orEmpty(), "@${p["name"].str}@${cleanHost(p["actor_id"].str.orEmpty())}") {
-                        post("$h/api/v3/user/block", buildJsonObject { put("person_id", p["id"].int); put("block", false) }, t)
-                    }
-                } + me["community_blocks"].list.map { b ->
-                    val c = b["community"]
-                    BlockEntry(BlockKind.Community, c["title"].str ?: c["name"].str.orEmpty(), "c/${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}") {
-                        post("$h/api/v3/community/block", buildJsonObject { put("community_id", c["id"].int); put("block", false) }, t)
-                    }
-                } + me["instance_blocks"].list.map { b ->
-                    val i = b["instance"]
-                    BlockEntry(BlockKind.Server, i["domain"].str.orEmpty(), "") {
-                        post("$h/api/v3/site/block", buildJsonObject { put("instance_id", i["id"].int); put("block", false) }, t)
-                    }
-                }
-            }
             Network.PeerTube -> get("$h/api/v1/users/me/blocklist/accounts?count=100", t)["data"].list.map { b ->
                 val acc = b["blockedAccount"]
                 val name = "${acc["name"].str}@${acc["host"].str}"
@@ -332,6 +277,7 @@ object Moderation {
                     BlockEntry(BlockKind.Muted, person.name, person.handle) { mute(a, target(person.handle, pk), false) }
                 }
             }
+            else -> emptyList()
         }
     }
 }

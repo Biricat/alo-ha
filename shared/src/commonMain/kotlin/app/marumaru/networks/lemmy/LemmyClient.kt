@@ -8,6 +8,7 @@ import kotlinx.serialization.json.put
 object LemmyClient : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
     override val discovery get() = this
+    override val moderation get() = LemmyModeration
 
     override val showcaseTitle get() = "Communities"
 
@@ -228,5 +229,68 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
         val page = cursor?.toIntOrNull() ?: 1
         val list = Req("https://$host/api/v3/post/list?$query&limit=25&page=$page").fetch(token)["posts"].list
         return Page(list.map { lemmyPost(it, host, via) }, if (list.isEmpty()) null else (page + 1).toString())
+    }
+}
+
+/** Lemmy moderation: reports on posts and comments, person, community and instance blocks. Lemmy only blocks (no mutes). */
+object LemmyModeration : ModerationPart {
+    override val canMute get() = false
+    override val canBlockServer get() = true
+    override fun canReport(post: Boolean) = post
+
+    private suspend fun personId(a: Account, t: String, x: Target) =
+        Req("https://${a.host}/api/v3/user?${query("username" to x.fullHandle)}").fetch(t)["person_view"]["person"]["id"].int ?: error("${a.host} couldn't find ${x.handle}.")
+
+    private suspend fun send(a: Account, t: String, path: String, body: kotlinx.serialization.json.JsonObject) = Req("https://${a.host}/api/v3/$path").post(jsonBody(body)).fetch(t)
+
+    override suspend fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) {
+        val p = x.post ?: error("Lemmy takes reports on posts and comments, not people.")
+        val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
+        val isComment = p.id.startsWith("lemmy-c:")
+        val id = LemmyClient.idOn(a, p).toInt()
+        Session.withToken(a) { t -> send(a, t, "${if (isComment) "comment" else "post"}/report", buildJsonObject { put(if (isComment) "comment_id" else "post_id", id); put("reason", text) }) }
+    }
+
+    override suspend fun block(a: Account, x: Target, on: Boolean) {
+        Session.withToken(a) { t -> send(a, t, "user/block", buildJsonObject { put("person_id", personId(a, t, x)); put("block", on) }) }
+    }
+
+    override suspend fun mute(a: Account, x: Target, on: Boolean) = block(a, x, on)
+
+    override suspend fun blockServer(a: Account, domain: String, on: Boolean) {
+        Session.withToken(a) { t ->
+            val linked = Req("https://${a.host}/api/v3/federated_instances").fetch(t)["federated_instances"]["linked"].list
+            val id = linked.firstOrNull { it["domain"].str == domain }?.get("id").int ?: error("${a.host} doesn't know $domain yet.")
+            send(a, t, "site/block", buildJsonObject { put("instance_id", id); put("block", on) })
+        }
+    }
+
+    /** [name] is community@host. */
+    suspend fun blockCommunity(a: Account, name: String, on: Boolean) {
+        Session.withToken(a) { t ->
+            val id = Req("https://${a.host}/api/v3/community?${query("name" to name.removePrefix("c/"))}").fetch(t)["community_view"]["community"]["id"].int
+                ?: error("${a.host} couldn't find $name.")
+            send(a, t, "community/block", buildJsonObject { put("community_id", id); put("block", on) })
+        }
+    }
+
+    override suspend fun blocks(a: Account): List<BlockEntry> = Session.withToken(a) { t ->
+        val me = Req("https://${a.host}/api/v3/site").fetch(t)["my_user"]
+        me["person_blocks"].list.map { b ->
+            val p = b["target"] ?: b["person"]
+            BlockEntry(BlockKind.Blocked, p["display_name"].str ?: p["name"].str.orEmpty(), "@${p["name"].str}@${cleanHost(p["actor_id"].str.orEmpty())}") {
+                send(a, t, "user/block", buildJsonObject { put("person_id", p["id"].int); put("block", false) })
+            }
+        } + me["community_blocks"].list.map { b ->
+            val c = b["community"]
+            BlockEntry(BlockKind.Community, c["title"].str ?: c["name"].str.orEmpty(), "c/${c["name"].str}@${cleanHost(c["actor_id"].str.orEmpty())}") {
+                send(a, t, "community/block", buildJsonObject { put("community_id", c["id"].int); put("block", false) })
+            }
+        } + me["instance_blocks"].list.map { b ->
+            val i = b["instance"]
+            BlockEntry(BlockKind.Server, i["domain"].str.orEmpty(), "") {
+                send(a, t, "site/block", buildJsonObject { put("instance_id", i["id"].int); put("block", false) })
+            }
+        }
     }
 }
