@@ -103,7 +103,8 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                 val env = rememberPostEnv(vm, display, vm.filter.cw, op = t.focus, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
                 ScaledText(display) {
                     CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
-                        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
+                        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.fillMaxSize(), contentPadding = readablePadding(pad, maxWidth)) {
                             // What it answers appears once its pictures are checked (above the post, so nothing below moves).
                             items(t.ancestors.distinctBy { it.id }.filter { it.id != t.focus.id && !it.picturesPending }.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false), keepOrder = true), key = { "up:" + it.id }) { TimelinePost(vm.shown(it)) }
                             item(key = "focus") {
@@ -139,6 +140,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                                 LaunchedEffect(t.next) { val more = vm.moreReplies(t); if (result?.getOrNull()?.next == t.next) result = Result.success(more) }
                                 Loading()
                             }
+                        }
                         }
                     }
                 }

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -119,3 +121,17 @@ fun Loading(modifier: Modifier = Modifier) {
     }
 }
 
+
+/** The widest a column of posts gets; wider windows centre it, so lines stay readable. */
+val ReadableWidth = 680.dp
+
+/** [base] plus side padding that centres a [ReadableWidth] column in [width], so the whole width still scrolls. */
+fun readablePadding(base: androidx.compose.foundation.layout.PaddingValues, width: androidx.compose.ui.unit.Dp): androidx.compose.foundation.layout.PaddingValues {
+    val side = ((width - ReadableWidth) / 2).coerceAtLeast(0.dp)
+    return androidx.compose.foundation.layout.PaddingValues(
+        start = base.calculateStartPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + side,
+        top = base.calculateTopPadding(),
+        end = base.calculateEndPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + side,
+        bottom = base.calculateBottomPadding(),
+    )
+}

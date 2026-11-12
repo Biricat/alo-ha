@@ -136,7 +136,7 @@ fun PostFeed(
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 12 }
                             .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
                     }
-                    LazyVerticalGrid(GridCells.Fixed(3), modifier.fillMaxSize(), state, contentPadding) {
+                    LazyVerticalGrid(GridCells.Adaptive(120.dp), modifier.fillMaxSize(), state, contentPadding) {
                         header?.let { h -> item(span = { GridItemSpan(maxLineSpan) }) { h() } }
                         items(posts, key = { it.id }) { Box(Modifier.padding(1.dp)) { GridTile(it) } }
                         item(span = { GridItemSpan(maxLineSpan) }) { footer() }
@@ -173,10 +173,12 @@ fun PostFeed(
                             posts.drop((last - 1).coerceAtLeast(0)).take(TRANSLATE_AHEAD).forEach { p -> vm.ensureLang(p); p.quoted?.let(vm::ensureLang) }
                         }
                     }
-                    LazyColumn(modifier.fillMaxSize(), state, contentPadding) {
+                    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
+                    LazyColumn(Modifier.fillMaxSize(), state, readablePadding(contentPadding, maxWidth)) {
                         header?.let { h -> item { h() } }
                         items(posts, key = { it.id }) { p -> ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) }
                         item { footer() }
+                    }
                     }
                 }
             }

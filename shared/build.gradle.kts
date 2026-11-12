@@ -67,6 +67,8 @@ kotlin {
             // The view model (and its scope) on every platform.
             api("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
             api("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+            // Window size classes: compact, medium, expanded.
+            implementation("org.jetbrains.compose.material3.adaptive:adaptive:1.3.0")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
