@@ -4,7 +4,6 @@ import java.util.Locale
 
 actual typealias Lock = java.util.concurrent.locks.ReentrantLock
 
-actual suspend fun <T> blocking(block: () -> T): T = kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { block() }
 
 actual fun deviceLanguage(): String = Locale.getDefault().language
 actual fun languageName(code: String): String = Locale.forLanguageTag(code).let { it.getDisplayLanguage(Locale.getDefault()).ifBlank { code } }

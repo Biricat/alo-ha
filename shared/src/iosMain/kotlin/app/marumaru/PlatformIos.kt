@@ -36,7 +36,6 @@ actual class Lock {
     actual fun unlock() = l.unlock()
 }
 
-actual suspend fun <T> blocking(block: () -> T): T = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { block() }
 
 actual fun deviceLanguage(): String = NSLocale.currentLocale.languageCode
 actual fun languageName(code: String): String = NSLocale.currentLocale.localizedStringForLanguageCode(code) ?: code

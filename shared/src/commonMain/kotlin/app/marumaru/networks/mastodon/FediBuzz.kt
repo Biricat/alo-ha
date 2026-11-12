@@ -6,20 +6,20 @@ package app.marumaru
  */
 object FediBuzz {
     /** Hashtags trending across the fediverse, most surging first, in [lang] when FediBuzz has that language. */
-    fun trendingTags(lang: String): List<String> {
+    suspend fun trendingTags(lang: String): List<String> {
         val page = runCatching { fetchHtml("https://fedi.buzz/in/$lang") }.getOrNull() ?: fetchHtml("https://fedi.buzz/")
         return Regex("""<h3>([^<]+)</h3>""").findAll(page).map { html(it.groupValues[1]).replace(" ", "") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toList()
     }
 
-    private fun fetchHtml(url: String): String = fetchText(Req(url))
+    private suspend fun fetchHtml(url: String): String = fetchText(Req(url))
 
     private val mastodonUrl = Regex("""^https://([^/]+)/@[^/]+/(\d+)$""")
 
     /** Recent public posts with #[tag] from every server FediBuzz sees. */
-    fun tagPosts(tag: String, via: String? = null): List<Post> = tagPage(tag, via, null).posts
+    suspend fun tagPosts(tag: String, via: String? = null): List<Post> = tagPage(tag, via, null).posts
 
     /** A page of [tagPosts]: [cursor] null for the newest, then each page's [Page.next] (FediBuzz's own ids). */
-    fun tagPage(tag: String, via: String?, cursor: String?): Page {
+    suspend fun tagPage(tag: String, via: String?, cursor: String?): Page {
         val raw = get("https://fedi.buzz/api/v1/timelines/tag/${enc(tag.removePrefix("#"))}?limit=40" + (cursor?.let { "&max_id=${enc(it)}" } ?: "")).list
         return Page(raw.map { s -> fromBuzz(s, via) }, raw.lastOrNull()?.get("id").str)
     }

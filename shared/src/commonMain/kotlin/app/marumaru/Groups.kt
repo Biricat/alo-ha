@@ -18,7 +18,7 @@ object Groups {
     private val hubDirectories = listOf("hub.netzgemeinde.eu", "hub.hubzilla.de")
 
     /** Hubzilla's public forums whose name or keywords match [q]; with [q] null, the forums the directory lists first. */
-    fun hubzilla(q: String?, page: Int = 1): List<Showcase> {
+    suspend fun hubzilla(q: String?, page: Int = 1): List<Showcase> {
         val filters = if (q == null) listOf("") else listOf("name=${enc(q)}&", "keywords=${enc(q)}&")
         var failed: Throwable? = null
         for (h in hubDirectories) {
@@ -66,14 +66,14 @@ object Groups {
 
     /**
      * Whether [s] is private (its admins approve who joins). Directories don't say; the group's own profile does:
-     * ActivityPub's manuallyApprovesFollowers, or a Hubzilla forum's channel role. Blocking; cached.
+     * ActivityPub's manuallyApprovesFollowers, or a Hubzilla forum's channel role. Cached.
      */
-    fun isLocked(s: Showcase): Boolean = s.locked || (s.kind == "group" && lockedCache.getOrPut(s.param) {
+    suspend fun isLocked(s: Showcase): Boolean = s.locked || (s.kind == "group" && (lockedCache[s.param] ?: (
         runCatching { Ap.actor(s.param)["manuallyApprovesFollowers"].bool }.getOrDefault(false) ||
             (s.network == Network.Hubzilla && runCatching {
                 call(Req(s.param).header("Accept", "application/x-zot+json"), null)["channel_role"].str.orEmpty().let { "restricted" in it || "private" in it }
             }.getOrDefault(false))
-    })
+        ).also { lockedCache[s.param] = it }))
 
     /** Accounts that can join [s], best first: one on the group's own server, then its network, then any that follows groups. */
     fun joiners(s: Showcase, accounts: List<Account>): List<Account> = accounts

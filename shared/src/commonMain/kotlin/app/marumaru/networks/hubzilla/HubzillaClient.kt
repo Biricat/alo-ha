@@ -42,15 +42,12 @@ object HubzillaClient : NetworkClient, Timeline, Discovery {
     private val sessions = SafeMap<String, io.ktor.client.HttpClient>()
 
     /** Hubzilla's API can't connect to anyone; its web pages can, signed in there with the same channel name and password. */
-    private fun web(a: Account): io.ktor.client.HttpClient = sessions.getOrPut(a.key) {
-        val client = newCookieClient()
+    private suspend fun web(a: Account): io.ktor.client.HttpClient = sessions[a.key] ?: newCookieClient().also { client ->
         val (user, password) = kotlin.io.encoding.Base64.Default.decode(a.token.removePrefix("Basic ")).decodeToString().split(':', limit = 2)
-        kotlinx.coroutines.runBlocking {
-            client.submitForm("https://${a.host}/login", io.ktor.http.Parameters.build {
-                append("auth-params", "login"); append("main_login_username", user); append("main_login_password", password); append("main_login_remember", "1")
-            })
-        }
-        client
+        client.submitForm("https://${a.host}/login", io.ktor.http.Parameters.build {
+            append("auth-params", "login"); append("main_login_username", user); append("main_login_password", password); append("main_login_remember", "1")
+        })
+        sessions[a.key] = client
     }
 
     private suspend fun webGet(a: Account, path: String): String = web(a).get("https://${a.host}$path").bodyAsText()

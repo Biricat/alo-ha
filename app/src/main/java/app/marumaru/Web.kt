@@ -10,11 +10,11 @@ import org.xmlpull.v1.XmlPullParser
 data class FeedItem(val title: String, val link: String, val at: Instant?, val html: String, val image: String?)
 data class WebFeed(val title: String, val site: String, val items: List<FeedItem>)
 
-/** Link previews from a page's Open Graph tags, and RSS/Atom feeds for reading sites in the app. Blocking; run on Dispatchers.IO. */
+/** Link previews from a page's Open Graph tags, and RSS/Atom feeds for reading sites in the app. */
 object Web {
 
-    private fun fetch(url: String, limit: Long = 512 * 1024): Pair<String, String> {
-        val r = execute(Req(url).header("User-Agent", "$USER_AGENT (link preview)").header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").apply { maxBytes = limit })
+    private suspend fun fetch(url: String, limit: Long = 512 * 1024): Pair<String, String> {
+        val r = request(Req(url).header("User-Agent", "$USER_AGENT (link preview)").header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").apply { maxBytes = limit })
         if (!r.ok) error("HTTP ${r.code}")
         return r.url to r.body
     }
@@ -24,7 +24,7 @@ object Web {
     private fun decode(s: String) = html(s).trim()
 
     /** A card for [url]: its Open Graph (or plain) title, description and image, plus its feed if it advertises one. */
-    fun preview(url: String): LinkCard? {
+    suspend fun preview(url: String): LinkCard? {
         val (finalUrl, page) = fetch(url)
         val head = page.substringBefore("</head>", page)
         val metas = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE).findAll(head).map { it.value }.toList()
@@ -49,7 +49,7 @@ object Web {
      * tags, and the text of the main column (the `<article>`, else `<main>`, else the whole page) as simple HTML.
      * shortcut: paragraph heuristics, not a full readability port; good on news and blog layouts, rougher elsewhere.
      */
-    fun article(url: String): FeedItem {
+    suspend fun article(url: String): FeedItem {
         val (finalUrl, page) = fetch(url, limit = 3 * 1024 * 1024)
         val head = page.substringBefore("</head>", page)
         val metas = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE).findAll(head).map { it.value }.toList()
@@ -94,7 +94,7 @@ object Web {
     data class YoutubeInfo(val title: String, val channel: String)
 
     /** Title and channel from YouTube's oEmbed endpoint (no API key needed). */
-    fun youtubeInfo(id: String): YoutubeInfo {
+    suspend fun youtubeInfo(id: String): YoutubeInfo {
         val r = get("https://www.youtube.com/oembed?" + query("url" to "https://www.youtube.com/watch?v=$id", "format" to "json"))
         return YoutubeInfo(r["title"].str.orEmpty(), r["author_name"].str.orEmpty())
     }
@@ -105,7 +105,7 @@ object Web {
     // shortcut: Wikimedia's User-Agent policy wants a contact (site or email) here; add MaruMaru's once it has one.
     private const val WIKI_UA = "MaruMaru/0.1 (Android app)"
 
-    fun wiki(host: String, title: String): WikiArticle {
+    suspend fun wiki(host: String, title: String): WikiArticle {
         // Wikimedia refuses clients that don't name themselves with a contact (User-Agent policy), so this one does.
         val r = call(Req("https://$host/w/api.php?" + query(
             "action" to "query", "format" to "json", "formatversion" to "2", "redirects" to "1", "titles" to title.replace('_', ' '),
@@ -123,7 +123,7 @@ object Web {
     }
 
     /** Parses an RSS 2.0 or Atom feed. */
-    fun feed(url: String): WebFeed {
+    suspend fun feed(url: String): WebFeed {
         val (_, xml) = fetch(url, 4 * 1024 * 1024)
         val p = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false); setInput(StringReader(xml)) }
         var feedTitle = ""

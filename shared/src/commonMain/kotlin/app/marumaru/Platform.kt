@@ -66,12 +66,6 @@ class SafeRef<T>(initial: T) {
 
 fun nowMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
-/**
- * Runs a blocking call (network, disk) off the main thread. On Android a cancelled caller interrupts it at once, so a
- * timeout really stops waiting for a slow server.
- */
-expect suspend fun <T> blocking(block: () -> T): T
-
 /** The device's language, e.g. "en". */
 expect fun deviceLanguage(): String
 

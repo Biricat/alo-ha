@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import app.marumaru.Network
 import app.marumaru.Post
 import app.marumaru.Sources
-import app.marumaru.blocking
 import app.marumaru.friendly
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -35,7 +34,7 @@ import kotlinx.coroutines.coroutineScope
 /** Popular posts from a few networks, read with the same clients the Android app uses. */
 suspend fun popular(): Pair<List<Post>, List<String>> = coroutineScope {
     val networks = listOf(Network.Bluesky, Network.Mastodon, Network.Nostr)
-    val pages = networks.map { n -> n to async { runCatching { blocking { kotlinx.coroutines.runBlocking { Sources.public(n, null, null) } } } } }
+    val pages = networks.map { n -> n to async { runCatching { Sources.public(n, null, null) } } }
         .map { (n, d) -> n to d.await() }
     val posts = pages.flatMap { (_, r) -> r.getOrNull()?.posts.orEmpty().take(15) }.sortedByDescending { it.createdAt }
     posts to pages.mapNotNull { (n, r) -> r.exceptionOrNull()?.let { "${n.label}: ${it.friendly}" } }

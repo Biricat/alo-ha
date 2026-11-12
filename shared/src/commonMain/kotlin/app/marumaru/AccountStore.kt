@@ -69,8 +69,5 @@ object Session {
         return block(fresh.token)
     }
 
-    /** [withToken] for the clients not yet ported to suspend calls. */
-    fun <T> authed(a: Account, block: (String) -> T): T = kotlinx.coroutines.runBlocking { withToken(a) { block(it) } }
-
     private fun current(a: Account) = store?.current(a.key) ?: a
 }

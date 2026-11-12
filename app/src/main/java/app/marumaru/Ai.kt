@@ -40,11 +40,11 @@ data class AiConfig(
     val endpoint get() = (if (provider == AiProvider.Custom || baseUrl.isNotBlank()) baseUrl else provider.baseUrl).trimEnd('/')
 }
 
-/** Calls the user's chosen model with their own key. Blocking; run on Dispatchers.IO. */
+/** Calls the user's chosen model with their own key. */
 object Ai {
-    private fun send(url: String, body: JsonElement, headers: Map<String, String>): JsonElement {
+    private suspend fun send(url: String, body: JsonElement, headers: Map<String, String>): JsonElement {
         // Vision requests can take a while, especially with thinking on.
-        val r = execute(Req(url).post(jsonBody(body)).apply { headers.forEach { (k, v) -> header(k, v) }; timeoutMillis = 120_000 })
+        val r = request(Req(url).post(jsonBody(body)).apply { headers.forEach { (k, v) -> header(k, v) }; timeoutMillis = 120_000 })
         val parsed = runCatching { json.parseToJsonElement(r.body) }.getOrNull()
         if (!r.ok) throw HttpError(r.code, r.body, parsed["error"].let { e -> e["message"].str ?: e.str } ?: parsed["message"].str ?: "HTTP ${r.code}")
         return parsed ?: error("The AI service sent an empty reply.")
@@ -56,7 +56,7 @@ object Ai {
             "Don't start with \"Image of\" or \"A picture of\". Reply with the alt text only."
 
     /** Alt text for a JPEG, written in [language] (an ISO 639 code). */
-    fun altText(c: AiConfig, jpeg: ByteArray, language: String): String {
+    suspend fun altText(c: AiConfig, jpeg: ByteArray, language: String): String {
         require(c.ready) { "Set up an AI provider in Settings first." }
         val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
         val prompt = "$ALT_PROMPT Write it in ${Lang.name(language)}."
@@ -130,9 +130,9 @@ object Ai {
     }
 
     /** The models this key can use, for picking one in Settings. */
-    fun models(c: AiConfig): List<String> {
-        val get = { url: String, headers: Map<String, String> ->
-            val r = execute(Req(url).apply { headers.forEach { (k, v) -> header(k, v) } })
+    suspend fun models(c: AiConfig): List<String> {
+        val get: suspend (String, Map<String, String>) -> JsonElement = { url, headers ->
+            val r = request(Req(url).apply { headers.forEach { (k, v) -> header(k, v) } })
             if (!r.ok) throw HttpError(r.code, r.body, runCatching { json.parseToJsonElement(r.body)["error"].let { it["message"].str ?: it.str } }.getOrNull() ?: "HTTP ${r.code}")
             json.parseToJsonElement(r.body)
         }

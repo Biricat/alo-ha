@@ -132,11 +132,8 @@ suspend fun request(r: Req, token: String? = null): Resp {
     return Resp(res.status.value, text, res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
 }
 
-/** [request], blocking: for the clients not yet ported to suspend calls. Run it on Dispatchers.IO. */
-fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlocking { request(r, token) }
-
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
-fun call(r: Req, token: String?): JsonElement = execute(r, token).json()
+suspend fun call(r: Req, token: String?): JsonElement = request(r, token).json()
 
 /** [request] for JSON: the ported clients' one way to call a server. */
 suspend fun Req.fetch(token: String? = null): JsonElement = request(this, token).json()
@@ -153,25 +150,25 @@ fun Resp.json(): JsonElement {
 }
 
 /** A page's text (HTML, RSS), or an [HttpError]. */
-fun fetchText(r: Req): String = execute(r).also { if (!it.ok) throw HttpError(it.code, it.body, "HTTP ${it.code}") }.body
+suspend fun fetchText(r: Req): String = request(r).also { if (!it.ok) throw HttpError(it.code, it.body, "HTTP ${it.code}") }.body
 
-fun get(url: String, token: String? = null) = call(Req(url), token)
+suspend fun get(url: String, token: String? = null) = call(Req(url), token)
 
-fun post(url: String, body: JsonObject, token: String? = null, headers: Map<String, String> = emptyMap()) =
+suspend fun post(url: String, body: JsonObject, token: String? = null, headers: Map<String, String> = emptyMap()) =
     call(Req(url).post(jsonBody(body)).apply { headers.forEach { (k, v) -> header(k, v) } }, token)
 
-fun postBytes(url: String, bytes: ByteArray, contentType: String, token: String?) = call(Req(url).post(bytes.toBody(contentType)), token)
+suspend fun postBytes(url: String, bytes: ByteArray, contentType: String, token: String?) = call(Req(url).post(bytes.toBody(contentType)), token)
 
-fun postForm(url: String, vararg fields: Pair<String, String>, token: String? = null) = call(Req(url).post(Body.Form(fields.toList())), token)
+suspend fun postForm(url: String, vararg fields: Pair<String, String>, token: String? = null) = call(Req(url).post(Body.Form(fields.toList())), token)
 
-fun postMultipart(url: String, fields: List<Pair<String, String>>, file: ByteArray, fileName: String, token: String?, fileField: String = "file") =
+suspend fun postMultipart(url: String, fields: List<Pair<String, String>>, file: ByteArray, fileName: String, token: String?, fileField: String = "file") =
     postMultipart(url, fields, Upload("image/jpeg", file), fileName, token, fileField)
 
-fun postMultipart(url: String, fields: List<Pair<String, String>>, file: Upload, fileName: String, token: String?, fileField: String = "file") =
+suspend fun postMultipart(url: String, fields: List<Pair<String, String>>, file: Upload, fileName: String, token: String?, fileField: String = "file") =
     call(Req(url).post(Body.Multipart(fields, listOf(FilePart(fileField, fileName, file)))), token)
 
 /** GET that also returns the next page's URL from a Link header (Mastodon paginates follower lists this way). */
-fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> = execute(Req(url), token).linkPaged()
+suspend fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> = request(Req(url), token).linkPaged()
 
 /** [fetch] for lists paged through the Link header: the page and the next page's URL. */
 suspend fun Req.fetchPage(token: String? = null): Pair<JsonElement, String?> = request(this, token).linkPaged()
@@ -182,9 +179,9 @@ private fun Resp.linkPaged(): Pair<JsonElement, String?> {
     return json.parseToJsonElement(body) to next
 }
 
-fun delete(url: String, token: String?) = call(Req(url).delete(), token)
+suspend fun delete(url: String, token: String?) = call(Req(url).delete(), token)
 
-fun send(url: String, method: String, body: Body?, token: String?) = call(Req(url).method(method, body), token)
+suspend fun send(url: String, method: String, body: Body?, token: String?) = call(Req(url).method(method, body), token)
 
 
 /** Lemmy answers with codes ("couldnt_find_community"): as words. */

@@ -111,7 +111,7 @@ object Links {
         suspend fun servers(n: Network) {
             if (!allServers) return from("${n.name}|${acct(n)?.host ?: Browse.host(n)}").let { }
             // Each server's request runs inside everyServer's five seconds, so a slow one holds nothing up.
-            Discover.everyServer(n, acct(n), { h -> kotlinx.coroutines.runBlocking { tagPage("${n.name}|$h", tag, accounts, null) } }) { h, page ->
+            Discover.everyServer(n, acct(n), { h -> tagPage("${n.name}|$h", tag, accounts, null) }) { h, page ->
                 found += page.posts
                 onPage("${n.name}|$h", page)
             }
