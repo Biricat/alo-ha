@@ -285,7 +285,7 @@ object Discover {
     }
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
-    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> Ap.friendicaGroup(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else s.network.client?.discovery?.showcasePosts(s, a, cursor) ?: when (s.network) {
+    suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> FriendicaGroups.groupPosts(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else s.network.client?.discovery?.showcasePosts(s, a, cursor) ?: when (s.network) {
         Network.Bluesky -> Sources.bsky(a) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
         Network.PeerTube -> Paged.peertube(s.host, "video-channels/${enc(s.param)}/videos?sort=-publishedAt", null, a?.key, cursor)
@@ -298,40 +298,6 @@ object Discover {
         Network.Misskey -> if (a.host == s.host) FeedSource(a.key, s.network, "channel", s.param, s.title, s.subtitle) else null // channels are local to their server
         else -> null
     }
-}
-
-/**
- * FediBuzz (fedi.buzz) follows public posts from across the whole fediverse, not one server: what's trending
- * everywhere right now, and every server's posts for a hashtag (a Mastodon-compatible tag timeline).
- */
-object FediBuzz {
-    /** Hashtags trending across the fediverse, most surging first, in [lang] when FediBuzz has that language. */
-    fun trendingTags(lang: String): List<String> {
-        val page = runCatching { fetchHtml("https://fedi.buzz/in/$lang") }.getOrNull() ?: fetchHtml("https://fedi.buzz/")
-        return Regex("""<h3>([^<]+)</h3>""").findAll(page).map { html(it.groupValues[1]).replace(" ", "") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toList()
-    }
-
-    private fun fetchHtml(url: String): String = fetchText(Req(url))
-
-    private val mastodonUrl = Regex("""^https://([^/]+)/@[^/]+/(\d+)$""")
-
-    /** Recent public posts with #[tag] from every server FediBuzz sees. */
-    fun tagPosts(tag: String, via: String? = null): List<Post> = tagPage(tag, via, null).posts
-
-    /** A page of [tagPosts]: [cursor] null for the newest, then each page's [Page.next] (FediBuzz's own ids). */
-    fun tagPage(tag: String, via: String?, cursor: String?): Page {
-        val raw = get("https://fedi.buzz/api/v1/timelines/tag/${enc(tag.removePrefix("#"))}?limit=40" + (cursor?.let { "&max_id=${enc(it)}" } ?: "")).list
-        return Page(raw.map { s -> fromBuzz(s, via) }, raw.lastOrNull()?.get("id").str)
-    }
-
-    private fun fromBuzz(s: kotlinx.serialization.json.JsonElement, via: String?): Post = s.let { s ->
-            // Point each post at its own server (and its id there) so threads and actions work; others stay on FediBuzz.
-            val m = mastodonUrl.find(s["url"].str.orEmpty())
-            if (m != null) {
-                val own = kotlinx.serialization.json.JsonObject((s as kotlinx.serialization.json.JsonObject) + ("id" to kotlinx.serialization.json.JsonPrimitive(m.groupValues[2])))
-                mastodonPost(Network.Mastodon, m.groupValues[1], own, via)
-            } else mastodonPost(Network.Mastodon, "fedi.buzz", s, via)
-        }
 }
 
 /** Builds a Discover page: each section lands the moment it answers ([soon]); [waves] asks server after server. */

@@ -122,25 +122,15 @@ object Ap {
         )
     }
 
-    /**
-     * A Friendica group's posts. Its outbox lists only what the group wrote itself; what members post there is in its
-     * public Atom feed (the latest few dozen, no older pages). Both, newest first.
-     */
-    suspend fun friendicaGroup(actorUrl: String): Page = coroutineScope {
-        val own = async(Dispatchers.IO) { runCatching { outbox(actorUrl, Network.Friendica, null).posts }.getOrDefault(emptyList()) }
-        val shared = atomPosts("https://${host(actorUrl)}/feed/${nick(actorUrl)}/activity", actorUrl, Network.Friendica, handle(actor(actorUrl), actorUrl).removePrefix("@"))
-        Page((own.await() + shared).distinctBy { it.nativeId }.sortedByDescending { it.createdAt }, null)
-    }
-
     /** A Hubzilla forum: its ActivityPub outbox when the hub speaks it, else its public Atom feed. */
     suspend fun hubzillaForum(actorUrl: String, cursor: String?): Page =
         runCatching { outbox(actorUrl, Network.Hubzilla, cursor) }.getOrNull()?.takeIf { it.posts.isNotEmpty() || cursor != null }
             ?: Page(atomPosts("https://${host(actorUrl)}/feed/${nick(actorUrl)}", actorUrl, Network.Hubzilla, "${nick(actorUrl)}@${host(actorUrl)}").filter { !it.isReply }, null)
                 .also { if (it.posts.isEmpty()) error("Members only.") }
 
-    private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
+    internal fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
 
-    private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
+    internal suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
         val xml = blocking { fetchText(Req(feedUrl)) }
         atomEntries(xml).map { e ->
             async(Dispatchers.IO) {

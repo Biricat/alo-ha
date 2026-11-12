@@ -1,5 +1,8 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+
 /** Friendica groups: finding them through the Friendica directory, and running one you sign in to as the group. */
 object FriendicaGroups {
     /** Friendica groups matching [q], from the Friendica directory (it covers every Friendica server that lists itself). */
@@ -32,5 +35,15 @@ object FriendicaGroups {
     suspend fun members(group: Account): List<Person> {
         val me = Req("https://${group.host}/api/v1/accounts/verify_credentials").fetch(group.token)["id"].str ?: return emptyList()
         return Req("https://${group.host}/api/v1/accounts/$me/followers?limit=80").fetch(group.token).list.map { mastodonPerson(group.network, group.host, it, group.key) }
+    }
+
+    /**
+     * A Friendica group's posts. Its outbox lists only what the group wrote itself; what members post there is in its
+     * public Atom feed (the latest few dozen, no older pages). Both, newest first.
+     */
+    suspend fun groupPosts(actorUrl: String): Page = kotlinx.coroutines.coroutineScope {
+        val own = async(kotlinx.coroutines.Dispatchers.IO) { runCatching { Ap.outbox(actorUrl, Network.Friendica, null).posts }.getOrDefault(emptyList()) }
+        val shared = Ap.atomPosts("https://${Ap.host(actorUrl)}/feed/${Ap.nick(actorUrl)}/activity", actorUrl, Network.Friendica, Ap.handle(Ap.actor(actorUrl), actorUrl).removePrefix("@"))
+        Page((own.await() + shared).distinctBy { it.nativeId }.sortedByDescending { it.createdAt }, null)
     }
 }
