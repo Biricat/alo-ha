@@ -12,6 +12,8 @@ kotlin {
         namespace = "app.marumaru.shared"
         compileSdk = 37
         minSdk = 26
+        // Compose resources (the icons) are packed into the app only with Android resources on.
+        androidResources { enable = true }
     }
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
@@ -26,6 +28,8 @@ kotlin {
             implementation(compose.foundation)
             implementation(compose.material3)
             implementation(compose.ui)
+            // The app's icons (Iconsax, network logos) as Compose resources, for Android and iOS alike.
+            api(compose.components.resources)
             api("io.ktor:ktor-client-core:3.6.1")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
@@ -41,4 +45,10 @@ kotlin {
             implementation("io.ktor:ktor-client-darwin:3.6.1")
         }
     }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "app.marumaru.res"
+    generateResClass = always
 }

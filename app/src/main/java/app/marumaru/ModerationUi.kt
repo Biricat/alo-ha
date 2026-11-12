@@ -1,5 +1,7 @@
 package app.marumaru
 
+import org.jetbrains.compose.resources.DrawableResource
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -180,7 +182,7 @@ fun ModerationScreen(vm: FeedViewModel) {
 }
 
 @Composable
-private fun Entry(title: String, subtitle: String, icon: Int, onUndo: () -> Unit) = TextPreferenceWidget(
+private fun Entry(title: String, subtitle: String, icon: DrawableResource, onUndo: () -> Unit) = TextPreferenceWidget(
     title = title, subtitle = subtitle, icon = icon.vec(),
     widget = { TextButton(onClick = onUndo) { Text("Undo") } },
 )

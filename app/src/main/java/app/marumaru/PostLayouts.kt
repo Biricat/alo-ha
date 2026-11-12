@@ -1,5 +1,8 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.DrawableResource
+
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -197,26 +200,26 @@ fun ThreadsBadge(modifier: Modifier = Modifier) {
         modifier.size(16.dp).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape).background(Color.Black, CircleShape)
             .semantics { contentDescription = "Threads" },
         contentAlignment = Alignment.Center,
-    ) { Icon(painterResource(R.drawable.ic_net_threads), null, Modifier.size(10.dp), Color.White) }
+    ) { Icon(org.jetbrains.compose.resources.painterResource(Res.drawable.ic_net_threads), null, Modifier.size(10.dp), Color.White) }
 }
 
 /** The network's logo (Simple Icons, CC0). Nostr has no logo in any open icon set, so it gets the zap bolt. */
 @Composable
 fun NetworkLogo(n: Network, modifier: Modifier = Modifier, tint: Color = n.tint) {
     val res = when (n) {
-        Network.Bluesky -> R.drawable.ic_net_bluesky
-        Network.Mastodon -> R.drawable.ic_net_mastodon
-        Network.Misskey -> R.drawable.ic_net_misskey
-        Network.Pixelfed -> R.drawable.ic_net_pixelfed
-        Network.Lemmy -> R.drawable.ic_net_lemmy
-        Network.PeerTube -> R.drawable.ic_net_peertube
-        Network.Loops -> R.drawable.ic_net_loops
+        Network.Bluesky -> Res.drawable.ic_net_bluesky
+        Network.Mastodon -> Res.drawable.ic_net_mastodon
+        Network.Misskey -> Res.drawable.ic_net_misskey
+        Network.Pixelfed -> Res.drawable.ic_net_pixelfed
+        Network.Lemmy -> Res.drawable.ic_net_lemmy
+        Network.PeerTube -> Res.drawable.ic_net_peertube
+        Network.Loops -> Res.drawable.ic_net_loops
         Network.Private -> Ix.Lock
         Network.Nostr -> null
-        Network.Friendica -> R.drawable.ic_net_friendica
-        Network.Hubzilla -> R.drawable.ic_net_hubzilla
+        Network.Friendica -> Res.drawable.ic_net_friendica
+        Network.Hubzilla -> Res.drawable.ic_net_hubzilla
     }
-    if (res == null) Icon(Ix.FlashBold.vec(), n.label, modifier, tint) else Icon(painterResource(res), n.label, modifier, tint)
+    if (res == null) Icon(Ix.FlashBold.vec(), n.label, modifier, tint) else Icon(org.jetbrains.compose.resources.painterResource(res), n.label, modifier, tint)
 }
 
 @Composable
@@ -280,7 +283,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     ) {
         Icon(Ix.More.vec(), "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            fun item(label: String, icon: Int, danger: Boolean = false, action: () -> Unit) = @Composable {
+            fun item(label: String, icon: DrawableResource, danger: Boolean = false, action: () -> Unit) = @Composable {
                 DropdownMenuItem(
                     text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
                     leadingIcon = { Icon(icon.vec(), null, Modifier.size(20.dp), tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import org.jetbrains.compose.resources.DrawableResource
+
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -153,7 +155,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Tab(val label: String, val icon: Int, val selectedIcon: Int, val longPress: String) {
+enum class Tab(val label: String, val icon: DrawableResource, val selectedIcon: DrawableResource, val longPress: String) {
     Home("Home", Ix.Home, Ix.HomeBold, "Filter and display"),
     Discover("Discover", Ix.Search, Ix.SearchBold, "Search"),
     Compose("Post", Ix.AddSquare, Ix.AddSquareBold, "New post"),

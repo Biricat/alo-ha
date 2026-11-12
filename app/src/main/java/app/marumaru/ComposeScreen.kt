@@ -1,5 +1,7 @@
 package app.marumaru
 
+import org.jetbrains.compose.resources.DrawableResource
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -622,7 +624,7 @@ private fun Plain(value: String, onChange: (String) -> Unit, hint: String, style
 )
 
 @Composable
-private fun Tool(icon: Int, label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) =
+private fun Tool(icon: DrawableResource, label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) =
     IconButton(onClick = onClick, enabled = enabled) {
         Icon(icon.vec(), label, Modifier.size(22.dp), tint = when {
             !enabled -> MaterialTheme.colorScheme.outline
