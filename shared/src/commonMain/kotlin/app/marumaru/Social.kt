@@ -96,11 +96,9 @@ object Social {
     fun localId(a: Account, p: Post): String {
         if (p.host == a.host || p.network == Network.Bluesky) return p.nativeId
         val url = p.url ?: error("This post has no link to look up on ${a.host}.")
+        a.network.client?.timeline?.let { return kotlinx.coroutines.runBlocking { it.resolvePost(a, p) } }
         return when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica ->
-                get("https://${a.host}/api/v2/search?${query("q" to url, "resolve" to "true", "type" to "statuses", "limit" to "1")}", a.token)["statuses"][0]["id"].str
             Network.Misskey -> post("https://${a.host}/api/ap/show", buildJsonObject { put("i", a.token); put("uri", url) })["object"]["id"].str
-            Network.Lemmy -> get("https://${a.host}/api/v3/resolve_object?${query("q" to url)}", a.token).let { (it["post"]["post"] ?: it["comment"]["comment"])["id"].str }
             else -> null
         } ?: error("${a.host} couldn't find this post.")
     }
@@ -108,16 +106,16 @@ object Social {
     // ================= actions =================
 
     /** Lemmy: votes [p] up (1), down (-1) or takes the vote back (0). */
-    fun setVote(a: Account, p: Post, score: Int) = Sources.authed(a) { t ->
-        val comment = p.id.startsWith("lemmy-c:")
-        post("https://${a.host}/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", score) }, t)
-        p
+    suspend fun setVote(a: Account, p: Post, score: Int) = LemmyClient.vote(a, p, score)
+
+    suspend fun setLiked(a: Account, p: Post, on: Boolean): Post {
+        a.network.client?.timeline?.let { return it.like(a, p, on) }
+        return setLikedLegacy(a, p, on)
     }
 
-    fun setLiked(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
+    private fun setLikedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "favourite" else "unfavourite"}", token = t)
             Network.Bluesky -> return@authed if (on) {
                 val r = bskyCreate(a, t, "app.bsky.feed.like", buildJsonObject { putJsonObject("subject") { put("uri", p.nativeId); put("cid", p.cid) } })
                 p.copy(liked = true, likeRef = r["uri"].str)
@@ -129,10 +127,6 @@ object Social {
                 "$h/api/notes/reactions/${if (on) "create" else "delete"}",
                 buildJsonObject { put("i", t); put("noteId", localId(a, p)); if (on) put("reaction", "❤") },
             )
-            Network.Lemmy -> {
-                val comment = p.id.startsWith("lemmy-c:")
-                post("$h/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", if (on) 1 else 0) }, t)
-            }
             Network.Loops -> Loops.like(a.copy(token = t), p, on)
             Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toBody(JSON_TYPE), t)
             Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
@@ -148,6 +142,7 @@ object Social {
                     p.copy(liked = false, likeRef = null)
                 }
             }
+            else -> Unit
         }
         p.copy(liked = on)
     }
@@ -174,10 +169,14 @@ object Social {
         return p.copy(reactions = (others + added).sortedByDescending { it.count }, liked = on)
     }
 
-    fun setReposted(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
+    suspend fun setReposted(a: Account, p: Post, on: Boolean): Post {
+        a.network.client?.timeline?.let { return it.repost(a, p, on) }
+        return setRepostedLegacy(a, p, on)
+    }
+
+    private fun setRepostedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/statuses/${localId(a, p)}/${if (on) "reblog" else "unreblog"}", token = t)
             Network.Bluesky -> return@authed if (on) {
                 val r = bskyCreate(a, t, "app.bsky.feed.repost", buildJsonObject { putJsonObject("subject") { put("uri", p.nativeId); put("cid", p.cid) } })
                 p.copy(reposted = true, repostRef = r["uri"].str)
@@ -199,14 +198,14 @@ object Social {
         p.copy(reposted = on)
     }
 
-    fun setFollowing(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
+    suspend fun setFollowing(a: Account, person: Person, on: Boolean): Person {
+        a.network.client?.timeline?.let { return it.follow(a, person, on) }
+        return setFollowingLegacy(a, person, on)
+    }
+
+    private fun setFollowingLegacy(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val id = if (person.host == a.host) person.id else get("$h/api/v2/search?${query("q" to person.handle, "resolve" to "true", "type" to "accounts", "limit" to "1")}", t)["accounts"][0]["id"].str
-                    ?: error("${a.host} couldn't find ${person.handle}.")
-                postForm("$h/api/v1/accounts/$id/${if (on) "follow" else "unfollow"}", token = t)
-            }
             Network.Bluesky -> return@authed if (on) {
                 val r = bskyCreate(a, t, "app.bsky.graph.follow", buildJsonObject { put("subject", person.id) })
                 person.copy(isFollowing = true, followRef = r["uri"].str)
@@ -252,14 +251,9 @@ object Social {
     )
 
     /** Lemmy: whether [a] follows community [name] (name@server), and following or leaving it. */
-    fun communityFollowed(a: Account, name: String): Boolean =
-        get("https://${a.host}/api/v3/community?${query("name" to name)}", a.token)["community_view"]["subscribed"].str.let { it == "Subscribed" || it == "Pending" }
+    suspend fun communityFollowed(a: Account, name: String): Boolean = LemmyClient.communityFollowed(a, name)
 
-    fun followCommunity(a: Account, name: String, on: Boolean) {
-        val id = get("https://${a.host}/api/v3/community?${query("name" to name)}", a.token)["community_view"]["community"]["id"].int
-            ?: error("${a.host} couldn't find $name.")
-        post("https://${a.host}/api/v3/community/follow", buildJsonObject { put("community_id", id); put("follow", on) }, a.token)
-    }
+    suspend fun followCommunity(a: Account, name: String, on: Boolean) = LemmyClient.followCommunity(a, name, on)
 
     /** Someone known by their ActivityPub address: a Hubzilla channel, or an author in a group's outbox. */
     private suspend fun apProfile(ref: ProfileRef, withPosts: Boolean): Profile {
@@ -280,18 +274,8 @@ object Social {
         if (p.network == Network.Hubzilla && a?.network == Network.Hubzilla && sameHost) return Hubzilla.thread(a, p)
         // Read straight from ActivityPub (a group's outbox): its replies come the same way.
         if (p.nativeId.startsWith("http")) return Thread(emptyList(), p, runCatching { Ap.replies(p.nativeId, p.network) }.getOrDefault(emptyList()).map { it to 1 })
+        p.network.client?.timeline?.let { return it.thread(p, a) }
         return when (p.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val ctx = get("https://${p.host}/api/v1/statuses/${p.nativeId}/context", a?.token.takeIf { sameHost })
-                val down = ctx["descendants"].list
-                val depth = mutableMapOf(p.nativeId to 0)
-                val replies = down.map { s ->
-                    val d = (depth[s["in_reply_to_id"].str] ?: 0) + 1
-                    depth[s["id"].str.orEmpty()] = d
-                    mastodonPost(p.network, p.host, s, p.via) to d
-                }
-                Thread(ctx["ancestors"].list.map { mastodonPost(p.network, p.host, it, p.via) }, p, replies)
-            }
             Network.Bluesky -> {
                 val url = "app.bsky.feed.getPostThread?${query("uri" to p.nativeId, "depth" to "6", "parentHeight" to "10")}"
                 val root = if (a != null) Sources.authed(a) { t -> get("https://${a.host}/xrpc/$url", t) } else get("https://public.api.bsky.app/xrpc/$url")
@@ -311,33 +295,22 @@ object Social {
                 val (down, next) = moreReplies(p, a, null)
                 Thread(up, p, down, next)
             }
-            Network.Lemmy, Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
+            Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
             Network.Hubzilla -> Thread(emptyList(), p, emptyList())
             Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
+            else -> error("unreachable: ported networks return above")
         }
     }
 
     /** One page of replies to [p] on the networks that page them; [cursor] is the previous page's [Thread.next]. */
     suspend fun moreReplies(p: Post, a: Account?, cursor: String?): Pair<List<Pair<Post, Int>>, String?> {
+        p.network.client?.timeline?.let { return it.moreReplies(p, a, cursor) }
         val t = a?.token.takeIf { a != null && a.host == p.host }
         return when (p.network) {
             Network.Misskey -> {
                 val body = buildJsonObject { put("noteId", p.nativeId); put("limit", 30); t?.let { put("i", it) }; cursor?.let { put("untilId", it) } }
                 val list = post("https://${p.host}/api/notes/children", body).list
                 list.map { misskeyPost(it, p.host, p.via) to 1 } to list.lastOrNull()?.get("id").str
-            }
-            Network.Lemmy -> {
-                // Numbered pages of 50, each with its comments' answers to eight levels.
-                val comment = p.id.startsWith("lemmy-c:")
-                val page = cursor?.toIntOrNull() ?: 1
-                val q = if (comment) "parent_id=${p.nativeId}" else "post_id=${p.nativeId}"
-                val list = get("https://${p.host}/api/v3/comment/list?$q&sort=Top&max_depth=8&type_=All&limit=50&page=$page", t)["comments"].list
-                fun depth(c: JsonElement) = (c["comment"]["path"].str ?: "0.0").count { it == '.' }
-                // Depth 1 = answers to [p]: below the comment itself when it's listed, else one above the shallowest listed.
-                val base = if (!comment) 0 else list.firstOrNull { it["comment"]["id"].str == p.nativeId }?.let(::depth) ?: ((list.minOfOrNull(::depth) ?: 1) - 1)
-                list.filter { it["comment"]["id"].str != p.nativeId }.map {
-                    lemmyComment(it, p.host, p.via) to (depth(it) - base).coerceAtLeast(1)
-                } to if (list.isEmpty()) null else (page + 1).toString()
             }
             Network.Loops -> Loops.comments(p, cursor)
             Network.PeerTube -> {
@@ -369,26 +342,8 @@ object Social {
         val noPosts = Page(emptyList(), null)
         // Hubzilla channels, and anyone known only by their ActivityPub address (authors in a group's outbox).
         if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
+        ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val h = "https://${ref.host}"
-                // Its own scope, so a failed request ends just this attempt and the handle lookup below can still run.
-                suspend fun load(id: String): Profile = kotlinx.coroutines.coroutineScope {
-                    fun <T> io(load: suspend () -> T) = async(kotlinx.coroutines.Dispatchers.IO) { load() }
-                    val person = io { mastodonPerson(ref.network, ref.host, get("$h/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/$id", t), via) }
-                    val following = io { runCatching { t?.let { get("$h/api/v1/accounts/relationships?${query("id[]" to id)}", it)[0]["following"].bool } }.getOrNull() }
-                    val posts = io { if (!withPosts) noPosts else profilePosts(ref.copy(id = id), a, null) }
-                    Profile(person.await().copy(isFollowing = following.await()), posts.await().posts, posts.await().next)
-                }
-                try {
-                    load(ref.id)
-                } catch (e: HttpError) {
-                    // An id from another server (a post relayed by FediBuzz): find them here by their handle instead.
-                    val acct = ref.handle?.removePrefix("@")?.removeSuffix("@${ref.host}")
-                    if (e.code != 404 || acct == null) throw e
-                    load(get("$h/api/v1/accounts/lookup?${query("acct" to acct)}", t)["id"].str ?: throw e)
-                }
-            }
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val fetch = { path: String -> if (bsky != null) Sources.authed(bsky) { tok -> get("https://${bsky.host}/xrpc/$path", tok) } else get("https://public.api.bsky.app/xrpc/$path") }
@@ -402,11 +357,6 @@ object Social {
                 val person = io { misskeyPerson(post("$h/api/users/show", body), ref.host, via) }
                 val posts = io { if (!withPosts) noPosts else profilePosts(ref, a, null) }
                 Profile(person.await(), posts.await().posts, posts.await().next)
-            }
-            Network.Lemmy -> {
-                val r = get("https://${ref.host}/api/v3/user?${query("username" to ref.id, "limit" to "30", "sort" to "New")}", t)
-                val posts = r["posts"].list.map { lemmyPost(it, ref.host, via) }
-                Profile(lemmyPerson(r["person_view"], ref.host, via), posts, if (posts.isEmpty()) null else "2")
             }
             Network.Loops -> Loops.profile(ref, a, withPosts)
             Network.PeerTube -> {
@@ -430,6 +380,7 @@ object Social {
                 val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, null) }
                 Profile(nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]), posts.await().posts, posts.await().next)
             }
+            else -> error("unreachable: ported networks return above")
         }
     }
 
@@ -439,12 +390,11 @@ object Social {
      */
     suspend fun profilePosts(ref: ProfileRef, a: Account?, cursor: String?): Page {
         if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return Ap.outbox(ref.id, ref.network, cursor, topOnly = false)
+        ref.network.client?.timeline?.let { return it.profilePosts(ref, a, cursor) }
         val sameHost = a != null && a.host == ref.host
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
-            // Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1.
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(ref.network, ref.host, "/api/${if (ref.network == Network.Pixelfed && t == null) "pixelfed/v1" else "v1"}/accounts/${ref.id}/statuses?limit=30&exclude_replies=true", t, via, cursor)
             Network.Bluesky -> {
                 val bsky = a?.takeIf { it.network == Network.Bluesky }
                 val path = "app.bsky.feed.getAuthorFeed?${query("actor" to ref.id, "limit" to "30", "filter" to "posts_no_replies")}"
@@ -452,11 +402,6 @@ object Social {
                 else Paged.bluesky("https://public.api.bsky.app", path, null, null, cursor)
             }
             Network.Misskey -> Paged.misskey(ref.host, "users/notes", buildJsonObject { put("userId", ref.id); put("limit", 30); t?.let { put("i", it) } }, via, cursor)
-            Network.Lemmy -> {
-                val page = cursor?.toIntOrNull() ?: 1
-                val list = get("https://${ref.host}/api/v3/user?${query("username" to ref.id, "limit" to "30", "sort" to "New", "page" to page.toString())}", t)["posts"].list
-                Page(list.map { lemmyPost(it, ref.host, via) }, if (list.isEmpty()) null else (page + 1).toString())
-            }
             Network.PeerTube -> {
                 // "channel:<offset>" or "account:<offset>": a profile is a channel unless it turned out to be an account.
                 val kind = cursor?.substringBefore(':') ?: "channel"
@@ -472,6 +417,7 @@ object Social {
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""", via, false, cursor)
             Network.Loops -> Loops.profilePosts(ref, a, cursor)
             Network.Private, Network.Hubzilla -> Page(emptyList(), null)
+            else -> error("unreachable: ported networks return above")
         }
     }
 
@@ -515,26 +461,18 @@ object Social {
         searchPosts(n, a, q, null) to people.await()
     }
 
-    private fun searchPeople(n: Network, a: Account?, q: String): List<Person> = when (n) {
-        Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-            val h = a?.host ?: Browse.host(n)
-            get("https://$h/api/v2/search?${query("q" to q, "type" to "accounts", "limit" to "20", "resolve" to (a != null).toString())}", a?.token)["accounts"].list.map { mastodonPerson(n, h, it, a?.key) }
-        }
+    private suspend fun searchPeople(n: Network, a: Account?, q: String): List<Person> = n.client?.timeline?.searchPeople(a?.host ?: Browse.host(n), a, q) ?: when (n) {
         Network.Bluesky -> Sources.bsky(a) { base, t -> get("$base/xrpc/app.bsky.actor.searchActors?${query("q" to q, "limit" to "20")}", t) }["actors"].list.map { blueskyPerson(it, a?.key) }
         Network.Misskey -> {
             val h = a?.host ?: Browse.host(n)
             post("https://$h/api/users/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }).list.map { misskeyPerson(it, h, a?.key) }
-        }
-        Network.Lemmy -> {
-            val h = a?.host ?: Browse.host(n)
-            get("https://$h/api/v3/search?${query("q" to q, "type_" to "Users", "limit" to "20")}", a?.token)["users"].list.map { lemmyPerson(it, h, a?.key) }
         }
         Network.PeerTube -> {
             val h = a?.host ?: Browse.host(n)
             get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "10")}")["data"].list.map { peertubeChannel(it, h, a?.key) }
         }
         Network.Loops -> Loops.searchPeople(a?.host ?: Browse.host(n), a?.takeIf { it.network == Network.Loops }, q)
-        Network.Nostr, Network.Private, Network.Hubzilla -> emptyList()
+        else -> emptyList()
     }
 
     /** One page of posts matching [q] on [n]; [cursor] is the previous page's [Page.next]. */
@@ -545,16 +483,7 @@ object Social {
         return searchOn(n, a, q, cursor) { hostOr(it) }
     }
 
-    private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = when (n) {
-        Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-            val h = a.hostFor(n)
-            // Pixelfed won't search for signed-out apps; the words as a tag is the nearest it answers.
-            if (n == Network.Pixelfed && a == null) Pixelfed.tagPage(h, q.filter { it.isLetterOrDigit() }, cursor) else {
-                val offset = cursor?.toIntOrNull() ?: 0
-                val list = get("https://$h/api/v2/search?${query("q" to q, "type" to "statuses", "limit" to "20", "offset" to "$offset", "resolve" to (a != null && offset == 0).toString())}", a?.token)["statuses"].list
-                Page(list.map { mastodonPost(n, h, it, a?.key) }, if (list.isEmpty()) null else (offset + list.size).toString())
-            }
-        }
+    private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = n.client?.timeline?.searchPosts(a.hostFor(n), a, q, cursor) ?: when (n) {
         // Post search is closed to signed-out apps.
         Network.Bluesky -> a?.let {
             Sources.authed(it) { t ->
@@ -566,12 +495,6 @@ object Social {
         Network.Misskey -> {
             val h = a.hostFor(n)
             Paged.misskey(h, "notes/search", buildJsonObject { put("query", q); put("limit", 20); a?.let { put("i", it.token) } }, a?.key, cursor)
-        }
-        Network.Lemmy -> {
-            val h = a.hostFor(n)
-            val page = cursor?.toIntOrNull() ?: 1
-            val list = get("https://$h/api/v3/search?${query("q" to q, "type_" to "Posts", "limit" to "20", "page" to "$page")}", a?.token)["posts"].list
-            Page(list.map { lemmyPost(it, h, a?.key) }, if (list.isEmpty()) null else (page + 1).toString())
         }
         Network.PeerTube -> {
             val h = a.hostFor(n)
@@ -589,6 +512,7 @@ object Social {
             val posts = notes.map { nostrPost(it, profiles[it["pubkey"].str], null) }
             Page(posts, posts.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() })
         }
+        else -> Page(emptyList(), null)
     }
 
 
@@ -596,20 +520,10 @@ object Social {
 
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when a network can't page back). */
     suspend fun notifications(a: Account, older: Notice? = null): List<Notice> {
+        a.network.client?.let { return it.notifications(a, older) }
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> get("$h/api/v1/notifications?limit=30" + (oldId?.let { "&max_id=${enc(it)}" } ?: ""), a.token).list.map { n ->
-                val status = n["status"]?.let { mastodonPost(a.network, a.host, it, a.key) }
-                val kind = when (n["type"].str) {
-                    "mention" -> if (status?.isReply == true) NoticeKind.Reply else NoticeKind.Mention
-                    "reblog" -> NoticeKind.Repost
-                    "favourite" -> NoticeKind.Reaction
-                    "follow", "follow_request" -> NoticeKind.Follow
-                    else -> NoticeKind.Other
-                }
-                Notice("${a.key}:${n["id"].str}", a.network, kind, n["account"]?.let { mastodonPerson(a.network, a.host, it, a.key) }, status?.text.orEmpty(), time(n["created_at"].str), status)
-            }
             Network.Bluesky -> Sources.authed(a) { t ->
                 val items = get("$h/xrpc/app.bsky.notification.listNotifications?limit=30" + (older?.let { "&cursor=${enc(it.at.toString())}" } ?: ""), t)["notifications"].list
                 val subjects = items.mapNotNull { it["reasonSubject"].str }.distinct().take(25)
@@ -640,14 +554,6 @@ object Social {
                     else -> NoticeKind.Other
                 }
                 Notice("${a.key}:${n["id"].str}", a.network, kind, n["user"]?.let { misskeyPerson(it, a.host, a.key) }, note?.text.orEmpty(), time(n["createdAt"].str), note)
-            }
-            Network.Lemmy -> if (older != null) emptyList() else {
-                val replies = get("$h/api/v3/user/replies?sort=New&limit=20&unread_only=false", a.token)["replies"].list
-                val mentions = get("$h/api/v3/user/mention?sort=New&limit=20&unread_only=false", a.token)["mentions"].list
-                (replies.map { it to NoticeKind.Reply } + mentions.map { it to NoticeKind.Mention }).map { (cv, kind) ->
-                    val c = lemmyComment(cv, a.host, a.key)
-                    Notice("${a.key}:${kind.name}:${c.nativeId}", a.network, kind, Person(Network.Lemmy, c.authorId, c.author, c.handle, c.avatar, a.host), c.text, c.createdAt, c)
-                }
             }
             Network.PeerTube -> if (older != null) emptyList() else Sources.authed(a) { t ->
                 get("$h/api/v1/users/me/notifications?count=20&sort=-createdAt", t)["data"].list.map { n ->
@@ -696,6 +602,7 @@ object Social {
                     Notice("${a.key}:${e["id"].str}", a.network, kind, nostrPerson(pk, profiles[pk]), note?.text ?: e["content"].str.orEmpty(), Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0), note)
                 }
             }
+            else -> emptyList()
         }
     }
 
@@ -742,13 +649,13 @@ object Social {
     val threadable = setOf(Network.Mastodon, Network.Bluesky, Network.Misskey, Network.Nostr, Network.Private)
 
     /** Just enough of a post we published to reply to it: the next part of a thread. */
-    private fun posted(a: Account, id: String?, d: Draft, cid: String? = null, author: String = "") = id?.let {
+    internal fun posted(a: Account, id: String?, d: Draft, cid: String? = null, author: String = "") = id?.let {
         Post("posted:$it", a.network, "", "", null, kotlin.time.Clock.System.now(), d.text, nativeId = it, host = a.host, cid = cid, authorId = author,
             replyRoot = d.replyTo?.let { r -> r.replyRoot ?: (r.nativeId to r.cid.orEmpty()) })
     }
 
     /** Publishes [d] as [a] (or saves the edit). Returns the new post where threads can continue from it. */
-    fun publish(a: Account, draft: Draft): Post? = try {
+    suspend fun publish(a: Account, draft: Draft): Post? = try {
         publishOnce(a, draft, asLink = false)
     } catch (e: Exception) {
         // Servers can refuse a real quote (Mastodon only quotes posts whose author allows it): quote by link instead.
@@ -757,34 +664,23 @@ object Social {
         publishOnce(a, draft, asLink = true)
     }
 
-    private fun publishOnce(a: Account, draft: Draft, asLink: Boolean): Post? = Sources.authed(a) { t ->
+    private suspend fun publishOnce(a: Account, draft: Draft, asLink: Boolean): Post? {
         blocker(a, draft)?.let { error(it) }
         // Across networks a quote is the post's link; MaruMaru shows the link as a quote.
         val d = draft.quote?.takeIf { asLink || !quotesNatively(a, it) }?.let { q -> draft.copy(text = draft.text.trimEnd() + "\n\n" + q.url, quote = null) } ?: draft
+        a.network.client?.timeline?.let { tl ->
+            d.editing?.let { tl.edit(a, it, d); return null }
+            return tl.publish(a, d, d.replyTo?.let { tl.idOn(a, it) })
+        }
+        return publishLegacy(a, d)
+    }
+
+    private fun publishLegacy(a: Account, d: Draft): Post? = Sources.authed(a) { t ->
         d.editing?.let { edit(a, t, it, d); return@authed null }
         val h = "https://${a.host}"
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val mediaPath = if (a.network == Network.Pixelfed) "/api/v1/media" else "/api/v2/media"
-                val ids = d.images.map { img -> postMultipart(h + mediaPath, listOf("description" to img.alt), img.bytes, "image.jpg", t)["id"].str!! }
-                val fields = buildList {
-                    add("status" to d.text)
-                    add("visibility" to "public")
-                    d.lang?.let { add("language" to it) }
-                    d.cw?.takeIf { it.isNotBlank() }?.let { add("spoiler_text" to it); add("sensitive" to "true") }
-                    reply?.let { add("in_reply_to_id" to it) }
-                    d.quote?.let { add("quoted_status_id" to localId(a, it)) } // Mastodon 4.5+
-                    ids.forEach { add("media_ids[]" to it) }
-                    if (options.isNotEmpty()) {
-                        options.forEach { add("poll[options][]" to it) }
-                        add("poll[expires_in]" to (d.poll!!.hours * 3600).toString())
-                        add("poll[multiple]" to d.poll.multiple.toString())
-                    }
-                }
-                posted(a, postForm("$h/api/v1/statuses", *fields.toTypedArray(), token = t)["id"].str, d)
-            }
             Network.Bluesky -> {
                 val blobs = d.images.map { img -> postBytes("$h/xrpc/com.atproto.repo.uploadBlob", img.bytes, "image/jpeg", t)["blob"]!! to img.alt }
                 // shortcut: Bluesky has no free-text CW; the warning goes in front of the text.
@@ -834,36 +730,6 @@ object Social {
                 })["createdNote"]
                 posted(a, note["id"].str, d)
             }
-            Network.Lemmy -> {
-                val uploaded = d.images.map { img -> lemmyUpload(a, t, img.bytes) }
-                val pics = uploaded.joinToString("") { "\n\n![]($it)" }
-                if (reply != null) {
-                    val parent = d.replyTo!!
-                    val isComment = parent.id.startsWith("lemmy-c:")
-                    // A comment's post id is on the parent's server; find the same post on yours when they differ.
-                    val postId = if (!isComment) reply else if (parent.host == a.host) parent.threadId
-                        else get("$h/api/v3/comment?id=$reply", t)["comment_view"]["comment"]["post_id"].str
-                    post("$h/api/v3/comment/create", buildJsonObject {
-                        put("post_id", (postId ?: error("Couldn't find the post this comment belongs to.")).toInt())
-                        if (isComment) put("parent_id", reply.toInt())
-                        put("content", d.text + pics)
-                    }, t)
-                    null
-                } else {
-                    val community = d.community!!.trim().removePrefix("!").removePrefix("c/")
-                    val id = get("$h/api/v3/community?${query("name" to community)}", t)["community_view"]["community"]["id"].int ?: error("Couldn't find $community on ${a.host}.")
-                    post("$h/api/v3/post/create", buildJsonObject {
-                        put("name", d.title!!.trim())
-                        put("community_id", id)
-                        // The first photo becomes the post's link (Lemmy's image post); the rest go in the body.
-                        uploaded.firstOrNull()?.let { put("url", it) }
-                        val body = d.text + uploaded.drop(1).joinToString("") { "\n\n![]($it)" }
-                        if (body.isNotBlank()) put("body", body)
-                        d.cw?.takeIf { it.isNotBlank() }?.let { put("nsfw", true) }
-                    }, t)
-                    null
-                }
-            }
             Network.PeerTube -> if (d.replyTo != null) {
                 val parent = d.replyTo
                 if (parent.id.startsWith("tube-c:")) {
@@ -909,6 +775,7 @@ object Social {
                 NostrSign.publish(e)
                 posted(a, e["id"].str, d, author = a.token)
             }
+            else -> null
         }
     }
 
@@ -916,28 +783,13 @@ object Social {
         val h = "https://${a.host}"
         val id = localId(a, p)
         when (a.network) {
-            Network.Mastodon -> send(
-                "$h/api/v1/statuses/$id", "PUT",
-                Body.Form(listOfNotNull("status" to d.text, "spoiler_text" to d.cw.orEmpty(), d.lang?.let { "language" to it })), t,
-            )
             Network.Misskey -> post("$h/api/notes/update", buildJsonObject { put("i", t); put("noteId", id); put("text", d.text); d.cw?.let { put("cw", it) } })
-            Network.Lemmy -> if (p.id.startsWith("lemmy-c:")) {
-                send("$h/api/v3/comment", "PUT", buildJsonObject { put("comment_id", id.toInt()); put("content", d.text) }.toString().toBody(JSON_TYPE), t)
-            } else {
-                send("$h/api/v3/post", "PUT", buildJsonObject { put("post_id", id.toInt()); d.title?.takeIf { it.isNotBlank() }?.let { put("name", it) }; put("body", d.text) }.toString().toBody(JSON_TYPE), t)
-            }
             Network.Private -> PrivateNet.edit(a, p, d.text, d.cw?.takeIf { it.isNotBlank() })
             else -> error("${networkName(a.network, a.host)} posts can't be edited from here")
         }
         return p.url
     }
 
-    /** Uploads to Lemmy's image host (pict-rs) and returns the image URL. */
-    private fun lemmyUpload(a: Account, t: String, bytes: ByteArray): String {
-        val r = postMultipart("https://${a.host}/pictrs/image", emptyList(), bytes, "image.jpg", t, fileField = "images[]")
-        val file = r["files"][0]["file"].str ?: error("${a.host} didn't accept the photo.")
-        return "https://${a.host}/pictrs/image/$file"
-    }
 }
 
 /**

@@ -137,7 +137,7 @@ object Groups {
         .let { it.dropLast(1).joinToString(", ") + " or " + it.last() }
 
     /** Joins (or leaves) [s] as [a]. Closed groups first have to accept you: then it's [Joined.Requested]. */
-    fun join(a: Account, s: Showcase, on: Boolean): Joined = when (a.network) {
+    suspend fun join(a: Account, s: Showcase, on: Boolean): Joined = when (a.network) {
         Network.Mastodon, Network.Pixelfed, Network.Friendica ->
             postForm("https://${a.host}/api/v1/accounts/${mastodonId(a, s)}/${if (on) "follow" else "unfollow"}", token = a.token).let {
                 if (it["following"].bool) Joined.Yes else if (it["requested"].bool) Joined.Requested else if (on) Joined.Requested else Joined.No

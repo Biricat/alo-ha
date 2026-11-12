@@ -137,14 +137,14 @@ object Links {
             "Friendica" -> {
                 // Friendica shows tags only to people signed in there.
                 val mine = acct(Network.Friendica)?.takeIf { it.host == host } ?: error("Sign in to see #$t on Friendica servers.")
-                Paged.mastodon(Network.Friendica, host, "/api/v1/timelines/tag/${enc(t)}?limit=30", mine.token, mine.key, cursor)
+                mastodonApi(Network.Friendica).page(host, "/api/v1/timelines/tag/${enc(t)}?limit=30", mine.token, mine.key, cursor)
             }
             "Mastodon", "Pixelfed" -> {
                 val n = Network.valueOf(name)
                 val mine = acct(n)?.takeIf { it.host == host }
                 // Signed out, Pixelfed only answers tags through its discover page (numbered pages).
-                if (n == Network.Pixelfed && mine == null) Pixelfed.tagPage(host, t, cursor)
-                else Paged.mastodon(n, host, "/api/v1/timelines/tag/${enc(t)}?limit=30", mine?.token, mine?.key, cursor)
+                if (n == Network.Pixelfed && mine == null) mastodonApi(Network.Pixelfed).pixelfedTag(host, t, cursor)
+                else mastodonApi(n).page(host, "/api/v1/timelines/tag/${enc(t)}?limit=30", mine?.token, mine?.key, cursor)
             }
             "Misskey" -> {
                 val mine = acct(Network.Misskey)?.takeIf { it.host == host }

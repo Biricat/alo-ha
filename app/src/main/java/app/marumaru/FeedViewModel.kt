@@ -948,7 +948,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Shows the change at once, sends it, and rolls back with a message if the server says no. */
-    private fun act(p0: Post, optimistic: (Post) -> Post, pick: (Post) -> Account? = { Social.accountFor(it, accounts) }, send: (Account, Post) -> Post) {
+    private fun act(p0: Post, optimistic: (Post) -> Post, pick: (Post) -> Account? = { Social.accountFor(it, accounts) }, send: suspend (Account, Post) -> Post) {
         val p = shown(p0)
         val a = pick(p) ?: run {
             needAccount = "Add a ${p.sourceName} account to do that."
@@ -1643,7 +1643,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         accounts.firstOrNull { it.network == n && it.host == host } ?: accounts.firstOrNull { it.network == n && it.preferred } ?: accounts.firstOrNull { it.network == n }
 
     /** Runs [block] off the main thread; failures become a snackbar message and null. */
-    suspend fun <T> io(block: () -> T): T? = try {
+    suspend fun <T> io(block: suspend () -> T): T? = try {
         withContext(Dispatchers.IO) { block() }
     } catch (e: CancellationException) {
         throw e

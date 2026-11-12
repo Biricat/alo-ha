@@ -136,8 +136,14 @@ suspend fun request(r: Req, token: String? = null): Resp {
 fun execute(r: Req, token: String? = null): Resp = kotlinx.coroutines.runBlocking { request(r, token) }
 
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
-fun call(r: Req, token: String?): JsonElement {
-    val it = execute(r, token)
+fun call(r: Req, token: String?): JsonElement = execute(r, token).json()
+
+/** [request] for JSON: the ported clients' one way to call a server. */
+suspend fun Req.fetch(token: String? = null): JsonElement = request(this, token).json()
+
+/** This answer as JSON; a failure becomes an [HttpError] carrying the server's own message. */
+fun Resp.json(): JsonElement {
+    val it = this
     if (!it.ok) {
         val parsed = runCatching { json.parseToJsonElement(it.body) }.getOrNull()
         val msg = parsed["message"].str ?: parsed["error_description"].str ?: parsed["error"].let { e -> e["message"].str ?: e.str }

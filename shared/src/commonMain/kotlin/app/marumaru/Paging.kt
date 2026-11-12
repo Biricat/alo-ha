@@ -15,33 +15,13 @@ fun job(label: String, load: suspend (String?) -> Page): Job = label to load
 
 /** Each network pages differently; these hide that behind a string cursor. Blocking; run on Dispatchers.IO. */
 object Paged {
-    private fun join(url: String, param: String?) = if (param == null) url else url + (if ('?' in url) "&" else "?") + param
-
-    /** Mastodon API timelines: older pages via max_id = the last status id. */
-    fun mastodon(n: Network, host: String, path: String, token: String?, via: String?, cursor: String?): Page {
-        val list = get(join("https://$host$path", cursor?.let { "max_id=${enc(it)}" }), token).list
-        return Page(list.map { mastodonPost(n, host, it, via) }, list.lastOrNull()?.get("id").str)
-    }
-
-    /** Mastodon trends page by offset instead. */
-    fun mastodonOffset(n: Network, host: String, path: String, token: String?, via: String?, cursor: String?): Page {
-        val offset = cursor?.toIntOrNull() ?: 0
-        val list = get(join("https://$host$path", "offset=$offset"), token).list
-        return Page(list.map { mastodonPost(n, host, it, via) }, if (list.isEmpty()) null else (offset + list.size).toString())
-    }
+    fun join(url: String, param: String?) = if (param == null) url else url + (if ('?' in url) "&" else "?") + param
 
     /** Misskey: older notes via untilId = the last note id. */
     fun misskey(host: String, endpoint: String, body: JsonObject, via: String?, cursor: String?): Page {
         val withCursor = if (cursor == null) body else JsonObject(body + ("untilId" to JsonPrimitive(cursor)))
         val list = post("https://$host/api/$endpoint", withCursor).list
         return Page(list.map { misskeyPost(it, host, via) }, list.lastOrNull()?.get("id").str)
-    }
-
-    /** Lemmy: numbered pages, starting at 1. */
-    fun lemmy(host: String, query: String, token: String?, via: String?, cursor: String?): Page {
-        val page = cursor?.toIntOrNull() ?: 1
-        val list = get("https://$host/api/v3/post/list?$query&limit=25&page=$page", token)["posts"].list
-        return Page(list.map { lemmyPost(it, host, via) }, if (list.isEmpty()) null else (page + 1).toString())
     }
 
     /** PeerTube: offset via start. */
@@ -64,17 +44,4 @@ object Paged {
         val posts = nostrFeed(f, via, skipBots)
         return Page(posts, posts.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() })
     }
-}
-
-/** What Pixelfed shows people who aren't signed in: its own API refuses them, its discover pages don't. */
-object Pixelfed {
-    fun tagPage(host: String, tag: String, cursor: String?): Page {
-        val page = cursor?.toIntOrNull() ?: 1
-        val list = get("https://$host/api/pixelfed/v2/discover/tag?${query("hashtag" to tag, "page" to "$page")}")["tags"].list.mapNotNull { it["status"] }
-        return Page(list.map { mastodonPost(Network.Pixelfed, host, it, null) }, if (list.isEmpty()) null else (page + 1).toString())
-    }
-
-    /** The server's popular posts today: the closest a signed-out app gets to its timeline. */
-    fun trending(host: String): Page =
-        Page(get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily").list.map { mastodonPost(Network.Pixelfed, host, it, null) }, null)
 }

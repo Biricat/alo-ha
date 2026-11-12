@@ -97,7 +97,7 @@ object Feeds {
                     "list" -> "timelines/list/${f.param}?limit=30"
                     else -> "timelines/tag/${enc(f.param)}?limit=30"
                 }
-                Paged.mastodon(a.network, h, "/api/v1/$path", a.token, a.key, cursor)
+                mastodonApi(a.network).page(h, "/api/v1/$path", a.token, a.key, cursor)
             }
             Network.Misskey -> {
                 val (endpoint, extra) = when (f.kind) {
@@ -110,7 +110,7 @@ object Feeds {
                 }
                 Paged.misskey(h, endpoint, buildJsonObject { put("i", a.token); put("limit", 30); extra?.let { (k, v) -> put(k, v) } }, a.key, cursor)
             }
-            Network.Lemmy -> Paged.lemmy(
+            Network.Lemmy -> LemmyClient.page(
                 h,
                 when (f.kind) {
                     "local" -> "type_=Local&sort=Hot"

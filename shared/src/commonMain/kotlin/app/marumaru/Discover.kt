@@ -352,7 +352,7 @@ object Discover {
         Network.Bluesky -> Sources.bsky(a) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?${query("feed" to s.param, "limit" to "30")}", t, a?.key, cursor) }
         Network.Misskey -> Paged.misskey(s.host, "channels/timeline", buildJsonObject { put("channelId", s.param); put("limit", 30); a?.takeIf { it.host == s.host }?.let { put("i", it.token) } }, a?.key, cursor)
         // A community is either an id on s.host or its name@server (from a post), which any Lemmy server can look up.
-        Network.Lemmy -> Paged.lemmy(
+        Network.Lemmy -> LemmyClient.page(
             s.host, if ('@' in s.param) "community_name=${enc(s.param)}&sort=Hot" else "community_id=${s.param}&sort=Hot",
             a?.token.takeIf { a?.host == s.host }, a?.key, cursor,
         )
