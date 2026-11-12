@@ -109,24 +109,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                     icon = Ix.Video.vec(),
                     onPreferenceClick = { open = true },
                 )
-                if (open) androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { open = false },
-                    title = { Text("Autoplay videos") },
-                    text = {
-                        androidx.compose.foundation.layout.Column {
-                            AutoplayMode.entries.forEach { m ->
-                                androidx.compose.foundation.layout.Row(
-                                    Modifier.fillMaxWidth().selectable(m == vm.autoplay, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.changeAutoplay(m); open = false }.padding(vertical = 12.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                ) {
-                                    androidx.compose.material3.RadioButton(m == vm.autoplay, null)
-                                    Text(m.label, Modifier.padding(start = 12.dp))
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Done") } },
-                )
+                if (open) ChoiceDialog("Autoplay videos", AutoplayMode.entries, vm.autoplay, { it.label }, { open = false }, vm::changeAutoplay)
             }
             item {
                 SwitchPreferenceWidget(
@@ -162,24 +145,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 val cw = vm.filter.cw
                 val label = { m: CwMode -> when (m) { CwMode.Collapse -> "Collapse behind a tap"; CwMode.Show -> "Show"; CwMode.Hide -> "Hide those posts" } }
                 TextPreferenceWidget(title = "Content warnings", subtitle = label(cw), icon = Ix.Danger.vec(), onPreferenceClick = { open = true })
-                if (open) androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { open = false },
-                    title = { Text("Content warnings") },
-                    text = {
-                        androidx.compose.foundation.layout.Column {
-                            CwMode.entries.forEach { m ->
-                                androidx.compose.foundation.layout.Row(
-                                    Modifier.fillMaxWidth().selectable(m == cw, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.updateFilter(vm.filter.copy(cw = m)); open = false }.padding(vertical = 12.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                ) {
-                                    androidx.compose.material3.RadioButton(m == cw, null)
-                                    Text(label(m), Modifier.padding(start = 12.dp))
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Done") } },
-                )
+                if (open) ChoiceDialog("Content warnings", CwMode.entries, cw, label, { open = false }) { vm.updateFilter(vm.filter.copy(cw = it)) }
             }
             item {
                 TextPreferenceWidget(

@@ -51,14 +51,6 @@ import app.marumaru.mihon.TextPreferenceWidget
 import app.marumaru.mihon.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
-@Composable
-fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(title) },
-    text = { Text(text) },
-    confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm, color = MaterialTheme.colorScheme.error) } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-)
 
 /** Report a post or person to their server's moderators, through your account on that network. */
 @Composable

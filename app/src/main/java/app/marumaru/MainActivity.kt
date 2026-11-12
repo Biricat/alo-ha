@@ -188,13 +188,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
         }
         vm.needAccount?.let { why ->
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { vm.needAccount = null },
-                title = { Text("Sign in") },
-                text = { Text(why) },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text("Add account") } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
-            )
+            ConfirmDialog("Sign in", why, "Add account", { vm.needAccount = null }, dismiss = "Not now", danger = false) { vm.push(Route.Accounts) }
         }
         BackHandler(enabled = top != null) { vm.pop() }
         BackHandler(enabled = top == null && tab != Tab.Home) { tab = Tab.Home }

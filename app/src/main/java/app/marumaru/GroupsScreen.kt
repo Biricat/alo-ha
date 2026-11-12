@@ -165,13 +165,9 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
             }
         }
     }
-    if (leaving) AlertDialog(
-        onDismissRequest = { leaving = false },
-        title = { Text("Leave ${s.title}?") },
-        text = { Text("${a?.handle} leaves the group, and its tab comes off Home.") },
-        confirmButton = { TextButton(onClick = { leaving = false; a?.let { scope.launch { vm.join(s, it, false)?.let { r -> state = r } } } }) { Text("Leave") } },
-        dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
-    )
+    if (leaving) ConfirmDialog("Leave ${s.title}?", "${a?.handle} leaves the group, and its tab comes off Home.", "Leave", { leaving = false }, danger = false) {
+        a?.let { scope.launch { vm.join(s, it, false)?.let { r -> state = r } } }
+    }
 }
 
 /** Running a group: reports, settings, moderators and bans for a Lemmy community; members and requests for a Friendica group. */
