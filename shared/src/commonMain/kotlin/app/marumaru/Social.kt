@@ -116,7 +116,6 @@ object Social {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Loops -> Loops.like(a.copy(token = t), p, on)
-            Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toBody(JSON_TYPE), t)
             Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
             Network.Private -> PrivateNet.setLiked(a, p, on)
             Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
@@ -161,11 +160,6 @@ object Social {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Loops -> Loops.follow(a.copy(token = t), person, on)
-            Network.PeerTube -> if (on) {
-                post("$h/api/v1/users/me/subscriptions", buildJsonObject { put("uri", person.id) }, t)
-            } else {
-                delete("$h/api/v1/users/me/subscriptions/${enc(person.id)}", t)
-            }
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 3) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == person.id } + if (on) listOf(listOf("p", person.id)) else emptyList() }
             }
@@ -214,11 +208,6 @@ object Social {
         val t = a?.token.takeIf { a != null && a.host == p.host }
         return when (p.network) {
             Network.Loops -> Loops.comments(p, cursor)
-            Network.PeerTube -> {
-                val start = cursor?.toIntOrNull() ?: 0
-                val list = get("https://${p.host}/api/v1/videos/${p.nativeId}/comment-threads?count=30&start=$start&sort=-createdAt")["data"].list
-                list.filterNot { it["isDeleted"].bool }.map { peertubeComment(it, p.host, p.via) to 1 } to if (list.isEmpty()) null else (start + list.size).toString()
-            }
             Network.Nostr -> {
                 // Oldest first on screen, but fetched newest first: the next page is the older replies.
                 val until = cursor?.let { ",\"until\":$it" }.orEmpty()
@@ -246,21 +235,6 @@ object Social {
         ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
             Network.Loops -> Loops.profile(ref, a, withPosts)
-            Network.PeerTube -> {
-                // Channels and accounts share a shape; your own profile is an account, people you browse are channels.
-                val base = "https://${ref.host}/api/v1"
-                // The channel and its videos are asked for together; only when it turns out to be an account is it asked again.
-                val channel = io { runCatching { get("$base/video-channels/${enc(ref.id)}") } }
-                val channelVideos = io { runCatching { get("$base/video-channels/${enc(ref.id)}/videos?count=20&sort=-publishedAt") } }
-                val found = channel.await().getOrElse { e ->
-                    if (e !is HttpError || e.code != 404) throw e
-                    null
-                }
-                val (who, videos) = if (found != null) found to channelVideos.await().getOrThrow()
-                    else "$base/accounts/${enc(ref.id)}".let { h -> io { get(h) }.let { p -> io { get("$h/videos?count=20&sort=-publishedAt") }.let { v -> p.await() to v.await() } } }
-                val posts = videos["data"].list.map { peertubePost(ref.host, it, via) }
-                Profile(peertubeChannel(who, ref.host, via), posts, if (posts.isEmpty()) null else "${if (found != null) "channel" else "account"}:${posts.size}")
-            }
             Network.Hubzilla -> apProfile(ref, withPosts)
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
             Network.Nostr -> {
@@ -282,18 +256,6 @@ object Social {
         val t = a?.token.takeIf { sameHost }
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
-            Network.PeerTube -> {
-                // "channel:<offset>" or "account:<offset>": a profile is a channel unless it turned out to be an account.
-                val kind = cursor?.substringBefore(':') ?: "channel"
-                val start = cursor?.substringAfter(':')?.toIntOrNull() ?: 0
-                val path = "${if (kind == "account") "accounts" else "video-channels"}/${enc(ref.id)}/videos?count=20&sort=-publishedAt&start=$start"
-                val list = try {
-                    get("https://${ref.host}/api/v1/$path")["data"].list
-                } catch (e: HttpError) {
-                    if (cursor == null && e.code == 404) return profilePosts(ref, a, "account:0") else throw e
-                }
-                Page(list.map { peertubePost(ref.host, it, via) }, if (list.isEmpty()) null else "$kind:${start + list.size}")
-            }
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""", via, false, cursor)
             Network.Loops -> Loops.profilePosts(ref, a, cursor)
             Network.Private, Network.Hubzilla -> Page(emptyList(), null)
@@ -342,10 +304,6 @@ object Social {
     }
 
     private suspend fun searchPeople(n: Network, a: Account?, q: String): List<Person> = n.client?.timeline?.searchPeople(a?.host ?: Browse.host(n), a, q) ?: when (n) {
-        Network.PeerTube -> {
-            val h = a?.host ?: Browse.host(n)
-            get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "10")}")["data"].list.map { peertubeChannel(it, h, a?.key) }
-        }
         Network.Loops -> Loops.searchPeople(a?.host ?: Browse.host(n), a?.takeIf { it.network == Network.Loops }, q)
         else -> emptyList()
     }
@@ -360,12 +318,6 @@ object Social {
 
     private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = n.client?.timeline?.searchPosts(a.hostFor(n), a, q, cursor) ?: when (n) {
         // Post search is closed to signed-out apps.
-        Network.PeerTube -> {
-            val h = a.hostFor(n)
-            val start = cursor?.toIntOrNull() ?: 0
-            val list = get("https://$h/api/v1/search/videos?${query("search" to q, "count" to "20", "start" to "$start")}")["data"].list
-            Page(list.map { peertubePost(h, it, a?.key) }, if (list.isEmpty()) null else (start + list.size).toString())
-        }
         Network.Loops -> Loops.searchVideos(a.hostFor(n), a?.takeIf { it.network == Network.Loops }, q, cursor)
         Network.Private, Network.Hubzilla -> Page(emptyList(), null)
         // NIP-50 search needs a relay that supports it.
@@ -388,23 +340,6 @@ object Social {
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.PeerTube -> if (older != null) emptyList() else Sources.authed(a) { t ->
-                get("$h/api/v1/users/me/notifications?count=20&sort=-createdAt", t)["data"].list.map { n ->
-                    val comment = n["comment"]
-                    val follow = n["actorFollow"]
-                    val video = n["video"]
-                    val (kind, who, text) = when {
-                        comment != null -> Triple(NoticeKind.Reply, comment["account"], "Commented on ${comment["video"]["name"].str.orEmpty()}")
-                        follow != null -> Triple(NoticeKind.Follow, follow["follower"], "")
-                        else -> Triple(NoticeKind.Other, video?.get("channel"), "New video: ${video["name"].str.orEmpty()}")
-                    }
-                    Notice(
-                        "${a.key}:${n["id"].str}", a.network, kind,
-                        who?.let { Person(Network.PeerTube, "${it["name"].str}@${it["host"].str}", it["displayName"].str ?: it["name"].str.orEmpty(), "@${it["name"].str}@${it["host"].str}", null, a.host) },
-                        text, time(n["createdAt"].str),
-                    )
-                }
-            }
             // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
             Network.Loops -> if (older != null) emptyList() else Sources.authed(a) { t ->
                 get("$h/api/v1/account/notifications", t)["data"].list.mapNotNull { n ->
@@ -460,6 +395,9 @@ object Social {
             d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
             caps.needsPhoto && d.images.isEmpty() -> "$name needs a photo"
             caps.needsTitleAndCommunity && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "$name needs a title and community"
+            caps.needsVideo && d.video == null -> "$name needs a video"
+            caps.needsTitle && d.title.isNullOrBlank() -> "$name needs a title"
+            caps.needsVideo -> if (length(d.text) > caps.charLimit) "Too long for $name" else null
             d.text.isBlank() && d.images.isEmpty() -> "Write something first"
             length(d.text) > caps.charLimit -> "Too long for $name"
             else -> null
@@ -477,9 +415,6 @@ object Social {
         d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
         d.quote != null && !canQuote(a, d.quote) -> "${networkName(a.network, a.host)} can't quote this"
         d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
-        a.network == Network.PeerTube && d.video == null -> "PeerTube needs a video"
-        a.network == Network.PeerTube && d.title.isNullOrBlank() -> "PeerTube needs a title"
-        a.network == Network.PeerTube -> null
         a.network == Network.Loops && d.video == null -> "Loops needs a video"
         a.network == Network.Loops && length(d.text) > 200 -> "Too long for Loops"
         a.network == Network.Loops -> null
@@ -525,25 +460,6 @@ object Social {
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.PeerTube -> if (d.replyTo != null) {
-                val parent = d.replyTo
-                if (parent.id.startsWith("tube-c:")) {
-                    post("$h/api/v1/videos/${parent.threadId}/comments/${parent.nativeId}", buildJsonObject { put("text", d.text) }, t)
-                } else {
-                    post("$h/api/v1/videos/${parent.nativeId}/comment-threads", buildJsonObject { put("text", d.text) }, t)
-                }
-                null
-            } else {
-                val v = d.video!!
-                val channel = get("$h/api/v1/users/me", t)["videoChannels"][0]["id"].str ?: error("Create a channel on ${a.host} first.")
-                val r = postMultipart(
-                    "$h/api/v1/videos/upload",
-                    listOfNotNull("channelId" to channel, "name" to d.title!!.trim(), "privacy" to "1", d.text.takeIf { it.isNotBlank() }?.let { "description" to it },
-                        d.lang?.let { "language" to it }, d.cw?.takeIf { it.isNotBlank() }?.let { "nsfw" to "true" }),
-                    v.body, v.name, t, fileField = "videofile",
-                )
-                null
-            }
             Network.Loops -> {
                 val me = a.copy(token = t)
                 if (d.replyTo != null) Loops.comment(me, d.replyTo, d.text)

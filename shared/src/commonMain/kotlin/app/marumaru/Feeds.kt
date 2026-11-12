@@ -18,16 +18,6 @@ object Feeds {
         fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, a.network, kind, param, title, subtitle)
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.PeerTube -> Sources.authed(a) { t ->
-                buildList {
-                    add(src("local", "", "Local videos", "Uploaded to ${a.host}"))
-                    add(src("trending", "", "Trending", "On ${a.host}"))
-                    add(src("recent", "", "Recently added", "Everything ${a.host} knows about"))
-                    get("$h/api/v1/users/me/subscriptions?count=50", t)["data"].list.forEach {
-                        add(src("channel", "${it["name"].str}@${it["host"].str}", it["displayName"].str.orEmpty(), "Channel you follow"))
-                    }
-                }
-            }
             Network.Loops -> buildList {
                 add(src("foryou", "", "For you", "Picked for you on ${a.host}"))
                 add(src("local", "", "Local", "Newest on ${a.host}"))
@@ -44,16 +34,6 @@ object Feeds {
         a.network.client?.timeline?.let { return it.feed(f, a, cursor) }
         val h = a.host
         return when (a.network) {
-            Network.PeerTube -> Paged.peertube(
-                h,
-                when (f.kind) {
-                    "local" -> "videos?isLocal=true&sort=-publishedAt"
-                    "trending" -> "videos?sort=-trending"
-                    "recent" -> "videos?sort=-publishedAt"
-                    else -> "video-channels/${enc(f.param)}/videos?sort=-publishedAt"
-                },
-                null, a.key, cursor,
-            )
             Network.Loops -> Sources.authed(a) { t ->
                 val me = a.copy(token = t)
                 when (f.kind) {
@@ -74,7 +54,6 @@ object Feeds {
         val id = a.network.client?.timeline?.ownId(a) ?: when (a.network) {
             Network.Private -> PrivateNet.me(a).id
             Network.Nostr -> a.token
-            Network.PeerTube -> a.handle.removePrefix("@")
             Network.Loops -> a.extra?.split('\n')?.getOrNull(2) ?: Loops.me(a.host, a.token)["id"].str.orEmpty()
             Network.Hubzilla -> "https://${a.host}/channel/${a.extra}"
             else -> error("unreachable: ported networks return above")
@@ -83,12 +62,8 @@ object Feeds {
     }
 
     /** A playable stream for [m]. PeerTube media point at the watch page, so ask the server for its HLS playlist or MP4. */
-    fun playableUrl(p: Post, m: Media): String {
+    suspend fun playableUrl(p: Post, m: Media): String {
         if (p.network == Network.Loops) return if (m.url == p.url) Loops.stream(p) else m.url
-        if (p.network != Network.PeerTube) return m.url
-        val v: JsonElement = get("https://${p.host}/api/v1/videos/${p.nativeId}")
-        return v["streamingPlaylists"][0]["playlistUrl"].str
-            ?: v["files"].list.maxByOrNull { it["resolution"]["id"].int ?: 0 }?.get("fileUrl").str
-            ?: error("This video has no playable stream.")
+        return p.network.client?.timeline?.playable(p, m) ?: m.url
     }
 }

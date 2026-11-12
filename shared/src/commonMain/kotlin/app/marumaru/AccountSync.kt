@@ -18,7 +18,6 @@ object AccountSync {
         a.network.client?.moderation?.let { return it.synced(a) }
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.PeerTube -> Sources.authed(a) { t -> peertube(h, t) }
             Network.Nostr -> nostr(a.token)
             Network.Loops -> Sources.authed(a) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
             else -> null
@@ -57,18 +56,4 @@ object AccountSync {
         )
     }
 
-    private fun peertube(h: String, t: String): AccountBlocks {
-        fun all(path: String): List<JsonElement> {
-            val out = mutableListOf<JsonElement>()
-            repeat(PAGES) { i ->
-                val page = get("$h/api/v1/users/me/blocklist/$path?count=100&start=${i * 100}", t)["data"].list
-                out += page
-                if (page.size < 100) return out
-            }
-            return out
-        }
-        val people = all("accounts").mapTo(HashSet()) { "${it["blockedAccount"]["name"].str}@${it["blockedAccount"]["host"].str}".lowercase() }
-        val servers = all("servers").mapNotNullTo(HashSet()) { it["blockedServer"]["host"].str?.lowercase() }
-        return AccountBlocks(people = people, servers = servers)
-    }
 }

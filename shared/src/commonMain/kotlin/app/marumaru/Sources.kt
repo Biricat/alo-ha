@@ -21,7 +21,6 @@ object Sources {
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
     suspend fun public(n: Network, a: Account?, cursor: String?): Page = n.client?.timeline?.popular(a?.host ?: Browse.host(n), a, cursor) ?: when (n) {
-        Network.PeerTube -> Paged.peertube(a?.host ?: Browse.host(n), "videos?sort=-trending", null, a?.key, cursor)
         Network.Loops -> Loops.public(a?.host ?: Browse.host(n), a, cursor)
         Network.Hubzilla -> Groups.hubzillaPublic(cursor)
         Network.Private -> Page(emptyList(), null)
@@ -30,7 +29,6 @@ object Sources {
     }
 
     private suspend fun home(a: Account, cursor: String?): Page = a.network.client?.timeline?.home(a, cursor) ?: when (a.network) {
-        Network.PeerTube -> authed(a) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
         Network.Loops -> authed(a) { t -> Loops.following(a.copy(token = t), cursor) }
         Network.Hubzilla -> Hubzilla.home(a, cursor)
         Network.Private -> PrivateNet.feed(a, cursor)
@@ -51,21 +49,11 @@ object Sources {
 
     /** How [n] renews an expired token, if its tokens expire. */
     fun renewer(n: Network): ((Account) -> Account)? = when (n) {
-        Network.PeerTube -> ::refreshPeerTube
         Network.Loops -> ::refreshLoops
         else -> null
     }
 
     fun <T> authed(a: Account, block: (String) -> T): T = Session.authed(a, block)
-
-    private fun refreshPeerTube(a: Account): Account {
-        val (id, secret) = a.extra?.split('\n')?.takeIf { it.size == 2 } ?: error("Sign in to PeerTube again.")
-        val t = postForm(
-            "https://${a.host}/api/v1/users/token",
-            "client_id" to id, "client_secret" to secret, "grant_type" to "refresh_token", "refresh_token" to a.refresh.orEmpty(),
-        )
-        return a.copy(token = t["access_token"].str ?: error("Sign in to PeerTube again."), refresh = t["refresh_token"].str ?: a.refresh)
-    }
 
     private fun refreshLoops(a: Account): Account {
         val (id, secret) = a.extra?.split('\n')?.takeIf { it.size >= 2 } ?: error("Sign in to Loops again.")
@@ -118,19 +106,6 @@ object Sources {
 
     /** Thrown when the account has two-factor sign-in; ask for the code and call again with it. */
     class NeedsCode : Exception("Enter the 6-digit code from your authenticator app.")
-
-    fun signInPeerTube(host: String, user: String, password: String): Account {
-        val client = get("https://$host/api/v1/oauth-clients/local")
-        val id = client["client_id"].str ?: error("$host doesn't allow app sign-in.")
-        val secret = client["client_secret"].str.orEmpty()
-        val t = postForm(
-            "https://$host/api/v1/users/token",
-            "client_id" to id, "client_secret" to secret, "grant_type" to "password", "username" to user.trim(), "password" to password,
-        )
-        val token = t["access_token"].str ?: error("$host didn't sign you in.")
-        val me = get("https://$host/api/v1/users/me", token)
-        return Account(Network.PeerTube, host, "@${me["username"].str}@$host", token, t["refresh_token"].str, "$id\n$secret")
-    }
 
     /** Nostr from a private key (can post) or a public key (read-only). An nsec is told apart from an npub by its prefix. */
     suspend fun addNostr(input: String): Account {

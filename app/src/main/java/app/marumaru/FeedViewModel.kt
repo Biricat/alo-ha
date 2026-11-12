@@ -2355,7 +2355,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     needsCode = true
                     throw e
                 }
-                Network.PeerTube -> Sources.signInPeerTube(cleanHost(host), user, password)
+                Network.PeerTube -> PeerTubeSignIn.signIn(cleanHost(host), user, password, null)
                 Network.Hubzilla -> Hubzilla.signIn(cleanHost(host), user, password)
                 Network.Nostr -> Sources.addNostr(user)
                 else -> error("${n.label} signs in through the browser.")

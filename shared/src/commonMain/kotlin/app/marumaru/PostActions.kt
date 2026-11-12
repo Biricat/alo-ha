@@ -31,7 +31,6 @@ object PostActions {
     private fun deleteLegacy(a: Account, p: Post) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.PeerTube -> if (p.id.startsWith("tube-c:")) delete("$h/api/v1/videos/${p.threadId}/comments/${p.nativeId}", t) else delete("$h/api/v1/videos/${p.nativeId}", t)
             Network.Loops -> Loops.delete(a.copy(token = t), p)
             Network.Hubzilla -> error("Delete it on ${a.host}.")
             Network.Private -> PrivateNet.delete(a, p)
@@ -49,7 +48,6 @@ object PostActions {
     private fun removeReplyLegacy(a: Account, root: Post, reply: Post): Boolean = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.PeerTube -> reply.id.startsWith("tube-c:") && run { delete("$h/api/v1/videos/${reply.threadId}/comments/${reply.nativeId}", t); true }
             Network.Private -> PrivateNet.removeReply(a, reply)
             else -> false
         }

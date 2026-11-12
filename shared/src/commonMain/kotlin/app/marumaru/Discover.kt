@@ -147,17 +147,11 @@ object Discover {
         else -> "Feeds"
     }
 
-    private fun peertubeChannel(ch: kotlinx.serialization.json.JsonElement, h: String) = Showcase(
-        Network.PeerTube, "channel", "${ch["name"].str}@${ch["host"].str}", h, ch["displayName"].str.orEmpty(), "@${ch["name"].str}@${ch["host"].str}",
-        ch["avatars"].list.firstOrNull()?.let { it["fileUrl"].str ?: ("https://$h" + it["path"].str) },
-    )
-
     /** [n]'s feeds, communities or channels matching [q] (from your own server where you have one); empty where it has none. */
     suspend fun searchFeeds(n: Network, q: String, a: Account?): List<Showcase> {
         val h = a?.host ?: Browse.host(n)
         n.client?.discovery?.let { return it.searchShowcases(h, a, q) }
         return when (n) {
-            Network.PeerTube -> get("https://$h/api/v1/search/video-channels?${query("search" to q, "count" to "15")}")["data"].list.map { peertubeChannel(it, h) }
             Network.Hubzilla -> Groups.hubzilla(q)
             else -> emptyList()
         }
@@ -197,20 +191,6 @@ object Discover {
                 val first = soon(noPage) { Groups.hubzillaPublic(null) }
                 now = { DiscoverPage(showcases = forums.get(), posts = first.get().posts, next = first.get().next) }
             }
-            Network.PeerTube -> {
-                val h = a?.host ?: Browse.host(n)
-                // Your server's trending videos show first; Sepia Search, which indexes every PeerTube server (the most
-                // watched of the last few days), takes over when it answers.
-                val local = soon(emptyList()) { get("https://$h/api/v1/videos?sort=-trending&count=25")["data"].list }
-                val since = (kotlin.time.Clock.System.now() - kotlin.time.Duration.parse("4d")).toString()
-                val wide = soon(emptyList()) { get("https://sepiasearch.org/api/v1/search/videos?" + query("count" to "30", "sort" to "-views", "startDate" to since, "nsfw" to "false"))["data"].list }
-                now = {
-                    val raw = wide.get().ifEmpty { local.get() }
-                    // Channels behind today's trending videos, which beats PeerTube's unsorted channel list.
-                    val channels = raw.mapNotNull { it["channel"] }.distinctBy { "${it["name"].str}@${it["host"].str}" }.take(12).map { peertubeChannel(it, h) }
-                    DiscoverPage(showcases = channels, posts = raw.map { v -> (v["account"]["host"].str ?: h).let { vh -> peertubePost(vh, v, a?.key.takeIf { vh == a?.host }) } }, next = raw.size.takeIf { it > 0 }?.toString())
-                }
-            }
             Network.Loops -> {
                 val mine = a?.takeIf { it.network == Network.Loops }
                 val tags = tags()
@@ -236,13 +216,11 @@ object Discover {
 
     /** Posts in a showcase, page by page; signed in where the network allows it, without an account otherwise. */
     suspend fun posts(s: Showcase, a: Account?, cursor: String?): Page = if (s.kind == "group") { when (s.network) { Network.Friendica -> FriendicaGroups.groupPosts(s.param); Network.Hubzilla -> Ap.hubzillaForum(s.param, cursor); else -> Ap.outbox(s.param, s.network, cursor) } } else s.network.client?.discovery?.showcasePosts(s, a, cursor) ?: when (s.network) {
-        Network.PeerTube -> Paged.peertube(s.host, "video-channels/${enc(s.param)}/videos?sort=-publishedAt", null, a?.key, cursor)
         else -> Page(emptyList(), null)
     }
 
     /** Turns a showcase into a pinnable feed for [a], finding Lemmy communities on your own server first. */
     suspend fun pinnable(s: Showcase, a: Account): FeedSource? = if (s.network.client?.discovery != null) s.network.client?.discovery?.pinnable(s, a) else when (s.network) {
-        Network.PeerTube -> FeedSource(a.key, s.network, "channel", s.param, s.title, s.subtitle)
         else -> null
     }
 }

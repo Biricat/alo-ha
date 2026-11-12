@@ -44,13 +44,6 @@ object Moderation {
 
     // ---------- resolving ids on your own server ----------
 
-    /** PeerTube people in this app are channels; blocks and reports apply to the account that owns one. */
-    private fun peertubeAccount(a: Account, x: Target): JsonElement {
-        val base = "https://${a.host}/api/v1"
-        return runCatching { get("$base/video-channels/${enc(x.fullHandle)}")["ownerAccount"] }.getOrNull()
-            ?: get("$base/accounts/${enc(x.fullHandle)}")
-    }
-
     // ---------- reports ----------
 
     suspend fun report(a: Account, x: Target, reason: ReportReason, comment: String, forward: Boolean) {
@@ -72,16 +65,6 @@ object Moderation {
                 })
                 comment.trim().takeIf { it.isNotEmpty() }?.let { put("comment", it.take(500)) }
             }, t)
-            Network.PeerTube -> post("$h/api/v1/abuses", buildJsonObject {
-                put("reason", text.padEnd(2, '.'))
-                putJsonArray("predefinedReasons") { add(JsonPrimitive(reason.peertube)) }
-                val p = x.post
-                when {
-                    p == null -> putJsonObject("account") { put("id", peertubeAccount(a, x)["id"].int) }
-                    p.id.startsWith("tube-c:") -> putJsonObject("comment") { put("id", p.nativeId.toInt()) }
-                    else -> putJsonObject("video") { put("id", p.nativeId) }
-                }
-            }, t)
             Network.Private, Network.Hubzilla -> error("Report it on ${a.host}.")
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val tags = listOfNotNull(listOf("p", x.authorId, reason.nostr), x.post?.let { listOf("e", it.nativeId, reason.nostr) })
@@ -102,11 +85,6 @@ object Moderation {
     private fun blockLegacy(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.PeerTube -> {
-                val acct = peertubeAccount(a, x).let { "${it["name"].str}@${it["host"].str}" }
-                if (on) post("$h/api/v1/users/me/blocklist/accounts", buildJsonObject { put("accountName", acct) }, t)
-                else delete("$h/api/v1/users/me/blocklist/accounts/${enc(acct)}", t)
-            }
             Network.Loops -> if (x.host == a.host) Loops.block(a.copy(token = t), x.authorId, on) else error("Block people from other servers on ${a.host}.")
             // Nostr has no blocks; a mute list entry is the closest thing (see [block]).
             Network.Private, Network.Hubzilla -> error("Block people on ${a.host}.")
@@ -116,8 +94,6 @@ object Moderation {
 
     suspend fun mute(a: Account, x: Target, on: Boolean) {
         a.network.client?.moderation?.let { return it.mute(a, x, on) }
-        // Lemmy and PeerTube only block.
-        if (a.network == Network.PeerTube) return block(a, x, on)
         muteLegacy(a, x, on)
     }
 
@@ -162,8 +138,6 @@ object Moderation {
     private fun blockServerLegacy(a: Account, domain: String, on: Boolean): Any? = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.PeerTube -> if (on) post("$h/api/v1/users/me/blocklist/servers", buildJsonObject { put("host", domain) }, t)
-                else delete("$h/api/v1/users/me/blocklist/servers/${enc(domain)}", t)
             else -> error("${networkName(a.network, a.host)} can't block whole servers.")
         }
     }
@@ -179,13 +153,6 @@ object Moderation {
         val h = "https://${a.host}"
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
-            Network.PeerTube -> get("$h/api/v1/users/me/blocklist/accounts?count=100", t)["data"].list.map { b ->
-                val acc = b["blockedAccount"]
-                val name = "${acc["name"].str}@${acc["host"].str}"
-                BlockEntry(BlockKind.Blocked, acc["displayName"].str ?: name, "@$name") { delete("$h/api/v1/users/me/blocklist/accounts/${enc(name)}", t) }
-            } + get("$h/api/v1/users/me/blocklist/servers?count=100", t)["data"].list.mapNotNull { it["blockedServer"]["host"].str }.map { d ->
-                BlockEntry(BlockKind.Server, d, "") { delete("$h/api/v1/users/me/blocklist/servers/${enc(d)}", t) }
-            }
             Network.Loops -> Loops.blocked(a.copy(token = t)).map { p ->
                 BlockEntry(BlockKind.Blocked, p.name, p.handle) { Loops.block(a.copy(token = t), p.id, false) }
             }

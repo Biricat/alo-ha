@@ -382,7 +382,6 @@ object CustomFeeds {
             when (n) {
                 // Hubzilla has no public timeline; its public forums stand in for the hub.
                 Network.Hubzilla -> if (cursor == null) Groups.hubzillaPublic(null).let { p -> p.copy(posts = p.posts.filter { it.host == host }, next = null) } else Page(emptyList(), null)
-                Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)
                 else -> error("$host isn't a server MaruMaru can read a timeline from.")
             }
         }

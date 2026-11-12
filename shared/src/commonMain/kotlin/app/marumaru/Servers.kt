@@ -55,7 +55,6 @@ object Browse {
      * posts with signed-out apps. shortcut: a handful of languages; others get the big general servers.
      */
     fun default(n: Network, lang: String): String = n.client?.directory?.defaultServer(lang) ?: when (n) {
-        Network.PeerTube -> if (lang == "fr") "framatube.org" else "tilvids.com"
         Network.Private -> "private"
         Network.Nostr -> "relays"
         Network.Hubzilla -> "hub.netzgemeinde.eu"
@@ -86,10 +85,6 @@ object Servers {
     }
 
     suspend fun directory(n: Network): List<ServerInfo> = n.client?.directory?.servers() ?: when (n) {
-        Network.PeerTube -> get("https://instances.joinpeertube.org/api/v1/instances?start=0&count=150&sort=-totalUsers&healthy=true")["data"].list.map {
-            ServerInfo(n, it["host"].str.orEmpty(), it["name"].str ?: it["host"].str.orEmpty(), it["shortDescription"].str.orEmpty(), it["totalUsers"].int,
-                it["signupAllowed"].bool, it["signupRequiresApproval"].bool, it["banners"][0]["url"].str, it["languages"].list.mapNotNull { l -> l.str })
-        }
         Network.Hubzilla -> forkServers("hubzilla", 3, n).sortedByDescending { it.users ?: 0 }
         Network.Loops -> forkServers("loops", 2, n).sortedByDescending { it.users ?: 0 }
         else -> emptyList()
@@ -106,19 +101,6 @@ object Servers {
                     about = "", rules = emptyList(), admin = null, contact = null, version = info["software"]["version"].str,
                 )
             }
-            Network.PeerTube -> {
-                val about = get("$h/api/v1/config/about")["instance"]
-                val config = get("$h/api/v1/config")
-                val users = runCatching { get("$h/api/v1/server/stats")["totalUsers"].int }.getOrNull()
-                ServerDetails(
-                    ServerInfo(n, host, about["name"].str ?: host, about["shortDescription"].str.orEmpty(), users,
-                        config["signup"]["allowed"].bool, config["signup"]["requiresApproval"].bool),
-                    about = about["description"].str ?: about["shortDescription"].str.orEmpty(), aboutFormat = TextFormat.Markdown,
-                    rules = listOfNotNull(about["terms"].str?.let { plainMarkdown(it) }?.ifBlank { null }),
-                    admin = about["maintenanceLifetime"].str, contact = null, version = config["serverVersion"].str,
-                    emailRequired = config["signup"]["requiresEmailVerification"].bool,
-                )
-            }
             Network.Private -> error("Private networks are added by their address.")
             Network.Nostr -> error("Nostr has relays, not servers.")
             else -> error("unreachable: ported networks answer above")
@@ -128,7 +110,6 @@ object Servers {
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
         Network.Hubzilla -> "https://$host/register"
-        Network.PeerTube -> "https://$host/signup"
         Network.Loops -> "https://$host/register"
         Network.Private -> error("Private networks are joined by their address.")
         Network.Nostr -> error("Nostr accounts are created on the device.")
@@ -137,21 +118,6 @@ object Servers {
 
     /** Networks whose sign-up runs inside MaruMaru. */
     fun nativeSignUp(n: Network) = n.client?.directory?.nativeSignUp ?: (n == Network.PeerTube || n == Network.Nostr)
-
-    fun signUpPeerTube(host: String, user: String, password: String, email: String, reason: String): SignUpResult {
-        val signup = get("https://$host/api/v1/config")["signup"]
-        val body = buildJsonObject {
-            put("username", user.trim()); put("password", password); put("email", email.trim()); put("displayName", user.trim())
-            if (signup["requiresApproval"].bool) put("registrationReason", reason.ifBlank { "Joining to watch and comment." })
-        }
-        if (signup["requiresApproval"].bool) {
-            post("https://$host/api/v1/users/registrations/request", body)
-            return SignUpResult.Pending("$host will review your request. Sign in once it's approved.")
-        }
-        post("https://$host/api/v1/users/register", body)
-        if (signup["requiresEmailVerification"].bool) return SignUpResult.Pending("Check your email to confirm the account, then sign in.")
-        return SignUpResult.SignedIn(Sources.signInPeerTube(host, user, password))
-    }
 
     /** A brand-new Nostr identity: a key made on this device, plus a profile so others see a name. */
     suspend fun createNostr(name: String, about: String): Account {

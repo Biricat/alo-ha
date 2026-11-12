@@ -26,13 +26,6 @@ suspend fun continuing(first: Boolean = false, load: suspend () -> Page): Page =
 object Paged {
     fun join(url: String, param: String?) = if (param == null) url else url + (if ('?' in url) "&" else "?") + param
 
-    /** PeerTube: offset via start. */
-    fun peertube(host: String, path: String, token: String?, via: String?, cursor: String?): Page {
-        val start = cursor?.toIntOrNull() ?: 0
-        val list = get(join("https://$host/api/v1/$path", "start=$start&count=20"), token)["data"].list
-        return Page(list.map { peertubePost(host, it, via) }, if (list.isEmpty()) null else (start + list.size).toString())
-    }
-
     /** Nostr: older notes via until = just before the oldest note seen. */
     suspend fun nostr(filter: String, via: String?, skipBots: Boolean, cursor: String?): Page {
         val f = if (cursor == null) filter else filter.trimEnd().dropLast(1) + ""","until":$cursor}"""

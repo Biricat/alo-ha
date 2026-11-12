@@ -22,7 +22,7 @@ class SavedNamesTest {
 /** Every network whose client is written must be in the registry, or its calls fall through to nothing. */
 class ClientsTest {
     @Test fun portedNetworksAreRegistered() {
-        listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Lemmy, Network.Bluesky, Network.Misskey).forEach {
+        listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Lemmy, Network.Bluesky, Network.Misskey, Network.PeerTube).forEach {
             kotlin.test.assertNotNull(it.client, "$it has no client in Clients.kt")
         }
     }

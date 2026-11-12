@@ -22,6 +22,12 @@ data class Capabilities(
     val needsPhoto: Boolean = false,
     /** Every new post needs a title and a community (Lemmy). */
     val needsTitleAndCommunity: Boolean = false,
+    /** Every new post is a video (PeerTube, Loops); its text is the description. */
+    val needsVideo: Boolean = false,
+    /** Every new post needs a title (PeerTube). */
+    val needsTitle: Boolean = false,
+    /** Profiles have a banner picture. */
+    val banner: Boolean = true,
 )
 
 /** How a network's posts and people reach other networks. */
@@ -257,6 +263,9 @@ interface Timeline {
 
     /** The post behind a post link, fetched from its own server without signing in. */
     suspend fun postFromLink(url: String): Post? = null
+
+    /** A playable stream for [m] (some networks' media point at a watch page). */
+    suspend fun playable(p: Post, m: Media): String = m.url
 
     suspend fun thread(p: Post, a: Account?): Thread
 

@@ -20,10 +20,6 @@ object AccountTools {
     private fun updateProfileLegacy(a: Account, name: String, bio: String): Unit = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.PeerTube -> send(
-                "$h/api/v1/users/me", "PUT",
-                buildJsonObject { put("displayName", name); put("description", bio) }.toString().toBody(JSON_TYPE), t,
-            )
             Network.Loops -> post("$h/api/v1/account/settings/profile-bio", buildJsonObject { put("name", name); put("bio", bio) }, t)
             Network.Hubzilla -> error("Edit your Hubzilla profile on ${a.host}.")
             Network.Private -> PrivateNet.updateProfile(a, name, bio)
@@ -40,7 +36,7 @@ object AccountTools {
 
     /** Networks where a new picture/banner can be uploaded from the phone (Nostr takes image URLs instead). */
     fun canUploadImages(n: Network) = n != Network.Nostr
-    fun hasBanner(n: Network) = n != Network.PeerTube && n != Network.Loops
+    fun hasBanner(n: Network) = n.client?.capabilities(null)?.banner ?: (n != Network.Loops)
 
     /** Uploads a new profile picture and/or banner (JPEG bytes). */
     suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) {
@@ -52,7 +48,6 @@ object AccountTools {
         if (avatar == null && banner == null) return@authed
         val h = "https://${a.host}"
         when (a.network) {
-            Network.PeerTube -> avatar?.let { postMultipart("$h/api/v1/users/me/avatar/pick", emptyList(), it, "avatar.jpg", t, fileField = "avatarfile") }
             Network.Loops -> avatar?.let { postMultipart("$h/api/v1/account/settings/update-avatar", emptyList(), it, "avatar.jpg", t, fileField = "avatar") }
             Network.Private -> {
                 if (banner != null) error("${PrivateNet.of(a).name} doesn't have banners.")

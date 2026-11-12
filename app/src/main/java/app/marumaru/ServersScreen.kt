@@ -249,7 +249,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                         scope.launch {
                             done = vm.signUp {
                                 if (n == Network.Lemmy) LemmyDirectory.signUp(host, user, password, email, answer, captcha, captchaAnswer)
-                                else Servers.signUpPeerTube(host, user, password, email, answer)
+                                else PeerTubeDirectory.signUp(host, user, password, email, answer)
                             }
                         }
                     },
