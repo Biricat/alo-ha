@@ -29,6 +29,7 @@ class SafeMap<K, V> {
     val size get() = l.withLock { m.size }
     val keys: Set<K> get() = l.withLock { m.keys.toSet() }
     val values: List<V> get() = l.withLock { m.values.toList() }
+    fun isNotEmpty() = l.withLock { m.isNotEmpty() }
     val entries: List<Map.Entry<K, V>> get() = l.withLock { m.entries.map { (k, v) -> object : Map.Entry<K, V> { override val key = k; override val value = v } } }
     fun toMap(): Map<K, V> = l.withLock { m.toMap() }
     fun isEmpty() = size == 0
@@ -39,6 +40,7 @@ class SafeSet<T> {
     private val s = HashSet<T>()
     private val l = Lock()
     fun add(v: T) = l.withLock { s.add(v) }
+    fun addAll(vs: Iterable<T>) = l.withLock { s.addAll(vs) }
     operator fun contains(v: T) = l.withLock { v in s }
     fun remove(v: T) = l.withLock { s.remove(v) }
 }
@@ -54,6 +56,20 @@ class SafeList<T> : Iterable<T> {
     override fun iterator() = toList().iterator()
     fun isEmpty() = l.withLock { items.isEmpty() }
     val size get() = l.withLock { items.size }
+}
+
+/** A map many threads can use that keeps the [max] most recently used entries. */
+class SafeLru<K, V>(private val max: Int) {
+    private val m = LinkedHashMap<K, V>()
+    private val l = Lock()
+    operator fun get(k: K): V? = l.withLock { m.remove(k)?.also { m[k] = it } }
+    operator fun set(k: K, v: V) {
+        l.withLock {
+            m.remove(k)
+            m[k] = v
+            if (m.size > max) m.remove(m.keys.first())
+        }
+    }
 }
 
 /** A value many threads read and replace. */

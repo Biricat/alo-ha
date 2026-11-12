@@ -53,6 +53,9 @@ kotlin {
             // Nostr signing (Schnorr over secp256k1), on Android and iOS.
             implementation("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
             implementation("app.cash.sqldelight:runtime:2.4.1")
+            // The view model (and its scope) on every platform.
+            api("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+            api("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

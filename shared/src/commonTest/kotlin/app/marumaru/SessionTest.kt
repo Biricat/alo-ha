@@ -14,6 +14,9 @@ class SessionTest {
         override fun readAccounts() = saved
         override fun writeAccounts(json: String) { saved = json }
         override var pending: String? = null
+        val secrets = HashMap<String, String>()
+        override fun readSecret(name: String) = secrets[name]
+        override fun writeSecret(name: String, value: String?) { if (value == null) secrets.remove(name) else secrets[name] = value }
     }
 
     private val old = Account(Network.Bluesky, "bsky.social", "@me", token = "old", refresh = "r1")

@@ -1,11 +1,7 @@
 package app.marumaru
 
-import android.util.Xml
-import java.io.StringReader
+import io.ktor.http.takeFrom
 import kotlin.time.Instant
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import org.xmlpull.v1.XmlPullParser
 
 data class FeedItem(val title: String, val link: String, val at: Instant?, val html: String, val image: String?)
 data class WebFeed(val title: String, val site: String, val items: List<FeedItem>)
@@ -75,11 +71,11 @@ object Web {
         }.joinToString("\n")
         if (html(html).length < 200) error("Couldn't find the article on this page.")
         val title = meta("og:title", "twitter:title") ?: Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(head)?.groupValues?.get(1)?.let(::decode).orEmpty()
-        val at = meta("article:published_time", "og:published_time", "date")?.let { runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { ZonedDateTime.parse(it).toInstant().let { j -> Instant.fromEpochMilliseconds(j.toEpochMilli()) } }.getOrNull() }
+        val at = meta("article:published_time", "og:published_time", "date")?.let { date(it) }
         return FeedItem(title, finalUrl, at, html, meta("og:image", "twitter:image")?.let { resolve(finalUrl, it) })
     }
 
-    private fun resolve(base: String, href: String) = runCatching { java.net.URI(base).resolve(href.trim()).toString() }.getOrDefault(href)
+    internal fun resolve(base: String, href: String) = runCatching { io.ktor.http.URLBuilder(base).takeFrom(href.trim()).buildString() }.getOrDefault(href)
 
     private val youtube = Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})""")
 
@@ -123,59 +119,72 @@ object Web {
     }
 
     /** Parses an RSS 2.0 or Atom feed. */
-    suspend fun feed(url: String): WebFeed {
-        val (_, xml) = fetch(url, 4 * 1024 * 1024)
-        val p = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false); setInput(StringReader(xml)) }
-        var feedTitle = ""
-        var site = ""
-        val items = mutableListOf<FeedItem>()
-        var inItem = false
-        var cur = mutableMapOf<String, String>()
-        var event = p.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
-            val name = p.name?.lowercase()
-            when (event) {
-                XmlPullParser.START_TAG -> when {
-                    name == "item" || name == "entry" -> { inItem = true; cur = mutableMapOf() }
-                    // Atom links are attributes; prefer rel="alternate" (or no rel).
-                    name == "link" && p.getAttributeValue(null, "href") != null -> {
-                        val rel = p.getAttributeValue(null, "rel")
-                        if (rel == null || rel == "alternate") { if (inItem) cur.putIfAbsent("link", p.getAttributeValue(null, "href")) else if (site.isEmpty()) site = p.getAttributeValue(null, "href") }
-                    }
-                    inItem && (name == "media:content" || name == "media:thumbnail" || name == "enclosure") ->
-                        p.getAttributeValue(null, "url")?.takeIf { name != "enclosure" || p.getAttributeValue(null, "type")?.startsWith("image") == true }?.let { cur.putIfAbsent("image", it) }
-                    name in leaves -> {
-                        val tag = name ?: ""
-                        val text = runCatching { p.nextText() }.getOrNull()
-                        if (text != null) {
-                            if (inItem) { if (tag !in cur || tag == "content:encoded") cur[tag] = text }
-                            else if (tag == "title" && feedTitle.isEmpty()) feedTitle = text.trim()
-                            else if (tag == "link" && site.isEmpty()) site = text.trim()
-                        }
-                    }
-                }
-                XmlPullParser.END_TAG -> if (name == "item" || name == "entry") {
-                    inItem = false
-                    val html = cur["content:encoded"] ?: cur["content"] ?: cur["description"] ?: cur["summary"] ?: ""
-                    items += FeedItem(
-                        title = decode(cur["title"].orEmpty()),
-                        link = (cur["link"] ?: cur["guid"]).orEmpty().trim(),
-                        at = (cur["pubdate"] ?: cur["published"] ?: cur["updated"] ?: cur["dc:date"])?.let(::date),
-                        html = html,
-                        image = cur["image"] ?: Regex("""<img[^>]+src=["']([^"']+)""").find(html)?.groupValues?.get(1),
-                    )
-                }
-            }
-            event = p.next()
-        }
-        return WebFeed(feedTitle, site, items)
+    suspend fun feed(url: String): WebFeed = parseFeed(fetch(url, 4 * 1024 * 1024).second)
+
+    private val block = Regex("""<(item|entry)\b[^>]*>(.*?)</\1\s*>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val linkTag = Regex("""<link\b([^>]*?)/?>""", RegexOption.IGNORE_CASE)
+    private val mediaTag = Regex("""<(media:content|media:thumbnail|enclosure)\b([^>]*)>""", RegexOption.IGNORE_CASE)
+
+    /** The text of the first <[tag]> in [xml]: CDATA as is, otherwise with XML escapes undone; null when absent. */
+    private fun leaf(xml: String, tag: String): String? =
+        Regex("""<${Regex.escape(tag)}\b[^>]*?(?:/>|>(.*?)</${Regex.escape(tag)}\s*>)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .find(xml)?.groupValues?.get(1)?.let(::xmlText)
+
+    private fun xmlText(s: String): String {
+        val cdata = Regex("""<!\[CDATA\[(.*?)]]>""", RegexOption.DOT_MATCHES_ALL)
+        // CDATA sections stay as written; the rest of the text has its escapes undone.
+        return buildString {
+            var at = 0
+            cdata.findAll(s).forEach { m -> append(unescape(s.substring(at, m.range.first))); append(m.groupValues[1]); at = m.range.last + 1 }
+            append(unescape(s.substring(at)))
+        }.trim()
     }
 
-    private val leaves = setOf("title", "link", "guid", "description", "content:encoded", "content", "summary", "pubdate", "published", "updated", "dc:date")
+    private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'").replace("&amp;", "&")
 
-    private fun date(s: String): Instant? = s.trim().let { t ->
-        (runCatching { ZonedDateTime.parse(t, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant() }.getOrNull()
-            ?: runCatching { java.time.OffsetDateTime.parse(t).toInstant() }.getOrNull())?.let { Instant.fromEpochMilliseconds(it.toEpochMilli()) }
+    /** Atom links are attributes; rel="alternate" (or none) is the page. */
+    private fun pageLink(xml: String) = linkTag.findAll(xml).map { it.groupValues[1] }
+        .firstOrNull { a -> attr(a, "href") != null && (attr(a, "rel") ?: "alternate") == "alternate" }?.let { attr(it, "href") }
+
+    internal fun parseFeed(xml: String): WebFeed {
+        val first = block.find(xml)?.range?.first ?: xml.length
+        val head = xml.substring(0, first)
+        val items = block.findAll(xml).map { m ->
+            val e = m.groupValues[2]
+            val html = leaf(e, "content:encoded") ?: leaf(e, "content") ?: leaf(e, "description") ?: leaf(e, "summary") ?: ""
+            val image = mediaTag.findAll(e).firstNotNullOfOrNull { t ->
+                attr(t.groupValues[2], "url")?.takeIf { t.groupValues[1].lowercase() != "enclosure" || attr(t.groupValues[2], "type")?.startsWith("image") == true }
+            }
+            FeedItem(
+                title = decode(leaf(e, "title").orEmpty()),
+                link = (pageLink(e) ?: leaf(e, "link")?.ifBlank { null } ?: leaf(e, "guid")).orEmpty().trim(),
+                at = (leaf(e, "pubDate") ?: leaf(e, "published") ?: leaf(e, "updated") ?: leaf(e, "dc:date"))?.let(::date),
+                html = html,
+                image = image ?: Regex("""<img[^>]+src=["']([^"']+)""").find(html)?.groupValues?.get(1),
+            )
+        }.toList()
+        return WebFeed(leaf(head, "title").orEmpty(), (pageLink(head) ?: leaf(head, "link")).orEmpty().trim(), items)
+    }
+
+    private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+    private val rfc1123 = Regex("""(?:\w+,\s*)?(\d{1,2})\s+(\w{3})\w*\s+(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(.*)""")
+    private val zones = mapOf("GMT" to 0, "UT" to 0, "UTC" to 0, "Z" to 0, "EST" to -5, "EDT" to -4, "CST" to -6, "CDT" to -5, "MST" to -7, "MDT" to -6, "PST" to -8, "PDT" to -7)
+
+    /** ISO 8601 (Atom) or RFC 1123 (RSS: "Tue, 10 Jun 2025 04:00:00 GMT" or "+0200"). */
+    internal fun date(s: String): Instant? {
+        val t = s.trim()
+        runCatching { return Instant.parse(t) }
+        val m = rfc1123.matchEntire(t) ?: return null
+        val (d, mon, y, h, min, sec, zone) = m.destructured
+        val month = months.indexOf(mon.lowercase()).takeIf { it >= 0 }?.plus(1) ?: return null
+        val year = y.toInt().let { if (it < 100) 2000 + it else it }
+        val offset = zone.trim().let { z ->
+            Regex("""([+-])(\d{2}):?(\d{2})""").matchEntire(z)?.let { o -> (if (o.groupValues[1] == "-") "-" else "+") + o.groupValues[2] + ":" + o.groupValues[3] }
+                ?: zones[z.uppercase().ifEmpty { "GMT" }]?.let { hrs -> (if (hrs < 0) "-" else "+") + kotlin.math.abs(hrs).toString().padStart(2, '0') + ":00" }
+                ?: return null
+        }
+        val iso = "$year-${month.toString().padStart(2, '0')}-${d.padStart(2, '0')}T${h.padStart(2, '0')}:$min:${sec.ifEmpty { "00" }}$offset"
+        return runCatching { Instant.parse(iso) }.getOrNull()
     }
 
     /** Same page? Ignores scheme, "www.", trailing slashes, query and fragment. */

@@ -1,5 +1,8 @@
 package app.marumaru
 
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+
 import org.jetbrains.compose.resources.DrawableResource
 
 import androidx.compose.foundation.layout.statusBars
@@ -96,7 +99,9 @@ import app.marumaru.mihon.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val vm: FeedViewModel by viewModels()
+    private val vm: FeedViewModel by viewModels {
+        viewModelFactory { initializer { FeedViewModel(AndroidAppHost(application), accountStore(application)) } }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,7 +147,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "marumaru" && uri.host == "auth") vm.handleRedirect(uri)
+        if (uri.scheme == "marumaru" && uri.host == "auth") vm.handleRedirect(uri.toString())
         if (uri.scheme == "marumaru" && uri.host == "join") uri.getQueryParameter("network")?.let { n ->
             vm.push(Route.AddNetwork(n + (uri.getQueryParameter("code")?.let { "?code=$it" } ?: "")))
         }

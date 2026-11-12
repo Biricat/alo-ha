@@ -10,6 +10,10 @@ interface AccountVault {
     fun readAccounts(): String?
     fun writeAccounts(json: String)
     var pending: String?
+
+    /** Other secrets (AI keys) by [name], in the same secure storage; null when not saved. */
+    fun readSecret(name: String): String?
+    fun writeSecret(name: String, value: String?)
 }
 
 /** The signed-in accounts: one store per process, observed through [accounts]. */
@@ -17,6 +21,9 @@ class AccountStore(private val vault: AccountVault) : PendingStore {
     private val lock = Lock()
     private val list = MutableStateFlow(vault.readAccounts()?.let { runCatching { json.decodeFromString<List<Account>>(it) }.getOrNull() }.orEmpty())
     val accounts: StateFlow<List<Account>> = list
+
+    fun secret(name: String): String? = vault.readSecret(name)
+    fun setSecret(name: String, value: String?) = vault.writeSecret(name, value)
 
     fun save(accounts: List<Account>) = lock.withLock {
         vault.writeAccounts(json.encodeToString(accounts))

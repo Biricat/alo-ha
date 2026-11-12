@@ -21,6 +21,11 @@ private class AndroidAccountVault(ctx: Context) : AccountVault {
         remove("list")
     }
 
+    // AI keys stay where earlier builds kept them: sealed in the "settings" preferences.
+    private val settings = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    override fun readSecret(name: String) = settings.getString(name, null)?.let { runCatching { Vault.open(it) }.getOrNull() }
+    override fun writeSecret(name: String, value: String?) = settings.edit { if (value == null) remove(name) else putString(name, Vault.seal(value)) }
+
     override var pending: String?
         get() = prefs.getString("pending", null)
         set(v) = prefs.edit { if (v == null) remove("pending") else putString("pending", v) }

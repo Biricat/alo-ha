@@ -66,6 +66,9 @@ class IosAccountVault : AccountVault {
     override fun readAccounts() = read("accounts")
     override fun writeAccounts(json: String) = write("accounts", json)
 
+    override fun readSecret(name: String) = read("secret.$name")
+    override fun writeSecret(name: String, value: String?) { if (value == null) SecItemDelete(query("secret.$name")) else write("secret.$name", value) }
+
     override var pending: String?
         get() = NSUserDefaults.standardUserDefaults.stringForKey(PENDING)
         set(v) = NSUserDefaults.standardUserDefaults.run { if (v == null) removeObjectForKey(PENDING) else setObject(v, PENDING) }
