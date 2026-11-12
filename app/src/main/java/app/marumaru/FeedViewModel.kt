@@ -785,7 +785,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                                 posts = (s.posts + if (tab == ForYouTab) page.posts else inOrder(page.posts, sortOf(tab))).distinctBy { it.id },
                                 // A source has run out when it stops handing back a new cursor. A page can be empty and still have
                                 // more after it (everything on it was a filtered reply), so emptiness alone doesn't end it.
-                                next = if (page.next != null && page.next != cursor) s.next + (label to page.next) else s.next - label,
+                                next = if (page.next != null && page.next != cursor) s.next + (label to page.next!!) else s.next - label,
                             )
                         }
                     } catch (e: CancellationException) {
@@ -1627,7 +1627,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             next.toMap().map { (key, cursor) ->
                 launch(Dispatchers.IO) {
                     val page = runCatching { Links.tagPage(key, tag, accounts, renewed, cursor) }.getOrNull()
-                    if (page?.next == null || page.next == cursor) next.remove(key) else next[key] = page.next
+                    if (page?.next == null || page.next == cursor) next.remove(key) else next[key] = page.next!!
                     if (page != null) { val ready = quickLabels(page.posts); withContext(Dispatchers.Main) { add(this@coroutineScope, ready) } }
                 }
             }.joinAll()

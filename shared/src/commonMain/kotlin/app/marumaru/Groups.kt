@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -34,7 +36,7 @@ object Groups {
             val name = Regex("""<h5 class="name">.*?<a href="[^"]*profile[^"]*">\s*(.*?)\s*</a>""", RegexOption.DOT_MATCHES_ALL).find(card)?.groupValues?.get(1)?.let(::unescape)
             val addr = Regex("""<p class="url">\s*<a[^>]*>\s*(.*?)\s*</a>""", RegexOption.DOT_MATCHES_ALL).find(card)?.groupValues?.get(1)?.let(::unescape).orEmpty()
             val photo = Regex("""<img class="mr-3 rounded" src="([^"]+)"""").find(card)?.groupValues?.get(1)?.let { "https://dir.friendica.social/$it" }
-            Showcase(Network.Friendica, "group", url, Ap.host(url), android.text.Html.fromHtml(name ?: addr, 0).toString(), "@$addr", photo, addr)
+            Showcase(Network.Friendica, "group", url, Ap.host(url), html(name ?: addr), "@$addr", photo, addr)
         }.toList()
     }
 
@@ -79,7 +81,7 @@ object Groups {
 
     // ---------- joining ----------
 
-    private val lockedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val lockedCache = SafeMap<String, Boolean>()
 
     /** Known without asking: whether [s] is private, if it was looked up already. */
     fun lockedKnown(s: Showcase): Boolean = s.locked || lockedCache[s.param] == true

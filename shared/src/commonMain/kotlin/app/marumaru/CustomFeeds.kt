@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.coroutines.async
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -144,7 +146,7 @@ data class FeedStep(
         else -> field.label + if (values.isEmpty()) "" else ": " + values.joinToString(", ") { v ->
             when (field) {
                 Field.Networks -> runCatching { Network.valueOf(v).label }.getOrDefault(v)
-                Field.Languages -> Lang.name(v)
+                Field.Languages -> languageName(v)
                 Field.Kinds -> kinds.firstOrNull { it.first == v }?.second ?: v
                 Field.Tags -> "#$v"
                 else -> v
@@ -292,7 +294,7 @@ object CustomFeeds {
      * Several words or tags in one entry: each is looked up on its own and the pages merge; the cursor carries each
      * word's own cursor (packed, since those hold line breaks and tabs themselves).
      */
-    internal suspend fun eachWord(s: CustomSource, cursor: String?, load: suspend (CustomSource, String?) -> Page): Page {
+    suspend fun eachWord(s: CustomSource, cursor: String?, load: suspend (CustomSource, String?) -> Page): Page {
         val words = s.words
         if (words.size <= 1) return load(s.copy(value = words.firstOrNull() ?: s.value), cursor)
         val todo = if (cursor == null) words.map { it to null } else cursor.lines().mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to unpack(it[1]) } }
@@ -306,8 +308,8 @@ object CustomFeeds {
         }
     }
 
-    internal fun pack(c: String) = c.replace('\n', '\u0002').replace('\t', '\u0003')
-    internal fun unpack(c: String) = c.replace('\u0002', '\n').replace('\u0003', '\t')
+    fun pack(c: String) = c.replace('\n', '\u0002').replace('\t', '\u0003')
+    fun unpack(c: String) = c.replace('\u0002', '\n').replace('\u0003', '\t')
 
     /** With one network picked, network-wide lookups ask only that one. */
     private fun only(s: CustomSource) = s.networks.singleOrNull()
@@ -353,10 +355,10 @@ object CustomFeeds {
                 Links.tagPage(key, s.value, accounts, renewed, null)
             }
             else -> {
-                val next = java.util.concurrent.ConcurrentHashMap<String, String>()
+                val next = SafeMap<String, String>()
                 val (posts, errors) = Links.tag(s.value, accounts, renewed, only(s)) { key, page -> page.next?.let { next[key] = it } }
                 if (posts.isEmpty() && errors.isNotEmpty()) error(errors.first())
-                Page(posts, joinCursors(next))
+                Page(posts, joinCursors(next.toMap()))
             }
         }
         CustomSource.Kind.Keyword -> when {

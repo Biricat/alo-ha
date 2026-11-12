@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import io.ktor.http.decodeURLQueryComponent
 
 import kotlinx.coroutines.async
@@ -182,8 +184,8 @@ object Links {
         onPage: suspend (key: String, page: Page) -> Unit = { _, _ -> },
     ): Pair<List<Post>, List<String>> = coroutineScope {
         fun acct(n: Network) = accounts.firstOrNull { it.network == n }
-        val found = java.util.concurrent.ConcurrentLinkedQueue<Post>()
-        val errors = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val found = SafeList<Post>()
+        val errors = SafeList<String>()
         suspend fun from(key: String) = runCatching { tagPage(key, tag, accounts, renewed, null) }
             .onSuccess { found += it.posts; onPage(key, it) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; errors += "${key.substringBefore('|')}: ${it.friendly}" }
         suspend fun servers(n: Network) {

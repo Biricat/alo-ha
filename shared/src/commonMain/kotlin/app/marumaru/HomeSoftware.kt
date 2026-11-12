@@ -1,7 +1,8 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import androidx.compose.runtime.mutableStateMapOf
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,18 +23,18 @@ object HomeSoftware {
     /** Server → software. Compose state, so badges update as answers come in. */
     private val known = mutableStateMapOf<String, Network>()
     /** Servers already asked this run (answered or not), so none is asked twice. */
-    private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val asked = SafeSet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lookups = Semaphore(4)
-    @Volatile private var file: File? = null
-    @Volatile private var saveQueued = false
+    @kotlin.concurrent.Volatile private var file: String? = null
+    @kotlin.concurrent.Volatile private var saveQueued = false
 
     /** Loads what's known from [dir] and keeps saving there. */
-    fun keepIn(dir: File) {
-        file = File(dir, "software.json")
+    fun keepIn(dir: String) {
+        file = joinPath(dir, "software.json")
         scope.launch {
-            val saved = runCatching { json.decodeFromString<Map<String, Network>>(file!!.readText()) }.getOrNull() ?: return@launch
-            withContext(Dispatchers.Main) { saved.forEach { (h, n) -> known.putIfAbsent(h, n) } }
+            val saved = runCatching { json.decodeFromString<Map<String, Network>>(readFileText(file!!)!!) }.getOrNull() ?: return@launch
+            withContext(Dispatchers.Main) { saved.forEach { (h, n) -> if (h !in known) known[h] = n } }
         }
     }
 
@@ -61,7 +62,7 @@ object HomeSoftware {
             delay(5_000)
             saveQueued = false
             val snapshot = withContext(Dispatchers.Main) { known.toMap() }
-            runCatching { f.writeText(json.encodeToString(snapshot)) }
+            runCatching { writeFileText(f, json.encodeToString(snapshot)) }
         }
     }
 }

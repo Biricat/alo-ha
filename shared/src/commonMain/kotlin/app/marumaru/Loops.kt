@@ -42,9 +42,9 @@ object Loops {
     }
 
     /** Each server's trending tag names, kept ten minutes. */
-    private val trendingCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<String>>>()
-    private fun trending(host: String): List<String> = trendingCache[host]?.takeIf { System.currentTimeMillis() - it.first < 600_000 }?.second
-        ?: get("${base(host)}/v1/explore/tags")["data"].list.mapNotNull { it["name"].str }.also { trendingCache[host] = System.currentTimeMillis() to it }
+    private val trendingCache = SafeMap<String, Pair<Long, List<String>>>()
+    private fun trending(host: String): List<String> = trendingCache[host]?.takeIf { nowMillis() - it.first < 600_000 }?.second
+        ?: get("${base(host)}/v1/explore/tags")["data"].list.mapNotNull { it["name"].str }.also { trendingCache[host] = nowMillis() to it }
 
     /** The server's trending tags, busiest first. */
     fun trendingTags(host: String): List<Topic> = get("${base(host)}/v1/explore/tags")["data"].list.mapNotNull { t ->

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren

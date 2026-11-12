@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -30,7 +32,7 @@ object Sources {
         if (a == null) block("https://public.api.bsky.app", null) else authed(a, renewed) { t -> block("https://${a.host}", t) }
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
-    internal suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (n) {
+    suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (n) {
         Network.Bluesky -> bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
         // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
@@ -86,7 +88,7 @@ object Sources {
         }
     }
 
-    internal suspend fun nostrFollows(pubkey: String): List<String> =
+    suspend fun nostrFollows(pubkey: String): List<String> =
         nostrQuery("""{"kinds":[3],"authors":["$pubkey"],"limit":1}""")
             .maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 }
             ?.let { e -> e["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }.filter { nostrPubkeyHex(it) != null } }
@@ -140,7 +142,7 @@ object Sources {
     // ================= sign-in =================
 
     /** Mastodon and Pixelfed: register this app on the server, then send the person to its authorize page. */
-    fun mastodonAuthorizeUrl(n: Network, host: String, store: AccountStore): String {
+    fun mastodonAuthorizeUrl(n: Network, host: String, store: PendingStore): String {
         val app = postForm(
             "https://$host/api/v1/apps",
             "client_name" to "MaruMaru", "redirect_uris" to REDIRECT_URI, "scopes" to "read write follow",
@@ -154,7 +156,7 @@ object Sources {
     }
 
     /** Loops: Laravel Passport OAuth. Apps register with a JSON list of redirect addresses. */
-    fun loopsAuthorizeUrl(host: String, store: AccountStore): String {
+    fun loopsAuthorizeUrl(host: String, store: PendingStore): String {
         val app = post("https://$host/api/v1/apps", buildJsonObject {
             put("client_name", "MaruMaru")
             put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(REDIRECT_URI)) })
@@ -167,7 +169,7 @@ object Sources {
     }
 
     /** Misskey and forks: MiAuth. The session id doubles as the state check. */
-    fun misskeyAuthorizeUrl(host: String, store: AccountStore): String {
+    fun misskeyAuthorizeUrl(host: String, store: PendingStore): String {
         val session = newState()
         store.pending = PendingAuth(Network.Misskey, host, session)
         return "https://$host/miauth/$session?" + query(

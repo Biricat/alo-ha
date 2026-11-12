@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonElement
 
 // ---------------- Mastodon API (Mastodon, Pixelfed, GoToSocial, Akkoma, ...) ----------------
 
-internal fun mastodonPost(n: Network, host: String, outer: JsonElement, via: String?): Post {
+fun mastodonPost(n: Network, host: String, outer: JsonElement, via: String?): Post {
     val boost = outer["reblog"]
     val s = boost ?: outer
     val a = s["account"]
@@ -74,7 +74,7 @@ internal fun mastodonPost(n: Network, host: String, outer: JsonElement, via: Str
     )
 }
 
-internal fun mastodonPerson(n: Network, host: String, a: JsonElement, via: String?) = Person(
+fun mastodonPerson(n: Network, host: String, a: JsonElement, via: String?) = Person(
     network = n,
     id = a["id"].str.orEmpty(),
     name = a["display_name"].str?.ifBlank { null } ?: a["username"].str.orEmpty(),
@@ -93,7 +93,7 @@ internal fun mastodonPerson(n: Network, host: String, a: JsonElement, via: Strin
 
 // ---------------- Bluesky ----------------
 
-internal fun blueskyPost(item: JsonElement, via: String?): Post {
+fun blueskyPost(item: JsonElement, via: String?): Post {
     val p = item["post"] ?: item // feed items wrap the post; thread nodes and search results don't
     val a = p["author"]
     val r = p["record"]
@@ -148,7 +148,7 @@ internal fun blueskyPost(item: JsonElement, via: String?): Post {
 }
 
 /** Bluesky's GIF picker posts Tenor links (`…/name.gif?hh=280&ww=498`); they're shown as the GIF itself, not a link card. */
-internal fun tenorGif(uri: String?): Media? {
+fun tenorGif(uri: String?): Media? {
     val u = uri?.let { runCatching { io.ktor.http.Url(it) }.getOrNull() } ?: return null
     // Bluesky's GIF picker links Tenor or Klipy; both size the picture in ww/hh.
     if (u.host !in setOf("media.tenor.com", "static.klipy.com") || !u.encodedPath.endsWith(".gif")) return null
@@ -158,7 +158,7 @@ internal fun tenorGif(uri: String?): Media? {
 }
 
 /** The post a Bluesky post quotes (record or record-with-media embed), shaped like a normal post view. */
-internal fun blueskyQuote(embed: JsonElement?, via: String?): Post? {
+fun blueskyQuote(embed: JsonElement?, via: String?): Post? {
     val rec = when (embed["\$type"].str) {
         "app.bsky.embed.record#view" -> embed["record"]
         "app.bsky.embed.recordWithMedia#view" -> embed["record"]["record"]
@@ -177,9 +177,9 @@ internal fun blueskyQuote(embed: JsonElement?, via: String?): Post? {
 }
 
 /** Bluesky marks links, mentions and tags as UTF-8 byte ranges; convert them to string indices. */
-internal fun blueskyFacets(text: String, facets: JsonElement?): List<LinkSpan> {
-    val bytes = text.toByteArray(Charsets.UTF_8)
-    fun index(byte: Int) = String(bytes, 0, byte.coerceIn(0, bytes.size), Charsets.UTF_8).length
+fun blueskyFacets(text: String, facets: JsonElement?): List<LinkSpan> {
+    val bytes = text.encodeToByteArray()
+    fun index(byte: Int) = bytes.decodeToString(0, byte.coerceIn(0, bytes.size)).length
     return facets.list.mapNotNull { f ->
         val start = f["index"]["byteStart"].int ?: return@mapNotNull null
         val end = f["index"]["byteEnd"].int ?: return@mapNotNull null
@@ -194,7 +194,7 @@ internal fun blueskyFacets(text: String, facets: JsonElement?): List<LinkSpan> {
     }
 }
 
-internal fun blueskyPerson(a: JsonElement, via: String?) = Person(
+fun blueskyPerson(a: JsonElement, via: String?) = Person(
     network = Network.Bluesky,
     id = a["did"].str.orEmpty(),
     name = a["displayName"].str?.ifBlank { null } ?: a["handle"].str.orEmpty(),
@@ -212,7 +212,7 @@ internal fun blueskyPerson(a: JsonElement, via: String?) = Person(
 
 // ---------------- Misskey (and forks: Sharkey, Firefish, Iceshrimp, ...) ----------------
 
-internal fun misskeyPost(outer: JsonElement, host: String, via: String?): Post {
+fun misskeyPost(outer: JsonElement, host: String, via: String?): Post {
     val pureRenote = outer["text"] == null && outer["renote"] != null
     val n = if (pureRenote) outer["renote"] else outer
     val u = n["user"]
@@ -277,7 +277,7 @@ internal fun misskeyPost(outer: JsonElement, host: String, via: String?): Post {
     )
 }
 
-internal fun misskeyPerson(u: JsonElement, host: String, via: String?) = Person(
+fun misskeyPerson(u: JsonElement, host: String, via: String?) = Person(
     network = Network.Misskey,
     id = u["id"].str.orEmpty(),
     name = u["name"].str?.ifBlank { null } ?: u["username"].str.orEmpty(),
@@ -299,7 +299,7 @@ internal fun misskeyPerson(u: JsonElement, host: String, via: String?) = Person(
 
 private val imageExt = Regex("""\.(jpe?g|png|gif|webp|avif)$""", RegexOption.IGNORE_CASE)
 
-internal fun lemmyPost(pv: JsonElement, host: String, via: String?): Post {
+fun lemmyPost(pv: JsonElement, host: String, via: String?): Post {
     val p = pv["post"]
     val c = pv["creator"]
     val community = pv["community"]
@@ -347,7 +347,7 @@ internal fun lemmyPost(pv: JsonElement, host: String, via: String?): Post {
 }
 
 /** A Lemmy comment shown as a reply in a thread. */
-internal fun lemmyComment(cv: JsonElement, host: String, via: String?): Post {
+fun lemmyComment(cv: JsonElement, host: String, via: String?): Post {
     val c = cv["comment"]
     val u = cv["creator"]
     val creatorHost = cleanHost(u["actor_id"].str.orEmpty())
@@ -379,7 +379,7 @@ internal fun lemmyComment(cv: JsonElement, host: String, via: String?): Post {
     )
 }
 
-internal fun lemmyPerson(pv: JsonElement?, host: String, via: String?): Person {
+fun lemmyPerson(pv: JsonElement?, host: String, via: String?): Person {
     val p = pv["person"]
     val h = cleanHost(p["actor_id"].str.orEmpty())
     return Person(
@@ -397,7 +397,7 @@ internal fun lemmyPerson(pv: JsonElement?, host: String, via: String?): Person {
 
 // ---------------- PeerTube ----------------
 
-internal fun peertubePost(host: String, v: JsonElement, via: String?): Post {
+fun peertubePost(host: String, v: JsonElement, via: String?): Post {
     val ch = v["channel"]
     val base = "https://$host"
     return Post(
@@ -434,7 +434,7 @@ internal fun peertubePost(host: String, v: JsonElement, via: String?): Post {
     )
 }
 
-internal fun peertubeComment(c: JsonElement, host: String, via: String?): Post {
+fun peertubeComment(c: JsonElement, host: String, via: String?): Post {
     val a = c["account"]
     return Post(
         id = "tube-c:${c["url"].str ?: c["id"].str}",
@@ -457,7 +457,7 @@ internal fun peertubeComment(c: JsonElement, host: String, via: String?): Post {
     )
 }
 
-internal fun peertubeChannel(ch: JsonElement, host: String, via: String?) = Person(
+fun peertubeChannel(ch: JsonElement, host: String, via: String?) = Person(
     network = Network.PeerTube,
     id = "${ch["name"].str}@${ch["host"].str}",
     name = ch["displayName"].str.orEmpty(),
@@ -474,11 +474,11 @@ internal fun peertubeChannel(ch: JsonElement, host: String, via: String?) = Pers
 private val imageUrl = Regex("""https?://\S+\.(?:jpe?g|png|gif|webp)(?:\?\S*)?""", RegexOption.IGNORE_CASE)
 
 /** Kind-0 profile JSON for each pubkey that has one. */
-internal suspend fun nostrProfiles(pubkeys: Collection<String>): Map<String, JsonElement?> =
+suspend fun nostrProfiles(pubkeys: Collection<String>): Map<String, JsonElement?> =
     if (pubkeys.isEmpty()) emptyMap() else nostrQuery("""{"kinds":[0],"authors":${jsonList(pubkeys)}}""")
         .associate { it["pubkey"].str.orEmpty() to runCatching { json.parseToJsonElement(it["content"].str.orEmpty()) }.getOrNull() }
 
-internal fun nostrPost(e: JsonElement, profile: JsonElement?, via: String?): Post {
+fun nostrPost(e: JsonElement, profile: JsonElement?, via: String?): Post {
     val pk = e["pubkey"].str.orEmpty()
     val content = e["content"].str.orEmpty()
     val tags = e["tags"].list
@@ -504,7 +504,7 @@ internal fun nostrPost(e: JsonElement, profile: JsonElement?, via: String?): Pos
     )
 }
 
-internal fun nostrPerson(pk: String, profile: JsonElement?) = Person(
+fun nostrPerson(pk: String, profile: JsonElement?) = Person(
     network = Network.Nostr,
     id = pk,
     name = profile["display_name"].str?.ifBlank { null } ?: profile["name"].str ?: pk.take(8),
@@ -519,7 +519,7 @@ internal fun nostrPerson(pk: String, profile: JsonElement?) = Person(
  * profile and notes whose content is a JSON payload (presence pings and the like) are dropped;
  * the public firehose is mostly those.
  */
-internal suspend fun nostrFeed(filter: String, via: String? = null, skipBots: Boolean = false): List<Post> {
+suspend fun nostrFeed(filter: String, via: String? = null, skipBots: Boolean = false): List<Post> {
     val notes = nostrQuery(filter)
     val profiles = nostrProfiles(notes.mapNotNull { it["pubkey"].str }.toSet())
     return notes

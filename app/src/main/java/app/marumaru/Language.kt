@@ -77,7 +77,7 @@ object Lang {
     fun keepIn(ctx: android.content.Context) {
         FastText.init(ctx)
         Bergamot.init(ctx)
-        HomeSoftware.keepIn(ctx.filesDir)
+        HomeSoftware.keepIn(ctx.filesDir.path)
         file = java.io.File(ctx.filesDir, "languages.json")
         saving.launch {
             runCatching { json.decodeFromString<Map<String, String>>(file!!.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }
@@ -103,7 +103,9 @@ object Lang {
     val device: String get() = Locale.getDefault().language
 
     /** The language translations are written in; set from Settings (defaults to the phone's). */
-    @Volatile var target: String = Locale.getDefault().language
+    var target: String
+        get() = Locales.target
+        set(v) { Locales.target = v }
 
     /** Languages offered for filtering and posting. */
     val all: List<String> by lazy {

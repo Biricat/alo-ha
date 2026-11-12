@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.coroutines.async
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -46,7 +48,7 @@ object Discover {
         // Slow (5 s) or failing servers are left out.
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { blocking { ask(h) } } }
                 tick()
             }
         }.joinAll()
@@ -64,13 +66,13 @@ object Discover {
 
         suspend operator fun invoke() = lock.withLock {
             dirty = true
-            if (System.currentTimeMillis() - last >= 400) fire()
+            if (nowMillis() - last >= 400) fire()
         }
 
         suspend fun flush() = lock.withLock { if (dirty) fire() }
 
         private suspend fun fire() {
-            last = System.currentTimeMillis()
+            last = nowMillis()
             dirty = false
             block()
         }
@@ -85,7 +87,7 @@ object Discover {
         val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } }.getOrNull() }
+                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { blocking { ask(h) } }.getOrNull() }
                     ?.let { onEach(h, it) }
             }
         }.joinAll()
@@ -98,16 +100,16 @@ object Discover {
     val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
 
     /** Servers you've blocked (here or on an account): never asked, so their trends and timelines don't come in. */
-    @Volatile var blockedServers: Set<String> = emptySet()
+    @kotlin.concurrent.Volatile var blockedServers: Set<String> = emptySet()
     private fun allowed(h: String) = !domainBlocked(h.lowercase(), blockedServers)
 
     private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct().filter(::allowed)
 
     /** [n]'s big servers that aren't yours. misskey.io is Japanese: only among them for Japanese. */
-    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && it !in own && allowed(it) } }
+    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Locales.target.startsWith("ja")) && it !in own && allowed(it) } }
 
     /** Each network's server directory, fetched once per run of the app. */
-    private val directories = java.util.concurrent.ConcurrentHashMap<Network, List<String>>()
+    private val directories = SafeMap<Network, List<String>>()
 
     /**
      * [n]'s servers past yours: the big ones, then every other server in its directory (biggest first). Blocking;
@@ -121,21 +123,21 @@ object Discover {
     }
 
     /** Recent answers of [trendingOn], so All and For you asking the same servers moments apart costs one request. */
-    private val trendingSeen = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Post>>>()
+    private val trendingSeen = SafeMap<String, Pair<Long, List<Post>>>()
 
     /** One page of what's trending on server [host] of [n] (Mastodon, Misskey, Pixelfed); [a]'s token is used when it's [a]'s server. */
     fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
-        trendingSeen[key]?.takeIf { System.currentTimeMillis() - it.first < 5 * 60_000 }?.let { return it.second }
+        trendingSeen[key]?.takeIf { nowMillis() - it.first < 5 * 60_000 }?.let { return it.second }
         return when (n) {
             Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Misskey -> post("https://$host/api/notes/featured", buildJsonObject { put("limit", 20); mine?.let { put("i", it.token) } }).list.map { misskeyPost(it, host, mine?.key) }
             else -> emptyList()
         }.also {
-            val now = System.currentTimeMillis()
-            if (trendingSeen.size > 600) trendingSeen.entries.removeIf { e -> now - e.value.first > 5 * 60_000 }
+            val now = nowMillis()
+            if (trendingSeen.size > 600) trendingSeen.entries.filter { e -> now - e.value.first > 5 * 60_000 }.forEach { e -> trendingSeen.remove(e.key) }
             trendingSeen[key] = now to it
         }
     }
@@ -204,10 +206,10 @@ object Discover {
     private const val MAX_POSTS = 150
 
     /** Adds one server's trending tags to [into], summing how many people use each across servers. */
-    private fun countTags(into: java.util.concurrent.ConcurrentHashMap<String, Int>, list: List<kotlinx.serialization.json.JsonElement>, name: String, count: (kotlinx.serialization.json.JsonElement) -> Int) =
+    private fun countTags(into: SafeMap<String, Int>, list: List<kotlinx.serialization.json.JsonElement>, name: String, count: (kotlinx.serialization.json.JsonElement) -> Int) =
         list.forEach { t -> t[name].str?.let { into.merge(it.lowercase(), count(t), Int::plus) } }
 
-    private fun topTags(tags: Map<String, Int>, n: Network, unit: String) =
+    private fun topTags(tags: SafeMap<String, Int>, n: Network, unit: String) =
         tags.entries.sortedByDescending { it.value }.take(15).map { (tag, c) -> Topic("#$tag", "$c $unit", n) }
 
     /**
@@ -217,14 +219,14 @@ object Discover {
     suspend fun page(n: Network, a: Account?, renewed: Renewed = {}, emit: suspend (DiscoverPage) -> Unit = {}): DiscoverPage = kotlinx.coroutines.coroutineScope {
         var now: () -> DiscoverPage = { DiscoverPage() }
         val tick = Ticker { emit(now()) }
-        val failures = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        val failures = SafeList<Throwable>()
         val pending = mutableListOf<kotlinx.coroutines.Job>()
         // A section that shows up in the page the moment it answers.
-        fun <T> soon(empty: T, load: suspend () -> T) = java.util.concurrent.atomic.AtomicReference(empty).also { ref ->
+        fun <T> soon(empty: T, load: suspend () -> T) = SafeRef(empty).also { ref ->
             pending += launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { load() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }.getOrNull()?.let { ref.set(it); tick() } }
         }
-        fun posts() = java.util.concurrent.ConcurrentLinkedQueue<Post>()
-        fun tags() = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        fun posts() = SafeList<Post>()
+        fun tags() = SafeMap<String, Int>()
         val noPage = Page(emptyList(), null)
         when (n) {
             Network.Bluesky -> {
@@ -249,7 +251,7 @@ object Discover {
                 // Friendica's groups, from its directory; Mastodon has none to list.
                 val groups = soon(emptyList()) { if (n == Network.Friendica) Groups.friendicaListed() else emptyList() }
                 val tags = tags()
-                val links = java.util.concurrent.ConcurrentLinkedQueue<NewsLink>()
+                val links = SafeList<NewsLink>()
                 val posts = posts()
                 // The directory of everyone your server knows, not only its own members.
                 val people = soon(emptyList()) { get("https://$h/api/v1/directory?local=false&order=active&limit=20", a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }

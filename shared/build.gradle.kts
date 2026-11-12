@@ -29,10 +29,13 @@ kotlin {
             api("io.ktor:ktor-client-core:3.6.1")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            // Nostr signing (Schnorr over secp256k1), on Android and iOS.
+            implementation("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
         }
         androidMain.dependencies {
             implementation("io.ktor:ktor-client-okhttp:3.6.1")
             implementation("com.squareup.okhttp3:okhttp:5.5.1")
+            implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
         }
         iosMain.dependencies {
             implementation("io.ktor:ktor-client-darwin:3.6.1")

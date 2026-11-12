@@ -1,10 +1,11 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -15,11 +16,11 @@ import kotlinx.serialization.json.JsonPrimitive
  * Public ActivityPub, read without an account: group actors (Friendica groups, Hubzilla forums) and their outboxes,
  * which servers serve to anyone. Blocking unless suspend; run on Dispatchers.IO.
  */
-internal object Ap {
+object Ap {
     fun fetch(url: String): JsonElement = call(Req(url).header("Accept", "application/activity+json"), null)
 
     /** Actors seen recently (authors in an outbox write many of its posts), so each is asked for once. */
-    private val actors = java.util.concurrent.ConcurrentHashMap<String, JsonElement>()
+    private val actors = SafeMap<String, JsonElement>()
 
     fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > 500) actors.clear(); actors[url] = it }
 
@@ -60,7 +61,7 @@ internal object Ap {
         }
         val items = (page["orderedItems"] ?: page["items"]).list
         val posts = items.map { act ->
-            async(Dispatchers.IO) { withTimeoutOrNull(8_000) { runInterruptible { runCatching { post(act, n) }.getOrNull() } } }
+            async(Dispatchers.IO) { withTimeoutOrNull(8_000) { blocking { runCatching { post(act, n) }.getOrNull() } } }
         }.awaitAll().filterNotNull().filter { !topOnly || !it.isReply }.distinctBy { it.id }
             // In a group's feed each post shows the group it was posted in.
             .let { list -> if (actor(actorUrl)["type"].str != "Group") list else handle(actor(actorUrl), actorUrl).removePrefix("@").let { g -> list.map { it.copy(community = g, groupUrl = actorUrl) } } }
@@ -140,11 +141,11 @@ internal object Ap {
     private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
 
     private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
-        val xml = runInterruptible(Dispatchers.IO) { fetchText(Req(feedUrl)) }
+        val xml = blocking { fetchText(Req(feedUrl)) }
         atomEntries(xml).map { e ->
             async(Dispatchers.IO) {
                 // Atom has no pictures or handles; the author's ActivityPub profile does (asked once per author).
-                val a = e.author?.let { u -> withTimeoutOrNull(5_000) { runInterruptible { runCatching { actor(u) }.getOrNull() } } }
+                val a = e.author?.let { u -> withTimeoutOrNull(5_000) { blocking { runCatching { actor(u) }.getOrNull() } } }
                 val handle = e.author?.let { handle(a, it) } ?: "@$group"
                 Post(
                     id = "${n.name}:${e.id}", network = n,
@@ -157,7 +158,7 @@ internal object Ap {
         }.awaitAll()
     }
 
-    internal data class AtomEntry(val id: String, val author: String?, val name: String?, val content: String, val published: String?, val inReplyTo: String?)
+    data class AtomEntry(val id: String, val author: String?, val name: String?, val content: String, val published: String?, val inReplyTo: String?)
 
     private val entry = Regex("""<entry[\s>].*?</entry>""", RegexOption.DOT_MATCHES_ALL)
 
@@ -166,7 +167,7 @@ internal object Ap {
     private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#039;", "'").replace("&apos;", "'").replace("&amp;", "&")
 
     /** The entries of an Atom feed (Friendica's), with what a post needs. */
-    internal fun atomEntries(xml: String): List<AtomEntry> = entry.findAll(xml).mapNotNull { m ->
+    fun atomEntries(xml: String): List<AtomEntry> = entry.findAll(xml).mapNotNull { m ->
         // Hubzilla puts the author (and the forum's owner) first, each with an <id> of its own.
         val author = tag(m.value, "author")
         val e = m.value.replace(Regex("""<(author|zot:owner)>.*?</\1>""", RegexOption.DOT_MATCHES_ALL), "")

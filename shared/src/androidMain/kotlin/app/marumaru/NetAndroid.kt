@@ -61,3 +61,27 @@ actual fun graphemes(text: String): Int {
     while (it.next() != java.text.BreakIterator.DONE) n++
     return n
 }
+
+actual suspend fun nostrPublishOne(relay: String, event: kotlinx.serialization.json.JsonObject): String? {
+    val done = kotlinx.coroutines.CompletableDeferred<String?>()
+    val id = event["id"].str
+    val ws = http.newWebSocket(okhttp3.Request.Builder().url(relay).build(), object : okhttp3.WebSocketListener() {
+        override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+            webSocket.send(kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("EVENT")); add(event) }.toString())
+        }
+
+        override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
+            val m = runCatching { json.parseToJsonElement(text) as kotlinx.serialization.json.JsonArray }.getOrNull() ?: return
+            if (m[0].str == "OK" && m[1].str == id) done.complete(if (m[2].bool) null else (m[3].str ?: "rejected"))
+        }
+
+        override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
+            done.complete(t.message ?: "connection failed")
+        }
+    })
+    return try {
+        kotlinx.coroutines.withTimeoutOrNull(10_000) { done.await() } ?: "timed out"
+    } finally {
+        ws.close(1000, null)
+    }
+}

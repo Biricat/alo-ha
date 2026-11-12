@@ -45,3 +45,19 @@ actual suspend fun nostrQueryOne(relay: String, filter: String): List<kotlinx.se
 }
 
 actual fun graphemes(text: String): Int = graphemeCount(text)
+
+actual suspend fun nostrPublishOne(relay: String, event: kotlinx.serialization.json.JsonObject): String? = runCatching {
+    val id = event["id"].str
+    kotlinx.coroutines.withTimeoutOrNull(10_000) {
+        var answer: String? = "no answer"
+        httpClient.webSocket(relay) {
+            send(io.ktor.websocket.Frame.Text(kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("EVENT")); add(event) }.toString()))
+            for (frame in incoming) {
+                val text = (frame as? io.ktor.websocket.Frame.Text)?.readText() ?: continue
+                val m = runCatching { json.parseToJsonElement(text) as kotlinx.serialization.json.JsonArray }.getOrNull() ?: continue
+                if (m[0].str == "OK" && m[1].str == id) { answer = if (m[2].bool) null else (m[3].str ?: "rejected"); break }
+            }
+        }
+        answer
+    } ?: "timed out"
+}.getOrElse { it.message ?: "connection failed" }

@@ -36,10 +36,10 @@ data class NetManifest(
 data class NetAudience(val id: String, val label: String)
 
 object PrivateNet {
-    private val manifests = HashMap<String, NetManifest>()
+    private val manifests = SafeMap<String, NetManifest>()
 
     /** Your token per private-network host, sent with image requests there (their media may need signing in). */
-    @Volatile var tokens: Map<String, String> = emptyMap()
+    @kotlin.concurrent.Volatile var tokens: Map<String, String> = emptyMap()
 
     init { privateNetworkName = { host -> manifest(host)?.name } }
 
@@ -52,8 +52,8 @@ object PrivateNet {
 
     fun parse(text: String): NetManifest = json.decodeFromString(NetManifest.serializer(), text)
 
-    fun remember(host: String, m: NetManifest) = synchronized(manifests) { manifests[host] = m }
-    fun manifest(host: String): NetManifest? = synchronized(manifests) { manifests[host] }
+    fun remember(host: String, m: NetManifest) { manifests[host] = m }
+    fun manifest(host: String): NetManifest? = manifests[host]
     fun of(a: Account): NetManifest = manifest(a.host) ?: parse(a.extra ?: error("No description for ${a.host}.")).also { remember(a.host, it) }
 
     /** Reads `/.well-known/marumaru.json` from [input]: a domain, a URL or an invite link. */

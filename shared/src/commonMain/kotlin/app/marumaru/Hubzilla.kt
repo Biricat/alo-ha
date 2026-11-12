@@ -1,21 +1,21 @@
 package app.marumaru
 
-import android.util.Base64
+import kotlinx.coroutines.IO
+
+import io.ktor.client.request.forms.submitForm
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
+
 import kotlinx.serialization.json.JsonElement
-import okhttp3.Cookie
-import okhttp3.CookieJar
-import okhttp3.FormBody
-import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
 
 /**
  * Hubzilla has no Mastodon API. Signed in, its own API (api/z/1.0) is used with the channel's name and password;
  * signed out, channels and forums are read as public ActivityPub ([Ap]). Blocking; run on Dispatchers.IO.
  */
-internal object Hubzilla {
+@OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+object Hubzilla {
     fun signIn(host: String, user: String, password: String): Account {
-        val token = "Basic " + Base64.encodeToString("${user.trim()}:$password".toByteArray(), Base64.NO_WRAP)
+        val token = "Basic " + kotlin.io.encoding.Base64.Default.encode("${user.trim()}:$password".encodeToByteArray())
         val me = try {
             get("https://$host/api/z/1.0/verify", token)
         } catch (e: HttpError) {
@@ -27,24 +27,21 @@ internal object Hubzilla {
 
     // ---------- connecting (joining forums and groups) ----------
 
-    private val sessions = java.util.concurrent.ConcurrentHashMap<String, OkHttpClient>()
+    private val sessions = SafeMap<String, io.ktor.client.HttpClient>()
 
     /** Hubzilla's API can't connect to anyone; its web pages can, signed in there with the same channel name and password. */
-    private fun web(a: Account): OkHttpClient = sessions.getOrPut(a.key) {
-        val jar = object : CookieJar {
-            val kept = mutableListOf<Cookie>()
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(kept) { kept.removeAll { k -> cookies.any { it.name == k.name } }; kept += cookies; Unit }
-            override fun loadForRequest(url: HttpUrl) = synchronized(kept) { kept.toList() }
+    private fun web(a: Account): io.ktor.client.HttpClient = sessions.getOrPut(a.key) {
+        val client = newCookieClient()
+        val (user, password) = kotlin.io.encoding.Base64.Default.decode(a.token.removePrefix("Basic ")).decodeToString().split(':', limit = 2)
+        kotlinx.coroutines.runBlocking {
+            client.submitForm("https://${a.host}/login", io.ktor.http.Parameters.build {
+                append("auth-params", "login"); append("main_login_username", user); append("main_login_password", password); append("main_login_remember", "1")
+            })
         }
-        val client = http.newBuilder().cookieJar(jar).build()
-        val (user, password) = String(Base64.decode(a.token.removePrefix("Basic "), Base64.NO_WRAP)).split(':', limit = 2)
-        client.newCall(Request.Builder().url("https://${a.host}/login").post(
-            FormBody.Builder().add("auth-params", "login").add("main_login_username", user).add("main_login_password", password).add("main_login_remember", "1").build()
-        ).build()).execute().close()
         client
     }
 
-    private fun webGet(a: Account, path: String): String = web(a).newCall(Request.Builder().url("https://${a.host}$path").build()).execute().use { it.body.string() }
+    private fun webGet(a: Account, path: String): String = kotlinx.coroutines.runBlocking { web(a).get("https://${a.host}$path").bodyAsText() }
 
     /** Your connection to [url] or [addr] (user@host), if you have one: its abook id. */
     fun connection(a: Account, url: String, addr: String): String? = get("https://${a.host}/api/z/1.0/abook", a.token).list
@@ -81,7 +78,7 @@ internal object Hubzilla {
     }
 
     /** Which post each reply answers, from the last items read (Post has no field for a reply's direct parent). */
-    private val parentOf = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val parentOf = SafeMap<String, String>()
 
     fun publish(a: Account, d: Draft, replyTo: Post?) {
         val fields = buildList {
@@ -147,7 +144,7 @@ internal object Hubzilla {
     private val share = Regex("""\[share[^\]]*](.*?)\[/share]""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /** Hubzilla's BBCode as HTML, with its pictures and videos taken out as media. */
-    internal fun bbcode(src: String): Pair<String, List<Media>> {
+    fun bbcode(src: String): Pair<String, List<Media>> {
         val media = mutableListOf<Media>()
         var s = src.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         s = picture.replace(s) { m ->

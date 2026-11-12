@@ -1,6 +1,7 @@
 package app.marumaru
 
-import android.util.Base64
+import kotlinx.coroutines.IO
+
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -45,9 +46,9 @@ sealed interface SignUpResult {
 
 /** Which server each network is browsed from when you have no account there. Set from the server picker. */
 object Browse {
-    @Volatile var hosts: Map<Network, String> = emptyMap()
+    @kotlin.concurrent.Volatile var hosts: Map<Network, String> = emptyMap()
 
-    fun host(n: Network): String = hosts[n] ?: default(n, Lang.target.substringBefore('-'))
+    fun host(n: Network): String = hosts[n] ?: default(n, Locales.target.substringBefore('-'))
 
     /**
      * A default server that speaks [lang] (your translation language, which starts as the phone's) and shares its public
@@ -227,7 +228,7 @@ object Servers {
     fun nativeSignUp(n: Network) = n in setOf(Network.Lemmy, Network.PeerTube, Network.Nostr)
 
     fun lemmyCaptcha(host: String): Captcha? = get("https://$host/api/v3/user/get_captcha")["ok"]?.let {
-        Captcha(it["uuid"].str.orEmpty(), Base64.decode(it["png"].str.orEmpty(), Base64.DEFAULT))
+        Captcha(it["uuid"].str.orEmpty(), @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class) kotlin.io.encoding.Base64.Default.decode(it["png"].str.orEmpty()))
     }
 
     fun signUpLemmy(host: String, user: String, password: String, email: String, answer: String, captcha: Captcha?, captchaAnswer: String): SignUpResult {

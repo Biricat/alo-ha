@@ -1,5 +1,7 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -12,7 +14,7 @@ typealias Job = Pair<String, suspend (String?) -> Page>
 fun job(label: String, load: suspend (String?) -> Page): Job = label to load
 
 /** Each network pages differently; these hide that behind a string cursor. Blocking; run on Dispatchers.IO. */
-internal object Paged {
+object Paged {
     private fun join(url: String, param: String?) = if (param == null) url else url + (if ('?' in url) "&" else "?") + param
 
     /** Mastodon API timelines: older pages via max_id = the last status id. */
@@ -65,7 +67,7 @@ internal object Paged {
 }
 
 /** What Pixelfed shows people who aren't signed in: its own API refuses them, its discover pages don't. */
-internal object Pixelfed {
+object Pixelfed {
     fun tagPage(host: String, tag: String, cursor: String?): Page {
         val page = cursor?.toIntOrNull() ?: 1
         val list = get("https://$host/api/pixelfed/v2/discover/tag?${query("hashtag" to tag, "page" to "$page")}")["tags"].list.mapNotNull { it["status"] }
