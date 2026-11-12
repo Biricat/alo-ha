@@ -69,12 +69,12 @@ object Social {
     /** ActivityPub networks: their posts can be looked up, liked, boosted and replied to from any of them. */
     val fediverse = fediverseNetworks
 
-    /** Accounts whose servers can fetch any fediverse post by its link, best first. */
-    private val crossActors = listOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed)
+    /** Where [n]'s accounts rank among those whose servers can fetch any fediverse post by its link (lowest first); null if they can't. */
+    private fun reachRank(n: Network) = n.client?.let { it.reachRank } ?: (if (n == Network.Misskey) 2 else null)
 
     fun canActOn(a: Account, p: Post) =
         if (p.network == Network.Private || a.network == Network.Private) a.network == p.network && a.host == p.host
-        else a.network == p.network || (a.network in crossActors && p.network in fediverse)
+        else a.network == p.network || (reachRank(a.network) != null && p.network in fediverse)
 
     private fun nativeQuotes(n: Network) = n.client?.capabilities(null)?.nativeQuotes ?: (n in setOf(Network.Bluesky, Network.Misskey, Network.Nostr))
 
@@ -90,7 +90,7 @@ object Social {
 
     /** Every account that can interact with [p]: its own network's first, then other fediverse accounts. */
     fun actors(p: Post, accounts: List<Account>): List<Account> =
-        accounts.filter { canActOn(it, p) }.sortedWith(compareBy({ it.network != p.network }, { crossActors.indexOf(it.network).let { i -> if (i < 0) 9 else i } }))
+        accounts.filter { canActOn(it, p) }.sortedWith(compareBy({ it.network != p.network }, { reachRank(it.network) ?: 9 }))
 
     /** [p]'s id as seen from [a]'s server, fetching it through federation if the post lives elsewhere. */
     fun localId(a: Account, p: Post): String {

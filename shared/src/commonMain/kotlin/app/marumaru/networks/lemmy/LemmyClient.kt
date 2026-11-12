@@ -9,8 +9,9 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
     override val timeline get() = this
     override val discovery get() = this
 
-    private val caps = Capabilities(reposts = false, edits = true, bookmarks = true, needsTitleAndCommunity = true)
+    private val caps = Capabilities(reposts = false, edits = true, bookmarks = true, search = true, needsTitleAndCommunity = true)
     override fun capabilities(a: Account?) = caps
+    override val federation get() = Federation.ActivityPub
     override val moderation get() = LemmyModeration
     override val messages get() = LemmyMessages
     override val groups get() = LemmyGroups
@@ -46,6 +47,18 @@ object LemmyClient : NetworkClient, Timeline, Discovery {
     }
 
     private val Post.isComment get() = id.startsWith("lemmy-c:")
+
+    override suspend fun findPerson(host: String, handle: String, via: String?): ProfileRef =
+        handle.removePrefix("@").let { h -> ProfileRef(Network.Lemmy, host, if ('@' in h) h else "$h@$host", via) }
+
+    private val postLink = Regex("""^https://([^/]+)/post/(\d+)/?$""")
+
+    override fun isPostLink(url: String) = postLink.containsMatchIn(url)
+
+    override suspend fun postFromLink(url: String): Post? {
+        val m = postLink.find(url) ?: return null
+        return Req("https://${m.groupValues[1]}/api/v3/post?id=${m.groupValues[2]}").fetch()["post_view"]?.let { lemmyPost(it, m.groupValues[1], null) }
+    }
 
     override suspend fun resolvePost(a: Account, p: Post): String {
         val url = p.url ?: error("This post has no link to look up on ${a.host}.")
@@ -414,6 +427,8 @@ object LemmySignIn : SignInPart {
 
 /** Lemmy's servers from lemmyverse.net; sign-up runs inside MaruMaru (with the server's captcha and question). */
 object LemmyDirectory : DirectoryPart {
+    override val software = setOf("lemmy")
+
     override fun defaultServer(lang: String) = mapOf("de" to "feddit.org", "fr" to "jlai.lu")[lang] ?: "lemmy.world"
 
     override suspend fun servers(): List<ServerInfo> = Req("https://data.lemmyverse.net/data/instance.full.json").fetch().list

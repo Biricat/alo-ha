@@ -171,7 +171,9 @@ fun authorAddress(n: Network, handle: String, host: String) =
     handle.removePrefix("@").lowercase().let { if ('@' in it || n !in fediverseNetworks || host.isEmpty()) it else "$it@${host.lowercase()}" }
 
 /** ActivityPub networks: one person is one address on all of them. */
-val fediverseNetworks = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Hubzilla, Network.Misskey, Network.Lemmy, Network.PeerTube, Network.Loops)
+val fediverseNetworks: Set<Network> by lazy {
+    Network.entries.filterTo(LinkedHashSet()) { n -> n.client?.let { it.federation == Federation.ActivityPub } ?: (n in setOf(Network.Hubzilla, Network.Misskey, Network.PeerTube, Network.Loops)) }
+}
 
 /** A community or group however it's written ("c/name@host", "!name@host", "@name@host"): name@host, lowercase. */
 fun communityKey(c: String) = c.trim().lowercase().removePrefix("!").removePrefix("c/").removePrefix("@")

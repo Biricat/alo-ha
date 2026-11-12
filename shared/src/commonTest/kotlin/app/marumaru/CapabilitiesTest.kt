@@ -26,3 +26,21 @@ class CapabilitiesTest {
         assertEquals(500, Social.charLimit(Network.Pixelfed))
     }
 }
+
+class LinksTest {
+    @Test fun postLinksAreRecognisedByEachNetwork() {
+        assertEquals(true, Links.isPostLink("https://mastodon.social/@Gargron/112345678901234567"))
+        assertEquals(true, Links.isPostLink("https://pixelfed.social/p/dansup/123456789"))
+        assertEquals(true, Links.isPostLink("https://lemmy.world/post/12345"))
+        assertEquals(true, Links.isPostLink("https://misskey.io/notes/9abcdef123"))
+        assertEquals(false, Links.isPostLink("https://example.com/blog/post"))
+        assertEquals(Links.Target.PostAt("https://lemmy.world/post/12345"), Links.parse("https://lemmy.world/post/12345"))
+    }
+
+    @Test fun federationComesFromTheClients() {
+        assertEquals(true, Network.Lemmy in fediverseNetworks)
+        assertEquals(true, Network.Mastodon in fediverseNetworks)
+        assertEquals(false, Network.Bluesky in fediverseNetworks)
+        assertEquals(listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica), Discover.fediverse)
+    }
+}

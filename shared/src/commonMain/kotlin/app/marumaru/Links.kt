@@ -16,17 +16,14 @@ object Links {
     private val bskyPost = Regex("""^https://bsky\.app/profile/([^/]+)/post/([^/?#]+)""")
     private val bskyProfile = Regex("""^https://bsky\.app/profile/([^/?#]+)/?$""")
     private val bskyTag = Regex("""^https://bsky\.app/hashtag/([^/?#]+)""")
-    private val mastodonStatus = Regex("""^https://([^/]+)/@[^/]+/(\d+)/?$""")
-    private val pixelfedStatus = Regex("""^https://([^/]+)/p/[^/]+/(\d+)/?$""")
     private val misskeyNote = Regex("""^https://([^/]+)/notes/([a-z0-9]+)/?$""")
-    private val lemmyPost = Regex("""^https://([^/]+)/post/(\d+)/?$""")
     private val fediProfile = Regex("""^https://([^/]+)/@([^/@?#]+)(?:@([^/?#]+))?/?$""")
     private val lemmyUser = Regex("""^https://([^/]+)/u/([^/?#]+)/?$""")
     private val wikipedia = Regex("""^https?://([a-z\-]+\.)(m\.)?wikipedia\.org/wiki/([^?#]+)""")
     private val fediTag = Regex("""^https://[^/]+/tags?/([^/?#]+)/?$""")
 
     /** A link to a post this app can show inline and open, or null. */
-    fun isPostLink(url: String) = listOf(bskyPost, mastodonStatus, pixelfedStatus, misskeyNote, lemmyPost).any { it.containsMatchIn(url) }
+    fun isPostLink(url: String) = Network.entries.any { it.client?.timeline?.isPostLink(url) == true } || listOf(bskyPost, misskeyNote).any { it.containsMatchIn(url) }
 
     /** The first post link in [p]'s text or links, for embedding it like a quote. */
     fun firstPostLink(p: Post): String? =
@@ -59,14 +56,10 @@ object Links {
     }
 
     /** Where [handle]'s profile is. With no [network] (a bare fediverse link), Mastodon's API is tried, then Misskey's. */
-    fun profile(network: Network?, host: String, handle: String, accounts: List<Account>): ProfileRef {
+    suspend fun profile(network: Network?, host: String, handle: String, accounts: List<Account>): ProfileRef {
         val h = handle.removePrefix("@")
         val via = { n: Network -> accounts.firstOrNull { it.network == n && it.host == host }?.key }
-        fun mastodon(n: Network): ProfileRef {
-            val acct = if (h.substringAfter('@', "") == host) h.substringBefore('@') else h
-            val id = get("https://$host/api/v1/accounts/lookup?${query("acct" to acct)}")["id"].str ?: error("$host couldn't find @$h.")
-            return ProfileRef(n, host, id, via(n))
-        }
+        suspend fun mastodon(n: Network): ProfileRef = n.client!!.findPerson(host, h, via(n))
         fun misskey(): ProfileRef {
             val (user, server) = h.split('@').let { it[0] to it.getOrNull(1) }
             val id = post("https://$host/api/users/show", buildJsonObject { put("username", user); server?.takeIf { it != host }?.let { put("host", it) } })["id"].str
@@ -74,12 +67,8 @@ object Links {
             return ProfileRef(Network.Misskey, host, id, via(Network.Misskey))
         }
         // Servers without a public API of their own (Threads, for one) are read through your fediverse server, which fetches them.
-        fun viaAccount(): ProfileRef {
-            accounts.firstOrNull { it.network in setOf(Network.Mastodon, Network.Friendica, Network.Pixelfed) }?.let { a ->
-                val id = get("https://${a.host}/api/v2/search?${query("q" to "@$h", "resolve" to "true", "type" to "accounts", "limit" to "1")}", a.token)["accounts"][0]["id"].str
-                    ?: error("${a.host} couldn't find @$h. It may block $host.")
-                return ProfileRef(a.network, a.host, id, a.key)
-            }
+        suspend fun viaAccount(): ProfileRef {
+            accounts.filter { it.network.client?.reachRank != null }.minByOrNull { it.network.client!!.reachRank!! }?.let { a -> a.network.client?.resolvePerson(a, h)?.let { return it } }
             accounts.firstOrNull { it.network == Network.Misskey }?.let { a ->
                 val (user, server) = h.split('@').let { it[0] to it.getOrNull(1) }
                 val id = post("https://${a.host}/api/users/show", buildJsonObject { put("i", a.token); put("username", user); server?.let { put("host", it) } })["id"].str
@@ -89,35 +78,31 @@ object Links {
             error("Sign in to a Mastodon or Misskey account to see @$h. $host can only be read through a fediverse server.")
         }
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
+        network?.client?.let { return it.findPerson(host, h, via(network)) }
         return when (network) {
             Network.Bluesky -> ProfileRef(Network.Bluesky, "bsky.app", h, accounts.firstOrNull { it.network == Network.Bluesky }?.key)
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> mastodon(network)
             Network.Misskey -> misskey()
-            Network.Lemmy -> ProfileRef(Network.Lemmy, host, if ('@' in h) h else "$h@$host", via(Network.Lemmy))
             Network.PeerTube -> ProfileRef(Network.PeerTube, host, if ('@' in h) h else "$h@$host", via(Network.PeerTube))
             Network.Loops -> ProfileRef(Network.Loops, host, if ('@' in h) h else "$h@$host", via(Network.Loops), handle = "@" + (if ('@' in h) h else "$h@$host"))
             Network.Hubzilla -> ProfileRef(Network.Hubzilla, host, "https://$host/channel/${h.substringBefore('@')}", null)
             Network.Private -> null ?: error("Open private profiles from their posts.")
             Network.Nostr -> ProfileRef(Network.Nostr, "relays", nostrPubkeyHex(h) ?: h, null)
             null -> runCatching { mastodon(Network.Mastodon) }.recoverCatching { misskey() }.getOrElse { viaAccount() }
+            else -> error("unreachable: ported networks answer above")
         }
     }
 
     /** The post behind a post link, fetched from its own server without signing in. */
-    fun post(url: String): Post? {
+    suspend fun post(url: String): Post? {
+        Network.entries.forEach { n -> n.client?.timeline?.takeIf { it.isPostLink(url) }?.let { return it.postFromLink(url) } }
         bskyPost.find(url)?.let { m ->
             val actor = m.groupValues[1]
             val did = if (actor.startsWith("did:")) actor else get("https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?${query("handle" to actor)}")["did"].str ?: return null
             val p = get("https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?${query("uris" to "at://$did/app.bsky.feed.post/${m.groupValues[2]}")}")["posts"][0] ?: return null
             return blueskyPost(p, null)
         }
-        mastodonStatus.find(url)?.let { m -> return mastodonPost(Network.Mastodon, m.groupValues[1], get("https://${m.groupValues[1]}/api/v1/statuses/${m.groupValues[2]}"), null) }
-        pixelfedStatus.find(url)?.let { m -> return mastodonPost(Network.Pixelfed, m.groupValues[1], get("https://${m.groupValues[1]}/api/v1/statuses/${m.groupValues[2]}"), null) }
         misskeyNote.find(url)?.let { m ->
             return misskeyPost(post("https://${m.groupValues[1]}/api/notes/show", buildJsonObject { put("noteId", m.groupValues[2]) }), m.groupValues[1], null)
-        }
-        lemmyPost.find(url)?.let { m ->
-            return get("https://${m.groupValues[1]}/api/v3/post?id=${m.groupValues[2]}")["post_view"]?.let { lemmyPost(it, m.groupValues[1], null) }
         }
         return null
     }

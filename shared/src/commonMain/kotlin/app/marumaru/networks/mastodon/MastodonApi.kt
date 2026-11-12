@@ -11,11 +11,14 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val discovery get() = this
 
     private val caps = when (n) {
-        Network.Pixelfed -> Capabilities(charLimit = 500, bookmarks = true, followRequests = true, connections = true, needsPhoto = true)
-        Network.Friendica -> Capabilities(bookmarks = true, followRequests = true, connections = true)
-        else -> Capabilities(charLimit = 500, nativeQuotes = true, polls = true, edits = true, bookmarks = true, threads = true, followRequests = true, connections = true)
+        Network.Pixelfed -> Capabilities(charLimit = 500, bookmarks = true, followRequests = true, connections = true, tags = true, search = true, needsPhoto = true)
+        Network.Friendica -> Capabilities(bookmarks = true, followRequests = true, connections = true, tags = true, search = true)
+        else -> Capabilities(charLimit = 500, nativeQuotes = true, polls = true, edits = true, bookmarks = true, threads = true, followRequests = true, connections = true, tags = true, search = true)
     }
     override fun capabilities(a: Account?) = caps
+    override val federation get() = Federation.ActivityPub
+    override val reachRank get() = when (n) { Network.Mastodon -> 0; Network.Friendica -> 1; else -> 3 }
+    override val trendsPerServer get() = true
     override val moderation = MastodonModeration(n)
 
     // Pixelfed has no lists.
@@ -80,6 +83,31 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
 
     /** Signed out, Pixelfed refuses /api/v1 but answers the same thing under /api/pixelfed/v1. */
     private fun v1(token: String?) = if (n == Network.Pixelfed && token == null) "pixelfed/v1" else "v1"
+
+    override suspend fun findPerson(host: String, handle: String, via: String?): ProfileRef {
+        val h = handle.removePrefix("@")
+        val acct = if (h.substringAfter('@', "") == host) h.substringBefore('@') else h
+        val id = Req("https://$host/api/v1/accounts/lookup?${query("acct" to acct)}").fetch()["id"].str ?: error("$host couldn't find @$h.")
+        return ProfileRef(n, host, id, via)
+    }
+
+    override suspend fun resolvePerson(a: Account, handle: String): ProfileRef {
+        val h = handle.removePrefix("@")
+        val id = Session.withToken(a) { t -> Req("https://${a.host}/api/v2/search?${query("q" to "@$h", "resolve" to "true", "type" to "accounts", "limit" to "1")}").fetch(t)["accounts"][0]["id"].str }
+            ?: error("${a.host} couldn't find @$h. It may block ${h.substringAfter('@')}.")
+        return ProfileRef(n, a.host, id, a.key)
+    }
+
+    // Mastodon links look like host/@user/123; Pixelfed's like host/p/user/123.
+    private val postLink = if (n == Network.Pixelfed) Regex("""^https://([^/]+)/p/[^/]+/(\d+)/?$""") else Regex("""^https://([^/]+)/@[^/]+/(\d+)/?$""")
+
+    override fun isPostLink(url: String) = n != Network.Friendica && postLink.containsMatchIn(url)
+
+    override suspend fun postFromLink(url: String): Post? {
+        if (n == Network.Friendica) return null
+        val m = postLink.find(url) ?: return null
+        return mastodonPost(n, m.groupValues[1], Req("https://${m.groupValues[1]}/api/v1/statuses/${m.groupValues[2]}").fetch(), null)
+    }
 
     override suspend fun resolvePost(a: Account, p: Post): String {
         val url = p.url ?: error("This post has no link to look up on ${a.host}.")
@@ -551,6 +579,18 @@ class MastodonSignIn(private val n: Network) : SignInPart {
 
 /** The directories of Mastodon (joinmastodon.org), Pixelfed (pixelfed.org) and Friendica (FediDB), and each server's own details. */
 class MastodonDirectory(private val n: Network) : DirectoryPart {
+    override val software = when (n) {
+        Network.Pixelfed -> setOf("pixelfed")
+        Network.Friendica -> setOf("friendica")
+        else -> setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "snac")
+    }
+
+    override val bigServers = when (n) {
+        Network.Pixelfed -> listOf("pixelfed.social", "pixelfed.de", "pixey.org")
+        Network.Friendica -> emptyList()
+        else -> listOf("mastodon.social", "mastodon.online", "mstdn.social", "mas.to", "mastodon.world", "fosstodon.org", "hachyderm.io", "infosec.exchange", "techhub.social")
+    }
+
     override fun defaultServer(lang: String) = when (n) {
         Network.Pixelfed -> if (lang == "de") "pixelfed.de" else "pixelfed.social"
         Network.Friendica -> "friendica.world"

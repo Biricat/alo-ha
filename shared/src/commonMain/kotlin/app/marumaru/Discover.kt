@@ -32,11 +32,7 @@ data class DiscoverPage(
 object Discover {
 
     /** Big open servers whose trends together stand in for the whole fediverse; your own server is asked first. */
-    private val wide = mapOf(
-        Network.Mastodon to listOf("mastodon.social", "mastodon.online", "mstdn.social", "mas.to", "mastodon.world", "fosstodon.org", "hachyderm.io", "infosec.exchange", "techhub.social"),
-        Network.Misskey to listOf("misskey.io", "misskey.design", "sharkey.team"),
-        Network.Pixelfed to listOf("pixelfed.social", "pixelfed.de", "pixey.org"),
-    )
+    private fun wide(n: Network) = n.client?.directory?.bigServers ?: if (n == Network.Misskey) listOf("misskey.io", "misskey.design", "sharkey.team") else emptyList()
 
     /**
      * Asks [n]'s servers in waves: yours, then the big ones, then every other server in [n]'s directory, a dozen at a
@@ -97,7 +93,7 @@ object Discover {
     }
 
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
-    val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
+    val fediverse: List<Network> by lazy { Network.entries.filter { n -> n.client?.let { it.discovery?.trendsPerServer == true } ?: (n == Network.Misskey) } }
 
     /** Servers you've blocked (here or on an account): never asked, so their trends and timelines don't come in. */
     @kotlin.concurrent.Volatile var blockedServers: Set<String> = emptySet()
@@ -106,7 +102,7 @@ object Discover {
     private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct().filter(::allowed)
 
     /** [n]'s big servers that aren't yours. misskey.io is Japanese: only among them for Japanese. */
-    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Locales.target.startsWith("ja")) && it !in own && allowed(it) } }
+    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide(n).filter { (it != "misskey.io" || Locales.target.startsWith("ja")) && it !in own && allowed(it) } }
 
     /** Each network's server directory, fetched once per run of the app. */
     private val directories = SafeMap<Network, List<String>>()

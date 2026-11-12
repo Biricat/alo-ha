@@ -14,14 +14,29 @@ data class Capabilities(
     val followRequests: Boolean = false,
     /** Followers and following can be listed. */
     val connections: Boolean = false,
+    /** Hashtag timelines, which a custom feed asks on every server. */
+    val tags: Boolean = false,
+    /** Post search, which a custom feed's keywords ask on every server. */
+    val search: Boolean = false,
     /** Every new post needs a photo (Pixelfed). */
     val needsPhoto: Boolean = false,
     /** Every new post needs a title and a community (Lemmy). */
     val needsTitleAndCommunity: Boolean = false,
 )
 
+/** How a network's posts and people reach other networks. */
+enum class Federation { ActivityPub, AtProtocol, Nostr, None }
+
 /** One network's code. Every operation suspends; a part the network doesn't have is null. */
 interface NetworkClient {
+    val federation: Federation
+
+    /**
+     * Where this network's accounts rank among those whose servers can look up any fediverse post by its link (to
+     * like, boost or reply from here), lowest first; null when its servers can't.
+     */
+    val reachRank: Int? get() = null
+
     /** What [a] (or, signed out, anyone) can do on this network. Synchronous: no network call. */
     fun capabilities(a: Account?): Capabilities
 
@@ -52,11 +67,20 @@ interface NetworkClient {
     /** The network's servers: the default one, the directory, each one's details and sign-up. */
     val directory: DirectoryPart? get() = null
 
+    /** [handle] (user or user@server) as [host] knows them, looked up without signing in. */
+    suspend fun findPerson(host: String, handle: String, via: String?): ProfileRef
+
+    /** Anyone on the fediverse, looked up through [a]'s server; null where its server can't fetch other servers' people. */
+    suspend fun resolvePerson(a: Account, handle: String): ProfileRef? = null
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
 }
 
 interface Discovery {
+    /** Trends are per server, so Discover and Home gather them server by server. */
+    val trendsPerServer: Boolean get() = false
+
     /** What the showcase section is called (Communities, Channels, Groups, Feeds). */
     val showcaseTitle: String get() = "Feeds"
 
@@ -151,6 +175,12 @@ interface SignInPart {
 }
 
 interface DirectoryPart {
+    /** NodeInfo software names that are this network (forks that keep its API included). */
+    val software: Set<String>
+
+    /** Big open servers whose trends together stand in for the whole network; asked right after yours. */
+    val bigServers: List<String> get() = emptyList()
+
     /** The server signed-out reads come from, picked for [lang]. */
     fun defaultServer(lang: String): String
 
@@ -212,6 +242,12 @@ interface Timeline {
 
     /** One page of who [ref] follows ([following]) or who follows them; the cursor is null at the end. */
     suspend fun connections(ref: ProfileRef, following: Boolean, a: Account?, cursor: String?): Pair<List<Person>, String?> = emptyList<Person>() to null
+
+    /** [url] is a link to one of this network's posts. */
+    fun isPostLink(url: String): Boolean = false
+
+    /** The post behind a post link, fetched from its own server without signing in. */
+    suspend fun postFromLink(url: String): Post? = null
 
     suspend fun thread(p: Post, a: Account?): Thread
 

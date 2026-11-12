@@ -233,21 +233,18 @@ object CustomFeeds {
         val href = links.filter { it["rel"].str.orEmpty().contains("nodeinfo.diaspora.software/ns/schema") }.maxByOrNull { it["rel"].str.orEmpty() }?.get("href").str
         val info = get(href ?: error("$host doesn't say what it runs."))
         val name = info["software"]["name"].str.orEmpty().lowercase()
+        Network.entries.firstOrNull { n -> n.client?.directory?.software?.contains(name) == true }?.let { return it }
         return when {
             name in setOf("misskey", "sharkey", "firefish", "iceshrimp", "cherrypick", "foundkey", "calckey") -> Network.Misskey
-            name == "lemmy" -> Network.Lemmy
             name == "peertube" -> Network.PeerTube
             name == "loops" -> Network.Loops
-            name == "pixelfed" -> Network.Pixelfed
-            name == "friendica" -> Network.Friendica
             name == "hubzilla" -> Network.Hubzilla
-            name in setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "snac") -> Network.Mastodon
             else -> error("$host runs ${name.ifBlank { "something" }} MaruMaru can't read yet.")
         }
     }
 
     /** "@user@server" on any software, a Bluesky handle, or a Nostr npub/key: who it is. Blocking. */
-    fun resolvePerson(value: String, accounts: List<Account>): ProfileRef {
+    suspend fun resolvePerson(value: String, accounts: List<Account>): ProfileRef {
         val v = value.trim().removePrefix("@")
         return when {
             v.startsWith("npub") || (v.length == 64 && v.all { it.isLetterOrDigit() }) -> Links.profile(Network.Nostr, "relays", v, accounts)
@@ -276,8 +273,8 @@ object CustomFeeds {
     fun everyServerOf(feed: CustomFeed, s: CustomSource): List<Network> {
         if (s.servers.isNotEmpty()) return emptyList()
         val nets = when (s.kind) {
-            CustomSource.Kind.Tag -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
-            CustomSource.Kind.Keyword -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
+            CustomSource.Kind.Tag -> Network.entries.filter { n -> n.client?.capabilities(null)?.tags ?: (n == Network.Misskey) }
+            CustomSource.Kind.Keyword -> Network.entries.filter { n -> n.client?.capabilities(null)?.search ?: (n == Network.Misskey || n == Network.PeerTube) }
             else -> emptyList()
         }
         // Networks a step below drops (or doesn't keep) aren't asked at all.
