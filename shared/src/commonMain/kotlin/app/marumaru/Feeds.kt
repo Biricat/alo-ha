@@ -18,11 +18,6 @@ object Feeds {
         fun src(kind: String, param: String, title: String, subtitle: String = "") = FeedSource(a.key, a.network, kind, param, title, subtitle)
         val h = "https://${a.host}"
         return when (a.network) {
-            Network.Loops -> buildList {
-                add(src("foryou", "", "For you", "Picked for you on ${a.host}"))
-                add(src("local", "", "Local", "Newest on ${a.host}"))
-                runCatching { Loops.trendingTags(a.host) }.getOrDefault(emptyList()).forEach { add(src("tag", it.name.removePrefix("#"), it.name, it.detail.orEmpty())) }
-            }
             Network.Hubzilla -> emptyList()
             Network.Private -> listOf(privateNetworkTab(a))
             Network.Nostr -> listOf(src("global", "", "Global", "Latest notes on public relays"))
@@ -34,14 +29,6 @@ object Feeds {
         a.network.client?.timeline?.let { return it.feed(f, a, cursor) }
         val h = a.host
         return when (a.network) {
-            Network.Loops -> Sources.authed(a) { t ->
-                val me = a.copy(token = t)
-                when (f.kind) {
-                    "foryou" -> Loops.public(h, me, cursor)
-                    "local" -> Loops.local(me, cursor)
-                    else -> Loops.tag(h, f.param, me, cursor)
-                }
-            }
             Network.Hubzilla -> Hubzilla.home(a, cursor)
             Network.Private -> if (f.kind == "network") PrivateNet.everything(a, cursor) else PrivateNet.feed(a, cursor)
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", a.key, skipBots = true, cursor)
@@ -54,7 +41,6 @@ object Feeds {
         val id = a.network.client?.timeline?.ownId(a) ?: when (a.network) {
             Network.Private -> PrivateNet.me(a).id
             Network.Nostr -> a.token
-            Network.Loops -> a.extra?.split('\n')?.getOrNull(2) ?: Loops.me(a.host, a.token)["id"].str.orEmpty()
             Network.Hubzilla -> "https://${a.host}/channel/${a.extra}"
             else -> error("unreachable: ported networks return above")
         }
@@ -63,7 +49,6 @@ object Feeds {
 
     /** A playable stream for [m]. PeerTube media point at the watch page, so ask the server for its HLS playlist or MP4. */
     suspend fun playableUrl(p: Post, m: Media): String {
-        if (p.network == Network.Loops) return if (m.url == p.url) Loops.stream(p) else m.url
         return p.network.client?.timeline?.playable(p, m) ?: m.url
     }
 }

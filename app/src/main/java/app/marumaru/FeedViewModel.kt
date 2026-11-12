@@ -2328,7 +2328,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun browserSignInUrl(n: Network, host: String): String? = auth("Opening ${cleanHost(host)}…") {
         val h = cleanHost(host)
         when (n) {
-            Network.Loops -> Sources.loopsAuthorizeUrl(h, store)
             else -> n.client?.signIn?.authorizeUrl(h, store) ?: error("${n.label} doesn't sign in through the browser.")
         }
     }?.also { authMessage = "Finish signing in in your browser." }

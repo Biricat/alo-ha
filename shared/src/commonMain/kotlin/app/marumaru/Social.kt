@@ -115,7 +115,6 @@ object Social {
     private fun setLikedLegacy(a: Account, p: Post, on: Boolean): Post = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Loops -> Loops.like(a.copy(token = t), p, on)
             Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
             Network.Private -> PrivateNet.setLiked(a, p, on)
             Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
@@ -159,7 +158,6 @@ object Social {
     private fun setFollowingLegacy(a: Account, person: Person, on: Boolean): Person = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Loops -> Loops.follow(a.copy(token = t), person, on)
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 3) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == person.id } + if (on) listOf(listOf("p", person.id)) else emptyList() }
             }
@@ -207,7 +205,6 @@ object Social {
         p.network.client?.timeline?.let { return it.moreReplies(p, a, cursor) }
         val t = a?.token.takeIf { a != null && a.host == p.host }
         return when (p.network) {
-            Network.Loops -> Loops.comments(p, cursor)
             Network.Nostr -> {
                 // Oldest first on screen, but fetched newest first: the next page is the older replies.
                 val until = cursor?.let { ",\"until\":$it" }.orEmpty()
@@ -234,7 +231,6 @@ object Social {
         if (ref.network == Network.Hubzilla || ref.id.startsWith("http")) return@coroutineScope apProfile(ref, withPosts)
         ref.network.client?.timeline?.let { return@coroutineScope it.profile(ref, a, withPosts) }
         when (ref.network) {
-            Network.Loops -> Loops.profile(ref, a, withPosts)
             Network.Hubzilla -> apProfile(ref, withPosts)
             Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
             Network.Nostr -> {
@@ -257,7 +253,6 @@ object Social {
         val via = ref.via ?: a?.key.takeIf { sameHost }
         return when (ref.network) {
             Network.Nostr -> Paged.nostr("""{"kinds":[1],"authors":["${ref.id}"],"limit":40}""", via, false, cursor)
-            Network.Loops -> Loops.profilePosts(ref, a, cursor)
             Network.Private, Network.Hubzilla -> Page(emptyList(), null)
             else -> error("unreachable: ported networks return above")
         }
@@ -304,7 +299,6 @@ object Social {
     }
 
     private suspend fun searchPeople(n: Network, a: Account?, q: String): List<Person> = n.client?.timeline?.searchPeople(a?.host ?: Browse.host(n), a, q) ?: when (n) {
-        Network.Loops -> Loops.searchPeople(a?.host ?: Browse.host(n), a?.takeIf { it.network == Network.Loops }, q)
         else -> emptyList()
     }
 
@@ -318,7 +312,6 @@ object Social {
 
     private suspend fun searchOn(n: Network, a: Account?, q: String, cursor: String?, hostFor: Account?.(Network) -> String): Page = n.client?.timeline?.searchPosts(a.hostFor(n), a, q, cursor) ?: when (n) {
         // Post search is closed to signed-out apps.
-        Network.Loops -> Loops.searchVideos(a.hostFor(n), a?.takeIf { it.network == Network.Loops }, q, cursor)
         Network.Private, Network.Hubzilla -> Page(emptyList(), null)
         // NIP-50 search needs a relay that supports it.
         Network.Nostr -> {
@@ -341,19 +334,6 @@ object Social {
         val h = "https://${a.host}"
         return when (a.network) {
             // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
-            Network.Loops -> if (older != null) emptyList() else Sources.authed(a) { t ->
-                get("$h/api/v1/account/notifications", t)["data"].list.mapNotNull { n ->
-                    val type = n["type"].str ?: return@mapNotNull null
-                    val kind = when {
-                        type == "new_follower" -> NoticeKind.Follow
-                        type.endsWith("like") -> NoticeKind.Reaction
-                        type.endsWith("share") -> NoticeKind.Repost
-                        "comment" in type || "reply" in type -> NoticeKind.Reply
-                        else -> NoticeKind.Other
-                    }
-                    Notice("${a.key}:${n["id"].str}", a.network, kind, n["actor"]?.let { Loops.person(it, a.host, a.key) }, "", time(n["created_at"].str))
-                }
-            }
             Network.Hubzilla -> emptyList()
             Network.Private -> PrivateNet.notifications(a, older?.at)
             Network.Nostr -> {
@@ -415,9 +395,6 @@ object Social {
         d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
         d.quote != null && !canQuote(a, d.quote) -> "${networkName(a.network, a.host)} can't quote this"
         d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
-        a.network == Network.Loops && d.video == null -> "Loops needs a video"
-        a.network == Network.Loops && length(d.text) > 200 -> "Too long for Loops"
-        a.network == Network.Loops -> null
         a.network == Network.Hubzilla && d.images.size > 1 -> "Hubzilla takes one picture per post from apps"
         d.text.isBlank() && d.images.isEmpty() -> "Write something first"
         length(d.text) > charLimit(a.network) -> "Too long for ${networkName(a.network, a.host)}"
@@ -460,12 +437,6 @@ object Social {
         val reply = d.replyTo?.let { localId(a, it) }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
-            Network.Loops -> {
-                val me = a.copy(token = t)
-                if (d.replyTo != null) Loops.comment(me, d.replyTo, d.text)
-                else d.video!!.let { v -> Loops.upload(me, v.body, v.name, d.text, d.cw?.isNotBlank() == true, d.lang) }
-                null
-            }
             Network.Hubzilla -> { Hubzilla.publish(a, d, d.replyTo); null }
             Network.Private -> { PrivateNet.publish(a, d.text, d.replyTo, d.cw?.takeIf { it.isNotBlank() }, d.images.map { PrivateNet.upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }, d.audiences[a.key])["id"].str.let { posted(a, it, d) } }
             Network.Nostr -> kotlinx.coroutines.runBlocking {

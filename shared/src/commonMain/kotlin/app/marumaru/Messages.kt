@@ -72,7 +72,6 @@ object Messages {
                 val key = a.nostrSecret()
                 NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, c.ref, text), listOf(listOf("p", c.ref))))
             }
-            Network.Loops -> error("Loops messages aren't supported yet.")
             Network.Hubzilla -> error("Send Hubzilla messages on ${a.host}.")
             else -> Unit
         }

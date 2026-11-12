@@ -31,7 +31,6 @@ object PostActions {
     private fun deleteLegacy(a: Account, p: Post) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Loops -> Loops.delete(a.copy(token = t), p)
             Network.Hubzilla -> error("Delete it on ${a.host}.")
             Network.Private -> PrivateNet.delete(a, p)
             Network.Nostr -> kotlinx.coroutines.runBlocking { NostrSign.publish(NostrSign.event(a.nostrSecret(), 5, "", listOf(listOf("e", p.nativeId)))) }

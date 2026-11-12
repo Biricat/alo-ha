@@ -19,7 +19,6 @@ object AccountSync {
         val h = "https://${a.host}"
         return when (a.network) {
             Network.Nostr -> nostr(a.token)
-            Network.Loops -> Sources.authed(a) { t -> AccountBlocks(people = Loops.blocked(a.copy(token = t)).mapTo(HashSet()) { it.handle.removePrefix("@").lowercase() }) }
             else -> null
         }
     }

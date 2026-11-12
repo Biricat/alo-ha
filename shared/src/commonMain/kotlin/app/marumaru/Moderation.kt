@@ -55,16 +55,6 @@ object Moderation {
         val h = "https://${a.host}"
         val text = listOf(reason.label, comment.trim()).filter { it.isNotEmpty() }.joinToString(": ")
         when (a.network) {
-            Network.Loops -> post("$h/api/v1/report", buildJsonObject {
-                val p = x.post
-                put("type", when { p == null -> "profile"; p.id.startsWith("loops-c:") -> if (p.replyRoot != null) "reply" else "comment"; else -> "video" })
-                put("id", p?.let { Social.localId(a, it) } ?: x.authorId)
-                put("key", when (reason) {
-                    ReportReason.Spam -> 1019; ReportReason.Harassment -> 1012; ReportReason.Sexual -> 1016; ReportReason.Violence -> 1011
-                    ReportReason.Illegal -> 1020; ReportReason.Misleading -> 1018; ReportReason.Other -> 1026
-                })
-                comment.trim().takeIf { it.isNotEmpty() }?.let { put("comment", it.take(500)) }
-            }, t)
             Network.Private, Network.Hubzilla -> error("Report it on ${a.host}.")
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val tags = listOfNotNull(listOf("p", x.authorId, reason.nostr), x.post?.let { listOf("e", it.nativeId, reason.nostr) })
@@ -85,7 +75,6 @@ object Moderation {
     private fun blockLegacy(a: Account, x: Target, on: Boolean) = Sources.authed(a) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Loops -> if (x.host == a.host) Loops.block(a.copy(token = t), x.authorId, on) else error("Block people from other servers on ${a.host}.")
             // Nostr has no blocks; a mute list entry is the closest thing (see [block]).
             Network.Private, Network.Hubzilla -> error("Block people on ${a.host}.")
             else -> Unit
@@ -153,9 +142,6 @@ object Moderation {
         val h = "https://${a.host}"
         fun target(handle: String, id: String = "") = Target(a.network, a.host, id, handle, handle)
         when (a.network) {
-            Network.Loops -> Loops.blocked(a.copy(token = t)).map { p ->
-                BlockEntry(BlockKind.Blocked, p.name, p.handle) { Loops.block(a.copy(token = t), p.id, false) }
-            }
             Network.Private, Network.Hubzilla -> emptyList()
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val list = NostrSign.latest(a.token, 10000)["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }

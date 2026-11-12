@@ -80,7 +80,6 @@ object Links {
         if (host in threadsDomains || h.substringAfter('@', "") in threadsDomains) return viaAccount()
         network?.client?.let { return it.findPerson(host, h, via(network)) }
         return when (network) {
-            Network.Loops -> ProfileRef(Network.Loops, host, if ('@' in h) h else "$h@$host", via(Network.Loops), handle = "@" + (if ('@' in h) h else "$h@$host"))
             Network.Hubzilla -> ProfileRef(Network.Hubzilla, host, "https://$host/channel/${h.substringBefore('@')}", null)
             Network.Private -> null ?: error("Open private profiles from their posts.")
             Network.Nostr -> ProfileRef(Network.Nostr, "relays", nostrPubkeyHex(h) ?: h, null)
@@ -117,8 +116,6 @@ object Links {
         val host = key.substringAfter('|', "")
         Network.entries.firstOrNull { it.name == name }?.client?.timeline?.let { tl -> return tl.tag(host, acct(Network.valueOf(name))?.takeIf { host.isEmpty() || it.host == host }, t, cursor) }
         return when (name) {
-            // Loops only has feeds for its trending tags; any other tag is simply not there.
-            "Loops" -> acct(Network.Loops).let { mine -> unlessMissing { Loops.tag(host.ifEmpty { mine?.host ?: Browse.host(Network.Loops) }, t, mine, cursor) } ?: Page(emptyList(), null) }
             "Fediverse" -> FediBuzz.tagPage(t, acct(Network.Mastodon)?.key, cursor)
             "Nostr" -> Paged.nostr("""{"kinds":[1],"#t":[${jsonList(listOf(t.lowercase()))}],"limit":40}""", acct(Network.Nostr)?.key, false, cursor)
             else -> Page(emptyList(), null)

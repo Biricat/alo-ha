@@ -58,7 +58,6 @@ object Browse {
         Network.Private -> "private"
         Network.Nostr -> "relays"
         Network.Hubzilla -> "hub.netzgemeinde.eu"
-        Network.Loops -> "loops.video"
         else -> error("unreachable: ported networks answer above")
     }
 }
@@ -86,7 +85,6 @@ object Servers {
 
     suspend fun directory(n: Network): List<ServerInfo> = n.client?.directory?.servers() ?: when (n) {
         Network.Hubzilla -> forkServers("hubzilla", 3, n).sortedByDescending { it.users ?: 0 }
-        Network.Loops -> forkServers("loops", 2, n).sortedByDescending { it.users ?: 0 }
         else -> emptyList()
     }
 
@@ -94,23 +92,25 @@ object Servers {
         n.client?.directory?.let { return it.details(host) }
         val h = "https://$host"
         return when (n) {
-            Network.Hubzilla, Network.Loops -> {
-                val info = get("$h/nodeinfo/2.0")
-                ServerDetails(
-                    ServerInfo(n, host, info["metadata"]["nodeName"].str ?: host, "", info["usage"]["users"]["total"].int, info["openRegistrations"].bool),
-                    about = "", rules = emptyList(), admin = null, contact = null, version = info["software"]["version"].str,
-                )
-            }
+            Network.Hubzilla -> kotlinx.coroutines.runBlocking { nodeinfoDetails(n, host) }
             Network.Private -> error("Private networks are added by their address.")
             Network.Nostr -> error("Nostr has relays, not servers.")
             else -> error("unreachable: ported networks answer above")
         }
     }
 
+    /** What a server's NodeInfo says about it, for networks with no richer server API. */
+    suspend fun nodeinfoDetails(n: Network, host: String): ServerDetails {
+        val info = Req("https://$host/nodeinfo/2.0").fetch()
+        return ServerDetails(
+            ServerInfo(n, host, info["metadata"]["nodeName"].str ?: host, "", info["usage"]["users"]["total"].int, info["openRegistrations"].bool),
+            about = "", rules = emptyList(), admin = null, contact = null, version = info["software"]["version"].str,
+        )
+    }
+
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = n.client?.directory?.signUpPage(host) ?: when (n) {
         Network.Hubzilla -> "https://$host/register"
-        Network.Loops -> "https://$host/register"
         Network.Private -> error("Private networks are joined by their address.")
         Network.Nostr -> error("Nostr accounts are created on the device.")
         else -> error("unreachable: ported networks answer above")

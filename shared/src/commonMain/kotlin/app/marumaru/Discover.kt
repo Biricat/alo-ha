@@ -191,17 +191,6 @@ object Discover {
                 val first = soon(noPage) { Groups.hubzillaPublic(null) }
                 now = { DiscoverPage(showcases = forums.get(), posts = first.get().posts, next = first.get().next) }
             }
-            Network.Loops -> {
-                val mine = a?.takeIf { it.network == Network.Loops }
-                val tags = tags()
-                val posts = posts()
-                // Every Loops server's trending tags and popular videos, merged; more come from your own For you.
-                now = { DiscoverPage(topTags(tags, n, "videos"), posts = mergeTrending(posts.toList()).take(MAX_POSTS), next = mine?.let { "" }) }
-                waves(n, a, tick) { s ->
-                    runCatching { posts += Loops.public(s, mine?.takeIf { it.host == s }, null).posts }
-                    runCatching { countTags(tags, get("https://$s/api/v1/explore/tags")["data"].list, "name") { it["count"].int ?: 0 } }
-                }
-            }
             Network.Private -> error("Private networks aren't in Discover.")
             Network.Nostr -> {
                 val first = soon(noPage) { Sources.public(n, a, null) }

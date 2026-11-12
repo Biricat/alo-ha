@@ -21,7 +21,6 @@ object Sources {
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
     suspend fun public(n: Network, a: Account?, cursor: String?): Page = n.client?.timeline?.popular(a?.host ?: Browse.host(n), a, cursor) ?: when (n) {
-        Network.Loops -> Loops.public(a?.host ?: Browse.host(n), a, cursor)
         Network.Hubzilla -> Groups.hubzillaPublic(cursor)
         Network.Private -> Page(emptyList(), null)
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
@@ -29,7 +28,6 @@ object Sources {
     }
 
     private suspend fun home(a: Account, cursor: String?): Page = a.network.client?.timeline?.home(a, cursor) ?: when (a.network) {
-        Network.Loops -> authed(a) { t -> Loops.following(a.copy(token = t), cursor) }
         Network.Hubzilla -> Hubzilla.home(a, cursor)
         Network.Private -> PrivateNet.feed(a, cursor)
         Network.Nostr -> {
@@ -49,35 +47,12 @@ object Sources {
 
     /** How [n] renews an expired token, if its tokens expire. */
     fun renewer(n: Network): ((Account) -> Account)? = when (n) {
-        Network.Loops -> ::refreshLoops
         else -> null
     }
 
     fun <T> authed(a: Account, block: (String) -> T): T = Session.authed(a, block)
 
-    private fun refreshLoops(a: Account): Account {
-        val (id, secret) = a.extra?.split('\n')?.takeIf { it.size >= 2 } ?: error("Sign in to Loops again.")
-        val t = postForm(
-            "https://${a.host}/oauth/token",
-            "client_id" to id, "client_secret" to secret, "grant_type" to "refresh_token", "refresh_token" to a.refresh.orEmpty(), "scope" to Loops.SCOPES,
-        )
-        return a.copy(token = t["access_token"].str ?: error("Sign in to Loops again."), refresh = t["refresh_token"].str ?: a.refresh)
-    }
-
     // ================= sign-in =================
-
-    /** Loops: Laravel Passport OAuth. Apps register with a JSON list of redirect addresses. */
-    fun loopsAuthorizeUrl(host: String, store: PendingStore): String {
-        val app = post("https://$host/api/v1/apps", buildJsonObject {
-            put("client_name", "MaruMaru")
-            put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(REDIRECT_URI)) })
-        })
-        val state = newState()
-        store.pending = PendingAuth(Network.Loops, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
-        return "https://$host/oauth/authorize?" + query(
-            "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code", "scope" to Loops.SCOPES, "state" to state,
-        )
-    }
 
     /** Completes a browser sign-in from the redirect back into the app. */
     suspend fun finishRedirect(redirect: String, p: PendingAuth): Account {
@@ -87,20 +62,6 @@ object Sources {
     }
 
     private fun finishRedirect(uri: io.ktor.http.Parameters, p: PendingAuth): Account = when (p.network) {
-        Network.Loops -> {
-            uri["error"]?.let { error(uri["error_description"] ?: "Sign-in was cancelled.") }
-            require(uri["state"] == p.state) { "That sign-in link doesn't match. Start again." }
-            val code = uri["code"] ?: error("${p.host} didn't send a sign-in code.")
-            val t = postForm(
-                "https://${p.host}/oauth/token",
-                "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
-                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI,
-            )
-            val token = t["access_token"].str ?: error("${p.host} didn't issue a token.")
-            val me = Loops.me(p.host, token)
-            // extra: client id and secret (to renew the token), then the account id.
-            Account(Network.Loops, p.host, "@${me["username"].str}@${p.host}", token, t["refresh_token"].str, "${p.clientId}\n${p.clientSecret.orEmpty()}\n${me["id"].str}")
-        }
         else -> error("${p.network.label} doesn't sign in through the browser.")
     }
 

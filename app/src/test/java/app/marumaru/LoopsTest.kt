@@ -15,7 +15,7 @@ class LoopsTest {
     """)
 
     @Test fun mapsAVerticalVideo() {
-        val p = Loops.post(video, "loops.video", null)
+        val p = LoopsClient.post(video, "loops.video", null)
         assertEquals("@mosss@loops.video", p.handle)
         assertEquals("247567564705711794", p.nativeId)
         assertEquals("239929928252636364", p.authorId)
@@ -27,6 +27,6 @@ class LoopsTest {
 
     @Test fun remoteAccountsKeepTheirServer() {
         val remote = Json.parseToJsonElement("""{"id":"1","username":"bob@other.social","display_name":"Bob"}""")
-        assertEquals("@bob@other.social", Loops.person(remote, "loops.video", null).handle)
+        assertEquals("@bob@other.social", LoopsClient.person(remote, "loops.video", null).handle)
     }
 }
