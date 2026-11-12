@@ -2337,7 +2337,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun handleRedirect(uri: Uri) {
         val pending = store.pending ?: return
         viewModelScope.launch {
-            auth("Finishing sign-in…") { Sources.finishRedirect(uri, pending) }?.let(::addAccount)
+            auth("Finishing sign-in…") { Sources.finishRedirect(uri.toString(), pending) }?.let(::addAccount)
             store.pending = null
         }
     }

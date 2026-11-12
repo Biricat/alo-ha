@@ -15,4 +15,9 @@ class NetTest {
         assertEquals("a\nb", htmlText("a<br/>b"))
         assertEquals("é 😀 'q'", htmlText("&#233; &#x1F600; &#39;q&apos;"))
     }
+
+    @Test fun countsCharactersLikeBreakIterator() {
+        val samples = listOf("hello", "café", "cafe\u0301", "👍🏽", "👨‍👩‍👧‍👦", "🇯🇵🇺🇸", "❤️", "日本語", "a\u0308b", "🏳️‍🌈 ok", "")
+        samples.forEach { assertEquals(it, graphemes(it), graphemeCount(it)) }
+    }
 }

@@ -54,3 +54,10 @@ actual suspend fun nostrQueryOne(relay: String, filter: String): List<kotlinx.se
     }
     return synchronized(events) { events.toList() }
 }
+
+actual fun graphemes(text: String): Int {
+    val it = java.text.BreakIterator.getCharacterInstance().apply { setText(text) }
+    var n = 0
+    while (it.next() != java.text.BreakIterator.DONE) n++
+    return n
+}

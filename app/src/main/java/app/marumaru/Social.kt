@@ -1,6 +1,5 @@
 package app.marumaru
 
-import java.text.BreakIterator
 import kotlin.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.JsonElement
@@ -710,12 +709,7 @@ object Social {
     }
 
     /** Bluesky counts user-perceived characters, not UTF-16 units. */
-    fun length(text: String): Int {
-        val it = BreakIterator.getCharacterInstance().apply { setText(text) }
-        var n = 0
-        while (it.next() != BreakIterator.DONE) n++
-        return n
-    }
+    fun length(text: String): Int = graphemes(text)
 
     /** Why [a] can't publish [d] as it stands, or null if it can. */
     fun blocker(a: Account, d: Draft): String? = when {

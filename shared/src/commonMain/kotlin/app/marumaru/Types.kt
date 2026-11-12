@@ -19,3 +19,6 @@ data class Showcase(
     /** A group that has to accept you before you're in. */
     val locked: Boolean = false,
 )
+
+/** How many characters a person sees in [text] (emoji and accented letters count once): Bluesky's limit counts these. */
+expect fun graphemes(text: String): Int

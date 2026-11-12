@@ -43,3 +43,5 @@ actual suspend fun nostrQueryOne(relay: String, filter: String): List<kotlinx.se
     }
     return events.toList()
 }
+
+actual fun graphemes(text: String): Int = graphemeCount(text)

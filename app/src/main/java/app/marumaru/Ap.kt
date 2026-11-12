@@ -23,7 +23,7 @@ internal object Ap {
 
     fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > 500) actors.clear(); actors[url] = it }
 
-    fun host(url: String) = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
+    fun host(url: String) = runCatching { io.ktor.http.Url(url).host }.getOrNull().orEmpty()
 
     /** A link in any of ActivityPub's shapes: a string, a Link or Image object, or a list of them. */
     fun href(e: JsonElement?): String? = when (e) {

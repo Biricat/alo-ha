@@ -1,6 +1,5 @@
 package app.marumaru
 
-import android.net.Uri
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -182,17 +181,19 @@ object Sources {
     }
 
     /** Completes a browser sign-in from the redirect back into the app. */
-    fun finishRedirect(uri: Uri, p: PendingAuth): Account = when (p.network) {
+    fun finishRedirect(redirect: String, p: PendingAuth): Account = finishRedirect(io.ktor.http.Url(redirect).parameters, p)
+
+    private fun finishRedirect(uri: io.ktor.http.Parameters, p: PendingAuth): Account = when (p.network) {
         Network.Misskey -> {
-            require(uri.getQueryParameter("session") == p.state) { "That sign-in link doesn't match. Start again." }
+            require(uri["session"] == p.state) { "That sign-in link doesn't match. Start again." }
             val r = post("https://${p.host}/api/miauth/${p.state}/check", buildJsonObject {})
             require(r["ok"].bool) { "${p.host} didn't approve the sign-in." }
             Account(Network.Misskey, p.host, "@${r["user"]["username"].str}@${p.host}", r["token"].str!!, extra = r["user"]["id"].str)
         }
         Network.Loops -> {
-            uri.getQueryParameter("error")?.let { error(uri.getQueryParameter("error_description") ?: "Sign-in was cancelled.") }
-            require(uri.getQueryParameter("state") == p.state) { "That sign-in link doesn't match. Start again." }
-            val code = uri.getQueryParameter("code") ?: error("${p.host} didn't send a sign-in code.")
+            uri["error"]?.let { error(uri["error_description"] ?: "Sign-in was cancelled.") }
+            require(uri["state"] == p.state) { "That sign-in link doesn't match. Start again." }
+            val code = uri["code"] ?: error("${p.host} didn't send a sign-in code.")
             val t = postForm(
                 "https://${p.host}/oauth/token",
                 "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
@@ -204,9 +205,9 @@ object Sources {
             Account(Network.Loops, p.host, "@${me["username"].str}@${p.host}", token, t["refresh_token"].str, "${p.clientId}\n${p.clientSecret.orEmpty()}\n${me["id"].str}")
         }
         else -> {
-            uri.getQueryParameter("error")?.let { error(uri.getQueryParameter("error_description") ?: "Sign-in was cancelled.") }
-            require(uri.getQueryParameter("state") == p.state) { "That sign-in link doesn't match. Start again." }
-            val code = uri.getQueryParameter("code") ?: error("${p.host} didn't send a sign-in code.")
+            uri["error"]?.let { error(uri["error_description"] ?: "Sign-in was cancelled.") }
+            require(uri["state"] == p.state) { "That sign-in link doesn't match. Start again." }
+            val code = uri["code"] ?: error("${p.host} didn't send a sign-in code.")
             val t = postForm(
                 "https://${p.host}/oauth/token",
                 "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
