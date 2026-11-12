@@ -11,19 +11,6 @@ import kotlinx.serialization.json.put
 /** [network] null: trending across the whole fediverse, not one network. */
 data class Topic(val name: String, val detail: String?, val network: Network?, val feed: Showcase? = null)
 
-/** A browsable feed-like thing: Bluesky custom feed, Misskey channel, Lemmy community, PeerTube channel. */
-data class Showcase(
-    val network: Network,
-    val kind: String, // "feed", "channel", "community" — same kinds Feeds.fetch understands
-    val param: String,
-    val host: String,
-    val title: String,
-    val subtitle: String,
-    val image: String?,
-    val name: String = "", // Lemmy community name@host, used to find it on your own server when pinning
-    /** A group that has to accept you before you're in. */
-    val locked: Boolean = false,
-)
 
 data class NewsLink(val url: String, val title: String, val source: String, val image: String?)
 

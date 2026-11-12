@@ -336,7 +336,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                         item("Ban ${p.handle} from $name", Ix.Forbidden, danger = true) { dialog = "modban" }()
                     }
                     if (vm.groupOwner(p) != null) item("Remove from group", Ix.Trash, danger = true) { vm.unshare(p) }()
-                    if (p.network == Network.Lemmy && p.community != null) item("Block ${p.community.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
+                    if (p.network == Network.Lemmy && p.community != null) item("Block ${p.community!!.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
                     item("Report", Ix.Flag, danger = true) { dialog = "report" }()
                 }
             }
@@ -584,7 +584,7 @@ private fun PollBlock(p: Post) {
             Text(
                 listOfNotNull(poll.voters?.let { "$it votes" }, when {
                     poll.expired -> "Closed"
-                    poll.expiresAt != null -> "Ends in " + timeLabel(kotlin.time.Clock.System.now(), TimeStyle.Relative, poll.expiresAt)
+                    poll.expiresAt != null -> "Ends in " + timeLabel(kotlin.time.Clock.System.now(), TimeStyle.Relative, poll.expiresAt!!)
                     else -> null
                 }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
@@ -759,7 +759,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
                 }
             }
         }
-        if (!hidden && !m.alt.isNullOrBlank()) AltBadge(m.alt, Modifier.align(Alignment.BottomStart))
+        if (!hidden && !m.alt.isNullOrBlank()) AltBadge(m.alt!!, Modifier.align(Alignment.BottomStart))
     }
 }
 
@@ -848,7 +848,7 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
     val env = LocalPostEnv.current
     // A reply in a feed comes with the post it answers: that first, joined by a thread line (an opened thread shows it anyway).
     if (p.parent != null && env.op == null) {
-        TimelinePost(p.parent, divider = false, lineDown = true)
+        TimelinePost(p.parent!!, divider = false, lineDown = true)
         TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = true)
         return
     }
@@ -899,7 +899,7 @@ fun QuoteCard(p: Post, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.CenterStart,
     ) {
         val big = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
-        if (p.title != null) Text(p.title, style = big, maxLines = 8, overflow = TextOverflow.Ellipsis) else PostBody(p, maxLines = 8, style = big)
+        if (p.title != null) Text(p.title!!, style = big, maxLines = 8, overflow = TextOverflow.Ellipsis) else PostBody(p, maxLines = 8, style = big)
     }
 }
 
@@ -986,7 +986,7 @@ fun CardPost(p: Post) {
                 )
                 CwGate(p) {
                     if (p.title != null) {
-                        Text(p.title, fontWeight = FontWeight.Bold, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                        Text(p.title!!, fontWeight = FontWeight.Bold, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         PostBody(p, maxLines = 3, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     } else {
                         PostBody(p, maxLines = 6)
@@ -1015,7 +1015,7 @@ fun CompactPost(p: Post) {
                 val collapsed = p.cw != null && env.cwMode != CwMode.Show && "cw:${p.id}" !in env.revealed
                 when {
                     collapsed -> Text("CW: ${p.cw}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    p.title != null -> Text(p.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    p.title != null -> Text(p.title!!, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     else -> PostBody(p, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
                 }
             }
@@ -1045,7 +1045,7 @@ fun VideoPost(p: Post, modifier: Modifier) {
                 Avatar(p, 28)
                 RichName(p.author, p, color = Color.White, fontWeight = FontWeight.Bold)
             }
-            if (p.title != null) Text(p.title, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis) else PostBody(p, maxLines = 3, color = Color.White)
+            if (p.title != null) Text(p.title!!, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis) else PostBody(p, maxLines = 3, color = Color.White)
             if (env.display.counts) {
                 Text(
                     listOfNotNull(count(p.appreciations, p.network.appreciations), count(p.replies, "comments")).joinToString(" · "),

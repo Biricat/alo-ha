@@ -44,6 +44,8 @@ object PrivateNet {
     /** Your token per private-network host, sent with image requests there (their media may need signing in). */
     @Volatile var tokens: Map<String, String> = emptyMap()
 
+    init { privateNetworkName = { host -> manifest(host)?.name } }
+
     fun useAccounts(accounts: List<Account>) {
         tokens = accounts.filter { it.network == Network.Private }.associate { it.host to it.token }
         // Names for headers and labels before any request has been made.

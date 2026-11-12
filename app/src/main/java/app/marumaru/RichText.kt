@@ -29,11 +29,7 @@ import androidx.compose.ui.unit.em
 import coil3.compose.AsyncImage
 
 /** How a post's [Post.body] is written on its home network. */
-enum class TextFormat { Plain, Html, Markdown }
 
-/** A link over [start, end) of the plain text, e.g. a Bluesky facet. */
-@kotlinx.serialization.Serializable
-data class LinkSpan(val start: Int, val end: Int, val url: String)
 
 class RichStyles(val link: TextLinkStyles, val accent: SpanStyle, val code: SpanStyle, val quote: SpanStyle)
 

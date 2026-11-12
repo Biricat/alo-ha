@@ -32,8 +32,11 @@ enum class Network(
     val tint get() = Color(argb)
 }
 
+/** A private network's own name by its address, once its description is known (set by PrivateNet). */
+@kotlin.concurrent.Volatile var privateNetworkName: (host: String) -> String? = { null }
+
 /** What to call where a post or person lives: the network, or for a private network its own name (or address). */
-fun networkName(n: Network, host: String) = if (n == Network.Private) PrivateNet.manifest(host)?.name ?: host else n.label
+fun networkName(n: Network, host: String) = if (n == Network.Private) privateNetworkName(host) ?: host else n.label
 val Post.sourceName get() = networkName(network, host)
 
 /** Networks with public servers: Discover, All, sign-in lists. Private networks are added by address instead. */

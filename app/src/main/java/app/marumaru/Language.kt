@@ -55,7 +55,7 @@ object Lang {
                     else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty(); saveSoon() }
                 when {
                     seen == null -> p
-                    p.lang == null || base(p.lang) != base(seen) -> p.copy(lang = seen)
+                    p.lang == null || base(p.lang!!) != base(seen) -> p.copy(lang = seen)
                     else -> p
                 }
             }
