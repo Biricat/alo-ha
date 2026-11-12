@@ -1,4 +1,4 @@
-# Hiroba (formerly MaruMaru) — plan for the new version (revision 14)
+# Hiroba (formerly MaruMaru) — plan for the new version (revision 15)
 
 Goal: one shared codebase (Android, iOS and desktop; same design, responsive); a new federated network is added in one place; no duplicated
 code; no hard-coded values; every piece of text localizable; shared UI components.
@@ -318,8 +318,8 @@ none; and Mastodon-family DMs aren't marked as readable by server admins.
   - Conversations from every account merged and newest first, each marked with its network and account.
   - Two panes on wide windows (the list and the open conversation).
 - **Privacy shown on every conversation,** from the `messages` capability:
-  - A lock for end-to-end encrypted: Nostr NIP-17 and encrypted Matrix rooms.
-  - "Server can read" for Mastodon-family, Lemmy, Bluesky, Misskey, Loops and unencrypted Matrix rooms.
+  - A lock for end-to-end encrypted: Nostr NIP-17 and encrypted Matrix chats.
+  - "Server can read" for Mastodon-family, Lemmy, Bluesky, Misskey, Loops and unencrypted Matrix chats.
   - "Contacts visible" for Nostr NIP-04 (content hidden, participants public).
   - Shown once in the conversation, not as an extra label on every message (short UI text).
 - **Live updates:**
@@ -332,7 +332,7 @@ none; and Mastodon-family DMs aren't marked as readable by server admins.
   drafts in the user database.
 - **Blocks and mutes:** conversations with blocked or muted people are hidden. The network's own block is used
   where it exists (Bluesky chat settings, Misskey).
-- **Matrix** (new network, messaging only):
+- **Matrix** (new network, direct messages only):
   - **Library:** Trixnity (Apache 2.0, Kotlin Multiplatform for Android, iOS and JVM, on Ktor) with its vodozemac
     crypto driver. Writing Olm and Megolm ourselves is not an option, and most Matrix DMs are encrypted by default.
     Fallback if the spike fails: the matrix-rust-sdk through UniFFI (Gobley), as Element X uses it.
@@ -342,8 +342,9 @@ none; and Mastodon-family DMs aren't marked as readable by server admins.
       about a second from the store, and fill in behind);
     - Trixnity's store on SQLite, encrypted with a key from secure storage;
     - the OAuth redirect rules (below).
-    - that the server pushes nothing from people in `m.ignored_user_list`; if it does, Matrix push on iOS falls
-      under the same filtering-entitlement rule as other networks.
+    - that the server pushes nothing from people in `m.ignored_user_list`;
+    - that sync can be limited to direct chats and invites (sliding sync filtered to them, or `/sync` with a
+      `not_rooms` list of known group rooms), so an account in hundreds of group rooms doesn't download them.
   - **Trixnity's store is the source of truth** for Matrix: rooms, messages, tokens and device keys. The Matrix
     `messages` part reads it directly; nothing is copied into the `conversation`/`message` tables, and its tokens
     don't go through `Session.withToken`. The store lives with the user data, never in the evictable cache, and is
@@ -358,17 +359,22 @@ none; and Mastodon-family DMs aren't marked as readable by server admins.
     sign-in show as "Can't decrypt".
   - **Sync:** simplified sliding sync where the server supports it, otherwise `/sync`; only while the app runs or a
     push arrives.
-  - **Rooms:** direct chats and small rooms appear in the inbox; invites are message requests; public rooms are
-    found through room directories (`publicRooms` with `server=`): your own server, then a fixed list of large
-    servers in `AppConfig` (Matrix has no directory of servers), in the same waves as other searches.
+  - **Direct messages only:** only rooms in the account's `m.direct` that have exactly two members appear in the
+    inbox (a direct room that gains members disappears). An invite whose member event has `is_direct` is a message
+    request; accepting it writes the room to `m.direct`. Group and public rooms are not shown, joined or searched; there is no room
+    directory and no Matrix all-servers pass. Group rooms the account joined elsewhere, and invites to them, are ignored, including
+    their pushes and notifications.
   - **Push:** an HTTP pusher registered with the UnifiedPush endpoint through a Matrix push gateway (ntfy and the
     UnifiedPush proxies speak `/_matrix/push/v1/notify`); on iOS the relay implements that endpoint. Payloads are
     `event_id_only`, so the push only wakes the check, as for other networks. The iOS extension never opens the
     crypto store or the token (two processes on one store can corrupt sessions, and two refreshing a rotating
-    OAuth token break the session). The app writes a small room-id-to-name snapshot into the app group whenever
-    rooms change; the extension shows "New message" with the room name, no sender and no network call.
+    OAuth token break the session). The app writes a small room-id-to-person snapshot into the app group whenever
+    direct chats change; the extension shows "New message" with that person's name and no network call, and drops
+    any push whose room isn't in the snapshot. Matrix pushers can't be limited to chosen rooms (and changing push
+    rules would change the user's other apps), so Matrix push on iOS always needs the filtering entitlement. A new direct-chat request isn't in the snapshot yet, so on
+    iOS it appears at the next check, not as a notification.
   - **Blocks:** blocked people go into the account's `m.ignored_user_list` both ways (read by AccountSync, written
-    by Moderation); blocked servers hide their users' messages and rooms locally; report through `/report`.
+    by Moderation); blocked servers hide their users' direct chats locally; report through `/report`.
   - Matrix joins the `Network` list (the name-freeze test), README and store descriptions.
 - **Starting a conversation from a profile** picks the account that can reach that person (the same `resolvePerson`
   as follows and blocks).
@@ -456,7 +462,7 @@ Every step, before its commit:
    shortcuts, drag and drop, packaging (dmg, msi, deb). Translation for desktop later.
 9. Messaging: the `messages` part per network as each network is ported (step 4), with the NIP-44 and NIP-17 Nostr
    upgrade and Loops DMs. The merged inbox and two panes come with the screens (step 7). Then Matrix: the Trixnity
-   spike, sign-in, trust, sync, rooms, blocks.
+   spike, sign-in, trust, sync, direct chats, blocks.
 10. Push as a wake-up: the `push` part for Mastodon, Friendica, Pixelfed where offered, Misskey and Matrix;
    UnifiedPush on Android; the Cloudflare relay (Web Push and Matrix gateway) and the Notification Service
    Extension linking `core` on iOS; streaming on desktop.
