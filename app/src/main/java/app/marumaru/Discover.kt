@@ -367,7 +367,8 @@ object Discover {
             s.host, if ('@' in s.param) "community_name=${enc(s.param)}&sort=Hot" else "community_id=${s.param}&sort=Hot",
             a?.token.takeIf { a?.host == s.host }, a?.key, cursor,
         )
-        Network.PeerTube -> Paged.peertube(s.host, "video-channels/${enc(s.param)}/videos?sort=-publishedAt", null, a?.key, cursor)
+        // From the channel's own server: the server that listed it may not carry it.
+        Network.PeerTube -> s.param.substringAfter('@', s.host).let { home -> Paged.peertube(home, "video-channels/${enc(s.param)}/videos?sort=-publishedAt", null, a?.key.takeIf { a?.host == home }, cursor) }
         else -> Page(emptyList(), null)
     }
 
