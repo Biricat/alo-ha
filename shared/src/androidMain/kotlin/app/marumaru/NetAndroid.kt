@@ -1,5 +1,8 @@
 package app.marumaru
 
+import app.marumaru.res.Res
+import app.marumaru.res.*
+
 import io.ktor.client.engine.okhttp.OkHttp
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -12,10 +15,10 @@ val http: OkHttpClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS
 // The same connections, without the 30 s cap: Ktor sets each request's timeout itself.
 actual fun httpEngine(): io.ktor.client.engine.HttpClientEngine = OkHttp.create { preconfigured = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).build() }
 
-actual fun platformFriendly(t: Throwable): String? = when (t) {
-    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Couldn't reach the server. Check your connection."
-    is java.io.InterruptedIOException -> "The server took too long to answer."
-    is javax.net.ssl.SSLException -> "Couldn't connect to the server securely."
-    is java.io.IOException -> "Couldn't reach the server."
+actual fun platformFriendly(t: Throwable): UserText? = when (t) {
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> UserText.Str(Res.string.error_offline)
+    is java.io.InterruptedIOException -> UserText.Str(Res.string.error_timeout)
+    is javax.net.ssl.SSLException -> UserText.Str(Res.string.error_insecure)
+    is java.io.IOException -> UserText.Str(Res.string.error_unreachable)
     else -> null
 }

@@ -176,32 +176,9 @@ fun delete(url: String, token: String?) = call(Req(url).delete(), token)
 
 fun send(url: String, method: String, body: Body?, token: String?) = call(Req(url).method(method, body), token)
 
-/** What went wrong, in words for people: never raw JSON, HTML or exception names. The app's own error("…") texts pass through. */
-val Throwable.friendly: String get() = when (this) {
-    is HttpError -> when (code) {
-        401 -> "Sign in to see this."
-        404, 410 -> "This isn't there anymore."
-        429 -> "The server is busy. Try again in a minute."
-        in 500..599 -> "The server is having trouble right now. Try again later."
-        else -> message?.let(::humane)?.takeIf(::readable) ?: "The server turned this down."
-    }
-    is io.ktor.client.plugins.HttpRequestTimeoutException -> "The server took too long to answer."
-    else -> platformFriendly(this) ?: commonFriendly(this)
-}
-
-/** Network failures as the platform reports them (Java's IOExceptions on Android, NSError on iOS). */
-expect fun platformFriendly(t: Throwable): String?
-
-private fun commonFriendly(t: Throwable): String = when (t) {
-    is kotlinx.serialization.SerializationException -> "The server answered with something MaruMaru can't read."
-    is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException -> t.message?.takeIf(::readable) ?: "Something went wrong."
-    else -> "Something went wrong."
-}
 
 /** Lemmy answers with codes ("couldnt_find_community"): as words. */
-private fun humane(m: String) = if (Regex("[a-z0-9_]+").matches(m)) m.replace('_', ' ').replaceFirstChar { it.uppercase() } + "." else m
 
-private fun readable(m: String) = m.isNotBlank() && m.length < 160 && m.none { it == '<' || it == '{' } && !m.startsWith("HTTP ") && "xception" !in m && "JSON" !in m
 
 /** A token as its Authorization header: Bearer, except Hubzilla's password sign-in, which is stored as a whole Basic header. */
 private fun auth(token: String) = if (token.startsWith("Basic ")) token else "Bearer $token"

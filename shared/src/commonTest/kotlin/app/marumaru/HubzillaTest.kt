@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+
 import kotlin.test.assertEquals
 import kotlin.test.Test
 
@@ -38,9 +40,9 @@ class HubzillaTest {
     }
 
     @Test fun friendlyErrors() {
-        assertEquals("The server answered with something MaruMaru can't read.", runCatching { json.parseToJsonElement("<!DOCTYPE html >") }.exceptionOrNull()!!.friendly)
-        assertEquals("This isn't there anymore.", HttpError(404, "", "HTTP 404").friendly)
+        assertEquals(UserText.Str(Res.string.error_unreadable), runCatching { json.parseToJsonElement("<!DOCTYPE html >") }.exceptionOrNull()!!.userText)
+        assertEquals(UserText.Str(Res.string.error_gone), HttpError(404, "", "HTTP 404").userText)
         assertEquals("Only members can read this.", IllegalStateException("Only members can read this.").friendly)
-        assertEquals("Something went wrong.", NullPointerException("x").friendly)
+        assertEquals(UserText.Str(Res.string.error_generic), NullPointerException("x").userText)
     }
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What went wrong, for people: one short sentence each. -->
+    <string name="error_sign_in">Sign in to see this.</string>
+    <string name="error_gone">This isn't there anymore.</string>
+    <string name="error_busy">The server is busy. Try again in a minute.</string>
+    <string name="error_server">The server is having trouble. Try again later.</string>
+    <string name="error_refused">The server turned this down.</string>
+    <string name="error_timeout">The server took too long to answer.</string>
+    <string name="error_offline">Couldn't reach the server. Check your connection.</string>
+    <string name="error_insecure">Couldn't connect to the server securely.</string>
+    <string name="error_unreachable">Couldn't reach the server.</string>
+    <string name="error_unreadable">The server answered with something unreadable.</string>
+    <string name="error_generic">Something went wrong.</string>
+</resources>
