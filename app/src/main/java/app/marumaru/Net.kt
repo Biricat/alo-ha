@@ -7,10 +7,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import android.text.Html
 import java.net.URLEncoder
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
+import kotlin.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
@@ -134,11 +131,10 @@ internal fun ratio(e: JsonElement?): Float? {
     val h = e["height"].float
     return if (w != null && h != null && h > 0) w / h else null
 }
-internal fun time(s: String?): Instant = s?.let { raw ->
-    runCatching { OffsetDateTime.parse(raw).toInstant() }
-        .recoverCatching { LocalDateTime.parse(raw).toInstant(ZoneOffset.UTC) }
-        .getOrNull()
-} ?: Instant.EPOCH
+/** An ISO 8601 time from a server; one without an offset ("2026-11-09T10:00:00") is taken as UTC. */
+internal fun time(s: String?): Instant = s?.trim()?.let { raw ->
+    runCatching { Instant.parse(raw) }.recoverCatching { Instant.parse(raw + "Z") }.getOrNull()
+} ?: Epoch
 
 // ---------------- Nostr relays ----------------
 

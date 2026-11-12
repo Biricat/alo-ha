@@ -1,7 +1,7 @@
 package app.marumaru
 
 import java.text.BreakIterator
-import java.time.Instant
+import kotlin.time.Instant
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -243,7 +243,7 @@ object Social {
         buildJsonObject {
             put("repo", a.extra)
             put("collection", collection)
-            put("record", JsonObject(record + mapOf("\$type" to kotlinx.serialization.json.JsonPrimitive(collection), "createdAt" to kotlinx.serialization.json.JsonPrimitive(Instant.now().toString()))))
+            put("record", JsonObject(record + mapOf("\$type" to kotlinx.serialization.json.JsonPrimitive(collection), "createdAt" to kotlinx.serialization.json.JsonPrimitive(kotlin.time.Clock.System.now().toString()))))
         },
         t,
     )
@@ -352,7 +352,7 @@ object Social {
                 // Oldest first on screen, but fetched newest first: the next page is the older replies.
                 val until = cursor?.let { ",\"until\":$it" }.orEmpty()
                 val notes = nostrFeed("""{"kinds":[1],"#e":["${p.nativeId}"],"limit":50$until}""")
-                notes.sortedBy { it.createdAt }.map { it to 1 } to notes.minOfOrNull { it.createdAt.epochSecond }?.let { (it - 1).toString() }
+                notes.sortedBy { it.createdAt }.map { it to 1 } to notes.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() }
             }
             else -> emptyList<Pair<Post, Int>>() to null
         }
@@ -590,7 +590,7 @@ object Social {
             val notes = nostrQuery("""{"kinds":[1],"search":${jsonList(listOf(q)).removeSurrounding("[", "]")},"limit":20$until}""", listOf("wss://relay.nostr.band"))
             val profiles = nostrProfiles(notes.mapNotNull { it["pubkey"].str }.toSet())
             val posts = notes.map { nostrPost(it, profiles[it["pubkey"].str], null) }
-            Page(posts, posts.minOfOrNull { it.createdAt.epochSecond }?.let { (it - 1).toString() })
+            Page(posts, posts.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() })
         }
     }
 
@@ -686,7 +686,7 @@ object Social {
             Network.Hubzilla -> emptyList()
             Network.Private -> PrivateNet.notifications(a, older?.at)
             Network.Nostr -> {
-                val events = nostrQuery("""{"kinds":[1,6,7],"#p":["${a.token}"],"limit":40${older?.let { ",\"until\":${it.at.epochSecond - 1}" } ?: ""}}""")
+                val events = nostrQuery("""{"kinds":[1,6,7],"#p":["${a.token}"],"limit":40${older?.let { ",\"until\":${it.at.epochSeconds - 1}" } ?: ""}}""")
                 val profiles = nostrProfiles(events.mapNotNull { it["pubkey"].str }.toSet())
                 events.filter { it["pubkey"].str != a.token }.map { e ->
                     val pk = e["pubkey"].str.orEmpty()
@@ -696,7 +696,7 @@ object Social {
                         else -> if (e["tags"].list.any { it[0].str == "e" }) NoticeKind.Reply else NoticeKind.Mention
                     }
                     val note = if (e["kind"].int == 1) nostrPost(e, profiles[pk], a.key) else null
-                    Notice("${a.key}:${e["id"].str}", a.network, kind, nostrPerson(pk, profiles[pk]), note?.text ?: e["content"].str.orEmpty(), Instant.ofEpochSecond(e["created_at"].str?.toLongOrNull() ?: 0), note)
+                    Notice("${a.key}:${e["id"].str}", a.network, kind, nostrPerson(pk, profiles[pk]), note?.text ?: e["content"].str.orEmpty(), Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0), note)
                 }
             }
         }
@@ -751,7 +751,7 @@ object Social {
 
     /** Just enough of a post we published to reply to it: the next part of a thread. */
     private fun posted(a: Account, id: String?, d: Draft, cid: String? = null, author: String = "") = id?.let {
-        Post("posted:$it", a.network, "", "", null, Instant.now(), d.text, nativeId = it, host = a.host, cid = cid, authorId = author,
+        Post("posted:$it", a.network, "", "", null, kotlin.time.Clock.System.now(), d.text, nativeId = it, host = a.host, cid = cid, authorId = author,
             replyRoot = d.replyTo?.let { r -> r.replyRoot ?: (r.nativeId to r.cid.orEmpty()) })
     }
 

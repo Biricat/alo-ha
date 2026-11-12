@@ -1,6 +1,6 @@
 package app.marumaru
 
-import java.time.Instant
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -98,7 +98,7 @@ object PrivateNet {
             author = author["name"].str?.ifBlank { null } ?: handle.removePrefix("@"),
             handle = handle,
             avatar = author["avatar"].str?.let { absolute(it, host) },
-            createdAt = runCatching { time(e["created"].str) }.getOrDefault(Instant.EPOCH),
+            createdAt = runCatching { time(e["created"].str) }.getOrDefault(Epoch),
             text = e["text"].str.orEmpty(),
             cw = e["cw"].str?.ifBlank { null },
             media = e["media"].list.mapNotNull { x ->
@@ -174,7 +174,7 @@ object PrivateNet {
             }
             val p = e["post"]?.takeIf { it is JsonObject }?.let { post(a.host, a.key, it) }
             Notice("${a.key}:${e["id"].str}", Network.Private, kind, e["who"]?.takeIf { it is JsonObject }?.let { person(a.host, a.key, it) },
-                e["text"].str ?: p?.text.orEmpty(), runCatching { time(e["created"].str) }.getOrDefault(Instant.EPOCH), p)
+                e["text"].str ?: p?.text.orEmpty(), runCatching { time(e["created"].str) }.getOrDefault(Epoch), p)
         }
     }
 

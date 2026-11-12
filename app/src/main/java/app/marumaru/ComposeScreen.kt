@@ -559,7 +559,7 @@ fun ComposeScreen(
                             Column(Modifier.weight(1f)) {
                                 if (d.title.isNotBlank()) Text(d.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(d.text.ifBlank { "(no text)" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(timeLabel(java.time.Instant.ofEpochMilli(d.savedAt), TimeStyle.Relative), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(timeLabel(kotlin.time.Instant.fromEpochMilliseconds(d.savedAt), TimeStyle.Relative), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { vm.deleteDraft(d) }) { Icon(Ix.Trash.vec(), "Delete draft") }
                         }

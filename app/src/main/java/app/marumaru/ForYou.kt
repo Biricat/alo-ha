@@ -2,8 +2,7 @@ package app.marumaru
 
 import android.content.Context
 import java.io.File
-import java.time.Duration
-import java.time.Instant
+import kotlin.time.Instant
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
@@ -137,9 +136,9 @@ class ForYou(ctx: Context) {
 
     private fun features(p: Post, now: Instant, inNetwork: Boolean): DoubleArray {
         val v = embed(p)
-        val ageHours = Duration.between(p.createdAt, now).toMinutes().coerceAtLeast(0) / 60.0
+        val ageHours = (now - p.createdAt).inWholeMinutes.coerceAtLeast(0) / 60.0
         val engagement = (p.appreciations ?: 0) + 2 * (p.forwards ?: 0) + (p.replies ?: 0)
-        val nowMs = now.toEpochMilli()
+        val nowMs = now.toEpochMilliseconds()
         return DoubleArray(FEATURES).also { x ->
             x[F_BIAS] = 1.0
             x[F_LIKE_SIM] = v?.let { similarity(it, state.liked, state.likedWeight, state.likedAt, nowMs) } ?: 0.0
@@ -196,7 +195,7 @@ class ForYou(ctx: Context) {
      * [shownBefore] sink, so a refresh brings something new to the top.
      */
     suspend fun rank(posts: List<Post>, shownBefore: Set<String> = emptySet(), inNetwork: Set<String> = emptySet()): List<Post> = lock.withLock {
-        val now = Instant.now()
+        val now = kotlin.time.Clock.System.now()
         val pool = eligible(posts, now, inNetwork)
         val known = state.shownAuthors.toHashSet()
         val scored = pool.map { p ->
@@ -238,7 +237,7 @@ class ForYou(ctx: Context) {
             .distinctBy { p -> if (p.repostBy != null) p.url ?: p.id else p.id }
             // One branch per conversation.
             .distinctBy { p -> p.replyRoot?.first ?: p.threadId?.takeIf { p.isReply }?.let { "${p.network}:$it" } ?: p.id }
-        val fresh = unique.filter { p -> p.id in inNetwork || Duration.between(p.createdAt, now).toHours() < OON_MAX_AGE_HOURS }
+        val fresh = unique.filter { p -> p.id in inNetwork || (now - p.createdAt).inWholeHours < OON_MAX_AGE_HOURS }
         return if (fresh.size >= 20) fresh else unique
     }
 
@@ -261,7 +260,7 @@ class ForYou(ctx: Context) {
 
     /** One step of online learning from [a] on [p]. */
     suspend fun learn(p: Post, a: Action, inNetwork: Boolean = false) = lock.withLock {
-        val x = features(p, Instant.now(), inNetwork)
+        val x = features(p, kotlin.time.Clock.System.now(), inNetwork)
         val heads = state.heads.toMutableMap()
         fun step(h: Action, label: Double, weight: Double) {
             val w = head(h)

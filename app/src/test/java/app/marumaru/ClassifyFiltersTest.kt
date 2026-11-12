@@ -1,6 +1,6 @@
 package app.marumaru
 
-import java.time.Instant
+import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -8,7 +8,7 @@ import org.junit.Test
 
 class ClassifyFiltersTest {
     private fun p(id: String, text: String = "hi", topics: Set<String> = emptySet(), emotion: String? = null, media: Boolean = false) =
-        Post(id, Network.Mastodon, id, "@$id@x.org", null, Instant.EPOCH, text, topics = topics, emotion = emotion,
+        Post(id, Network.Mastodon, id, "@$id@x.org", null, Epoch, text, topics = topics, emotion = emotion,
             media = if (media) listOf(Media("u", null, null)) else emptyList())
 
     @Test fun hidesPostsByTopicAndEmotion() {
@@ -71,7 +71,7 @@ class MfmTest {
 
 class TrustTest {
     private fun p(handle: String, n: Network = Network.Mastodon, host: String = "x.org", nudity: Boolean = false, topics: Set<String> = emptySet()) =
-        Post(handle, n, "a", handle, null, Instant.EPOCH, "hi", host = host, nudity = nudity, topics = topics)
+        Post(handle, n, "a", handle, null, Epoch, "hi", host = host, nudity = nudity, topics = topics)
 
     @Test fun trustedPeopleAndServersSkipNsfwAndClassification() {
         val f = FilterSpec(hiddenTopics = setOf("crypto"), trustedPeople = setOf("Mastodon:sam@good.social"), trustedServers = setOf("art.example", "friends.test"))

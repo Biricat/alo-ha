@@ -1,12 +1,12 @@
 package app.marumaru
 
-import java.time.Instant
+import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AccountBlocksTest {
     private fun post(handle: String, text: String = "hello", n: Network = Network.Mastodon, host: String = "home.social", authorId: String = "", community: String? = null) =
-        Post("$handle:$text", n, "a", handle, null, Instant.EPOCH, text, host = host, authorId = authorId, community = community)
+        Post("$handle:$text", n, "a", handle, null, Epoch, text, host = host, authorId = authorId, community = community)
 
     private fun shown(b: AccountBlocks, vararg posts: Post) = posts.toList().filtered(FilterSpec(fromAccounts = mapOf("acct" to b)), keepOrder = true).map { it.handle }
 

@@ -1,7 +1,7 @@
 package app.marumaru
 
 import androidx.compose.ui.graphics.Color
-import java.time.Instant
+import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
 enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video, Shorts }
@@ -150,7 +150,7 @@ data class Poll(
     val voted: Set<Int> = emptySet(),
     val voters: Int? = null,
 ) {
-    val expired get() = expiresAt?.isBefore(Instant.now()) == true
+    val expired get() = expiresAt?.let { it < kotlin.time.Clock.System.now() } == true
 }
 
 /** Key for hiding a person everywhere, whichever server their posts come through. */
@@ -193,7 +193,7 @@ data class Person(
 ) {
     /** The bio shaped as a post, so it renders with the same rich-text code. */
     fun asPost() = Post(
-        "bio:$network:$id", network, name, handle, avatar, Instant.EPOCH, bio,
+        "bio:$network:$id", network, name, handle, avatar, Epoch, bio,
         body = bioBody.ifBlank { bio }, format = if (bioBody.isBlank()) TextFormat.Plain else bioFormat, emojis = emojis, host = host,
     )
 }
@@ -510,11 +510,14 @@ val Post.fromThreads get() = authorDomain in threadsDomains
 @Serializable
 data class Reaction(val emoji: String, val count: Int, val url: String?, val mine: Boolean)
 
+/** The start of time, for things whose date is unknown. */
+val Epoch: Instant = Instant.fromEpochMilliseconds(0)
+
 /** Instants as epoch milliseconds, for the saved feeds. */
 object InstantSerializer : kotlinx.serialization.KSerializer<Instant> {
     override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("Instant", kotlinx.serialization.descriptors.PrimitiveKind.LONG)
-    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Instant) = encoder.encodeLong(value.toEpochMilli())
-    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = Instant.ofEpochMilli(decoder.decodeLong())
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Instant) = encoder.encodeLong(value.toEpochMilliseconds())
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = Instant.fromEpochMilliseconds(decoder.decodeLong())
 }
 
 /**

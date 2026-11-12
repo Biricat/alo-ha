@@ -61,7 +61,7 @@ object PostActions {
                     (old ?: emptyMap()) + mapOf(
                         "\$type" to JsonPrimitive("app.bsky.feed.threadgate"),
                         "post" to JsonPrimitive(root.nativeId),
-                        "createdAt" to (old?.get("createdAt") ?: JsonPrimitive(java.time.Instant.now().toString())),
+                        "createdAt" to (old?.get("createdAt") ?: JsonPrimitive(kotlin.time.Clock.System.now().toString())),
                         "hiddenReplies" to kotlinx.serialization.json.JsonArray(hidden.map { JsonPrimitive(it) }),
                     ),
                 )

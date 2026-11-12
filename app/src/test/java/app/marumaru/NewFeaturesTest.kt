@@ -1,6 +1,6 @@
 package app.marumaru
 
-import java.time.Instant
+import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -21,7 +21,7 @@ class BlueskyFacetTest {
 
 class ModerationFilterTest {
     private fun post(handle: String, lang: String? = null, community: String? = null) =
-        Post(handle, Network.Mastodon, "a", handle, null, Instant.EPOCH, "text", lang = lang, community = community)
+        Post(handle, Network.Mastodon, "a", handle, null, Epoch, "text", lang = lang, community = community)
 
     @Test fun hidesBlockedServersAndTheirSubdomains() {
         val f = FilterSpec(blockedDomains = setOf("bad.social"))
@@ -73,7 +73,7 @@ class ForYouMathTest {
 class LinkedBadgeTest {
     @Test fun linkedImageKeepsItsLinkAndAltText() {
         val s = RichStyles(androidx.compose.ui.text.TextLinkStyles(), androidx.compose.ui.text.SpanStyle(), androidx.compose.ui.text.SpanStyle(), androidx.compose.ui.text.SpanStyle())
-        val p = Post("x", Network.Lemmy, "", "", null, Instant.EPOCH, "", body = "[![Matrix](https://img.shields.io/m.svg?a=b)](https://matrix.to/#/#x:matrix.org)", format = TextFormat.Markdown)
+        val p = Post("x", Network.Lemmy, "", "", null, Epoch, "", body = "[![Matrix](https://img.shields.io/m.svg?a=b)](https://matrix.to/#/#x:matrix.org)", format = TextFormat.Markdown)
         val out = richBody(p, s)
         assertEquals("Matrix", out.text)
         assertEquals("https://matrix.to/#/#x:matrix.org", (out.getLinkAnnotations(0, out.length).single().item as androidx.compose.ui.text.LinkAnnotation.Url).url)
@@ -102,7 +102,7 @@ class TranslateSegmentsTest {
 
 class ReplySortTest {
     private fun r(id: String, likes: Int, minute: Long) =
-        Post(id, Network.Bluesky, "", "", null, Instant.ofEpochSecond(minute * 60), "", appreciations = likes)
+        Post(id, Network.Bluesky, "", "", null, Instant.fromEpochSeconds(minute * 60), "", appreciations = likes)
 
     @Test fun sortsSiblingsAndKeepsSubThreadsUnderTheirParent() {
         val a = r("a", 1, 1); val a1 = r("a1", 9, 5); val a2 = r("a2", 3, 2)
@@ -128,7 +128,7 @@ class LinksTest {
     }
 
     @Test fun mentionsAndTagsPointIntoTheApp() {
-        val p = Post("x", Network.Mastodon, "", "", null, Instant.EPOCH, "", host = "mastodon.social")
+        val p = Post("x", Network.Mastodon, "", "", null, Epoch, "", host = "mastodon.social")
         assertEquals("marumaru://tag/kotlin", appLink("#kotlin", "https://mastodon.social/tags/kotlin", p))
         assertEquals("marumaru://user/Mastodon/mastodon.social/alice%40fosstodon.org", appLink("@alice", "https://fosstodon.org/@alice", p))
         assertEquals("https://example.com", appLink("example.com", "https://example.com", p))
@@ -151,20 +151,20 @@ class TagLinkTest {
     private fun urls(p: Post) = richBody(p, s).let { a -> a.getLinkAnnotations(0, a.length).map { a.text.substring(it.start, it.end) to (it.item as androidx.compose.ui.text.LinkAnnotation.Url).url } }
 
     @Test fun markdownTagsAndMentionsOpenInApp() {
-        val p = Post("x", Network.Misskey, "", "", null, Instant.EPOCH, "", host = "misskey.io", body = "hi #猫 and @mia@misskey.io", format = TextFormat.Markdown)
+        val p = Post("x", Network.Misskey, "", "", null, Epoch, "", host = "misskey.io", body = "hi #猫 and @mia@misskey.io", format = TextFormat.Markdown)
         assertEquals(listOf("#猫" to "marumaru://tag/%E7%8C%AB", "@mia@misskey.io" to "marumaru://user/Misskey/misskey.io/mia%40misskey.io"), urls(p))
     }
 
     @Test fun blueskyFacetTagsOpenInApp() {
         val text = "Sunday #SilentSunday"
-        val p = Post("x", Network.Bluesky, "", "", null, Instant.EPOCH, text, host = "bsky.app", links = listOf(LinkSpan(7, 20, "https://bsky.app/hashtag/SilentSunday")))
+        val p = Post("x", Network.Bluesky, "", "", null, Epoch, text, host = "bsky.app", links = listOf(LinkSpan(7, 20, "https://bsky.app/hashtag/SilentSunday")))
         assertEquals(listOf("#SilentSunday" to "marumaru://tag/SilentSunday"), urls(p))
     }
 }
 
 class CrossNetworkTest {
     private fun acct(n: Network, host: String) = Account(n, host, "@me@$host", "t")
-    private fun post(n: Network) = Post("p", n, "a", "@a@x.org", null, Instant.EPOCH, "", host = "x.org")
+    private fun post(n: Network) = Post("p", n, "a", "@a@x.org", null, Epoch, "", host = "x.org")
 
     @Test fun fediverseAccountsActOnEachOthersPosts() {
         val masto = acct(Network.Mastodon, "mastodon.social")
@@ -178,14 +178,14 @@ class CrossNetworkTest {
     }
 
     @Test fun threadsPostsAreRecognised() {
-        assertEquals(true, Post("p", Network.Mastodon, "", "@zuck@threads.net", null, Instant.EPOCH, "").fromThreads)
-        assertEquals(1, listOf(Post("p", Network.Mastodon, "", "@zuck@threads.net", null, Instant.EPOCH, "")).filtered(FilterSpec()).size)
-        assertEquals(0, listOf(Post("p", Network.Mastodon, "", "@zuck@threads.net", null, Instant.EPOCH, "")).filtered(FilterSpec(blockedDomains = threadsDomains)).size)
+        assertEquals(true, Post("p", Network.Mastodon, "", "@zuck@threads.net", null, Epoch, "").fromThreads)
+        assertEquals(1, listOf(Post("p", Network.Mastodon, "", "@zuck@threads.net", null, Epoch, "")).filtered(FilterSpec()).size)
+        assertEquals(0, listOf(Post("p", Network.Mastodon, "", "@zuck@threads.net", null, Epoch, "")).filtered(FilterSpec(blockedDomains = threadsDomains)).size)
     }
 }
 
 class CrossQuoteTest {
-    private fun post(n: Network, url: String? = "https://x/p/1") = Post("p", n, "", "", null, Instant.EPOCH, "", host = "misskey.io", url = url)
+    private fun post(n: Network, url: String? = "https://x/p/1") = Post("p", n, "", "", null, Epoch, "", host = "misskey.io", url = url)
     private val masto = Account(Network.Mastodon, "mastodon.social", "@me", "t")
     private val priv = Account(Network.Private, "friends.example", "@me", "t")
 
@@ -202,7 +202,7 @@ class CrossQuoteTest {
 }
 
 class CommentThreadTest {
-    private fun p(id: String) = Post(id, Network.Mastodon, "", id, null, Instant.EPOCH, "")
+    private fun p(id: String) = Post(id, Network.Mastodon, "", id, null, Epoch, "")
 
     @Test fun deepRepliesFoldUntilOpened() {
         val c = listOf(p("a") to 0, p("b") to 1, p("c") to 2, p("d") to 3, p("e") to 0)
@@ -230,7 +230,7 @@ class WikiBlocksTest {
 
 class SavedFeedTest {
     @Test fun postsSurviveSaving() {
-        val p = Post("x", Network.Mastodon, "A", "@a", null, Instant.ofEpochMilli(5), "hi", media = listOf(Media("u", null, 1f)), replyRoot = "r" to "c")
+        val p = Post("x", Network.Mastodon, "A", "@a", null, Instant.fromEpochMilliseconds(5), "hi", media = listOf(Media("u", null, 1f)), replyRoot = "r" to "c")
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
         assertEquals(p, json.decodeFromString<List<Post>>(json.encodeToString(listOf(p))).single())
     }

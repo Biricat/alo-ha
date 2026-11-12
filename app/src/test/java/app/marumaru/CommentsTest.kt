@@ -1,12 +1,12 @@
 package app.marumaru
 
-import java.time.Instant
+import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CommentsTest {
     private fun reply(id: String, text: String = "hi", pending: Boolean = false) =
-        Post(id, Network.Mastodon, id, "@$id@x.org", null, Instant.EPOCH, text, picturesPending = pending)
+        Post(id, Network.Mastodon, id, "@$id@x.org", null, Epoch, text, picturesPending = pending)
 
     private fun shown(vararg r: Pair<Post, Int>, filter: FilterSpec = FilterSpec()) =
         pickComments(r.toList(), filter, emptyMap(), showRuled = false, picked = emptySet()).list.map { it.first.id to it.second }

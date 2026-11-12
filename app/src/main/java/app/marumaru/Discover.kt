@@ -327,7 +327,7 @@ object Discover {
                 // Your server's trending videos show first; Sepia Search, which indexes every PeerTube server (the most
                 // watched of the last few days), takes over when it answers.
                 val local = soon(emptyList()) { get("https://$h/api/v1/videos?sort=-trending&count=25")["data"].list }
-                val since = java.time.Instant.now().minus(java.time.Duration.ofDays(4)).toString()
+                val since = (kotlin.time.Clock.System.now() - kotlin.time.Duration.parse("4d")).toString()
                 val wide = soon(emptyList()) { get("https://sepiasearch.org/api/v1/search/videos?" + query("count" to "30", "sort" to "-views", "startDate" to since, "nsfw" to "false"))["data"].list }
                 now = {
                     val raw = wide.get().ifEmpty { local.get() }

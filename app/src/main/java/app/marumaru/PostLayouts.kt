@@ -85,8 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import java.time.Duration
-import java.time.Instant
+import kotlin.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -118,16 +117,16 @@ val LocalPostEnv = compositionLocalOf<PostEnv> { error("PostEnv not provided") }
 private val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 private val day = DateTimeFormatter.ofPattern("d MMM").withZone(ZoneId.systemDefault())
 
-fun timeLabel(t: Instant, style: TimeStyle, now: Instant = Instant.now()): String {
-    val ago = Duration.between(t, now)
+fun timeLabel(t: Instant, style: TimeStyle, now: Instant = kotlin.time.Clock.System.now()): String {
+    val ago = now - t
     return when (style) {
         TimeStyle.Relative -> when {
-            ago.toMinutes() < 1 -> "now"
-            ago.toHours() < 1 -> "${ago.toMinutes()}m"
-            ago.toDays() < 1 -> "${ago.toHours()}h"
-            else -> "${ago.toDays()}d"
+            ago.inWholeMinutes < 1 -> "now"
+            ago.inWholeHours < 1 -> "${ago.inWholeMinutes}m"
+            ago.inWholeDays < 1 -> "${ago.inWholeHours}h"
+            else -> "${ago.inWholeDays}d"
         }
-        TimeStyle.Absolute -> if (ago.toDays() < 1) clock.format(t) else day.format(t)
+        TimeStyle.Absolute -> java.time.Instant.ofEpochMilli(t.toEpochMilliseconds()).let { if (ago.inWholeDays < 1) clock.format(it) else day.format(it) }
     }
 }
 
@@ -585,7 +584,7 @@ private fun PollBlock(p: Post) {
             Text(
                 listOfNotNull(poll.voters?.let { "$it votes" }, when {
                     poll.expired -> "Closed"
-                    poll.expiresAt != null -> "Ends in " + timeLabel(java.time.Instant.now(), TimeStyle.Relative, poll.expiresAt)
+                    poll.expiresAt != null -> "Ends in " + timeLabel(kotlin.time.Clock.System.now(), TimeStyle.Relative, poll.expiresAt)
                     else -> null
                 }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),

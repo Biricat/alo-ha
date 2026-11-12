@@ -2,7 +2,7 @@ package app.marumaru
 
 import android.util.Xml
 import java.io.StringReader
-import java.time.Instant
+import kotlin.time.Instant
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import okhttp3.Request
@@ -81,7 +81,7 @@ object Web {
         }.joinToString("\n")
         if (html(html).length < 200) error("Couldn't find the article on this page.")
         val title = meta("og:title", "twitter:title") ?: Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(head)?.groupValues?.get(1)?.let(::decode).orEmpty()
-        val at = meta("article:published_time", "og:published_time", "date")?.let { runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { ZonedDateTime.parse(it).toInstant() }.getOrNull() }
+        val at = meta("article:published_time", "og:published_time", "date")?.let { runCatching { Instant.parse(it) }.getOrNull() ?: runCatching { ZonedDateTime.parse(it).toInstant().let { j -> Instant.fromEpochMilliseconds(j.toEpochMilli()) } }.getOrNull() }
         return FeedItem(title, finalUrl, at, html, meta("og:image", "twitter:image")?.let { resolve(finalUrl, it) })
     }
 
@@ -180,8 +180,8 @@ object Web {
     private val leaves = setOf("title", "link", "guid", "description", "content:encoded", "content", "summary", "pubdate", "published", "updated", "dc:date")
 
     private fun date(s: String): Instant? = s.trim().let { t ->
-        runCatching { ZonedDateTime.parse(t, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant() }.getOrNull()
-            ?: runCatching { java.time.OffsetDateTime.parse(t).toInstant() }.getOrNull()
+        (runCatching { ZonedDateTime.parse(t, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant() }.getOrNull()
+            ?: runCatching { java.time.OffsetDateTime.parse(t).toInstant() }.getOrNull())?.let { Instant.fromEpochMilliseconds(it.toEpochMilli()) }
     }
 
     /** Same page? Ignores scheme, "www.", trailing slashes, query and fragment. */
