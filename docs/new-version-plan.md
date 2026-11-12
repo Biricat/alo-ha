@@ -1,4 +1,4 @@
-# MaruMaru — plan for organizing the code (revision 9)
+# Hiroba (formerly MaruMaru) — plan for the new version (revision 14)
 
 Goal: one shared codebase (Android, iOS and desktop; same design, responsive); a new federated network is added in one place; no duplicated
 code; no hard-coded values; every piece of text localizable; shared UI components.
@@ -24,16 +24,20 @@ are bound to that name: `Java_app_marumaru_FastText_load`).
 ## How a network plugs in
 
 - `NetworkClient` (an object per network), every operation `suspend`:
-  - **Core:** feeds, thread and replies, profile, search, like, repost, follow, publish, delete, notifications.
-  - **Optional parts**, null when the network has no such code: `moderation`, `messages`, `groups`, `lists`,
-    `directory`, `signIn`.
+  - **Core:** whether an account is signed in, people lookup (`resolvePerson`) and notifications. The optional
+    `signIn` part performs sign-in.
+  - **Optional parts**, null when the network has no such code: `timeline` (feeds, thread and replies, profile,
+    search, like, repost, follow, publish, delete), `moderation`, `messages`, `groups`, `lists`, `directory`,
+    `signIn`.
+  - `publicNetworks`, `Sources.all`, Discover and the all-servers pass are derived from the networks that have a
+    `timeline`, so a messaging-only network (Matrix) never appears in feeds. Decided in step 3.
 - **Capabilities:** `capabilities(account: Account?)` says what this account or server allows.
   - It is synchronous with no network call, because the UI reads it while drawing. A private network's features
     are already cached on the account.
   - It covers read-only Nostr keys and the signed-out case.
   - The UI asks only this. A facet answers "does code exist", capabilities answer "is it allowed here".
-- **Federation:** each client declares how it federates (ActivityPub, AT Protocol, Nostr, none), with `resolvePost`
-  and `resolvePerson`.
+- **Federation:** each client declares how it federates (ActivityPub, AT Protocol, Nostr, none), with
+  `resolvePerson` (core) and `resolvePost` (part of `timeline`).
   - Reads go to the post's network.
   - Actions go to the acting account's network, which first resolves the post through federation.
   - This replaces `localId`, `canActOn`, `crossActors` and the hard-coded network sets.
@@ -224,6 +228,151 @@ fetched again every launch.
   - Settings file names stay unchanged.
   - A migration test with fixture files, plus the install-over-released-build check.
 
+## Name: Hiroba
+
+- The new version ships as **Hiroba** (広場, "public square").
+- **What changes:** the app name and every string that names the app, store listings (fastlane, F-Droid metadata,
+  Play), README and privacy and terms pages, iOS `CFBundleDisplayName`, and the desktop window, menu and installers.
+- **What stays:**
+  - The application ID `app.marumaru`, so existing installs update from MaruMaru to Hiroba.
+  - The Kotlin package `app.marumaru`, since the native libraries are bound to it.
+  - Settings file names and the `marumaru://` links. Links already shared keep working; `hiroba://` may be added
+    later alongside.
+  - The private-network protocol names served by deployed servers: `/.well-known/marumaru.json`,
+    `@SerialName("marumaru")` and `/marumaru/v1` (`PrivateNet.kt`).
+  - Every identifier created before the rename uses `app.marumaru` from the start: the desktop data folder, the
+    keychain service, the iOS app group and keychain group.
+
+## Push notifications
+
+Push is only a wake-up signal. On any push the app runs today's `InboxWorker` check for that account and builds
+notifications from what it fetches, so blocks, mutes (`hidesNotice`) and the comment guard (`CommentGuard.check`)
+apply exactly as they do now. Nothing is decrypted from the push itself: Mastodon before 4.4 sends the older
+`aesgcm` encoding with keys in headers that UnifiedPush doesn't pass on, and the payload is only a title, body and
+id anyway.
+
+- **Servers that push:**
+  - Mastodon and Friendica through the Mastodon push API; Pixelfed only where a server answers it (probed per
+    server, otherwise checks).
+  - Misskey's `sw/register` where the token allows it.
+  - Matrix through its pushers (see Messaging).
+  - An optional `push` part on `NetworkClient` registers the endpoint. The keys it requires are generated and
+    stored but not used for decryption.
+- **Scope:** sign-in asks for `read write follow push` from step 3. Existing accounts re-authorize once; until
+  they do, the check stays.
+- **Android:** UnifiedPush through the open-source connector library (Apache 2.0). The user's distributor (ntfy or
+  one built into the phone) provides the endpoint. No Google services.
+- **iOS:**
+  - A small relay, a Cloudflare Worker, gives each device an endpoint and forwards a wake-up to Apple's push
+    service. It never holds login tokens and doesn't keep payloads.
+  - A Notification Service Extension in `iosApp` runs the same check and builds the notification. Extensions get
+    about 24 MB, so it links a `core` module with no Compose UI: step 5 splits `shared` into `core` (models,
+    filters, networks, storage) and `ui`, and `Model.kt` stops importing Compose's `Color`.
+  - Settings and accounts sit in an app group and a shared keychain group from step 2, so the extension reads them.
+  - A Notification Service Extension can rewrite an alert but not drop it, so blocks and mutes need Apple's
+    notification-filtering entitlement (`com.apple.developer.usernotifications.filtering`), which Apple must
+    approve. If Apple refuses, iOS push is not shipped and iOS keeps background checks, which do filter.
+  - Needs an APNs key from the Apple Developer account and that entitlement.
+- **One endpoint per account:** a UnifiedPush instance per account on Android and a per-account path on the
+  relay, so a wake-up runs only that account's check.
+- **Desktop:** Mastodon and Misskey streaming while the app runs, plus regular checks.
+- **Networks with no push** (Bluesky, Lemmy, PeerTube, Hubzilla, Nostr, Loops): the background check stays, every
+  15 minutes on Android and when the system allows on iOS. No server polls them with your tokens.
+- **Not every UnifiedPush message arrives:** the background check stays as a fallback; notification ids dedupe
+  between push and checks.
+
+## Messaging
+
+Today `Messages.kt` handles six networks with a `when (network)` per operation. It has no paging, no live updates
+and no attachments; Nostr uses only NIP-04 (modern clients send NIP-17); Loops, private networks and Hubzilla have
+none; and Mastodon-family DMs aren't marked as readable by server admins.
+
+- **`messages` part on `NetworkClient`:**
+  - `conversations(cursor)`, `messages(conversation, cursor)`, `send(conversation, text, media)`, `start(people)`,
+    `markRead`, and `delete` where the network allows.
+  - Its capabilities: privacy (end-to-end encrypted, or readable by the server), group conversations, media,
+    reactions, message requests.
+- **Per network:**
+  - Mastodon, Pixelfed and Friendica: direct posts as now, with conversation history from the post context.
+  - Bluesky: `chat.bsky`, with reactions.
+  - Misskey: the chat API, with the legacy API as fallback.
+  - Lemmy: private messages, now paged.
+  - Loops: its DM API.
+  - Hubzilla: mail, if its API allows; otherwise none.
+  - Private networks: an optional `messages` feature in the private-network spec (Matter can add it later).
+  - Matrix: see below.
+  - PeerTube: none.
+- **Nostr:**
+  - Read both NIP-17 (gift-wrapped kind 1059 with sealed kind 13 and chat kind 14, NIP-44 encryption) and NIP-04.
+  - Send NIP-17 when the other person publishes DM relays (kind 10050), otherwise NIP-04 only. Never both: a
+    NIP-04 copy publishes who talks to whom.
+  - Publish to their kind 10050 relays, and a second wrap to ourselves so sent messages stay in history.
+  - Relay AUTH (NIP-42), since most DM relays require it to serve kind 1059.
+  - Order by the inner event's time; wrap timestamps are randomized.
+  - Accounts signed in with a read-only key (npub) have no messages (a capability).
+  - NIP-44 (ChaCha20, HMAC-SHA256, HKDF) is written in common Kotlin (raw ChaCha20 is missing on Android 26-27 and
+    in CryptoKit), tested against NIP-44's official vectors. The seam adds only HMAC-SHA256.
+  - The cache database keeps the wrapped events; they are decrypted on read (with an in-memory cache), so no
+    plaintext of encrypted messages is stored.
+- **One inbox:**
+  - Conversations from every account merged and newest first, each marked with its network and account.
+  - Two panes on wide windows (the list and the open conversation).
+- **Privacy shown on every conversation,** from the `messages` capability:
+  - A lock for end-to-end encrypted: Nostr NIP-17 and encrypted Matrix rooms.
+  - "Server can read" for Mastodon-family, Lemmy, Bluesky, Misskey, Loops and unencrypted Matrix rooms.
+  - "Contacts visible" for Nostr NIP-04 (content hidden, participants public).
+  - Shown once in the conversation, not as an extra label on every message (short UI text).
+- **Live updates:**
+  - A push wakes the check where the server supports it: Mastodon direct mentions, Misskey chat, Matrix.
+  - Streaming on desktop.
+  - Bluesky's `getLog`, Nostr relay subscriptions and Lemmy checks while the inbox or a conversation is open.
+  - Otherwise the background check.
+- **Storage:** `conversation(account_key, id, json, updated_at)` and `message(account_key, conversation_id, id,
+  json, at)` in the cache database, paged like feeds and purged with the account. Unsent messages are kept as
+  drafts in the user database.
+- **Blocks and mutes:** conversations with blocked or muted people are hidden. The network's own block is used
+  where it exists (Bluesky chat settings, Misskey).
+- **Matrix** (new network, messaging only):
+  - **Library:** Trixnity (Apache 2.0, Kotlin Multiplatform for Android, iOS and JVM, on Ktor) with its vodozemac
+    crypto driver. Writing Olm and Megolm ourselves is not an option, and most Matrix DMs are encrypted by default.
+    Fallback if the spike fails: the matrix-rust-sdk through UniFFI (Gobley), as Element X uses it.
+  - **Spike first** (start of step 9), deciding Trixnity or the fallback:
+    - the vodozemac driver on iOS, the size, Ktor and coroutines versions matching ours;
+    - first sync time on a large matrix.org account, with and without sliding sync (it must show the inbox within
+      about a second from the store, and fill in behind);
+    - Trixnity's store on SQLite, encrypted with a key from secure storage;
+    - the OAuth redirect rules (below).
+    - that the server pushes nothing from people in `m.ignored_user_list`; if it does, Matrix push on iOS falls
+      under the same filtering-entitlement rule as other networks.
+  - **Trixnity's store is the source of truth** for Matrix: rooms, messages, tokens and device keys. The Matrix
+    `messages` part reads it directly; nothing is copied into the `conversation`/`message` tables, and its tokens
+    don't go through `Session.withToken`. The store lives with the user data, never in the evictable cache, and is
+    deleted on sign-out.
+  - **Sign-in:** OAuth 2.0 with dynamic client registration and PKCE where the server advertises it (Matrix
+    Authentication Service; matrix.org since April 2025); password login for servers without it. The
+    authentication service likely needs an https `client_uri` with a redirect scheme in reverse-DNS form from that
+    domain, so `marumaru://auth` may not work: then a hosted client page and a second redirect scheme in the
+    manifest and `Info.plist`, kept on `PendingAuth.redirect`. Checked in the spike.
+  - **Trust:** verify this device from another session (emoji comparison) or enter the recovery key, which also
+    restores the key backup so older messages decrypt. Shown once after sign-in; without it, messages from before
+    sign-in show as "Can't decrypt".
+  - **Sync:** simplified sliding sync where the server supports it, otherwise `/sync`; only while the app runs or a
+    push arrives.
+  - **Rooms:** direct chats and small rooms appear in the inbox; invites are message requests; public rooms are
+    found through room directories (`publicRooms` with `server=`): your own server, then a fixed list of large
+    servers in `AppConfig` (Matrix has no directory of servers), in the same waves as other searches.
+  - **Push:** an HTTP pusher registered with the UnifiedPush endpoint through a Matrix push gateway (ntfy and the
+    UnifiedPush proxies speak `/_matrix/push/v1/notify`); on iOS the relay implements that endpoint. Payloads are
+    `event_id_only`, so the push only wakes the check, as for other networks. The iOS extension never opens the
+    crypto store or the token (two processes on one store can corrupt sessions, and two refreshing a rotating
+    OAuth token break the session). The app writes a small room-id-to-name snapshot into the app group whenever
+    rooms change; the extension shows "New message" with the room name, no sender and no network call.
+  - **Blocks:** blocked people go into the account's `m.ignored_user_list` both ways (read by AccountSync, written
+    by Moderation); blocked servers hide their users' messages and rooms locally; report through `/report`.
+  - Matrix joins the `Network` list (the name-freeze test), README and store descriptions.
+- **Starting a conversation from a profile** picks the account that can reach that person (the same `resolvePerson`
+  as follows and blocks).
+
 ## Localization, values, aliases
 
 - **Strings:** every UI string goes into `strings.xml`, with plurals for counts. Network names and their verbs
@@ -296,7 +445,7 @@ Every step, before its commit:
        Classify;
      - a bare `desktopApp/` window.
      - A tablet emulator joins the per-step check.
-5. Packages, moved once the files have settled.
+5. Packages, moved once the files have settled, and `shared` split into `core` (no Compose UI) and `ui`.
 6. `AppConfig`, Mistral, the AI order and the on-device entries.
 7. Responsive navigation behind the `Navigator`: route roles, one stack per tab, stable entry ids with
    `movableContentOf`, the adaptive chrome (bottom bar, rail, sidebar) and two panes. Then the post family and
@@ -305,3 +454,11 @@ Every step, before its commit:
    with their strings in resources.
 8. Desktop completion: the remaining seams (keychain, video, web view, tray), loopback sign-in, menus, keyboard
    shortcuts, drag and drop, packaging (dmg, msi, deb). Translation for desktop later.
+9. Messaging: the `messages` part per network as each network is ported (step 4), with the NIP-44 and NIP-17 Nostr
+   upgrade and Loops DMs. The merged inbox and two panes come with the screens (step 7). Then Matrix: the Trixnity
+   spike, sign-in, trust, sync, rooms, blocks.
+10. Push as a wake-up: the `push` part for Mastodon, Friendica, Pixelfed where offered, Misskey and Matrix;
+   UnifiedPush on Android; the Cloudflare relay (Web Push and Matrix gateway) and the Notification Service
+   Extension linking `core` on iOS; streaming on desktop.
+11. Rename to Hiroba: name and strings, store listings, README, privacy and terms, iOS and desktop names. The
+    application ID, package and links stay.
