@@ -1,5 +1,7 @@
 package app.marumaru
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -461,12 +463,15 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
             val posts = rememberSteady(matching)
+            // The blank states (first load, pictures being checked) sit in a scrollable box so a pull still registers;
+            // EmptyScreen scrolls by itself.
+            val pullable = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
                     "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
                     actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd.vec()) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts.vec(), onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading -> Unit // the first posts land within about a second
+                state.posts.isEmpty() && state.loading -> Box(pullable) // the first posts land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
@@ -477,7 +482,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: they appear in a moment.
-                posts.isEmpty() && matching.isNotEmpty() -> Unit
+                posts.isEmpty() && matching.isNotEmpty() -> Box(pullable)
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter.vec(), onOpenSheet)),
