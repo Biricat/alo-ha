@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -92,14 +94,18 @@ fun ShortsFeed(
     // or their first videos would play underneath with sound.
     var onScreen by remember { mutableStateOf(false) }
     val covered = LocalCovered.current
-    VerticalPager(
-        pager,
-        Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { c ->
-            onScreen = c.size.width > 0 && c.boundsInWindow().width >= c.size.width * 0.6f
-        },
-        beyondViewportPageCount = 1, key = { posts[it].id },
-    ) { i ->
-        ShortPage(vm, posts[i], playing = onScreen && !covered && i == pager.settledPage)
+    // Phone-shaped on wide windows: a 9:16 column in the middle, black either side, rather than a stretched video.
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        val width = minOf(maxWidth, maxHeight * 9f / 16f)
+        VerticalPager(
+            pager,
+            Modifier.fillMaxHeight().width(width).onGloballyPositioned { c ->
+                onScreen = c.size.width > 0 && c.boundsInWindow().width >= c.size.width * 0.6f
+            },
+            beyondViewportPageCount = 1, key = { posts[it].id },
+        ) { i ->
+            ShortPage(vm, posts[i], playing = onScreen && !covered && i == pager.settledPage)
+        }
     }
 }
 

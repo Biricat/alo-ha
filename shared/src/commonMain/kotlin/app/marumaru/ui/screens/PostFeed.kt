@@ -176,7 +176,7 @@ fun PostFeed(
                     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state, readablePadding(contentPadding, maxWidth)) {
                         header?.let { h -> item { h() } }
-                        items(posts, key = { it.id }) { p -> ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) }
+                        items(posts, key = { it.id }) { p -> Box(Modifier.onRightClick { vm.contextMenuFor = p.id }) { ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) } }
                         item { footer() }
                     }
                     }

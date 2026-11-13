@@ -212,6 +212,8 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    // A right-click on the post opens this menu.
+    if (vm?.contextMenuFor == p.id) LaunchedEffect(Unit) { open = true; vm.contextMenuFor = null }
     Box(
         modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = stringResource(Res.string.more_options_for_this_post)) { open = true },
         contentAlignment = Alignment.Center,

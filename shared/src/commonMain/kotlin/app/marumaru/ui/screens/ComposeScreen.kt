@@ -253,7 +253,12 @@ fun ComposeScreen(
     }
 
     // consumeWindowInsets: the nav bar padding counts toward the keyboard's, so the toolbar sits right on the keyboard.
-    Column(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom).background(MaterialTheme.colorScheme.background)) {
+    // Pictures and videos dropped onto the composer (computers) are attached like picked ones.
+    val dropped = Modifier.dropFiles { files ->
+        files.filter { it.type.startsWith("image/") }.take(4 - images.size).forEach { images += PickedImage(it) }
+        files.firstOrNull { it.type.startsWith("video/") }?.let { video = it }
+    }
+    Column(Modifier.fillMaxSize().then(dropped).padding(bottom).consumeWindowInsets(bottom).background(MaterialTheme.colorScheme.background)) {
         // Top bar: Cancel · title · Drafts
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),

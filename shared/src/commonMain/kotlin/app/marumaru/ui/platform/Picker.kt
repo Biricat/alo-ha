@@ -1,5 +1,7 @@
 package app.marumaru
 
+import androidx.compose.ui.Modifier
+
 import androidx.compose.runtime.Composable
 
 /** A photo or video picked from the device; read only when it's used (videos stream straight into the upload). */
@@ -17,6 +19,10 @@ enum class PickKind { Images, Video }
 /** The system's photo picker: up to [max] pictures, or one video. Returns the function that opens it. */
 @Composable
 expect fun rememberPicker(kind: PickKind, max: Int, onPicked: (List<PickedFile>) -> Unit): () -> Unit
+
+/** Files dragged onto this from the computer's file manager (desktop); phones have no drag and drop between apps here. */
+@Composable
+expect fun Modifier.dropFiles(onFiles: (List<PickedFile>) -> Unit): Modifier
 
 /**
  * A picked photo re-encoded as JPEG under [maxBytes] (Bluesky's limit is about 1 MB), its long edge at most 2048 px.

@@ -2271,6 +2271,9 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.deleteDraft(d.savedAt.toString()) } }
     }
 
+    /** A post whose ⋯ menu was asked for by right-clicking it (computers); its menu opens and clears this. */
+    var contextMenuFor by mutableStateOf<String?>(null)
+
     // ---------- language models on the device ----------
 
     /** Open models downloading now, by id, with how far along (0..1). */

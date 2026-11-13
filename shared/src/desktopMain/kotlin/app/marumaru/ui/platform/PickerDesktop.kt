@@ -1,6 +1,8 @@
 package app.marumaru
 
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draganddrop.awtTransferable
 import io.ktor.utils.io.jvm.javaio.toByteReadChannel
 import java.awt.FileDialog
 import java.awt.Frame
@@ -50,4 +52,26 @@ actual suspend fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray = withC
         quality -= 0.1f
     }
     @Suppress("UNREACHABLE_CODE") ByteArray(0)
+}
+
+/** Pictures and videos dropped from Finder, Explorer or a Linux file manager. */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+actual fun androidx.compose.ui.Modifier.dropFiles(onFiles: (List<PickedFile>) -> Unit): androidx.compose.ui.Modifier {
+    val target = androidx.compose.runtime.remember(onFiles) {
+        object : androidx.compose.ui.draganddrop.DragAndDropTarget {
+            override fun onDrop(event: androidx.compose.ui.draganddrop.DragAndDropEvent): Boolean {
+                val t = event.awtTransferable
+                if (!t.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) return false
+                @Suppress("UNCHECKED_CAST")
+                val files = (t.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as List<File>).filter { it.isFile }
+                onFiles(files.map { f ->
+                    val type = java.nio.file.Files.probeContentType(f.toPath()) ?: "application/octet-stream"
+                    PickedFile(f.name, type, f.length(), f.path) { f.inputStream().toByteReadChannel() }
+                })
+                return files.isNotEmpty()
+            }
+        }
+    }
+    return dragAndDropTarget(shouldStartDragAndDrop = { true }, target = target)
 }

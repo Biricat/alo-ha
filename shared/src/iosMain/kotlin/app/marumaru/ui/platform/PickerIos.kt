@@ -101,3 +101,6 @@ actual suspend fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray = withC
     }
     @Suppress("UNREACHABLE_CODE") ByteArray(0)
 }
+
+@androidx.compose.runtime.Composable
+actual fun androidx.compose.ui.Modifier.dropFiles(onFiles: (List<PickedFile>) -> Unit): androidx.compose.ui.Modifier = this
