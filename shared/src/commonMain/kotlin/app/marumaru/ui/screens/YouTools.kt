@@ -133,6 +133,8 @@ fun MessagesScreen(vm: FeedViewModel) {
             LazyColumn(Modifier.fillMaxSize()) {
                 if (convs.isNotEmpty()) item { LaunchedEffect(errors) { vm.reportOnce(errors) } }
                 if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem(stringResource(Res.string.no_conversations)) }
+                // Nothing came back and something failed: say what, with a way to try again.
+                if (convs.isEmpty() && errors.isNotEmpty()) item { EmptyItem(errors.joinToString("\n"), stringResource(Res.string.retry)) { attempt++ } }
                 items(convs, key = { it.account + it.ref }) { c ->
                     ListItem(
                         modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.open_conversation)) { vm.push(Route.ChatOf(c)) },
