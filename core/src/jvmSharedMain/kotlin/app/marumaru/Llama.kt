@@ -10,9 +10,10 @@ import java.security.MessageDigest
 
 /** llama.cpp through native/llama/jni.cpp (built by native/llama/build.sh). */
 object LlamaNative {
-    external fun load(path: String, threads: Int, nCtx: Int): Long
+    external fun loadEmbedder(path: String, threads: Int, nCtx: Int, nSeq: Int): Long
     external fun free(handle: Long)
-    external fun answer(handle: Long, system: String, user: String, prefill: String, grammar: String, maxTokens: Int): String?
+    /** Unit-length vectors for [texts], end to end in one array (n_embd floats each); null when it couldn't. */
+    external fun embed(handle: Long, texts: Array<String>): FloatArray?
 
     /** Loaded once: from the APK on Android; on the computer, copied out of the app's resources first. */
     val loaded: Boolean by lazy {
@@ -28,8 +29,16 @@ object LlamaNative {
     }
 }
 
-/** An open model ([OpenModels]) answering through llama.cpp, once downloaded. */
-object LlamaModel : Understand.Model {
+/** An embedding model ([OpenModels]) through llama.cpp, once downloaded. */
+object LlamaEmbedder : Understand.Embedder {
+    // Two threads at background priority (set in jni.cpp): this is background work and the screen comes first.
+    private const val THREADS = 2
+    /**
+     * Posts read in one pass, and the room they share: 64 tokens a post, plenty for what a post means. Measured: the
+     * context's size costs time on every pass (2048 took several times longer than 512 for the same posts).
+     */
+    private const val BATCH = 8
+    private const val CONTEXT = 512
     private val lock = Mutex()
     private var handle = 0L
     private var file: String? = null
@@ -37,17 +46,21 @@ object LlamaModel : Understand.Model {
     override val name get() = OpenModels.chosen.name
     override fun ready() = LlamaNative.loaded && OpenModels.downloaded(OpenModels.chosen)
 
-    override suspend fun answer(instructions: String, prompt: String, maxWords: Int): String? = withContext(Dispatchers.IO) {
+    override suspend fun embed(texts: List<String>, query: Boolean): List<FloatArray>? = withContext(Dispatchers.IO) {
         val e = OpenModels.chosen
         lock.withLock {
             if (file != e.path) {
                 if (handle != 0L) LlamaNative.free(handle)
-                // Leave cores for the app itself; one post's prompt and answer fit in 1024 tokens, which keeps memory down.
-                handle = LlamaNative.load(e.path, (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4), 1024)
+                handle = LlamaNative.loadEmbedder(e.path, THREADS, CONTEXT, BATCH)
                 file = e.path.takeIf { handle != 0L }
             }
             if (handle == 0L) return@withLock null
-            LlamaNative.answer(handle, instructions, prompt, e.prefill, "", maxWords * 2)?.let(OpenModels::answerOnly)?.ifBlank { null }
+            val prefix = if (query) e.queryPrefix else e.docPrefix
+            texts.chunked(BATCH).flatMap { chunk ->
+                val flat = LlamaNative.embed(handle, chunk.map { prefix + it }.toTypedArray()) ?: return@withLock null
+                val n = flat.size / chunk.size
+                chunk.indices.map { i -> flat.copyOfRange(i * n, (i + 1) * n) }
+            }
         }
     }
 
@@ -79,4 +92,4 @@ object LlamaModel : Understand.Model {
 
 actual fun openModelsRun() = LlamaNative.loaded
 
-actual suspend fun downloadOpenModel(e: OpenModels.Entry, progress: (Float) -> Unit) = LlamaModel.download(e, progress)
+actual suspend fun downloadOpenModel(e: OpenModels.Entry, progress: (Float) -> Unit) = LlamaEmbedder.download(e, progress)

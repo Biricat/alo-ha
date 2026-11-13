@@ -198,7 +198,7 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
 private fun OnDeviceModels(vm: FeedViewModel) {
     PreferenceGroupHeader(stringResource(Res.string.reads_posts))
     Text(stringResource(Res.string.reads_posts_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
-    val inUse = Understand.model?.name
+    val inUse = Understand.embedder?.name
     Text(stringResource(Res.string.model_in_use, inUse ?: stringResource(Res.string.none)), modifier = Modifier.padding(16.dp))
     if (OpenModels.runs) OpenModels.all.forEach { e ->
         val have = OpenModels.downloaded(e)
@@ -225,14 +225,13 @@ private fun OnDeviceModels(vm: FeedViewModel) {
     }
     vm.modelTest?.let { r ->
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(Res.string.model_test_result, r.model, r.cpuSecondsPerPost.tenths(), r.secondsPerPost.tenths()))
+            Text(stringResource(Res.string.model_test_result, r.model, r.msPerPost.roundToLong().toString(), r.cpuMsPerPost.roundToLong().toString()))
             r.mAhPer100?.let { Text(stringResource(Res.string.model_test_battery, it.tenths())) }
-            r.samples.forEach { (post, about) ->
-                Text(post, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-                Text(about ?: "—", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
-            }
+            Text(stringResource(Res.string.model_test_filters, r.filtersRight.toString(), r.filters.toString()))
         }
     }
 }
 
 private fun Double.tenths() = (kotlin.math.round(this * 10) / 10).toString()
+
+private fun Double.roundToLong() = kotlin.math.round(this).toLong()

@@ -3,71 +3,32 @@ package app.marumaru
 import kotlin.concurrent.Volatile
 
 /**
- * Understanding posts with a language model on the device: in its own words, what each post is really about (its
- * subject, angle, stance and what kind of post it is), so For you learns meaning rather than words, and filters
- * written in plain words can be checked. Nothing leaves the device.
- *
- * Models, best first: the phone's own (Apple Intelligence, Gemini Nano), then an open model through llama.cpp.
+ * Understanding posts on the device in milliseconds: an embedding model turns each post into a meaning vector in one
+ * pass (no text is written), so For you compares meanings with what you liked, and filters in your own words match
+ * posts by meaning. Nothing leaves the device.
  */
 object Understand {
-    /** A language model on this device. */
-    interface Model {
-        /** Short name for settings ("Apple Intelligence", "Qwen3 0.6B"). */
+    /** An embedding model on this device. */
+    interface Embedder {
         val name: String
 
-        /** Ready to answer now (downloaded, turned on). */
+        /** Downloaded and loadable now. */
         fun ready(): Boolean
 
-        /** The model's answer to [prompt] after [instructions], at most [maxWords] words; null when it couldn't. */
-        suspend fun answer(instructions: String, prompt: String, maxWords: Int): String?
+        /** Unit-length vectors for [texts]: posts, or with [query] the person's own filter words. Null when it couldn't. */
+        suspend fun embed(texts: List<String>, query: Boolean): List<FloatArray>?
     }
 
-    @Volatile private var models: List<Model> = emptyList()
+    @Volatile private var embedders: List<Embedder> = emptyList()
 
-    /** Each platform adds the models it has, best first. */
-    fun install(m: Model) { models = models + m }
+    /** Each platform adds what it has. */
+    fun install(e: Embedder) { embedders = embedders + e }
 
-    /** Tests: exactly these models. */
-    internal fun only(vararg m: Model) { models = m.toList() }
+    /** Tests: exactly these. */
+    internal fun only(vararg e: Embedder) { embedders = e.toList() }
 
-    /** The model in use, or null when this device has none ready. */
-    val model: Model? get() = models.firstOrNull { runCatching { it.ready() }.getOrDefault(false) }
+    val embedder: Embedder? get() = embedders.firstOrNull { runCatching { it.ready() }.getOrDefault(false) }
 
-    private const val ABOUT_WORDS = 40
-
-    private const val INSTRUCTIONS = "You describe social media posts for a feed that learns what each person likes. You never repeat or translate the post."
-
-    /** The question comes after the post: small models follow the last thing they read. */
-    private const val TASK = "In one or two English sentences, say what this post is really about: the specific subject (name people, places, " +
-        "works and events), the point or angle, the stance or feeling, and what kind of post it is (news, opinion, personal story, joke, " +
-        "question, art, advice, promotion...). Don't quote the post. Write only the description."
-    private const val REMINDER = "Now describe this post in one or two sentences, without quoting it."
-
-    /** What [p] is about, or null without a model or for posts with nothing to say. [pictured] names what's in its pictures. */
-    suspend fun about(p: Post, pictured: List<String>): String? {
-        val m = model ?: return null
-        val text = listOfNotNull(p.title, p.cw?.let { "Content warning: $it" }, p.text, p.card?.title, p.community?.let { "Posted in $it" }).joinToString("\n").trim()
-        val words = text.split(Regex("\\s+")).count { w -> w.any { it.isLetter() } }
-        if (words < 3 && pictured.isEmpty()) return null
-        // The task first, the same for every post, so a model that keeps its context reads it once; a short reminder last,
-        // since small models follow what they read last.
-        val prompt = buildString {
-            append(TASK).append("\n\nPost:\n\"\"\"\n").append(text.take(1500)).append("\n\"\"\"\n")
-            if (pictured.isNotEmpty()) append("Its pictures show: ").append(pictured.joinToString(", ")).append('\n')
-            p.quoted?.text?.takeIf { it.isNotBlank() }?.let { append("It quotes: \"").append(it.take(400)).append("\"\n") }
-            append('\n').append(REMINDER)
-        }
-        return m.answer(INSTRUCTIONS, prompt, ABOUT_WORDS)?.let(::clean)
-    }
-
-    /** Whether a post described as [about] is what [filter] (the person's own words) asks to hide; null without a model. */
-    suspend fun judge(about: String, filter: String): Boolean? {
-        val m = model ?: return null
-        val prompt = "Post: $about\n\nSomeone asked to hide posts about: \"$filter\"\n\nShould this post be hidden for them? Answer yes or no."
-        return m.answer("You check posts against a person's own filter. Answer only yes or no.", prompt, 3)
-            ?.let(OpenModels::answerOnly)?.trim()?.lowercase()?.let { it.startsWith("yes") }
-    }
-
-    /** The answer as one tidy line: models sometimes add a label, quotes or line breaks. */
-    internal fun clean(s: String) = s.trim().removePrefix("Description:").trim().trim('"').replace(Regex("\\s+"), " ").take(400).ifBlank { null }
+    /** What a post says, for its vector: title, content warning, text, linked page's title, quoted text. */
+    fun textOf(p: Post) = listOfNotNull(p.title, p.cw, p.text, p.card?.title, p.quoted?.text).joinToString("\n").trim().take(1500)
 }

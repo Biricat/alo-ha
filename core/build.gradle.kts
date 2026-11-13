@@ -71,8 +71,6 @@ kotlin {
             implementation("app.cash.sqldelight:android-driver:2.4.1")
             // Picture descriptions by Gemini Nano on phones that have it (AICore), as chosen for on-device AI.
             implementation("com.google.mlkit:genai-image-description:1.0.0-beta1")
-            // Topics of posts in its own words, by Gemini Nano (the Prompt API).
-            implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
         }
         getByName("desktopTest").dependencies {
             implementation("de.connect2x.trixnity:trixnity-vodozemac:5.10.1")

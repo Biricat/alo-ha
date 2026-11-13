@@ -130,8 +130,6 @@ data class Post(
     val emotion: String? = null,
     val imageLabels: List<String> = emptyList(),
     val nudity: Boolean = false,
-    /** What it's really about, in the on-device language model's words ([Understand]): subject, angle, stance, kind. */
-    val about: String? = null,
     /** Its pictures haven't been checked on the device yet; they stay covered until they are. */
     val picturesPending: Boolean = false,
     /** Found sensitive after it was already on screen: its media stays covered rather than the post disappearing (and the feed jumping). */

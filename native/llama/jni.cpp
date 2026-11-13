@@ -1,17 +1,26 @@
-// The JNI side of LlamaNative (core/src/jvmSharedMain): one model and context per handle, one answer at a time.
+// The JNI side of LlamaNative (core/src/jvmSharedMain): an embedding model and its context per handle, one batch at a time.
 #include <jni.h>
 #include <string>
 #include <vector>
+#include <cmath>
 #include "llama.h"
+#ifdef __ANDROID__
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 namespace {
+// Background priority for this thread; threads llama.cpp starts from it inherit it, so the screen always comes first.
+void background() {
+#ifdef __ANDROID__
+    setpriority(PRIO_PROCESS, gettid(), 10);
+#endif
+}
+
 struct Session {
     llama_model *model;
     llama_context *ctx;
     int n_ctx;
-    // What the context holds now: the next prompt reuses its common beginning (the fixed instructions), so each post
-    // costs only its own tokens.
-    std::vector<llama_token> held;
 };
 
 std::string utf8(JNIEnv *env, jstring s) {
@@ -22,33 +31,9 @@ std::string utf8(JNIEnv *env, jstring s) {
     return out;
 }
 
-// Java's modified UTF-8 can't take every byte sequence; build the string from bytes through String(byte[], UTF-8).
-jstring jstr(JNIEnv *env, const std::string &s) {
-    jbyteArray bytes = env->NewByteArray((jsize) s.size());
-    env->SetByteArrayRegion(bytes, 0, (jsize) s.size(), (const jbyte *) s.data());
-    jclass cls = env->FindClass("java/lang/String");
-    jmethodID ctor = env->GetMethodID(cls, "<init>", "([BLjava/lang/String;)V");
-    return (jstring) env->NewObject(cls, ctor, bytes, env->NewStringUTF("UTF-8"));
-}
 }
 
 extern "C" {
-
-JNIEXPORT jlong JNICALL Java_app_marumaru_LlamaNative_load(JNIEnv *env, jobject, jstring path, jint threads, jint n_ctx) {
-    static bool started = false;
-    if (!started) { llama_backend_init(); started = true; }
-    llama_model_params mp = llama_model_default_params();
-    llama_model *model = llama_model_load_from_file(utf8(env, path).c_str(), mp);
-    if (!model) return 0;
-    llama_context_params cp = llama_context_default_params();
-    cp.n_ctx = n_ctx;
-    cp.n_batch = n_ctx;
-    cp.n_threads = threads;
-    cp.n_threads_batch = threads;
-    llama_context *ctx = llama_init_from_model(model, cp);
-    if (!ctx) { llama_model_free(model); return 0; }
-    return (jlong) new Session{model, ctx, n_ctx};
-}
 
 JNIEXPORT void JNICALL Java_app_marumaru_LlamaNative_free(JNIEnv *, jobject, jlong h) {
     auto *s = (Session *) h;
@@ -58,56 +43,84 @@ JNIEXPORT void JNICALL Java_app_marumaru_LlamaNative_free(JNIEnv *, jobject, jlo
     delete s;
 }
 
-// The model's answer to [system] + [user] in its own chat template; [grammar] (GBNF, may be empty) shapes the answer.
-// [prefill] starts the answer (an empty <think></think> turns thinking off on models that think first).
-JNIEXPORT jstring JNICALL Java_app_marumaru_LlamaNative_answer(JNIEnv *env, jobject, jlong h, jstring system, jstring user, jstring prefill, jstring grammar, jint max_tokens) {
+// ---------- embeddings: a meaning vector per text, in one pass (no text is generated) ----------
+
+JNIEXPORT jlong JNICALL Java_app_marumaru_LlamaNative_loadEmbedder(JNIEnv *env, jobject, jstring path, jint threads, jint n_ctx, jint n_seq) {
+    static bool started = false;
+    if (!started) { llama_backend_init(); started = true; }
+    background();
+    llama_model_params mp = llama_model_default_params();
+    mp.load_mode = LLAMA_LOAD_MODE_MMAP;
+    mp.use_extra_bufts = false;
+    llama_model *model = llama_model_load_from_file(utf8(env, path).c_str(), mp);
+    if (!model) return 0;
+    llama_context_params cp = llama_context_default_params();
+    cp.embeddings = true;
+    cp.n_ctx = n_ctx;
+    cp.n_batch = n_ctx;
+    cp.n_ubatch = n_ctx; // models that read both ways need each text in one micro-batch
+    cp.n_seq_max = n_seq;
+    cp.n_threads = threads;
+    cp.n_threads_batch = threads;
+    llama_context *ctx = llama_init_from_model(model, cp);
+    if (!ctx) { llama_model_free(model); return 0; }
+    return (jlong) new Session{model, ctx, n_ctx};
+}
+
+// One L2-normalised vector per text (row-major, n_embd floats each); null when it couldn't. Texts are cut to fit.
+JNIEXPORT jfloatArray JNICALL Java_app_marumaru_LlamaNative_embed(JNIEnv *env, jobject, jlong h, jobjectArray texts) {
     auto *s = (Session *) h;
     if (!s) return nullptr;
+    background();
     const llama_vocab *vocab = llama_model_get_vocab(s->model);
-    std::string sys = utf8(env, system), usr = utf8(env, user), gram = utf8(env, grammar);
-
-    llama_chat_message msgs[2] = {{"system", sys.c_str()}, {"user", usr.c_str()}};
-    const char *tmpl = llama_model_chat_template(s->model, nullptr);
-    std::vector<char> buf(sys.size() + usr.size() + 1024);
-    int n = llama_chat_apply_template(tmpl, msgs, 2, true, buf.data(), (int) buf.size());
-    if (n > (int) buf.size()) { buf.resize(n); n = llama_chat_apply_template(tmpl, msgs, 2, true, buf.data(), (int) buf.size()); }
-    if (n < 0) return nullptr;
-    std::string prompt(buf.data(), n);
-    prompt += utf8(env, prefill);
-
-    int count = -llama_tokenize(vocab, prompt.c_str(), (int) prompt.size(), nullptr, 0, true, true);
-    if (count <= 0 || count + max_tokens > s->n_ctx) return nullptr;
-    std::vector<llama_token> tokens(count);
-    llama_tokenize(vocab, prompt.c_str(), (int) prompt.size(), tokens.data(), count, true, true);
-
-    // Keep what the last prompt shared with this one; drop the rest (the last post and its answer).
-    size_t common = 0;
-    while (common < s->held.size() && common < tokens.size() - 1 && s->held[common] == tokens[common]) common++;
-    llama_memory_t mem = llama_get_memory(s->ctx);
-    if (!llama_memory_seq_rm(mem, 0, (llama_pos) common, -1)) { llama_memory_clear(mem, true); common = 0; }
-    s->held.assign(tokens.begin(), tokens.end());
-
-    llama_sampler *smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    if (!gram.empty()) llama_sampler_chain_add(smpl, llama_sampler_init_grammar(vocab, gram.c_str(), "root"));
-    llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
-    llama_sampler_chain_add(smpl, llama_sampler_init_temp(0.2f));
-    llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-
-    std::string out;
-    llama_batch batch = llama_batch_get_one(tokens.data() + common, (int) (tokens.size() - common));
-    llama_token next;
-    for (int i = 0; i < max_tokens; i++) {
-        if (llama_decode(s->ctx, batch) != 0) break;
-        next = llama_sampler_sample(smpl, s->ctx, -1);
-        if (llama_vocab_is_eog(vocab, next)) break;
-        s->held.push_back(next);
-        char piece[256];
-        int len = llama_token_to_piece(vocab, next, piece, sizeof(piece), 0, false);
-        if (len > 0) out.append(piece, len);
-        batch = llama_batch_get_one(&next, 1);
+    const int n = env->GetArrayLength(texts);
+    const int n_embd = llama_model_n_embd(s->model);
+    if (n <= 0) return nullptr;
+    const int per = s->n_ctx / n;
+    std::vector<std::vector<llama_token>> toks(n);
+    int total = 0;
+    for (int i = 0; i < n; i++) {
+        std::string t = utf8(env, (jstring) env->GetObjectArrayElement(texts, i));
+        int c = -llama_tokenize(vocab, t.c_str(), (int) t.size(), nullptr, 0, true, true);
+        if (c <= 0) c = 1;
+        toks[i].resize(c);
+        llama_tokenize(vocab, t.c_str(), (int) t.size(), toks[i].data(), c, true, true);
+        if ((int) toks[i].size() > per) toks[i].resize(per);
+        total += (int) toks[i].size();
     }
-    llama_sampler_free(smpl);
-    return jstr(env, out);
+    llama_batch batch = llama_batch_init(total, 0, 1);
+    for (int i = 0; i < n; i++) {
+        for (size_t j = 0; j < toks[i].size(); j++) {
+            int k = batch.n_tokens++;
+            batch.token[k] = toks[i][j];
+            batch.pos[k] = (llama_pos) j;
+            batch.n_seq_id[k] = 1;
+            batch.seq_id[k][0] = i;
+            batch.logits[k] = true;
+        }
+    }
+    llama_memory_clear(llama_get_memory(s->ctx), true);
+    bool encoder = llama_model_has_encoder(s->model) && !llama_model_has_decoder(s->model);
+    int rc = encoder ? llama_encode(s->ctx, batch) : llama_decode(s->ctx, batch);
+    jfloatArray out = nullptr;
+    if (rc == 0) {
+        std::vector<float> all((size_t) n * n_embd);
+        bool ok = true;
+        for (int i = 0; i < n && ok; i++) {
+            const float *e = llama_get_embeddings_seq(s->ctx, i);
+            if (!e) { ok = false; break; }
+            double norm = 0;
+            for (int d = 0; d < n_embd; d++) norm += (double) e[d] * e[d];
+            norm = norm > 0 ? 1.0 / sqrt(norm) : 0;
+            for (int d = 0; d < n_embd; d++) all[(size_t) i * n_embd + d] = (float) (e[d] * norm);
+        }
+        if (ok) {
+            out = env->NewFloatArray((jsize) all.size());
+            env->SetFloatArrayRegion(out, 0, (jsize) all.size(), all.data());
+        }
+    }
+    llama_batch_free(batch);
+    return out;
 }
 
 }

@@ -89,10 +89,6 @@ object Classify {
     @Serializable
     data class Saved(
         val topics: Set<String> = emptySet(), val emotion: String? = null, val imageLabels: List<String> = emptyList(), val nudity: Boolean = false,
-        /** The language model's description ([Understand.about]), added once it has run. */
-        val about: String? = null,
-        /** The model's answers for the person's filters (filter → hide), kept so each is asked once. */
-        val verdicts: Map<String, Boolean> = emptyMap(),
     )
 
     /**
@@ -109,8 +105,19 @@ object Classify {
         if (recent.size > RECENT) recent.remove(recent.keys.first())
     }
 
-    private fun saved(key: String): Saved? = lock.withLock { recent[key] }
-        ?: runCatching { Databases.user.userQueries.label(key).executeAsOneOrNull()?.let { json.decodeFromString<Saved>(it) } }.getOrNull()?.also { remember(key, it) }
+    /** Remembered "not in the database", so a miss is looked up once, not on every redraw. */
+    private val MISSING = Saved()
+
+    /** From memory only: what drawing a list may read (it must never wait on the database). */
+    private fun known(key: String): Saved? = lock.withLock { recent[key] }?.takeIf { it !== MISSING }
+
+    /** From memory, else the database (once per key; [keep] replaces the marker when labels arrive). */
+    private fun saved(key: String): Saved? {
+        lock.withLock { recent[key] }?.let { return it.takeIf { s -> s !== MISSING } }
+        val s = runCatching { Databases.user.userQueries.label(key).executeAsOneOrNull()?.let { json.decodeFromString<Saved>(it) } }.getOrNull()
+        remember(key, s ?: MISSING)
+        return s
+    }
 
     private val writes = Batched<Pair<String, Saved>> { batch ->
         val q = Databases.user.userQueries
@@ -135,16 +142,53 @@ object Classify {
      */
     suspend fun tag(posts: List<Post>, images: Boolean, priority: Int = 0): List<Post> {
         if (engine == null) return posts
-        return coroutineScope { posts.mapIndexed { i, p -> async { label(p, images, priority + i) } }.awaitAll() }
+        // Labels are read from the database here, so never on the main thread.
+        val out = withContext(Dispatchers.IO) { posts.mapIndexed { i, p -> async { label(p, images, priority + i) } }.awaitAll() }
+        understand(out)
+        return out
+    }
+
+    /** Meaning vectors by post id, from the embedding model ([Understand]); For you and filters read them. */
+    private val meanings = SafeMap<String, FloatArray>()
+    /** The person's filters as meaning vectors (embedded as queries). */
+    private val filterMeanings = SafeMap<String, FloatArray>()
+
+    /** [id]'s meaning vector, once the embedding model has read it. */
+    fun meaningOf(id: String): FloatArray? = meanings[id]
+
+    /**
+     * Reads [posts] with the embedding model. With filters set, the first ones (what's about to be on screen) are read
+     * before the feed shows them, so nothing disappears once shown; the rest, and everything without filters, in the
+     * background.
+     */
+    private suspend fun understand(posts: List<Post>) {
+        val e = Understand.embedder ?: return
+        val todo = posts.filter { meaningOf(it.id) == null && Understand.textOf(it).isNotEmpty() }
+        if (todo.isEmpty()) return
+        if (meanings.size > MEANINGS_KEEP) meanings.clear()
+        suspend fun read(batch: List<Post>) {
+            val v = runCatching { e.embed(batch.map(Understand::textOf), query = false) }.getOrNull() ?: return
+            batch.zip(v).forEach { (p, m) -> meanings[p.id] = m }
+        }
+        if (filters.isNotEmpty()) {
+            embedFilters(e)
+            read(todo.take(FIRST))
+            saving.launch { todo.drop(FIRST).chunked(FIRST).forEach { read(it) } }
+        } else saving.launch { todo.chunked(FIRST).forEach { read(it) } }
+    }
+
+    private suspend fun embedFilters(e: Understand.Embedder) {
+        val missing = filters.filter { filterMeanings[it] == null }
+        if (missing.isEmpty()) return
+        runCatching { e.embed(missing, query = true) }.getOrNull()?.let { v -> missing.zip(v).forEach { (f, m) -> filterMeanings[f] = m } }
     }
 
     private suspend fun label(p: Post, images: Boolean, priority: Int = 0): Post {
         // A post whose pictures were checked has its text labels too.
         (saved(p.id + images) ?: if (!images) saved(p.id + true) else null)
             ?.let { done ->
-                if (done.about == null) describeLater(p, done.imageLabels, priority)
-                if (filters.isNotEmpty()) saving.launch { vector(done.about ?: filterText(p)) }
-                return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, about = done.about ?: about(p.id), quoted = p.quoted?.let { label(it, images, priority) })
+                if (filters.isNotEmpty() && Understand.embedder == null) saving.launch { vector(filterText(p)) }
+                return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) })
             }
         // Two pictures at most, by thumbnail (GIFs and videos by their still).
         val e = engine ?: return p
@@ -153,42 +197,16 @@ object Classify {
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
         keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity))
-        if (filters.isNotEmpty()) withContext(Dispatchers.Default) { vector(filterText(p)) }
-        describeLater(p, labels, priority)
+        if (filters.isNotEmpty() && Understand.embedder == null) withContext(Dispatchers.Default) { vector(filterText(p)) }
         return out
     }
 
-    /**
-     * Descriptions by the language model, one post at a time (it's the slowest step), nearest first. Feeds never wait
-     * for it: the description is kept and read back by For you and filters ([about]).
-     */
-    private val thinking = Ranked(1)
-    private val describing = SafeMap<String, Boolean>()
-
-    private fun describeLater(p: Post, pictured: List<String>, priority: Int) {
-        if (Understand.model == null || about(p.id) != null) return
-        // On battery only what's near the screen is described; further down waits for charging (or until it comes near).
-        if (priority >= NEAR && !charging()) return
-        if (describing.putIfAbsent(p.id, true) != null) return
-        saving.launch {
-            try {
-                thinking.run(priority) {
-                    val about = Understand.about(p, pictured) ?: return@run
-                    keep(p.id + ABOUT, Saved(about = about))
-                    vector(about)
-                    // The person's filters are checked now, ahead of the post being shown, so nothing vanishes from the screen.
-                    judgeAll(p.id, about)
-                }
-            } finally { describing.remove(p.id) }
-        }
-    }
-
-    /** [id]'s description by the language model, once it has one. */
-    fun about(id: String): String? = saved(id + ABOUT)?.about
-
     /** The person's own topic filters ("crypto hype", "dunking on people"), set by the app as they change. */
     @Volatile var filters: Set<String> = emptySet()
-        set(v) { field = v; saving.launch { v.forEach { vector(it) } } }
+        set(v) {
+            field = v
+            saving.launch { Understand.embedder?.let { embedFilters(it) } ?: v.forEach { vector(it) } }
+        }
 
     private val vectorsOf = SafeMap<String, FloatArray?>()
 
@@ -200,13 +218,6 @@ object Classify {
         return if (na == 0.0 || nb == 0.0) 0.0 else d / sqrt(na * nb)
     }
 
-    /** How close [text] is in meaning to [filter], 0..1. */
-    private fun closeness(text: String, filter: String): Double? {
-        val a = vector(text) ?: return null
-        val b = vector(filter) ?: return null
-        return cosine(a, b)
-    }
-
     /** The same from vectors already worked out (in the background, while labelling); null when they aren't yet. */
     private fun closenessNow(text: String, filter: String): Double? {
         val a = vectorsOf[text] ?: return null
@@ -216,27 +227,17 @@ object Classify {
 
     private fun filterText(p: Post) = listOfNotNull(p.title, p.text).joinToString("\n")
 
-    /** Asks the model about every filter whose answer for [id] isn't known and that's close enough to be in doubt. */
-    internal suspend fun judgeAll(id: String, about: String) {
-        val known = saved(id + JUDGED)?.verdicts.orEmpty()
-        val asked = filters.filter { it !in known && (closeness(about, it) ?: 0.0) >= FILTER_DOUBT }
-            .mapNotNull { f -> Understand.judge(about, f)?.let { f to it } }
-        if (asked.isNotEmpty()) keep(id + JUDGED, Saved(verdicts = known + asked))
-    }
-
     /**
-     * Whether one of [filters] hides [p]: the model's answer where it gave one; otherwise by meaning, comparing the
-     * filter with the post's description (or its own words).
+     * Whether one of [filters] hides [p]: by meaning, comparing the filter's vector with the post's (the embedding
+     * model's where it has read the post, else the small sentence encoder's). Drawing a list never computes vectors:
+     * they come from labelling, which runs ahead of the feed.
      */
     fun hiddenBy(p: Post, filters: Set<String>): Boolean {
         if (filters.isEmpty()) return false
-        val verdicts = saved(p.id + JUDGED)?.verdicts.orEmpty()
-        val about = p.about ?: about(p.id)
-        val text = about ?: filterText(p)
-        // Drawing a list never computes vectors: they come from labelling, which runs ahead of the feed.
-        return filters.any { f ->
-            verdicts[f] ?: ((closenessNow(text, f) ?: 0.0) >= if (about != null && Understand.model != null) FILTER_SURE else FILTER_ALONE)
-        }
+        val m = meaningOf(p.id)
+        if (m != null) return filters.any { f -> filterMeanings[f]?.let { cosine(m, it) >= MEANING_MATCH } == true }
+        val text = filterText(p)
+        return filters.any { f -> (closenessNow(text, f) ?: 0.0) >= FILTER_ALONE }
     }
 
     /**
@@ -272,17 +273,14 @@ object Classify {
         private fun release() = lock.withLock { waiting.removeFirstOrNull()?.second?.complete(Unit) ?: run { free++ } }
     }
 
-    private const val RECENT = 3_000
-    /** Descriptions are kept under their own key, so a post's pictures and its description are checked independently. */
-    private const val ABOUT = ":about"
-    private const val JUDGED = ":judged"
-    /** Posts this far down a page or further are described only while charging. */
-    private const val NEAR = 30
-    // shortcut: closeness thresholds set by hand on sample posts; tune with real filters and posts.
-    /** Close enough that the model is asked. */
-    private const val FILTER_DOUBT = 0.25
-    /** Close enough to hide while the model hasn't answered yet. */
-    private const val FILTER_SURE = 0.6
+    // Two keys per post (text labels, and labels with pictures) for several thousand posts; each entry is small.
+    private const val RECENT = 20_000
+    /** Meaning vectors kept in memory (768 floats each). */
+    private const val MEANINGS_KEEP = 5_000
+    /** Posts read before a page shows when filters are set: about what fits on screen. */
+    private const val FIRST = 16
+    // Measured on sample posts and filters with EmbeddingGemma: matching pairs scored 0.33 and up, unrelated ones 0.26 at most.
+    private const val MEANING_MATCH = 0.30
     /** Without a model, closeness alone decides. */
     private const val FILTER_ALONE = 0.45
     private const val TOPIC_MIN = 0.35

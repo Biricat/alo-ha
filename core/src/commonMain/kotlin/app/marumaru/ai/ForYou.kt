@@ -130,16 +130,13 @@ class ForYou {
     val trainedOn get() = state.updates
 
     /**
-     * What [p] means, as a vector: from the language model's description of it when there is one (its subject, angle
-     * and stance, so liking a careful analysis doesn't pull in outrage on the same subject), else from its own words.
+     * What [p] means, as a vector: the embedding model's where it has read the post (it tells a careful analysis from
+     * outrage on the same subject), else the small sentence encoder's.
      */
-    private fun embed(p: Post): FloatArray? {
-        val about = p.about ?: Classify.about(p.id)
-        return vectors.getOrPut(p.id + (about != null)) {
-            val text = about ?: listOfNotNull(p.title, p.text, p.community).joinToString("\n").take(400)
-            if (text.length < 8) null else Classify.embed(text)
-        }.also { if (vectors.size > 4000) vectors.clear() }
-    }
+    private fun embed(p: Post): FloatArray? = Classify.meaningOf(p.id) ?: vectors.getOrPut(p.id) {
+        val text = listOfNotNull(p.title, p.text, p.community).joinToString("\n").take(400)
+        if (text.length < 8) null else Classify.embed(text)
+    }.also { if (vectors.size > 4000) vectors.clear() }
 
     private fun features(p: Post, now: Instant, inNetwork: Boolean): DoubleArray {
         val v = embed(p)
@@ -452,12 +449,14 @@ class ForYou {
          */
         internal fun similarity(v: FloatArray, set: List<List<Float>>, weights: List<Double>?, at: List<Long>, now: Long): Double {
             if (set.isEmpty()) return 0.0
-            return set.mapIndexed { j, s ->
+            // Memories from another model (a different length) can't be compared and are left out.
+            return set.mapIndexedNotNull { j, s ->
+                if (s.size != v.size) return@mapIndexedNotNull null
                 var d = 0.0
                 for (i in v.indices) d += v[i] * s.getOrElse(i) { 0f }
                 val age = (now - (at.getOrNull(j) ?: now)).coerceAtLeast(0)
                 d * (weights?.getOrNull(j) ?: 1.0).coerceAtMost(1.5) * 0.5.pow(age / HALF_LIFE_MS)
-            }.sortedDescending().take(3).average()
+            }.sortedDescending().take(3).takeIf { it.isNotEmpty() }?.average() ?: 0.0
         }
 
         /**

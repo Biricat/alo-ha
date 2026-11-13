@@ -1,49 +1,58 @@
 package app.marumaru
 
 /**
- * Measures the language model in use on this device over sample posts: CPU time and battery per post, and the
- * descriptions it writes, so a model can be picked by what it costs and how well it reads.
+ * Measures the embedding model in use on this device: milliseconds and battery per post, and how many plain-word
+ * filters pick the right sample post (the check the model was chosen by).
  */
 object ModelTest {
     data class Result(
         val model: String,
-        val cpuSecondsPerPost: Double,
-        val secondsPerPost: Double,
-        /** Battery used per 100 posts, where the system reports charge (Android); measured, not estimated. */
+        val msPerPost: Double,
+        val cpuMsPerPost: Double,
+        /** Battery used per 100 posts, where the system reports charge (Android) and the device is on battery. */
         val mAhPer100: Double?,
-        val samples: List<Pair<String, String?>>,
+        val filtersRight: Int,
+        val filters: Int,
     )
 
-    val posts = listOf(
-        "Third double shift this week. We had 2 nurses for 30 patients in the ICU last night. Management keeps saying it's temporary. It's been temporary for 2 years." to emptyList(),
-        "Hot take: the new Zelda is the best open world game since Breath of the Wild and it's not close" to emptyList(),
-        "Ich habe heute zum ersten Mal Sauerteigbrot gebacken und es ist komplett flach geworden. Was mache ich falsch?" to listOf("bread", "kitchen"),
-        "Our city council just voted 7-2 to allow fourplexes on every residential lot. Here's what that means for renters 🧵" to emptyList(),
-        "lmao my cat just knocked my coffee onto my keyboard during a standup" to emptyList(),
-        "Oh great, another 'revolutionary' blockchain app that's just a database with extra steps. Can't wait." to emptyList(),
-        "Golden hour at Lake Bled this evening. No filter." to listOf("lake", "mountain", "church", "sunset"),
-        "New paper out! We show that a 2-layer transformer can learn modular addition via Fourier features. Preprint + code below." to emptyList(),
-        "今日は新宿で友達とラーメンを食べた。最高だった！" to listOf("ramen", "restaurant"),
-        "If you're struggling this holiday season, you're not alone. Please reach out — my DMs are open, no judgement." to emptyList(),
+    private val posts = listOf(
+        "Third double shift this week. We had 2 nurses for 30 patients in the ICU last night. Management keeps saying it's temporary. It's been temporary for 2 years.",
+        "Hot take: the new Zelda is the best open world game since Breath of the Wild and it's not close",
+        "Ich habe heute zum ersten Mal Sauerteigbrot gebacken und es ist komplett flach geworden. Was mache ich falsch?",
+        "Our city council just voted 7-2 to allow fourplexes on every residential lot. Here's what that means for renters",
+        "lmao my cat just knocked my coffee onto my keyboard during a standup",
+        "Oh great, another 'revolutionary' blockchain app that's just a database with extra steps. Can't wait.",
+        "Golden hour at Lake Bled this evening. No filter.",
+        "New paper out! We show that a 2-layer transformer can learn modular addition via Fourier features. Preprint + code below.",
+        "今日は新宿で友達とラーメンを食べた。最高だった！",
+        "If you're struggling this holiday season, you're not alone. Please reach out, my DMs are open, no judgement.",
     )
 
-    /** Sample posts belong to no network in particular; only their words are read. */
-    private val ANY_NETWORK = Network.entries.first()
+    /** One filter per post above, in the same order. */
+    private val filters = listOf(
+        "people burnt out from understaffing at work", "video game opinions", "baking problems", "housing and zoning policy",
+        "funny pet mishaps", "crypto hype", "travel photography", "machine learning research", "eating out with friends", "mental health support",
+    )
 
-    /** Runs [rounds] passes over [posts] with the model in use; null when there is none. */
-    suspend fun run(rounds: Int = 3): Result? {
-        val m = Understand.model ?: return null
+    /** Reads the sample posts [rounds] times with the model in use; null when there is none. */
+    suspend fun run(rounds: Int = 10): Result? {
+        val e = Understand.embedder ?: return null
+        e.embed(posts.take(1), query = false) ?: return null // loads the model, outside the timing
         val charge = batteryMicroAh()
         val cpu = processCpuSeconds()
         val start = nowMillis()
-        var samples = emptyList<Pair<String, String?>>()
-        repeat(rounds) { round ->
-            val out = posts.mapIndexed { i, (text, pics) -> text to Understand.about(Post("test$i", ANY_NETWORK, "A", "@a", null, Epoch, text, host = "test"), pics) }
-            if (round == 0) samples = out
-        }
+        var vectors: List<FloatArray>? = null
+        repeat(rounds) { vectors = e.embed(posts, query = false) }
         val n = (rounds * posts.size).toDouble()
+        val ms = (nowMillis() - start) / n
+        val cpuMs = (processCpuSeconds() - cpu) * 1000 / n
         // Only a real drain counts: on charge, or where the battery isn't real (an emulator), there's nothing to report.
         val used = charge?.let { c -> batteryMicroAh()?.let { c - it } }?.takeIf { it > 0 && !charging() }
-        return Result(m.name, (processCpuSeconds() - cpu) / n, (nowMillis() - start) / 1000.0 / n, used?.let { it / 1000.0 / n * 100 }, samples)
+        val p = vectors ?: return null
+        val f = e.embed(filters, query = true) ?: return null
+        val right = f.indices.count { i -> p.indices.maxBy { k -> dot(f[i], p[k]) } == i }
+        return Result(e.name, ms, cpuMs, used?.let { it / 1000.0 / n * 100 }, right, filters.size)
     }
+
+    private fun dot(a: FloatArray, b: FloatArray) = a.indices.sumOf { (a[it] * b[it]).toDouble() }
 }
