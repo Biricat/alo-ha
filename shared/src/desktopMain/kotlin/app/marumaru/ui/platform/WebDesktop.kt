@@ -7,6 +7,7 @@ actual fun openExternally(url: String) {
     runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
 }
 
-// shortcut: no web view on desktop until step 8; the video opens in the browser from its screen instead.
+// YouTube opens in the browser on computers (from the watch screen): a web view would mean bundling Chromium, and
+// JavaFX's WebKit can't play YouTube's codecs reliably.
 @Composable
 actual fun YoutubePlayer(id: String, modifier: Modifier) {}

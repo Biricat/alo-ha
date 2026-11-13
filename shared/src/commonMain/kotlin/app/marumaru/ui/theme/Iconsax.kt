@@ -55,6 +55,8 @@ object Ix {
     val Star = Res.drawable.ic_ix_star1
     val StarBold = Res.drawable.ic_ix_star1_bold
     val PlayBold = Res.drawable.ic_ix_play_bold
+    val Play = Res.drawable.ic_ix_play
+    val Pause = Res.drawable.ic_ix_pause
     val Global = Res.drawable.ic_ix_global
     val Mention = Res.drawable.ic_ix_sms
     val Feeds = Res.drawable.ic_ix_category

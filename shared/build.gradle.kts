@@ -74,6 +74,8 @@ kotlin {
             implementation(kotlin("test"))
         }
         getByName("desktopMain").dependencies {
+            // Video through each system's own player (AVFoundation, Media Foundation, GStreamer); MIT.
+            implementation("io.github.kdroidfilter:composemediaplayer:0.11.4")
             implementation(compose.desktop.common)
             implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")

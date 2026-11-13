@@ -119,6 +119,8 @@
     <string name="leave">Leave</string>
     <string name="matrix_ids">Matrix IDs</string>
     <string name="room_name">Room name (optional)</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
     <string name="encrypted_message">Encrypted message</string>
     <string name="couldnt_decrypt">Couldn't decrypt</string>
     <string name="error_group_dm_relays">Everyone here needs DM relays.</string>
