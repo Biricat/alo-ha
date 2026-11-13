@@ -2271,17 +2271,21 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     fun account(key: String) = accounts.firstOrNull { it.key == key }
 
     /** Conversations from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
-    suspend fun conversations(show: (List<Conversation>) -> Unit): List<String> = kotlinx.coroutines.coroutineScope {
+    /**
+     * Conversations from every account at once, newest first, kept current through [show]; [next] gets each account's
+     * cursor for [moreConversations]. Returns the errors.
+     */
+    suspend fun conversations(show: (List<Conversation>) -> Unit, next: MutableMap<String, String?>): List<String> = kotlinx.coroutines.coroutineScope {
         val sources = accounts.filter { Messages.supported(it.network) && it.network.client.capabilities(it).canWrite }
         // What each account last fetched draws at once; each account's fresh list replaces its own as it arrives.
         val byAccount = sources.associate { a -> a.key to withContext(Dispatchers.IO) { runCatching { Messages.cached(a) }.getOrDefault(emptyList()) } }.toMutableMap()
         val errors = mutableListOf<String>()
-        fun emit() = show(byAccount.values.flatten().filterNot { c -> c.people.any { filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }.sortedByDescending { it.at })
+        fun emit() = show(visibleChats(byAccount.values.flatten()))
         if (byAccount.values.any { it.isNotEmpty() }) emit()
         sources.map { a ->
             launch {
                 runCatching { withContext(Dispatchers.IO) { Messages.conversations(a) } }
-                    .onSuccess { byAccount[a.key] = it; emit() }
+                    .onSuccess { byAccount[a.key] = it.items; next[a.key] = it.next; emit() }
                     .onFailure { if (it is CancellationException) throw it; errors += "${a.handle}: ${it.friendly}" }
             }
         }.joinAll()
@@ -2289,8 +2293,23 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         errors
     }
 
+    /** The next page from every account that has one, added below [shown]. */
+    suspend fun moreConversations(shown: List<Conversation>, next: MutableMap<String, String?>): List<Conversation> = kotlinx.coroutines.coroutineScope {
+        next.filterValues { it != null }.map { (key, cursor) ->
+            async {
+                val a = account(key) ?: return@async emptyList()
+                runCatching { withContext(Dispatchers.IO) { Messages.conversations(a, cursor) } }
+                    .onSuccess { next[key] = it.next }.onFailure { if (it is CancellationException) throw it; next[key] = null }
+                    .getOrNull()?.items.orEmpty()
+            }
+        }.awaitAll().flatten().let { more -> shown + visibleChats(more).filter { m -> shown.none { it.account == m.account && it.ref == m.ref } } }
+    }
+
+    private fun visibleChats(l: List<Conversation>) =
+        l.filterNot { c -> c.people.any { filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }.distinctBy { it.account + it.ref }.sortedByDescending { it.at }
+
     suspend fun cachedMessages(c: Conversation) = withContext(Dispatchers.IO) { runCatching { Messages.cachedMessages(account(c.account)!!, c) }.getOrDefault(emptyList()) }
-    suspend fun messages(c: Conversation) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c) }
+    suspend fun messages(c: Conversation, cursor: String? = null) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c, cursor) }
     suspend fun sendMessage(c: Conversation, text: String) = io { Messages.send(account(c.account)!!, c, text) } != null
 
     /** Opens a chat with [person] from your account on their network. */

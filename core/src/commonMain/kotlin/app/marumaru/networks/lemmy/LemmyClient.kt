@@ -342,10 +342,16 @@ object LemmyModeration : ModerationPart {
 object LemmyMessages : MessagesPart {
     private suspend fun me(a: Account, t: String) = Req("https://${a.host}/api/v3/site").fetch(t)["my_user"]["local_user_view"]["person"]["id"].int
 
-    override suspend fun conversations(a: Account) = Session.withToken(a) { t ->
+    private const val LIMIT = 50
+
+    /** Lemmy pages by number; the cursor is the next page's. */
+    private fun next(page: Int, got: Int) = if (got >= LIMIT) (page + 1).toString() else null
+
+    override suspend fun conversations(a: Account, cursor: String?) = Session.withToken(a) { t ->
         val me = me(a, t)
-        Req("https://${a.host}/api/v3/private_message/list?unread_only=false&limit=50").fetch(t)["private_messages"].list
-            .groupBy { pm -> if (pm["creator"]["id"].int == me) pm["recipient"] else pm["creator"] }
+        val page = cursor?.toIntOrNull() ?: 1
+        val pms = Req("https://${a.host}/api/v3/private_message/list?unread_only=false&limit=$LIMIT&page=$page").fetch(t)["private_messages"].list
+        Chunk(pms.groupBy { pm -> if (pm["creator"]["id"].int == me) pm["recipient"] else pm["creator"] }
             .map { (_, msgs) ->
                 val newest = msgs.maxBy { it["private_message"]["published"].str.orEmpty() }
                 val other = if (newest["creator"]["id"].int == me) newest["recipient"] else newest["creator"]
@@ -353,15 +359,16 @@ object LemmyMessages : MessagesPart {
                     newest["private_message"]["content"].str.orEmpty(), time(newest["private_message"]["published"].str),
                     msgs.any { !it["private_message"]["read"].bool && it["creator"]["id"].int != me })
             }
-            .sortedByDescending { it.at }
+            .sortedByDescending { it.at }, next(page, pms.size))
     }
 
-    override suspend fun messages(a: Account, c: Conversation) = Session.withToken(a) { t ->
+    override suspend fun messages(a: Account, c: Conversation, cursor: String?) = Session.withToken(a) { t ->
         val me = me(a, t)
-        Req("https://${a.host}/api/v3/private_message/list?unread_only=false&limit=50&creator_id=${c.ref}").fetch(t)["private_messages"].list
-            .filter { it["creator"]["id"].str == c.ref || it["recipient"]["id"].str == c.ref }
+        val page = cursor?.toIntOrNull() ?: 1
+        val pms = Req("https://${a.host}/api/v3/private_message/list?unread_only=false&limit=$LIMIT&page=$page&creator_id=${c.ref}").fetch(t)["private_messages"].list
+        Chunk(pms.filter { it["creator"]["id"].str == c.ref || it["recipient"]["id"].str == c.ref }
             .map { pm -> Message(pm["private_message"]["id"].str.orEmpty(), pm["creator"]["id"].int == me, pm["private_message"]["content"].str.orEmpty(), time(pm["private_message"]["published"].str)) }
-            .sortedBy { it.at }
+            .sortedBy { it.at }, next(page, pms.size))
     }
 
     override suspend fun send(a: Account, c: Conversation, text: String) {

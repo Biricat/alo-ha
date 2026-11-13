@@ -22,6 +22,7 @@ val Msg.res: StringResource get() = when (this) {
     Msg.EncryptedMessage -> Res.string.encrypted_message
     Msg.CouldntDecrypt -> Res.string.couldnt_decrypt
     Msg.GroupNeedsDmRelays -> Res.string.error_group_dm_relays
+    Msg.MessageDeleted -> Res.string.message_deleted
 }
 
 /** Puts the app's translated strings behind [UserText.resolve] (call once at start). */

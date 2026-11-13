@@ -372,14 +372,17 @@ object LoopsMessages : MessagesPart {
         time(c["updated_at"].str ?: c["last_message"]["created_at"].str), c["unread"].bool,
     )
 
-    override suspend fun conversations(a: Account) = Session.withToken(a) { t ->
-        LoopsClient.call("${dm(a)}/conversations?limit=40", t)["data"].list.map { conversation(it, a) }
+    private fun withCursor(url: String, cursor: String?) = Paged.join(url, cursor?.let { "cursor=${enc(it)}" })
+
+    override suspend fun conversations(a: Account, cursor: String?) = Session.withToken(a) { t ->
+        val r = LoopsClient.call(withCursor("${dm(a)}/conversations?limit=40", cursor), t)
+        Chunk(r["data"].list.map { conversation(it, a) }, r["meta"]["next_cursor"].str)
     }
 
-    override suspend fun messages(a: Account, c: Conversation) = Session.withToken(a) { t ->
+    override suspend fun messages(a: Account, c: Conversation, cursor: String?) = Session.withToken(a) { t ->
         val others = c.people.mapTo(HashSet()) { it.id }
-        LoopsClient.call("${dm(a)}/conversations/${c.ref}/messages?limit=50", t)["data"].list
-            .map { m -> Message(m["id"].str.orEmpty(), m["sender_id"].str !in others, text(m), time(m["created_at"].str)) }.sortedBy { it.at }
+        val r = LoopsClient.call(withCursor("${dm(a)}/conversations/${c.ref}/messages?limit=50", cursor), t)
+        Chunk(r["data"].list.map { m -> Message(m["id"].str.orEmpty(), m["sender_id"].str !in others, text(m), time(m["created_at"].str)) }.sortedBy { it.at }, r["meta"]["next_cursor"].str)
     }
 
     override suspend fun markRead(a: Account, c: Conversation) {

@@ -169,10 +169,11 @@ interface MessagesPart {
     suspend fun cached(a: Account): List<Conversation> = emptyList()
     suspend fun cachedMessages(a: Account, c: Conversation): List<Message> = emptyList()
 
-    suspend fun conversations(a: Account): List<Conversation>
+    /** One page of conversations, newest first; [cursor] is the previous page's [Chunk.next]. */
+    suspend fun conversations(a: Account, cursor: String?): Chunk<Conversation>
 
-    /** [c]'s messages, oldest first. Reading them doesn't mark them read; see [markRead]. */
-    suspend fun messages(a: Account, c: Conversation): List<Message>
+    /** One page of [c]'s messages, oldest first within it; the first page is the newest, [Chunk.next] goes further back. Reading doesn't mark them read; see [markRead]. */
+    suspend fun messages(a: Account, c: Conversation, cursor: String?): Chunk<Message>
     suspend fun markRead(a: Account, c: Conversation) {}
     suspend fun send(a: Account, c: Conversation, text: String)
 

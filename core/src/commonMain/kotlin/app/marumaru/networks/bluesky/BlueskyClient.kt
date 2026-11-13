@@ -468,18 +468,22 @@ object BlueskyMessages : MessagesPart {
 
     private suspend fun chat(a: Account, path: String) = Session.withToken(a) { t -> Req("https://${a.host}/xrpc/$path").header("atproto-proxy", CHAT).fetch(t) }
 
-    override suspend fun conversations(a: Account): List<Conversation> = try {
-        chat(a, "chat.bsky.convo.listConvos?limit=50")["convos"].list.map { c ->
+    override suspend fun conversations(a: Account, cursor: String?): Chunk<Conversation> = try {
+        val r = chat(a, Paged.join("chat.bsky.convo.listConvos?limit=50", cursor?.let { "cursor=${enc(it)}" }))
+        Chunk(r["convos"].list.map { c ->
             Conversation(a.key, Network.Bluesky, c["id"].str.orEmpty(), c["members"].list.filter { it["did"].str != a.extra }.map { blueskyPerson(it, a.key) },
                 c["lastMessage"]["text"].str.orEmpty(), time(c["lastMessage"]["sentAt"].str), (c["unreadCount"].int ?: 0) > 0)
-        }
+        }, r["cursor"].str)
     } catch (e: HttpError) {
         if (e.code == 401 || "Bad token scope" in e.body) error("Bluesky messages need an app password with \"Allow access to your direct messages\" turned on.") else throw e
     }
 
-    override suspend fun messages(a: Account, c: Conversation) = chat(a, "chat.bsky.convo.getMessages?${query("convoId" to c.ref, "limit" to "100")}")["messages"].list.map { m ->
-        Message(m["id"].str.orEmpty(), m["sender"]["did"].str == a.extra, m["text"].str ?: "Message deleted", time(m["sentAt"].str))
-    }.reversed()
+    override suspend fun messages(a: Account, c: Conversation, cursor: String?) =
+        chat(a, "chat.bsky.convo.getMessages?${query("convoId" to c.ref, "limit" to "100", *listOfNotNull(cursor?.let { "cursor" to it }).toTypedArray())}").let { r ->
+            Chunk(r["messages"].list.map { m ->
+                Message(m["id"].str.orEmpty(), m["sender"]["did"].str == a.extra, m["text"].str ?: UserText.Str(Msg.MessageDeleted).resolve(), time(m["sentAt"].str))
+            }.reversed(), r["cursor"].str)
+        }
 
     override suspend fun send(a: Account, c: Conversation, text: String) {
         Session.withToken(a) { t ->

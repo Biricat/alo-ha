@@ -477,21 +477,30 @@ class MastodonLists(private val n: Network) : ListsPart {
 
 /** Direct messages as Mastodon has them: posts visible only to the people they mention, grouped into conversations. */
 class MastodonMessages(private val n: Network) : MessagesPart {
-    private suspend fun list(a: Account, t: String) = Req("https://${a.host}/api/v1/conversations?limit=${if (n == Network.Pixelfed) 24 else 40}").fetch(t).list
+    private fun first(a: Account) = "https://${a.host}/api/v1/conversations?limit=${if (n == Network.Pixelfed) 24 else 40}"
 
-    override suspend fun conversations(a: Account) = Session.withToken(a) { t ->
-        list(a, t).map { c ->
+    private suspend fun list(a: Account, t: String) = Req(first(a)).fetch(t).list
+
+    override suspend fun conversations(a: Account, cursor: String?) = Session.withToken(a) { t ->
+        // The cursor is the server's own next-page link; it must stay on the account's server, where the token goes.
+        val url = cursor?.also { require(it.startsWith("https://${a.host}/")) } ?: first(a)
+        val (page, next) = Req(url).fetchPage(t)
+        Chunk(page.list.map { c ->
             Conversation(a.key, n, c["id"].str.orEmpty(), c["accounts"].list.map { mastodonPerson(n, a.host, it, a.key) },
-                html(c["last_status"]["content"].str), time(c["last_status"]["created_at"].str), c["unread"].bool)
-        }
+                html(c["last_status"]["content"].str), time(c["last_status"]["created_at"].str), c["unread"].bool, anchor = c["last_status"]["id"].str)
+        }, next.takeIf { page.list.isNotEmpty() })
     }
 
-    override suspend fun messages(a: Account, c: Conversation) = Session.withToken(a) { t ->
-        val last = list(a, t).firstOrNull { it["id"].str == c.ref }?.get("last_status") ?: return@withToken emptyList()
-        val ctx = Req("https://${a.host}/api/v1/statuses/${last["id"].str}/context").fetch(t)
-        (ctx["ancestors"].list + listOf(last) + ctx["descendants"].list).map { s ->
+    private suspend fun anchor(a: Account, t: String, c: Conversation) = c.anchor ?: list(a, t).firstOrNull { it["id"].str == c.ref }?.get("last_status")?.get("id").str
+
+    /** The whole thread at once: a post's context has no pages. */
+    override suspend fun messages(a: Account, c: Conversation, cursor: String?) = Session.withToken(a) { t ->
+        val last = anchor(a, t, c) ?: return@withToken Chunk(emptyList(), null)
+        val status = Req("https://${a.host}/api/v1/statuses/$last").fetch(t)
+        val ctx = Req("https://${a.host}/api/v1/statuses/$last/context").fetch(t)
+        Chunk((ctx["ancestors"].list + listOf(status) + ctx["descendants"].list).map { s ->
             Message(s["id"].str.orEmpty(), s["account"]["id"].str == a.extra, html(s["content"].str), time(s["created_at"].str))
-        }
+        }, null)
     }
 
     override suspend fun markRead(a: Account, c: Conversation) {
@@ -501,9 +510,9 @@ class MastodonMessages(private val n: Network) : MessagesPart {
     /** A direct message reaches whoever it mentions, as a reply to the conversation's last post. */
     override suspend fun send(a: Account, c: Conversation, text: String) {
         Session.withToken(a) { t ->
-            val last = list(a, t).firstOrNull { it["id"].str == c.ref }?.get("last_status")
+            val last = if (c.ref == "new") null else anchor(a, t, c)
             val mentions = c.people.joinToString(" ") { it.handle }
-            Req("https://${a.host}/api/v1/statuses").post(Body.Form(listOfNotNull("status" to "$mentions $text", "visibility" to "direct", last?.get("id").str?.let { "in_reply_to_id" to it }))).fetch(t)
+            Req("https://${a.host}/api/v1/statuses").post(Body.Form(listOfNotNull("status" to "$mentions $text", "visibility" to "direct", last?.let { "in_reply_to_id" to it }))).fetch(t)
         }
     }
 

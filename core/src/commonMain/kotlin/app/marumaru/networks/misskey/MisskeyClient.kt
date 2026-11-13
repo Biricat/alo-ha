@@ -405,17 +405,20 @@ object MisskeyMessages : MessagesPart {
     private suspend fun either(a: Account, new: String, old: String, body: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) =
         runCatching { MisskeyClient.api(a.host, new, a.token, body) }.getOrElse { MisskeyClient.api(a.host, old, a.token, body) }
 
-    override suspend fun conversations(a: Account) = either(a, "chat/history", "messaging/history") { put("limit", 30) }.list.mapNotNull { m ->
+    /** Misskey's history is one list (the latest message with each person, up to 100); it has no further pages. */
+    override suspend fun conversations(a: Account, cursor: String?) = Chunk(either(a, "chat/history", "messaging/history") { put("limit", 100) }.list.mapNotNull { m ->
         val other: JsonElement = (if (m["fromUserId"].str == a.extra) m["toUser"] else m["fromUser"]) ?: return@mapNotNull null
         Conversation(a.key, Network.Misskey, other["id"].str.orEmpty(), listOf(misskeyPerson(other, a.host, a.key)), m["text"].str.orEmpty(), time(m["createdAt"].str),
             !m["isRead"].bool && m["fromUserId"].str != a.extra)
-    }
+    }, null)
 
-    override suspend fun messages(a: Account, c: Conversation) =
-        runCatching { MisskeyClient.api(a.host, "chat/messages/user-timeline", a.token) { put("userId", c.ref); put("limit", 100) } }
-            .getOrElse { MisskeyClient.api(a.host, "messaging/messages", a.token) { put("userId", c.ref); put("limit", 100) } }
-            .list.map { m -> Message(m["id"].str.orEmpty(), m["fromUserId"].str != c.ref, m["text"].str.orEmpty(), time(m["createdAt"].str)) }
-            .sortedBy { it.at }
+    override suspend fun messages(a: Account, c: Conversation, cursor: String?): Chunk<Message> {
+        val body: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = { put("userId", c.ref); put("limit", 100); cursor?.let { put("untilId", it) } }
+        val list = runCatching { MisskeyClient.api(a.host, "chat/messages/user-timeline", a.token, body) }
+            .getOrElse { MisskeyClient.api(a.host, "messaging/messages", a.token, body) }.list
+        val msgs = list.map { m -> Message(m["id"].str.orEmpty(), m["fromUserId"].str != c.ref, m["text"].str.orEmpty(), time(m["createdAt"].str)) }.sortedBy { it.at }
+        return Chunk(msgs, msgs.firstOrNull()?.id?.takeIf { list.size >= 100 })
+    }
 
     override suspend fun send(a: Account, c: Conversation, text: String) {
         runCatching { MisskeyClient.api(a.host, "chat/messages/create-to-user", a.token) { put("toUserId", c.ref); put("text", text) } }

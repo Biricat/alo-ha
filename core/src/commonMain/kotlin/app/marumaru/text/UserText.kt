@@ -1,7 +1,7 @@
 package app.marumaru
 
 /** The app's own messages; the UI shows each in the person's language (string resources named error_<name>). */
-enum class Msg { SignIn, Gone, Busy, Server, Refused, Timeout, Offline, Insecure, Unreachable, Unreadable, Generic, EncryptedMessage, CouldntDecrypt, GroupNeedsDmRelays }
+enum class Msg { SignIn, Gone, Busy, Server, Refused, Timeout, Offline, Insecure, Unreachable, Unreadable, Generic, EncryptedMessage, CouldntDecrypt, GroupNeedsDmRelays, MessageDeleted }
 
 /** Text for people: one of the app's own messages (translated by the UI), or text a server wrote, shown as is. */
 sealed interface UserText {

@@ -265,14 +265,29 @@ object NostrMessages : MessagesPart {
         Databases.cache.cacheQueries.cached(a.key, EVENTS).executeAsOneOrNull()?.let { json.parseToJsonElement(it.json).list }
     }.getOrNull().orEmpty()
 
-    /** Gift wraps and NIP-04 events from the relays, added to the ones kept on disk. */
-    private suspend fun fetched(a: Account): List<JsonElement> = coroutineScope {
+    private const val WRAPS = 500
+    private const val OLD = 200
+
+    private fun at(e: JsonElement) = e["created_at"].str?.toLongOrNull() ?: 0
+
+    /**
+     * Gift wraps and NIP-04 events from the relays: the newest, added to the ones kept on disk, or (with [until], a
+     * time in seconds) the page before it. The cursor is the oldest time a full answer reached.
+     */
+    private suspend fun fetched(a: Account, until: Long? = null): Chunk<JsonElement> = coroutineScope {
         val me = a.token
-        val wraps = async { runCatching { nostrQueryAll("""{"kinds":[1059],"#p":["$me"],"limit":500}""", myRelays(me), Nip17.auth(a.nostrSecret())) }.getOrDefault(emptyList()) }
-        val old = nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":200}""") + nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":200}""")
-        (wraps.await() + old + stored(a)).distinctBy { it["id"].str }.sortedByDescending { it["created_at"].str?.toLongOrNull() ?: 0 }.take(KEEP).also { all ->
+        val before = until?.let { ""","until":$it""" }.orEmpty()
+        val wraps = async { runCatching { nostrQueryAll("""{"kinds":[1059],"#p":["$me"],"limit":$WRAPS$before}""", myRelays(me), Nip17.auth(a.nostrSecret())) }.getOrDefault(emptyList()) }
+        val received = async { nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":$OLD$before}""") }
+        val sent = nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":$OLD$before}""")
+        val w = wraps.await(); val r = received.await()
+        // Each full answer may have more before its oldest event; going on from the latest of those misses nothing.
+        val next = listOf(w to WRAPS, r to OLD, sent to OLD).filter { (l, n) -> l.size >= n }.maxOfOrNull { (l, _) -> l.minOf(::at) - 1 }
+        val fresh = (w + r + sent).distinctBy { it["id"].str }
+        if (until != null) return@coroutineScope Chunk(fresh, next?.toString())
+        Chunk((fresh + stored(a)).distinctBy { it["id"].str }.sortedByDescending(::at).take(KEEP).also { all ->
             runCatching { Databases.cache.cacheQueries.putCached(a.key, EVENTS, JsonArray(all).toString(), nowMillis()) }
-        }
+        }, next?.toString())
     }
 
     /** Keeps an event just sent, so it shows before relays serve it back. */
@@ -311,13 +326,14 @@ object NostrMessages : MessagesPart {
 
     override suspend fun cached(a: Account) = chats(a, dms(a, stored(a)), storedPeople(a))
 
-    override suspend fun conversations(a: Account): List<Conversation> {
-        val dms = dms(a, fetched(a))
+    override suspend fun conversations(a: Account, cursor: String?): Chunk<Conversation> {
+        val events = fetched(a, cursor?.toLongOrNull())
+        val dms = dms(a, events.items)
         val keys = dms.flatMap { it.peers }.toSet()
         val people = runCatching { nostrProfiles(keys) }.getOrNull()?.mapValues { (pk, p) -> nostrPerson(pk, p) }?.also { people ->
             runCatching { Databases.cache.cacheQueries.putCached(a.key, PEOPLE, json.encodeToString(people), nowMillis()) }
         } ?: storedPeople(a)
-        return chats(a, dms, people)
+        return Chunk(chats(a, dms, people), events.next)
     }
 
     private fun messagesOf(dms: List<Dm>, c: Conversation) = dms.filter { ref(it.peers) == c.ref }
@@ -326,7 +342,8 @@ object NostrMessages : MessagesPart {
 
     override suspend fun cachedMessages(a: Account, c: Conversation) = toMessages(messagesOf(dms(a, stored(a)), c))
 
-    override suspend fun messages(a: Account, c: Conversation) = toMessages(messagesOf(dms(a, fetched(a)), c))
+    override suspend fun messages(a: Account, c: Conversation, cursor: String?) =
+        fetched(a, cursor?.toLongOrNull()).let { events -> Chunk(toMessages(messagesOf(dms(a, events.items), c)), events.next) }
 
     override suspend fun send(a: Account, c: Conversation, text: String) = coroutineScope {
         val key = a.nostrSecret()

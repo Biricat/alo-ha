@@ -12,7 +12,12 @@ data class Conversation(
     val account: String, val network: Network, val ref: String, val people: List<Person>, val last: String,
     @Serializable(with = InstantSerializer::class) val at: Instant, val unread: Boolean,
     val privacy: Privacy = Privacy.ServerReads,
+    /** The network's pointer to the newest message, where it needs one to read or answer (Mastodon's last post). */
+    val anchor: String? = null,
 )
+
+/** One page of a list and the cursor for the next, or null when there is nothing further. */
+data class Chunk<T>(val items: List<T>, val next: String?)
 
 @Serializable
 data class Message(val id: String, val mine: Boolean, val text: String, @Serializable(with = InstantSerializer::class) val at: Instant)
@@ -39,15 +44,17 @@ object Messages {
     /** What [conversations] last returned for [a], from disk. */
     suspend fun cached(a: Account): List<Conversation> = of(a).let { m -> if (m.cachePlain) load(a, CONVERSATIONS) ?: emptyList() else m.cached(a) }
 
-    suspend fun conversations(a: Account): List<Conversation> = of(a).let { m -> m.conversations(a).also { if (m.cachePlain) save(a, CONVERSATIONS, it) } }
+    /** One page of [a]'s conversations; the first is kept on disk. */
+    suspend fun conversations(a: Account, cursor: String? = null): Chunk<Conversation> =
+        of(a).let { m -> m.conversations(a, cursor).also { if (m.cachePlain && cursor == null) save(a, CONVERSATIONS, it.items) } }
 
     /** What [messages] last returned for [c], from disk. */
     suspend fun cachedMessages(a: Account, c: Conversation): List<Message> =
         of(a).let { m -> if (m.cachePlain) load(a, messagesKey(c)) ?: emptyList() else m.cachedMessages(a, c) }
 
-    /** [c]'s messages, oldest first; opening a conversation marks it read. */
-    suspend fun messages(a: Account, c: Conversation): List<Message> = of(a).let { m ->
-        m.messages(a, c).also { m.markRead(a, c); if (m.cachePlain) save(a, messagesKey(c), it) }
+    /** A page of [c]'s messages (the newest first, oldest first within it); opening a conversation marks it read. */
+    suspend fun messages(a: Account, c: Conversation, cursor: String? = null): Chunk<Message> = of(a).let { m ->
+        m.messages(a, c, cursor).also { if (cursor == null) { m.markRead(a, c); if (m.cachePlain) save(a, messagesKey(c), it.items) } }
     }
 
     suspend fun send(a: Account, c: Conversation, text: String) = of(a).send(a, c, text)
