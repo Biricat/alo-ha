@@ -6,6 +6,9 @@
 	<string>development</string>
 	<key>com.apple.security.application-groups</key>
 	<array><string>group.app.marumaru</string></array>
+	<!-- Apple's nudity analysis where the person turned on Sensitive Content Warning or Communication Safety. -->
+	<key>com.apple.developer.sensitivecontentanalysis.client</key>
+	<array><string>analysis</string></array>
 	<key>keychain-access-groups</key>
 	<array><string>$(AppIdentifierPrefix)app.marumaru.shared</string></array>
 </dict>

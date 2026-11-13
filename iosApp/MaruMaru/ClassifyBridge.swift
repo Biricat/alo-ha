@@ -2,6 +2,9 @@ import Foundation
 import CoreGraphics
 import ImageIO
 import Vision
+#if canImport(SensitiveContentAnalysis)
+import SensitiveContentAnalysis
+#endif
 import MediaPipeTasksText
 import TensorFlowLiteC
 import Shared
@@ -47,8 +50,25 @@ final class ClassifyBridgeImpl: NSObject, ClassifyBridge {
             guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
                 return done([], KotlinBoolean(value: false))
             }
-            done(Self.labels(image), KotlinBoolean(value: self.nsfw.nude(image)))
+            let labels = Self.labels(image)
+            let bundled = self.nsfw.nude(image)
+            // The bundled model always decides; where the person has Sensitive Content Warning or Communication Safety
+            // on, Apple's analysis runs too, and either one is enough to hide the post.
+            if bundled { return done(labels, KotlinBoolean(value: true)) }
+            Self.systemSaysSensitive(image) { sensitive in done(labels, KotlinBoolean(value: sensitive)) }
         }
+    }
+
+    private static func systemSaysSensitive(_ image: CGImage, done: @escaping (Bool) -> Void) {
+        #if canImport(SensitiveContentAnalysis)
+        if #available(iOS 17.0, *) {
+            let analyzer = SCSensitivityAnalyzer()
+            guard analyzer.analysisPolicy != .disabled else { return done(false) }
+            Task { done((try? await analyzer.analyzeImage(image))?.isSensitive ?? false) }
+            return
+        }
+        #endif
+        done(false)
     }
 
     // Vision's broad parents ("animal", "outdoor"…) would swamp For you and the topic text; only specific labels are kept.
