@@ -24,7 +24,7 @@ class UnderstandTest {
         Understand.only(m)
         val about = Understand.about(post("Third double shift this week, we can't keep doing this"), listOf("hospital", "nurse"))
         assertEquals("A nurse's first-hand account of ICU understaffing, angry, calling for policy change.", about)
-        assertTrue("Its pictures show: hospital, nurse" in m.seen && m.seen.trimEnd().endsWith("Write only the description."))
+        assertTrue("Its pictures show: hospital, nurse" in m.seen && m.seen.trimEnd().endsWith("without quoting it."))
         assertNull(Understand.about(post("ok"), emptyList()))
     }
 }

@@ -12,7 +12,7 @@ import java.security.MessageDigest
 object LlamaNative {
     external fun load(path: String, threads: Int, nCtx: Int): Long
     external fun free(handle: Long)
-    external fun answer(handle: Long, system: String, user: String, grammar: String, maxTokens: Int): String?
+    external fun answer(handle: Long, system: String, user: String, prefill: String, grammar: String, maxTokens: Int): String?
 
     /** Loaded once: from the APK on Android; on the computer, copied out of the app's resources first. */
     val loaded: Boolean by lazy {
@@ -42,12 +42,12 @@ object LlamaModel : Understand.Model {
         lock.withLock {
             if (file != e.path) {
                 if (handle != 0L) LlamaNative.free(handle)
-                // Leave cores for the app itself; a small context is plenty for one post.
-                handle = LlamaNative.load(e.path, (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4), 2048)
+                // Leave cores for the app itself; one post's prompt and answer fit in 1024 tokens, which keeps memory down.
+                handle = LlamaNative.load(e.path, (Runtime.getRuntime().availableProcessors() - 2).coerceIn(1, 4), 1024)
                 file = e.path.takeIf { handle != 0L }
             }
             if (handle == 0L) return@withLock null
-            LlamaNative.answer(handle, instructions, prompt + e.noThinking, "", maxWords * 2)?.let(OpenModels::answerOnly)?.ifBlank { null }
+            LlamaNative.answer(handle, instructions, prompt, e.prefill, "", maxWords * 2)?.let(OpenModels::answerOnly)?.ifBlank { null }
         }
     }
 

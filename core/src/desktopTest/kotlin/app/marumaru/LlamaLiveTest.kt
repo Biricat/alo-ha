@@ -37,11 +37,12 @@ class LlamaLiveTest {
             val before = rssMb()
             val h = LlamaNative.load(f.path, 4, 2048)
             if (h == 0L) { report.append("\n## ${f.name}: didn't load\n"); continue }
+            val prefill = OpenModels.all.firstOrNull { it.file == f.name }?.prefill.orEmpty()
             val model = object : Understand.Model {
                 override val name = f.name
                 override fun ready() = true
                 override suspend fun answer(instructions: String, prompt: String, maxWords: Int) =
-                    LlamaNative.answer(h, instructions, prompt, "", maxWords * 2)?.let(OpenModels::answerOnly)
+                    LlamaNative.answer(h, instructions, prompt, prefill, "", maxWords * 2)?.let(OpenModels::answerOnly)
             }
             Understand.only(model)
             report.append("\n## ${f.name} (${f.length() / 1048576} MB)\n")

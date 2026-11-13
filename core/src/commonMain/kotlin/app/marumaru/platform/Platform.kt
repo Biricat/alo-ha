@@ -121,6 +121,9 @@ expect fun fileExists(path: String): Boolean
 /** CPU time this app has used so far, in seconds (all threads): what work costs in battery. */
 expect fun processCpuSeconds(): Double
 
+/** Plugged in (or a computer without a battery): heavy background work can run without costing battery. */
+expect fun charging(): Boolean
+
 /** The battery's remaining charge in µAh where the system reports it (Android); null elsewhere. */
 expect fun batteryMicroAh(): Long?
 

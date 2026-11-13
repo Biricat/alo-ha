@@ -166,7 +166,10 @@ object Classify {
     private val describing = SafeMap<String, Boolean>()
 
     private fun describeLater(p: Post, pictured: List<String>, priority: Int) {
-        if (Understand.model == null || about(p.id) != null || describing.putIfAbsent(p.id, true) != null) return
+        if (Understand.model == null || about(p.id) != null) return
+        // On battery only what's near the screen is described; further down waits for charging (or until it comes near).
+        if (priority >= NEAR && !charging()) return
+        if (describing.putIfAbsent(p.id, true) != null) return
         saving.launch {
             try {
                 thinking.run(priority) {
@@ -273,6 +276,8 @@ object Classify {
     /** Descriptions are kept under their own key, so a post's pictures and its description are checked independently. */
     private const val ABOUT = ":about"
     private const val JUDGED = ":judged"
+    /** Posts this far down a page or further are described only while charging. */
+    private const val NEAR = 30
     // shortcut: closeness thresholds set by hand on sample posts; tune with real filters and posts.
     /** Close enough that the model is asked. */
     private const val FILTER_DOUBT = 0.25

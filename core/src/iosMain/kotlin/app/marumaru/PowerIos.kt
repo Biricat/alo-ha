@@ -17,3 +17,8 @@ actual fun processCpuSeconds(): Double = memScoped {
 
 /** iOS reports battery only in whole percent, too coarse to measure a test run. */
 actual fun batteryMicroAh(): Long? = null
+
+actual fun charging(): Boolean = platform.UIKit.UIDevice.currentDevice.let { d ->
+    d.batteryMonitoringEnabled = true
+    d.batteryState == platform.UIKit.UIDeviceBatteryState.UIDeviceBatteryStateCharging || d.batteryState == platform.UIKit.UIDeviceBatteryState.UIDeviceBatteryStateFull
+}

@@ -8,26 +8,27 @@ object OpenModels {
     data class Entry(
         val id: String, val name: String, val license: String, val repo: String, val commit: String, val file: String,
         val sha256: String, val bytes: Long,
-        /** Words the model's own chat format needs to answer without thinking out loud first (Qwen3). */
-        val noThinking: String = "",
+        /** How the model's answer starts: an empty thinking block keeps models that think first from spending the post on it. */
+        val prefill: String = "",
     ) {
         val url get() = "https://huggingface.co/$repo/resolve/$commit/$file"
         val path get() = "${filesDir()}/models/$file"
     }
 
+    private const val NO_THINKING = "<think>\n\n</think>\n\n"
+
+    // Picked by reading their descriptions of sample posts (LlamaLiveTest, 2026-11-13): Qwen3.5 0.8B reads tone and names
+    // specifics well at the smallest size and an open licence; Qwen3.5 2B adds detail where memory allows; LFM3 reads
+    // tone best but gets facts wrong more often; LFM2.5 costs least but is vaguer.
     val all = listOf(
-        Entry("qwen3-0.6b", "Qwen3 0.6B", "Apache 2.0", "unsloth/Qwen3-0.6B-GGUF", "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
-            "Qwen3-0.6B-Q4_K_M.gguf", "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a", 396_705_472, noThinking = " /no_think"),
-        Entry("smollm2-360m", "SmolLM2 360M", "Apache 2.0", "HuggingFaceTB/SmolLM2-360M-Instruct-GGUF", "593b5a2e04c8f3e4ee880263f93e0bd2901ad47f",
-            "smollm2-360m-instruct-q8_0.gguf", "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201", 386_404_992),
-        Entry("qwen3-1.7b", "Qwen3 1.7B", "Apache 2.0", "unsloth/Qwen3-1.7B-GGUF", "d7f544eead698dbd1f15126ef60b45a1e1933222",
-            "Qwen3-1.7B-Q4_K_M.gguf", "b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897", 1_107_409_472, noThinking = " /no_think"),
-        Entry("gemma3-1b", "Gemma 3 1B", "Gemma Terms of Use", "unsloth/gemma-3-1b-it-GGUF", "f0b45be0aac41bd6a100a4b5734cad5f67255bfb",
-            "gemma-3-1b-it-Q4_K_M.gguf", "8270790f3ab69fdfe860b7b64008d9a19986d8df7e407bb018184caa08798ebd", 806_058_272),
-        Entry("llama3.2-1b", "Llama 3.2 1B", "Llama 3.2 Community License", "bartowski/Llama-3.2-1B-Instruct-GGUF", "067b946cf014b7c697f3654f621d577a3e3afd1c",
-            "Llama-3.2-1B-Instruct-Q4_K_M.gguf", "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83", 807_694_464),
-        Entry("phi4-mini", "Phi-4 mini", "MIT", "unsloth/Phi-4-mini-instruct-GGUF", "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
-            "Phi-4-mini-instruct-Q4_K_M.gguf", "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a", 2_491_874_272),
+        Entry("qwen3.5-0.8b", "Qwen3.5 0.8B", "Apache 2.0", "unsloth/Qwen3.5-0.8B-GGUF", "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+            "Qwen3.5-0.8B-Q4_K_M.gguf", "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517", 532_517_120, prefill = NO_THINKING),
+        Entry("lfm3-1.7b", "LFM3 1.7B", "LFM Open License 1.0", "LiquidAI/LFM3-1.7B-GGUF", "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
+            "LFM3-1.7B-Q4_K_M.gguf", "3793e1e6e2266919d6e015287221b41100175a98eddaba92e111aed3b05c93c4", 1_099_627_808, prefill = NO_THINKING),
+        Entry("qwen3.5-2b", "Qwen3.5 2B", "Apache 2.0", "unsloth/Qwen3.5-2B-GGUF", "f6d5376be1edb4d416d56da11e5397a961aca8ae",
+            "Qwen3.5-2B-Q4_K_M.gguf", "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223", 1_280_835_840, prefill = NO_THINKING),
+        Entry("lfm2.5-1.2b", "LFM2.5 1.2B", "LFM Open License 1.0", "LiquidAI/LFM2.5-1.2B-Instruct-GGUF", "8ed288026e23958ad9dfa92d53ed773a8eee7125",
+            "LFM2.5-1.2B-Instruct-Q4_K_M.gguf", "b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5", 730_895_168),
     )
 
     val default get() = all.first()
