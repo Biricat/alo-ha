@@ -22,6 +22,10 @@ targets:
       path: MaruMaru/Info.plist
       properties:
         CADisableMinimumFrameDurationOnPhone: true
+        # Browser sign-ins come back on these: marumaru://auth, and Matrix's reversed-domain scheme (RFC 8252).
+        CFBundleURLTypes:
+          - CFBundleURLName: app.marumaru.auth
+            CFBundleURLSchemes: [marumaru, io.gitlab.2d2cat]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.marumaru

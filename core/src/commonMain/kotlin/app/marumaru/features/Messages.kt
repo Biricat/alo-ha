@@ -20,7 +20,11 @@ data class Conversation(
 data class Chunk<T>(val items: List<T>, val next: String?)
 
 @Serializable
-data class Message(val id: String, val mine: Boolean, val text: String, @Serializable(with = InstantSerializer::class) val at: Instant)
+data class Message(
+    val id: String, val mine: Boolean, val text: String, @Serializable(with = InstantSerializer::class) val at: Instant,
+    /** Who wrote it, where a conversation has several people (Matrix rooms), so blocked people's messages can be hidden. */
+    val from: String? = null,
+)
 
 /**
  * Direct messages on every network that has them. What each account last fetched is kept on disk so the inbox and

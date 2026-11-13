@@ -102,7 +102,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                 )
             }
             item { HeadingItem("Sign in") }
-            items(publicNetworks) { n ->
+            items(signInNetworks) { n ->
                 ListItem(
                     headlineContent = { Text(n.label) },
                     supportingContent = { Text(howToSignIn(n)) },
@@ -224,7 +224,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
     val count = vm.accounts.size
     LaunchedEffect(count) { if (count > before) onDismiss() }
 
-    val browser = n.client.signIn?.browser == true
+    val browser = n.client.signIn?.browser == true && cleanHost(host) !in vm.passwordHosts
     val ready = when {
         browser -> true
         n == Network.Nostr -> user.isNotBlank()

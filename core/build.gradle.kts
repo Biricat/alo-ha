@@ -44,6 +44,12 @@ kotlin {
             // Nostr signing (Schnorr over secp256k1), on Android and iOS.
             implementation("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
             api("app.cash.sqldelight:runtime:2.4.1")
+            // Matrix: Trixnity's client with vodozemac (Olm and Megolm) and its Room store.
+            implementation("de.connect2x.trixnity:trixnity-client:5.10.1")
+            implementation("de.connect2x.trixnity:trixnity-client-cryptodriver-vodozemac:5.10.1")
+            implementation("de.connect2x.trixnity:trixnity-client-repository-room:5.10.1")
+            implementation("de.connect2x.trixnity:trixnity-client-media-okio:5.10.1")
+            implementation("androidx.sqlite:sqlite-bundled:2.7.1")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -65,6 +71,11 @@ kotlin {
             implementation("app.cash.sqldelight:android-driver:2.4.1")
             // Picture descriptions by Gemini Nano on phones that have it (AICore), as chosen for on-device AI.
             implementation("com.google.mlkit:genai-image-description:1.0.0-beta1")
+            // Topics of posts in its own words, by Gemini Nano (the Prompt API).
+            implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
+        }
+        getByName("desktopTest").dependencies {
+            implementation("de.connect2x.trixnity:trixnity-vodozemac:5.10.1")
         }
         getByName("jvmSharedTest").dependencies {
             implementation("app.cash.sqldelight:sqlite-driver:2.4.1")

@@ -13,6 +13,8 @@ struct MaruMaruApp: App {
     var body: some Scene {
         WindowGroup {
             ComposeView().ignoresSafeArea()
+                // Browser sign-ins return here (marumaru://auth, io.gitlab.2d2cat:/auth).
+                .onOpenURL { url in Redirects.shared.open(url: url.absoluteString) }
         }
     }
 }

@@ -303,6 +303,7 @@ private fun RouteScreen(vm: FeedViewModel, top: Route) {
             Route.Relays -> RelaysScreen(vm)
             Route.Messages -> MessagesScreen(vm)
             is Route.ChatOf -> ChatScreen(vm, top.conversation)
+            is Route.Trust -> TrustScreen(vm, top.account)
             Route.Bookmarks -> BookmarksScreen(vm)
             is Route.ListsOf -> ListsScreen(vm, top.account)
             is Route.FollowRequests -> FollowRequestsScreen(vm, top.account)

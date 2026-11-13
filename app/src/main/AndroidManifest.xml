@@ -30,6 +30,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="marumaru" android:host="auth" />
             </intent-filter>
+            <!-- Matrix sign-in services only send native apps back to the app page's domain reversed (RFC 8252). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="io.gitlab.2d2cat" />
+            </intent-filter>
             <!-- Invite links to private networks: marumaru://join?network=friends.example&code=ABC -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

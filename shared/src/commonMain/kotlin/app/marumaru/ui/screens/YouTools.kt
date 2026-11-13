@@ -174,10 +174,20 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
             .onFailure { if (msgs == null) error = it.friendly }
     }
     val title = c.people.joinToString { it.name }.ifBlank { stringResource(Res.string.conversation) }
-    Scaffold(topBar = { AppBar(title = title, subtitle = c.people.firstOrNull()?.handle ?: c.network.label, navigateUp = { vm.pop() }) }) { pad ->
+    val other = c.people.singleOrNull()
+    Scaffold(topBar = {
+        AppBar(
+            title = title, subtitle = c.people.firstOrNull()?.handle ?: c.network.label, navigateUp = { vm.pop() },
+            actions = {
+                // A chat with one person can block them (here, and on accounts that can).
+                if (other != null && c.ref != "new") TextButton({ vm.block(Target(other.network, other.host, other.id, other.handle, other.name), mute = false); vm.pop() }) { Text(stringResource(Res.string.block)) }
+            },
+        )
+    }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             Box(Modifier.weight(1f)) {
-                val shown = msgs
+                // In rooms, messages from people blocked here or on an account stay hidden.
+                val shown = msgs?.filterNot { m -> m.from != null && !m.mine && vm.filter.hidesAuthor(c.network, m.from!!, "", m.from!!) }
                 when {
                     shown != null -> {
                         // Newest at the bottom: the list is laid out from the end, so older pages join at the top without moving anything.

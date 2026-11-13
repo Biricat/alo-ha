@@ -90,6 +90,8 @@ sealed interface Route {
     data object Relays : Route
     data object Messages : Route
     data class ChatOf(val conversation: Conversation) : Route
+    /** Verifying this device on an account (Matrix), so older encrypted messages decrypt. */
+    data class Trust(val account: String) : Route
     data object Bookmarks : Route
     data class ListsOf(val account: String) : Route
     data class FollowRequests(val account: String) : Route
@@ -2441,13 +2443,23 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     suspend fun browserSignInUrl(n: Network, host: String): String? = auth("Opening ${cleanHost(host)}…") {
         val h = cleanHost(host)
-        when (n) {
-            else -> n.client?.signIn?.authorizeUrl(h, store) ?: error("${n.label} doesn't sign in through the browser.")
+        try {
+            n.client.signIn?.authorizeUrl(h, store) ?: error("${n.label} doesn't sign in through the browser.")
+        } catch (e: Sources.NeedsPassword) {
+            // This server signs in here with a password; the sign-in form switches to it.
+            passwordHosts = passwordHosts + h
+            null
         }
     }?.also { authMessage = "Finish signing in in your browser." }
 
+    /** Servers of browser-sign-in networks that take a password instead (Matrix servers without a sign-in service). */
+    var passwordHosts by mutableStateOf(emptySet<String>())
+        private set
+
     /** Called when the browser redirects back to marumaru://auth. */
     fun handleRedirect(uri: String) {
+        // Other app links (marumaru://join) aren't sign-ins.
+        if (uri.startsWith("marumaru:") && !uri.startsWith("marumaru://auth")) return
         val pending = store.pending ?: return
         viewModelScope.launch {
             auth("Finishing sign-in…") { Sources.finishRedirect(uri, pending) }?.let(::addAccount)
@@ -2483,7 +2495,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     fun remove(a: Account) {
         accounts = accounts.filterNot { it.key == a.key }
-        viewModelScope.launch(Dispatchers.IO) { FeedCache.forget(a.key) }
+        viewModelScope.launch(Dispatchers.IO) { FeedCache.forget(a.key); runCatching { a.network.client.forget(a) } }
         PrivateNet.useAccounts(accounts)
         pinned = pinned.filterNot { it.account == a.key }
         save()
@@ -2494,6 +2506,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     private fun addAccount(a: Account) {
         accounts = accounts.filterNot { it.key == a.key } + a
+        // Shown once after sign-in: without it, messages from before sign-in can't be decrypted.
+        if (a.network.client.verifiesDevices) push(Route.Trust(a.key))
         // An account added now (not during onboarding) is the moment to offer phone notifications.
         if (!onboarding && !notificationsAsked && !notificationsOn) askNotifications = true
         PrivateNet.useAccounts(accounts)

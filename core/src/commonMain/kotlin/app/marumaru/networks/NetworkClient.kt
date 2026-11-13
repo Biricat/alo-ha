@@ -96,6 +96,15 @@ interface NetworkClient {
     /** [a] with a fresh token from its refresh token. */
     suspend fun renew(a: Account): Account = error("${a.network.label} tokens don't expire.")
 
+    /** This device has to be trusted (verified) on the account before older encrypted messages decrypt (Matrix). */
+    val verifiesDevices: Boolean get() = false
+
+    /** Verifying this device on [a]; null where [verifiesDevices] is false. */
+    suspend fun trust(a: Account, scope: kotlinx.coroutines.CoroutineScope): MatrixTrust? = null
+
+    /** Removing [a] from the app: whatever the network keeps on the device for it goes (Matrix's store and keys). */
+    suspend fun forget(a: Account) {}
+
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
 }

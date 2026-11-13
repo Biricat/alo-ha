@@ -116,5 +116,8 @@ expect fun cacheDir(): String
 /** Deletes the file or folder (with everything in it) at [path], if there is one. */
 expect fun deleteFile(path: String)
 
+/** Moves a file or folder; false when it couldn't. */
+expect fun renameFile(from: String, to: String): Boolean
+
 /** HMAC-SHA256 (NIP-44 and HKDF). */
 expect fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray

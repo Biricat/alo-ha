@@ -30,6 +30,8 @@ data class PendingAuth(
     val state: String,
     val clientId: String? = null,
     val clientSecret: String? = null,
+    /** The redirect this sign-in was started with, where it differs from [REDIRECT_URI] (Matrix on phones). */
+    val redirect: String? = null,
 )
 
 /**

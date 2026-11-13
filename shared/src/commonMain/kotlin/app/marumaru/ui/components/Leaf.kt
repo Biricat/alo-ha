@@ -90,6 +90,7 @@ fun NetworkLogo(n: Network, modifier: Modifier = Modifier, tint: Color = n.tint)
         Network.Nostr -> null
         Network.Friendica -> Res.drawable.ic_net_friendica
         Network.Hubzilla -> Res.drawable.ic_net_hubzilla
+        Network.Matrix -> Res.drawable.ic_net_matrix
     }
     if (res == null) Icon(Ix.FlashBold.vec(), n.label, modifier, tint) else Icon(org.jetbrains.compose.resources.painterResource(res), n.label, modifier, tint)
 }

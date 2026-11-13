@@ -82,6 +82,9 @@ actual fun cacheDir(): String =
 actual fun deleteFile(path: String) { platform.Foundation.NSFileManager.defaultManager.removeItemAtPath(path, null) }
 
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+actual fun renameFile(from: String, to: String): Boolean = platform.Foundation.NSFileManager.defaultManager.moveItemAtPath(from, to, null)
+
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 actual fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
     val out = ByteArray(32)
     // Pinned with a spare byte so empty arrays still have an address.

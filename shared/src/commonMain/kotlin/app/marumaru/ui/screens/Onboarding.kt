@@ -158,14 +158,14 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
     Spacer(Modifier.height(16.dp))
     // Every network it speaks, as a row of their marks.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        (publicNetworks + Network.Private).forEach { NetworkMark(it, 36) }
+        (signInNetworks + Network.Private).forEach { NetworkMark(it, 36) }
     }
 }
 
 @Composable
 private fun SignInPick(onPick: (Network?) -> Unit) = Page(title = stringResource(Res.string.sign_in)) {
     NetworkRow(Network.Private, "Private network") { onPick(null) }
-    publicNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
+    signInNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
 }
 
 @Composable
@@ -185,7 +185,7 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
     var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    val browser = n.client.signIn?.browser == true
+    val browser = n.client.signIn?.browser == true && cleanHost(host) !in vm.passwordHosts
     Page(
         title = n.label,
         actions = {

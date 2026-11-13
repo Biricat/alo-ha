@@ -18,8 +18,11 @@ object Sources {
 
     /** Completes a browser sign-in from the redirect back into the app. */
     suspend fun finishRedirect(redirect: String, p: PendingAuth): Account =
-        (p.network.client.signIn ?: error("${p.network.label} doesn't sign in through the browser.")).finish(io.ktor.http.Url(redirect).parameters, p)
+        (p.network.client.signIn ?: error("${p.network.label} doesn't sign in through the browser.")).finish(io.ktor.http.parseQueryString(redirect.substringAfter('?', "").substringBefore('#')), p)
 
     /** Thrown when the account has two-factor sign-in; ask for the code and call again with it. */
     class NeedsCode : Exception("Enter the 6-digit code from your authenticator app.")
+
+    /** Thrown by a browser sign-in when this server takes a password in the app instead. */
+    class NeedsPassword : Exception("This server takes a password.")
 }

@@ -17,6 +17,91 @@
     <string name="no_conversations">No conversations yet.</string>
     <string name="conversation">Conversation</string>
     <string name="send">Send</string>
+    <string name="verify">Verify</string>
+    <string name="trust_waiting">Accept on your other device.</string>
+    <string name="trust_done">This device is verified.</string>
+    <string name="trust_intro">Verify this device to read older messages.</string>
+    <string name="trust_other_device">Other device</string>
+    <string name="trust_set_up_intro">Set up a recovery key to keep your messages.</string>
+    <string name="set_up">Set up</string>
+    <string name="trust_save_key">Save this key somewhere safe.</string>
+    <string name="trust_password">Enter your password to continue.</string>
+    <string name="trust_approve">Approve on your server, then tap Done.</string>
+    <string name="trust_compare">Check these match on your other device.</string>
+    <string name="trust_match">They match</string>
+    <string name="trust_no_match">They don't</string>
+    <string name="trust_failed">Couldn't verify.</string>
+    <string name="recovery_key">Recovery key</string>
+    <string name="trust_use_key">Use key</string>
+    <string name="skip">Skip</string>
+    <string name="share">Share</string>
+    <!-- Matrix verification emoji names, in the spec's order (sas-emoji.json). -->
+    <string-array name="sas_emoji">
+        <item>Dog</item>
+        <item>Cat</item>
+        <item>Lion</item>
+        <item>Horse</item>
+        <item>Unicorn</item>
+        <item>Pig</item>
+        <item>Elephant</item>
+        <item>Rabbit</item>
+        <item>Panda</item>
+        <item>Rooster</item>
+        <item>Penguin</item>
+        <item>Turtle</item>
+        <item>Fish</item>
+        <item>Octopus</item>
+        <item>Butterfly</item>
+        <item>Flower</item>
+        <item>Tree</item>
+        <item>Cactus</item>
+        <item>Mushroom</item>
+        <item>Globe</item>
+        <item>Moon</item>
+        <item>Cloud</item>
+        <item>Fire</item>
+        <item>Banana</item>
+        <item>Apple</item>
+        <item>Strawberry</item>
+        <item>Corn</item>
+        <item>Pizza</item>
+        <item>Cake</item>
+        <item>Heart</item>
+        <item>Smiley</item>
+        <item>Robot</item>
+        <item>Hat</item>
+        <item>Glasses</item>
+        <item>Spanner</item>
+        <item>Santa</item>
+        <item>Thumbs Up</item>
+        <item>Umbrella</item>
+        <item>Hourglass</item>
+        <item>Clock</item>
+        <item>Gift</item>
+        <item>Light Bulb</item>
+        <item>Book</item>
+        <item>Pencil</item>
+        <item>Paperclip</item>
+        <item>Scissors</item>
+        <item>Lock</item>
+        <item>Key</item>
+        <item>Hammer</item>
+        <item>Telephone</item>
+        <item>Flag</item>
+        <item>Train</item>
+        <item>Bicycle</item>
+        <item>Aeroplane</item>
+        <item>Rocket</item>
+        <item>Trophy</item>
+        <item>Ball</item>
+        <item>Guitar</item>
+        <item>Trumpet</item>
+        <item>Bell</item>
+        <item>Anchor</item>
+        <item>Headphones</item>
+        <item>Folder</item>
+        <item>Pin</item>
+    </string-array>
     <string name="encrypted_message">Encrypted message</string>
     <string name="couldnt_decrypt">Couldn't decrypt</string>
     <string name="error_group_dm_relays">Everyone here needs DM relays.</string>
