@@ -97,7 +97,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Push without Google: the person's UnifiedPush distributor (ntfy, or one built into the phone) wakes the app.
-    implementation("org.unifiedpush.android:connector:3.3.5")
+    implementation("org.unifiedpush.android:connector:3.3.5") {
+        // Its Tink is the desktop build (full protobuf, which clashes with MediaPipe's protobuf-lite); the Android build has the same API.
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
+    implementation("com.google.crypto.tink:tink-android:1.23.0")
     // On-device ML, all open source. Text embeddings for For you (MediaPipe, Apache-2.0); LiteRT (Apache-2.0) runs the
     // picture models. Translation (Bergamot) and language ID (fastText) are native: see native/bergamot.
     implementation("com.google.mediapipe:tasks-text:1.2.2")

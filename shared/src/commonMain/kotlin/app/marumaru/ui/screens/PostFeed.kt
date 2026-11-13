@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -176,7 +177,7 @@ fun PostFeed(
                     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state, readablePadding(contentPadding, maxWidth)) {
                         header?.let { h -> item { h() } }
-                        items(posts, key = { it.id }) { p -> Box(Modifier.onRightClick { vm.contextMenuFor = p.id }) { ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) } }
+                        items(posts, key = { it.id }) { p -> Column(Modifier.onRightClick { vm.contextMenuFor = p.id }) { ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) } }
                         item { footer() }
                     }
                     }

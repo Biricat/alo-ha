@@ -782,8 +782,11 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
     val env = LocalPostEnv.current
     // A reply in a feed comes with the post it answers: that first, joined by a thread line (an opened thread shows it anyway).
     if (p.parent != null && env.op == null) {
-        TimelinePost(p.parent!!, divider = false, lineDown = true)
-        TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = true)
+        // One column, so the pair stacks wherever it's placed (a list item, a box, a pane).
+        Column {
+            TimelinePost(p.parent!!, divider = false, lineDown = true)
+            TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = true)
+        }
         return
     }
     val line = MaterialTheme.colorScheme.outlineVariant
