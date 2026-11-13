@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -110,7 +112,7 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                 item { PreferenceGroupHeader("Topics") }
                 item { Chips(Topics, r.topics, enabled = vm.understandPosts) { set(r.copy(topics = it)) } }
                 if (!vm.understandPosts) item {
-                    Text("Turn on Understand posts in Topics and emotions to use these.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+                    Text(stringResource(Res.string.turn_on_understand_posts_in_topics_and_e), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
                 }
                 item { PreferenceGroupHeader("When a reply breaks them") }
                 RuleAction.entries.forEach { a ->
@@ -180,28 +182,28 @@ fun TrustedScreen(vm: FeedViewModel) {
                 item(key = "s:$d") {
                     app.marumaru.mihon.TextPreferenceWidget(
                         title = d, icon = Ix.Server.vec(),
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text("Remove") } },
+                        widget = { androidx.compose.material3.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text(stringResource(Res.string.remove)) } },
                     )
                 }
             }
             item {
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.OutlinedTextField(
-                        adding, { adding = it }, singleLine = true, label = { Text("Add a server") }, placeholder = { Text("example.social") },
+                        adding, { adding = it }, singleLine = true, label = { Text(stringResource(Res.string.add_a_server)) }, placeholder = { Text(stringResource(Res.string.example_social)) },
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text("Add") }
+                    androidx.compose.material3.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text(stringResource(Res.string.add)) }
                 }
             }
             item { PreferenceGroupHeader("People") }
             if (f.trustedPeople.isEmpty()) item {
-                Text("No one yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+                Text(stringResource(Res.string.no_one_yet), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             }
             f.trustedPeople.sorted().forEach { k ->
                 item(key = "p:$k") {
                     app.marumaru.mihon.TextPreferenceWidget(
                         title = k.substringAfter(':'), subtitle = k.substringBefore(':'), icon = Ix.User.vec(),
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text("Remove") } },
+                        widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text(stringResource(Res.string.remove)) } },
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package app.marumaru
 
+import org.jetbrains.compose.resources.stringResource
 import app.marumaru.res.*
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -421,7 +422,7 @@ private fun YoutubeCard(id: String) {
             }
         }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("YouTube" + (info?.channel?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.youtube) + (info?.channel?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             info?.title?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -526,7 +527,7 @@ private fun PollBlock(p: Post) {
                 }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
             )
-            if (!showResults && poll.multiple && picked.isNotEmpty()) TextButton(onClick = { env.vm?.vote(p, picked) }) { Text("Vote") }
+            if (!showResults && poll.multiple && picked.isNotEmpty()) TextButton(onClick = { env.vm?.vote(p, picked) }) { Text(stringResource(Res.string.vote)) }
         }
     }
 }
@@ -599,7 +600,7 @@ internal fun Counts(p: Post) {
                     onClick = { menu = false; env.repost(p) },
                 )
                 if (quotable) DropdownMenuItem(
-                    text = { Text("Quote") },
+                    text = { Text(stringResource(Res.string.quote)) },
                     leadingIcon = { Icon(Ix.QuoteUp.vec(), null, Modifier.size(20.dp)) },
                     onClick = { menu = false; env.vm?.push(Route.Compose(null, quote = p)) },
                 )
@@ -643,7 +644,7 @@ private fun CwGate(p: Post, content: @Composable () -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
         Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("CW: ${p.cw}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            if (!open) TextButton(onClick = { env.reveal(key) }) { Text("Show") }
+            if (!open) TextButton(onClick = { env.reveal(key) }) { Text(stringResource(Res.string.show)) }
         }
     }
     if (open) content()
@@ -680,7 +681,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(key) },
                 contentAlignment = Alignment.Center,
-            ) { Text("Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+            ) { Text(stringResource(Res.string.sensitive_tap_to_show), color = Color.White, style = MaterialTheme.typography.labelLarge) }
         } else if (m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.
@@ -706,7 +707,7 @@ private fun AltBadge(alt: String, modifier: Modifier) {
         modifier = modifier.padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.7f))
             .clickable(onClickLabel = "Read image description") { show = true }.padding(horizontal = 6.dp, vertical = 2.dp),
     )
-    if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text("Image description") }, text = { Text(alt) }, confirmButton = { TextButton(onClick = { show = false }) { Text("Done") } })
+    if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text(stringResource(Res.string.image_description)) }, text = { Text(alt) }, confirmButton = { TextButton(onClick = { show = false }) { Text(stringResource(Res.string.done)) } })
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -152,7 +154,7 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
     // The app icon's mark: a white circle.
     Box(Modifier.size(72.dp).clip(CircleShape).background(Color.White))
     Spacer(Modifier.height(28.dp))
-    Text("MaruMaru", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+    Text(stringResource(Res.string.marumaru), color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
     Spacer(Modifier.height(16.dp))
     // Every network it speaks, as a row of their marks.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -242,7 +244,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
         val list = all
         failed?.let { why ->
             Text("Couldn't load the list of servers. $why", color = Muted, fontSize = 14.sp)
-            Tile(onClick = { attempt++ }) { Text("Try again", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
+            Tile(onClick = { attempt++ }) { Text(stringResource(Res.string.try_again), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
         } ?: if (list == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp) }
         else list.filter { lang == null || lang in it.languages || it.languages.isEmpty() }.take(30).forEach { s ->
             Tile(onClick = { onPick(s.domain) }) {
@@ -332,7 +334,7 @@ private fun Hide(vm: FeedViewModel) {
                 "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
             ).forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
         }
-        Text("Languages", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+        Text(stringResource(Res.string.languages), color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // The most common ones on these networks, minus the phone's own.
             listOf("en", "ja", "es", "de", "fr", "pt", "ko", "zh", "ru", "it", "nl", "pl", "tr", "ar", "id", "hi")

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -145,7 +147,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                                         .clickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded }.padding(12.dp),
                                 ) {
                                     PostBody(post, maxLines = if (expanded) Int.MAX_VALUE else 3, style = MaterialTheme.typography.bodyMedium)
-                                    if (!expanded) Text("more", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    if (!expanded) Text(stringResource(Res.string.more), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -161,7 +163,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             // The same replies layout as every other thread.
                             if (all.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                             if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
-                            if (all.isEmpty()) item { Text("No replies yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
+                            if (all.isEmpty()) item { Text(stringResource(Res.string.no_replies_yet), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
                             comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                             val loaded = t.getOrNull()
                             if (loaded?.next != null) item(key = "more:${loaded.next}") {

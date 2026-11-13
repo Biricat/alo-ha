@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.background
@@ -413,9 +415,9 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
             busy = false
         }
     }
-    if (following) androidx.compose.material3.OutlinedButton(onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { Text("Following") }
+    if (following) androidx.compose.material3.OutlinedButton(onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { Text(stringResource(Res.string.following)) }
     else androidx.compose.material3.Button(
         onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface),
-    ) { Text("Follow") }
+    ) { Text(stringResource(Res.string.follow)) }
 }

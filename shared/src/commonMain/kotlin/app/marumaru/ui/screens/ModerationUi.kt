@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.DrawableResource
 
 import androidx.compose.foundation.layout.Arrangement
@@ -70,7 +72,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
                     account == null -> Text("Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
-                    x.post == null && !Moderation.canReport(x.network, false) -> Text("Lemmy takes reports on posts and comments. Open one of their posts to report it.")
+                    x.post == null && !Moderation.canReport(x.network, false) -> Text(stringResource(Res.string.lemmy_takes_reports_on_posts_and_comment))
                     else -> {
                         Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                         ReportReason.entries.forEach { r ->
@@ -82,7 +84,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                                 Text(r.label, Modifier.padding(start = 12.dp))
                             }
                         }
-                        OutlinedTextField(comment, { comment = it }, label = { Text("Note") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        OutlinedTextField(comment, { comment = it }, label = { Text(stringResource(Res.string.note)) }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (remote) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Also send to ${x.domain}", Modifier.weight(1f))
@@ -105,10 +107,10 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                             sending = false
                         }
                     },
-                ) { Text("Report", color = MaterialTheme.colorScheme.error) }
+                ) { Text(stringResource(Res.string.report), color = MaterialTheme.colorScheme.error) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
     )
 }
 
@@ -128,11 +130,11 @@ fun ModerationScreen(vm: FeedViewModel) {
                 }
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        word, { word = it }, singleLine = true, placeholder = { Text("Word or phrase") }, modifier = Modifier.weight(1f),
+                        word, { word = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.word_or_phrase)) }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
                     )
-                    TextButton(enabled = word.isNotBlank(), onClick = add) { Text("Mute") }
+                    TextButton(enabled = word.isNotBlank(), onClick = add) { Text(stringResource(Res.string.mute)) }
                 }
                 Text(
                     "Hidden in every feed, and muted on your accounts too.",
@@ -147,10 +149,10 @@ fun ModerationScreen(vm: FeedViewModel) {
             item {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        domain, { domain = it }, singleLine = true, placeholder = { Text("example.social") }, modifier = Modifier.weight(1f),
+                        domain, { domain = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.example_social)) }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     )
-                    TextButton(enabled = '.' in domain, onClick = { vm.blockServer(domain); domain = "" }) { Text("Block") }
+                    TextButton(enabled = '.' in domain, onClick = { vm.blockServer(domain); domain = "" }) { Text(stringResource(Res.string.block)) }
                 }
                 Text(
                     "Hides everyone on that server in every feed, and blocks it on each of your accounts that can (Mastodon, Pixelfed, Misskey, Lemmy, PeerTube).",
@@ -176,7 +178,7 @@ fun ModerationScreen(vm: FeedViewModel) {
 @Composable
 private fun Entry(title: String, subtitle: String, icon: DrawableResource, onUndo: () -> Unit) = TextPreferenceWidget(
     title = title, subtitle = subtitle, icon = icon.vec(),
-    widget = { TextButton(onClick = onUndo) { Text("Undo") } },
+    widget = { TextButton(onClick = onUndo) { Text(stringResource(Res.string.undo)) } },
 )
 
 @Composable
@@ -190,7 +192,7 @@ private fun ServerBlocks(vm: FeedViewModel, a: Account) {
     when {
         r == null -> Loading()
         r.isFailure -> Text("Couldn't load: ${r.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
-        r.getOrThrow().isEmpty() -> Text("Nothing muted or blocked.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha())
+        r.getOrThrow().isEmpty() -> Text(stringResource(Res.string.nothing_muted_or_blocked), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha())
         else -> r.getOrThrow().groupBy { it.kind }.forEach { (kind, list) ->
             Text(kind.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             list.forEach { e ->
@@ -241,7 +243,7 @@ fun RelaysScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Nostr relays", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                Text("Notes are read from the first relay that answers and published to all of them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
+                Text(stringResource(Res.string.notes_are_read_from_the_first_relay_that), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
             }
             items(vm.relays, key = { it }) { r ->
                 TextPreferenceWidget(
@@ -255,7 +257,7 @@ fun RelaysScreen(vm: FeedViewModel) {
             item {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        adding, { adding = it }, singleLine = true, placeholder = { Text("wss://relay.example.com") }, modifier = Modifier.weight(1f),
+                        adding, { adding = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.wss_relay_example_com)) }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                     TextButton(
@@ -265,10 +267,10 @@ fun RelaysScreen(vm: FeedViewModel) {
                             vm.updateRelays(vm.relays + r)
                             adding = ""
                         },
-                    ) { Text("Add") }
+                    ) { Text(stringResource(Res.string.add)) }
                 }
             }
-            item { TextButton(onClick = { vm.updateRelays(defaultRelays) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Reset to defaults") } }
+            item { TextButton(onClick = { vm.updateRelays(defaultRelays) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(Res.string.reset_to_defaults)) } }
         }
     }
 }
@@ -303,7 +305,7 @@ fun TranslationScreen(vm: FeedViewModel) {
             items(vm.noAutoTranslate.sortedBy { Lang.name(it) }, key = { "n:$it" }) { code ->
                 Entry(Lang.name(code), "Left as written", Ix.Language) { vm.setAutoTranslateLanguage(code, true) }
             }
-            item { TextButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Add language") } }
+            item { TextButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(Res.string.add_language)) } }
             item {
                 Text(
                     "Translation runs on your phone. The first time for each language it downloads a model of about 40 MB from Mozilla.",
@@ -331,7 +333,7 @@ private fun LanguagePicker(title: String, exclude: Set<String>, onDismiss: () ->
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.search)) }, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 360.dp)) {
                     items(all.filter { it !in exclude && (query.isBlank() || Lang.name(it).contains(query, true)) }, key = { it }) { code ->
                         Text(Lang.name(code), Modifier.fillMaxWidth().selectable(false, role = Role.Button) { onPick(code) }.padding(vertical = 12.dp))
@@ -339,6 +341,6 @@ private fun LanguagePicker(title: String, exclude: Set<String>, onDismiss: () ->
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
     )
 }

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.IO
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -100,7 +102,7 @@ private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, 
 fun MessagesScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Messages", navigateUp = { vm.pop() }) }) { pad ->
         if (vm.accounts.none { Messages.supported(it.network) }) {
-            Box(Modifier.padding(pad)) { EmptyScreen("Sign in to Mastodon, Bluesky, Misskey, Lemmy, Pixelfed or Nostr to send messages.") }
+            Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.sign_in_to_mastodon_bluesky_misskey_lemm)) }
             return@Scaffold
         }
         Gradual<Conversation>({ show -> vm.conversations(show) }) { convs, errors, done, retry ->
@@ -162,7 +164,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
             }
             HorizontalDivider(thickness = 0.5.dp)
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(text, { text = it }, placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
+                OutlinedTextField(text, { text = it }, placeholder = { Text(stringResource(Res.string.message)) }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
                 IconButton(
                     enabled = text.isNotBlank() && !sending,
                     onClick = {
@@ -207,10 +209,10 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text("New list name") }, modifier = Modifier.weight(1f))
-                        TextButton(enabled = newTitle.isNotBlank(), onClick = { scope.launch { if (vm.createList(a, newTitle.trim())) { newTitle = ""; version++ } } }) { Text("Create") }
+                        OutlinedTextField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.new_list_name)) }, modifier = Modifier.weight(1f))
+                        TextButton(enabled = newTitle.isNotBlank(), onClick = { scope.launch { if (vm.createList(a, newTitle.trim())) { newTitle = ""; version++ } } }) { Text(stringResource(Res.string.create)) }
                     }
-                    Text("Add people to a list from the ⋯ menu on their profile. Pin a list as a Home tab in Settings › Feeds.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+                    Text(stringResource(Res.string.add_people_to_a_list_from_the_menu_on_th), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
                 }
                 items(lists.distinctBy { it.id }, key = { it.id }) { l ->
                     Column {
@@ -235,7 +237,7 @@ private fun ListMembers(vm: FeedViewModel, a: Account, l: UserList) {
     var version by remember { mutableIntStateOf(0) }
     Loaded(l.id to version, androidx.compose.foundation.layout.PaddingValues(), { vm.listMembers(a, l) }) { members, _ ->
         Column(Modifier.padding(start = 40.dp)) {
-            if (members.isEmpty()) Text("No one yet.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
+            if (members.isEmpty()) Text(stringResource(Res.string.no_one_yet), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
             members.forEach { (p, ref) ->
                 ListItem(
                     modifier = Modifier.clickable { vm.openProfile(p) },
@@ -260,7 +262,7 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
     Scaffold(topBar = { AppBar(title = "Follow requests", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key, pad, { vm.followRequests(a) }) { people, _ ->
             val waiting = people.filterNot { it.id in answered }
-            if (waiting.isEmpty()) Box(Modifier.padding(pad)) { EmptyScreen("No one's waiting.") }
+            if (waiting.isEmpty()) Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.no_one_s_waiting)) }
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 items(waiting.distinctBy { it.id }, key = { it.id }) { p ->
                     ListItem(
@@ -271,8 +273,8 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
                         supportingContent = { Text(p.handle, maxLines = 1) },
                         trailingContent = {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                OutlinedButton(onClick = { scope.launch { if (vm.answerRequest(a, p, false)) answered = answered + p.id } }) { Text("Decline") }
-                                Button(onClick = { scope.launch { if (vm.answerRequest(a, p, true)) answered = answered + p.id } }) { Text("Accept") }
+                                OutlinedButton(onClick = { scope.launch { if (vm.answerRequest(a, p, false)) answered = answered + p.id } }) { Text(stringResource(Res.string.decline)) }
+                                Button(onClick = { scope.launch { if (vm.answerRequest(a, p, true)) answered = answered + p.id } }) { Text(stringResource(Res.string.accept)) }
                             }
                         },
                     )
@@ -319,12 +321,12 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                     }
                 }
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(bio, { bio = it }, label = { Text("Bio") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(name, { name = it }, label = { Text(stringResource(Res.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(bio, { bio = it }, label = { Text(stringResource(Res.string.bio)) }, minLines = 4, modifier = Modifier.fillMaxWidth())
                     if (!upload) {
-                        Text("Nostr pictures are links to images hosted elsewhere.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-                        OutlinedTextField(pictureUrl, { pictureUrl = it }, label = { Text("Picture URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(bannerUrl, { bannerUrl = it }, label = { Text("Banner URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(Res.string.nostr_pictures_are_links_to_images_hoste), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                        OutlinedTextField(pictureUrl, { pictureUrl = it }, label = { Text(stringResource(Res.string.picture_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(bannerUrl, { bannerUrl = it }, label = { Text(stringResource(Res.string.banner_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     Button(
                         enabled = !saving,
@@ -401,7 +403,7 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
             if (kind == Connection.Mutuals) item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("${people.size} ${if (people.size == 1) "mutual" else "mutuals"}", style = MaterialTheme.typography.titleSmall)
-                    Text("People they follow who follow them back.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                    Text(stringResource(Res.string.people_they_follow_who_follow_them_back), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 }
             }
             items(people.distinctBy { it.network.name + it.handle }, key = { it.network.name + it.handle }) { p ->

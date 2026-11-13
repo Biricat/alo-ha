@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +53,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
         topBar = { AppBar(title = "AI models", navigateUp = { vm.pop() }) },
         floatingActionButton = {
             androidx.compose.material3.ExtendedFloatingActionButton(
-                text = { Text("Add model") }, icon = { Icon(Ix.Add.vec(), null) }, onClick = { vm.push(Route.AiModel(null)) },
+                text = { Text(stringResource(Res.string.add_model)) }, icon = { Icon(Ix.Add.vec(), null) }, onClick = { vm.push(Route.AiModel(null)) },
             )
         },
     ) { pad ->
@@ -62,7 +64,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
             )
             // The phone's own model, where it has one: nothing to set up, nothing leaves the phone.
             if (vm.onDeviceAi) app.marumaru.mihon.TextPreferenceWidget(title = Ai.onDevice.title, subtitle = "Nothing leaves the phone", icon = Ix.Magic.vec())
-            if (vm.aiModels.isEmpty() && !vm.onDeviceAi) Text("No models yet.", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+            if (vm.aiModels.isEmpty() && !vm.onDeviceAi) Text(stringResource(Res.string.no_models_yet), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             vm.aiModels.forEach { c ->
                 app.marumaru.mihon.TextPreferenceWidget(
                     title = c.title,
@@ -125,7 +127,7 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
         ) {
             Box {
                 OutlinedTextField(
-                    c.provider.label, {}, readOnly = true, label = { Text("Provider") },
+                    c.provider.label, {}, readOnly = true, label = { Text(stringResource(Res.string.provider)) },
                     trailingIcon = { Icon(Ix.ChevronDown.vec(), null, Modifier.size(20.dp)) }, modifier = Modifier.fillMaxWidth(),
                 )
                 // The read-only field doesn't take taps itself; this layer opens the menu.
@@ -142,23 +144,23 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
             }
             Text(c.provider.keyHint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
             OutlinedTextField(
-                c.name, { c = c.copy(name = it) }, singleLine = true, label = { Text("Name (optional)") },
-                placeholder = { Text("e.g. Work key") }, modifier = Modifier.fillMaxWidth(),
+                c.name, { c = c.copy(name = it) }, singleLine = true, label = { Text(stringResource(Res.string.name_optional)) },
+                placeholder = { Text(stringResource(Res.string.e_g_work_key)) }, modifier = Modifier.fillMaxWidth(),
             )
             if (c.provider == AiProvider.Custom || c.provider == AiProvider.OpenCode) {
                 OutlinedTextField(
                     c.baseUrl.ifBlank { c.provider.baseUrl }, { c = c.copy(baseUrl = it.trim()) }, singleLine = true,
-                    label = { Text("Base URL") }, placeholder = { Text("https://example.com/v1") },
+                    label = { Text(stringResource(Res.string.base_url)) }, placeholder = { Text(stringResource(Res.string.https_example_com_v1)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                 )
             }
             OutlinedTextField(
-                c.apiKey, { c = c.copy(apiKey = it.trim()) }, singleLine = true, label = { Text("API key") },
+                c.apiKey, { c = c.copy(apiKey = it.trim()) }, singleLine = true, label = { Text(stringResource(Res.string.api_key)) },
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
             Box {
-                OutlinedTextField(c.model, { c = c.copy(model = it.trim()) }, singleLine = true, label = { Text("Model") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(c.model, { c = c.copy(model = it.trim()) }, singleLine = true, label = { Text(stringResource(Res.string.model)) }, modifier = Modifier.fillMaxWidth())
                 DropdownMenu(pick && !models.isNullOrEmpty(), { pick = false }, Modifier.heightIn(max = 400.dp)) {
                     models.orEmpty().forEach { m -> DropdownMenuItem(text = { Text(m) }, onClick = { c = c.copy(model = m); pick = false }) }
                 }
@@ -174,12 +176,12 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
                         checking = false
                     }
                 },
-            ) { if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Check key") }
+            ) { if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(Res.string.check_key)) }
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = c.ready && c != saved, onClick = { vm.saveAi(c); vm.pop() }, modifier = Modifier.weight(1f)) { Text("Save") }
+                Button(enabled = c.ready && c != saved, onClick = { vm.saveAi(c); vm.pop() }, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.save)) }
                 if (saved != null) OutlinedButton(onClick = { vm.deleteAi(saved.id); vm.pop() }, modifier = Modifier.weight(1f)) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(Res.string.delete), color = MaterialTheme.colorScheme.error)
                 }
             }
         }

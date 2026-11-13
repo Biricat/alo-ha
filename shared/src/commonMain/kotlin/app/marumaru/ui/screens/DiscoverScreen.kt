@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.IO
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -102,7 +104,7 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
         modifier = Modifier.padding(bottom),
         topBar = {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (submitted == null) Text("Discover", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
+                if (submitted == null) Text(stringResource(Res.string.discover), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
                 SearchField(query, { query = it }, onSearch = search, onClear = { query = ""; submitted = null }, active = submitted != null, scope = if (submitted == null) tab else null)
             }
         },
@@ -450,7 +452,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     // Fixed order (nothing moves when you tap); opens scrolled to the chip that's on.
     val chips = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = publicNetworks.indexOf(scope) + 1)
     LazyRow(state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { FilterChip(selected = scope == null, onClick = { onScope(null) }, label = { Text("All") }) }
+        item { FilterChip(selected = scope == null, onClick = { onScope(null) }, label = { Text(stringResource(Res.string.all)) }) }
         items(publicNetworks) { n ->
             FilterChip(
                 selected = scope == n,

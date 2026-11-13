@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -114,8 +116,8 @@ fun AccountsScreen(vm: FeedViewModel) {
             }
             item {
                 ListItem(
-                    headlineContent = { Text("Private network") },
-                    supportingContent = { Text("Add one by its address or an invite link") },
+                    headlineContent = { Text(stringResource(Res.string.private_network)) },
+                    supportingContent = { Text(stringResource(Res.string.add_one_by_its_address_or_an_invite_link)) },
                     leadingContent = { NetworkMark(Network.Private) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClickLabel = "Add a private network") { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
@@ -149,15 +151,15 @@ fun AccountsScreen(vm: FeedViewModel) {
         AlertDialog(
             onDismissRequest = { keyFor = null },
             icon = { Icon(Ix.Key.vec(), null) },
-            title = { Text("Add your private key") },
+            title = { Text(stringResource(Res.string.add_your_private_key)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Your nsec lets MaruMaru post as ${a.handle} and stays encrypted on this device.")
-                    OutlinedTextField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(nsec, { nsec = it }, label = { Text(stringResource(Res.string.nsec1)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
-            confirmButton = { TextButton(enabled = nsec.isNotBlank(), onClick = { if (vm.addNostrKey(a, nsec)) keyFor = null }) { Text("Add key") } },
-            dismissButton = { TextButton(onClick = { keyFor = null }) { Text("Cancel") } },
+            confirmButton = { TextButton(enabled = nsec.isNotBlank(), onClick = { if (vm.addNostrKey(a, nsec)) keyFor = null }) { Text(stringResource(Res.string.add_key)) } },
+            dismissButton = { TextButton(onClick = { keyFor = null }) { Text(stringResource(Res.string.cancel)) } },
         )
     }
     backup?.let { a ->
@@ -167,19 +169,19 @@ fun AccountsScreen(vm: FeedViewModel) {
         AlertDialog(
             onDismissRequest = { backup = null },
             icon = { Icon(Ix.Lock.vec(), null) },
-            title = { Text("Back up your key") },
+            title = { Text(stringResource(Res.string.back_up_your_key)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Anyone with this key can post as you, forever. Store it in a password manager, never in a message.")
+                    Text(stringResource(Res.string.anyone_with_this_key_can_post_as_you_for))
                     Text(if (reveal) nsec.orEmpty() else "nsec1••••••••••••••••", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    Text("Public key: " + bech32("npub", a.token), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                    Text(stringResource(Res.string.public_key) + bech32("npub", a.token), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 }
             },
             confirmButton = {
-                if (!reveal) TextButton(onClick = { reveal = true }) { Text("Show") }
-                else TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(nsec.orEmpty())); vm.message = "Copied. Paste it somewhere safe." }) { Text("Copy") }
+                if (!reveal) TextButton(onClick = { reveal = true }) { Text(stringResource(Res.string.show)) }
+                else TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(nsec.orEmpty())); vm.message = "Copied. Paste it somewhere safe." }) { Text(stringResource(Res.string.copy)) }
             },
-            dismissButton = { TextButton(onClick = { backup = null }) { Text("Done") } },
+            dismissButton = { TextButton(onClick = { backup = null }) { Text(stringResource(Res.string.done)) } },
         )
     }
 }
@@ -191,13 +193,13 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, onAddKe
     Box {
         IconButton(onClick = { open = true }) { Icon(Ix.More.vec(), "Options for ${a.handle}") }
         DropdownMenu(open, { open = false }) {
-            if (several && !a.preferred) DropdownMenuItem(text = { Text("Use for Discover and All") }, onClick = { open = false; vm.setPreferred(a) })
-            if (!a.network.client.capabilities(a).canWrite) DropdownMenuItem(text = { Text("Add private key to post") }, onClick = { open = false; onAddKey() })
-            if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text("Back up key") }, onClick = { open = false; onBackup() })
-            DropdownMenuItem(text = { Text("Edit profile") }, onClick = { open = false; vm.push(Route.EditProfile(a.key)) })
-            if (Lists.supported(a.network)) DropdownMenuItem(text = { Text("Lists") }, onClick = { open = false; vm.push(Route.ListsOf(a.key)) })
-            if (AccountTools.hasFollowRequests(a.network)) DropdownMenuItem(text = { Text("Follow requests") }, onClick = { open = false; vm.push(Route.FollowRequests(a.key)) })
-            DropdownMenuItem(text = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; confirm = true })
+            if (several && !a.preferred) DropdownMenuItem(text = { Text(stringResource(Res.string.use_for_discover_and_all)) }, onClick = { open = false; vm.setPreferred(a) })
+            if (!a.network.client.capabilities(a).canWrite) DropdownMenuItem(text = { Text(stringResource(Res.string.add_private_key_to_post)) }, onClick = { open = false; onAddKey() })
+            if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text(stringResource(Res.string.back_up_key)) }, onClick = { open = false; onBackup() })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.edit_profile)) }, onClick = { open = false; vm.push(Route.EditProfile(a.key)) })
+            if (Lists.supported(a.network)) DropdownMenuItem(text = { Text(stringResource(Res.string.lists)) }, onClick = { open = false; vm.push(Route.ListsOf(a.key)) })
+            if (AccountTools.hasFollowRequests(a.network)) DropdownMenuItem(text = { Text(stringResource(Res.string.follow_requests)) }, onClick = { open = false; vm.push(Route.FollowRequests(a.key)) })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.sign_out), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; confirm = true })
         }
     }
     if (confirm) ConfirmDialog(
@@ -238,7 +240,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                 when {
                     browser -> Hint("You'll sign in on $host's own page. MaruMaru never sees your password.")
                     n == Network.Nostr -> {
-                        OutlinedTextField(user, { user = it }, label = { Text("nsec, npub or public key") }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.nsec_npub_or_public_key)) }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
                         Hint("An nsec lets you post, react and message; it's encrypted with your phone's keystore. An npub signs in read-only.")
                     }
                     else -> {
@@ -252,7 +254,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (vm.needsCode) {
-                            OutlinedTextField(code, { code = it }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(code, { code = it }, label = { Text(stringResource(Res.string.t_6_digit_code)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                         }
                         if (n == Network.Bluesky) Hint("Make one in Bluesky › Settings › Privacy and security › App passwords, with messages allowed.")
                     }
@@ -270,13 +272,13 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
             ) {
                 if (browser) {
                     Icon(Ix.Open.vec(), null, Modifier.size(18.dp).padding(end = 4.dp))
-                    Text("Continue in browser")
+                    Text(stringResource(Res.string.sign_in_on_web))
                 } else {
                     Text(if (n == Network.Nostr) "Add" else "Sign in")
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
     )
 }
 

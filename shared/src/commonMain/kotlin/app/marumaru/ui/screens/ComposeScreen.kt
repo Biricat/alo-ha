@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.IO
 import org.jetbrains.compose.resources.DrawableResource
 
@@ -257,7 +259,7 @@ fun ComposeScreen(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(96.dp)) { if (onClose != null) TextButton(onClick = onClose) { Text("Cancel", color = MaterialTheme.colorScheme.onSurface) } }
+            Box(Modifier.width(96.dp)) { if (onClose != null) TextButton(onClick = onClose) { Text(stringResource(Res.string.cancel), color = MaterialTheme.colorScheme.onSurface) } }
             Text(
                 when {
                     editing != null -> "Edit post"
@@ -466,7 +468,7 @@ fun ComposeScreen(
                                 .semantics { contentDescription = "Thread post ${i + 2}" },
                             decorationBox = { inner ->
                                 Box {
-                                    if (part.isEmpty()) Text("Say more…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (part.isEmpty()) Text(stringResource(Res.string.say_more), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     inner()
                                 }
                             },
@@ -482,7 +484,7 @@ fun ComposeScreen(
                     horizontalArrangement = Arrangement.spacedBy(21.dp),
                 ) {
                     Box(Modifier.size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant))
-                    Text("Add to thread", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.add_to_thread), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -529,7 +531,7 @@ fun ComposeScreen(
     if (showDrafts) {
         AlertDialog(
             onDismissRequest = { showDrafts = false },
-            title = { Text("Drafts") },
+            title = { Text(stringResource(Res.string.drafts)) },
             text = {
                 LazyColumn {
                     items(vm.drafts, key = { it.savedAt }) { d ->
@@ -552,7 +554,7 @@ fun ComposeScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showDrafts = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { showDrafts = false }) { Text(stringResource(Res.string.close)) } },
         )
     }
 }
@@ -578,7 +580,7 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             OutlinedTextField(
-                q, { q = it }, singleLine = true, placeholder = { Text("Search") },
+                q, { q = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.search)) },
                 leadingIcon = { Icon(Ix.Search.vec(), null, Modifier.size(20.dp)) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -634,7 +636,7 @@ private fun LanguageTool(picked: String?, detected: String?, onPick: (String?) -
             }
         }
         DropdownMenu(open, { open = false }, Modifier.height(360.dp)) {
-            DropdownMenuItem(text = { Text("Detect automatically" + (detected?.let { " (${Lang.name(it)})" } ?: "")) }, onClick = { onPick(null); open = false })
+            DropdownMenuItem(text = { Text(stringResource(Res.string.detect_automatically) + (detected?.let { " (${Lang.name(it)})" } ?: "")) }, onClick = { onPick(null); open = false })
             Lang.all.forEach { code -> DropdownMenuItem(text = { Text(Lang.name(code)) }, onClick = { onPick(code); open = false }) }
         }
     }
@@ -669,7 +671,7 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (poll.options.size < 4) TextButton(onClick = { poll.options += "" }) { Text("Add choice") }
+            if (poll.options.size < 4) TextButton(onClick = { poll.options += "" }) { Text(stringResource(Res.string.add_choice)) }
             Spacer(Modifier.weight(1f))
             var open by remember { mutableStateOf(false) }
             Box {
@@ -680,10 +682,10 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Allow several choices", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(Res.string.allow_several_choices), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Switch(poll.multiple, { poll.multiple = it }, colors = switchColors())
         }
-        TextButton(onClick = onRemove) { Text("Remove poll", color = MaterialTheme.colorScheme.error) }
+        TextButton(onClick = onRemove) { Text(stringResource(Res.string.remove_poll), color = MaterialTheme.colorScheme.error) }
     }
 }
 

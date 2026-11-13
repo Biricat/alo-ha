@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -151,14 +153,14 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
         val key = listOf(personKey(person.network, person.handle, person.host), personKey(person.network, person.handle)).firstOrNull { it in vm.filter.hiddenPeople }
         if (key != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Hidden everywhere in MaruMaru.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { vm.unhide(key) }) { Text("Unhide") }
+                Text(stringResource(Res.string.hidden_everywhere_in_marumaru), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { vm.unhide(key) }) { Text(stringResource(Res.string.unhide)) }
             }
         }
         val own = vm.accounts.firstOrNull { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (own != null) {
-                OutlinedButton(onClick = { vm.push(Route.EditProfile(own.key)) }, modifier = Modifier.weight(1f)) { Text("Edit profile") }
+                OutlinedButton(onClick = { vm.push(Route.EditProfile(own.key)) }, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.edit_profile)) }
             } else {
                 if (canFollow) {
                     val following = vm.isFollowing(person)
@@ -169,11 +171,11 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
                             busy = false
                         }
                     }
-                    if (following) OutlinedButton(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Following") }
-                    else Button(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Follow") }
+                    if (following) OutlinedButton(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.following)) }
+                    else Button(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.follow)) }
                 }
                 if (Messages.supported(person.network)) {
-                    OutlinedButton(onClick = { vm.messagePerson(person) }, modifier = Modifier.weight(1f)) { Text("Message") }
+                    OutlinedButton(onClick = { vm.messagePerson(person) }, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.message)) }
                 }
                 ProfileMenu(vm, person)
             }
@@ -192,15 +194,15 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
         androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More.vec(), "More options for ${person.handle}") }
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
             if (Lists.supported(person.network)) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Add to list") }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.add_to_list)) }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
             }
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Add to custom feed") }, onClick = { open = false; dialog = "custom" })
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Mute") }, onClick = { open = false; vm.block(person.target(), mute = true) })
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Block", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "block" })
+            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.add_to_custom_feed)) }, onClick = { open = false; dialog = "custom" })
+            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.mute)) }, onClick = { open = false; vm.block(person.target(), mute = true) })
+            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.block), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "block" })
             if ('.' in domain && person.network != Network.Bluesky && person.network != Network.Nostr) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Block $domain", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "server" })
             }
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Report", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "report" })
+            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.report), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "report" })
         }
     }
     when (dialog) {
@@ -215,16 +217,16 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
     lists?.let { ls ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { lists = null },
-            title = { Text("Add to list") },
+            title = { Text(stringResource(Res.string.add_to_list)) },
             text = {
                 Column {
-                    if (ls.isEmpty()) Text("No lists yet; make one in You › ⋯ › Lists.")
+                    if (ls.isEmpty()) Text(stringResource(Res.string.no_lists_yet_make_one_in_you_lists))
                     ls.forEach { l ->
                         Text(l.title, Modifier.fillMaxWidth().clickable { scope.launch { vm.addToList(person, l); lists = null } }.padding(vertical = 12.dp))
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { lists = null }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { lists = null }) { Text(stringResource(Res.string.close)) } },
         )
     }
 }

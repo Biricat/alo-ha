@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.IO
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -74,8 +76,8 @@ fun StartCommunityRow(vm: FeedViewModel) {
         modifier = Modifier.clickable { creating = true },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = { Icon(Ix.Add.vec(), null) },
-        headlineContent = { Text("Start a community") },
-        supportingContent = { Text("On your Lemmy server, with you as its moderator") },
+        headlineContent = { Text(stringResource(Res.string.start_a_community)) },
+        supportingContent = { Text(stringResource(Res.string.on_your_lemmy_server_with_you_as_its_mod)) },
     )
     if (creating) NewCommunityDialog(vm, { creating = false }) { s -> creating = false; vm.push(Route.ShowcaseOf(s)) }
 }
@@ -94,15 +96,15 @@ private fun NewCommunityDialog(vm: FeedViewModel, onDismiss: () -> Unit, onCreat
     val valid = name.isNotBlank() && name.all { it.isLowerCase() || it.isDigit() || it == '_' }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Start a community") },
+        title = { Text(stringResource(Res.string.start_a_community)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (lemmy.size > 1) AccountChoice(lemmy, from) { from = it }
-                OutlinedTextField(name, { name = it.lowercase().replace(' ', '_') }, label = { Text("Name") }, supportingText = { Text("c/${name.ifBlank { "name" }}@${from.host}") }, singleLine = true, isError = name.isNotEmpty() && !valid)
-                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
-                OutlinedTextField(about, { about = it }, label = { Text("What it's about") }, minLines = 2)
+                OutlinedTextField(name, { name = it.lowercase().replace(' ', '_') }, label = { Text(stringResource(Res.string.name)) }, supportingText = { Text("c/${name.ifBlank { "name" }}@${from.host}") }, singleLine = true, isError = name.isNotEmpty() && !valid)
+                OutlinedTextField(title, { title = it }, label = { Text(stringResource(Res.string.title)) }, singleLine = true)
+                OutlinedTextField(about, { about = it }, label = { Text(stringResource(Res.string.what_it_s_about)) }, minLines = 2)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Adult content", Modifier.weight(1f))
+                    Text(stringResource(Res.string.adult_content), Modifier.weight(1f))
                     Switch(nsfw, { nsfw = it })
                 }
             }
@@ -111,9 +113,9 @@ private fun NewCommunityDialog(vm: FeedViewModel, onDismiss: () -> Unit, onCreat
             TextButton(enabled = valid && !busy, onClick = {
                 busy = true
                 scope.launch { vm.createCommunity(from, name, title, about, nsfw)?.let(onCreated); busy = false }
-            }) { Text("Start") }
+            }) { Text(stringResource(Res.string.start)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
     )
 }
 
@@ -183,7 +185,7 @@ fun GroupAdminScreen(vm: FeedViewModel, s: Showcase) {
                 m != null && lemmy != null -> LemmyAdmin(vm, lemmy, m)
                 own != null && own.network == Network.Hubzilla -> HubzillaAdmin(own)
                 own != null -> FriendicaAdmin(vm, own)
-                else -> EmptyScreen("You don't run this group from any of your accounts.")
+                else -> EmptyScreen(stringResource(Res.string.you_don_t_run_this_group_from_any_of_you))
             }
         }
     }
@@ -234,7 +236,7 @@ private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
     val open = reports?.filterNot { it.id in done }
     when {
         open == null -> if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading()
-        open.isEmpty() -> EmptyScreen("No open reports.")
+        open.isEmpty() -> EmptyScreen(stringResource(Res.string.no_open_reports))
         else -> LazyColumn(Modifier.fillMaxSize()) {
             items(open, key = { "${it.isComment}:${it.id}" }) { r ->
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -247,14 +249,14 @@ private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
                     Text("by ${r.post.handle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         fun act(block: suspend () -> Unit) = scope.launch { if (vm.io { block(); LemmyCommunities.resolve(a, r) } != null) done = done + r.id }
-                        Button(onClick = { act { LemmyCommunities.remove(a, r.post, true, r.reason) } }) { Text("Remove") }
-                        OutlinedButton(onClick = { act { LemmyCommunities.remove(a, r.post, true, r.reason); LemmyCommunities.ban(a, m.id, r.post.handle, true, reason = r.reason) } }) { Text("Remove and ban") }
-                        TextButton(onClick = { act { } }) { Text("Dismiss") }
+                        Button(onClick = { act { LemmyCommunities.remove(a, r.post, true, r.reason) } }) { Text(stringResource(Res.string.remove)) }
+                        OutlinedButton(onClick = { act { LemmyCommunities.remove(a, r.post, true, r.reason); LemmyCommunities.ban(a, m.id, r.post.handle, true, reason = r.reason) } }) { Text(stringResource(Res.string.remove_and_ban)) }
+                        TextButton(onClick = { act { } }) { Text(stringResource(Res.string.dismiss)) }
                     }
                 }
                 HorizontalDivider(thickness = 0.5.dp)
             }
-            item { TextButton(onClick = reload, modifier = Modifier.padding(8.dp)) { Text("Check again") } }
+            item { TextButton(onClick = reload, modifier = Modifier.padding(8.dp)) { Text(stringResource(Res.string.check_again)) } }
         }
     }
 }
@@ -269,17 +271,17 @@ private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated
     var modsOnly by remember(c) { mutableStateOf(c.settings.modsOnly) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
-        OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 4)
-        Row(verticalAlignment = Alignment.CenterVertically) { Text("Adult content", Modifier.weight(1f)); Switch(nsfw, { nsfw = it }) }
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.title)) }, singleLine = true)
+        OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text(stringResource(Res.string.description)) }, minLines = 4)
+        Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(Res.string.adult_content), Modifier.weight(1f)); Switch(nsfw, { nsfw = it }) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Only moderators post")
-                Text("Members can still comment.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.only_moderators_post))
+                Text(stringResource(Res.string.members_can_still_comment), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(modsOnly, { modsOnly = it })
         }
-        Button(onClick = { scope.launch { if (vm.io { LemmyCommunities.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.message = "Saved." } }) { Text("Save") }
+        Button(onClick = { scope.launch { if (vm.io { LemmyCommunities.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.message = "Saved." } }) { Text(stringResource(Res.string.save)) }
     }
 }
 
@@ -298,7 +300,7 @@ private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: B
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(adding, { adding = it.trim() }, Modifier.weight(1f), placeholder = { Text("name@server") }, singleLine = true)
+                OutlinedTextField(adding, { adding = it.trim() }, Modifier.weight(1f), placeholder = { Text(stringResource(Res.string.name_server)) }, singleLine = true)
                 Button(enabled = '@' in adding, onClick = { change(adding, true) }) { Text(if (banned) "Ban" else "Add") }
             }
         }
@@ -323,8 +325,8 @@ private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
                 modifier = Modifier.clickable { vm.push(Route.FollowRequests(group.key)) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 leadingContent = { Icon(Ix.UserAdd.vec(), null) },
-                headlineContent = { Text("Join requests") },
-                supportingContent = { Text("People waiting to join") },
+                headlineContent = { Text(stringResource(Res.string.join_requests)) },
+                supportingContent = { Text(stringResource(Res.string.people_waiting_to_join)) },
             )
             Text(
                 "To take a post out of the group, open its menu in the group's feed and choose Remove from group.",
@@ -340,7 +342,7 @@ private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
                 leadingContent = { PersonPicture(p.avatar, p.name, p.handle, Modifier.size(40.dp)) },
                 headlineContent = { Text(p.name, maxLines = 1) },
                 supportingContent = { Text(p.handle, maxLines = 1) },
-                trailingContent = { TextButton(onClick = { scope.launch { if (vm.banFromGroup(group, p)) reload() } }) { Text("Ban") } },
+                trailingContent = { TextButton(onClick = { scope.launch { if (vm.banFromGroup(group, p)) reload() } }) { Text(stringResource(Res.string.ban)) } },
             )
         }
     }
@@ -351,7 +353,7 @@ private fun HubzillaAdmin(forum: Account) {
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Hubzilla doesn't let apps run forums. These open ${forum.host}, signed in as your channel.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/connections") } }) { Text("Members and join requests") }
-        OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/settings") } }) { Text("Forum settings") }
+        OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/connections") } }) { Text(stringResource(Res.string.members_and_join_requests)) }
+        OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/settings") } }) { Text(stringResource(Res.string.forum_settings)) }
     }
 }

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -100,7 +102,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when {
-                vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)))
+                vm.accounts.isEmpty() -> EmptyScreen(stringResource(Res.string.sign_in_to_see_mentions_replies_and_foll), actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)))
                 else -> {
                     if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
                     LaunchedEffect(vm.inboxErrors, vm.notices.isNotEmpty()) { if (vm.notices.isNotEmpty()) vm.reportOnce(vm.inboxErrors) }

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,7 +107,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
                         HorizontalDivider(thickness = 0.5.dp)
                     }
                 } else if (feed!!.items.none { Web.samePage(it.link, url) } && feed.items.isNotEmpty()) {
-                    item { Text("This article isn't in the site's feed any more. Here's what's recent.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
+                    item { Text(stringResource(Res.string.this_article_isn_t_in_the_site_s_feed_an), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
                 }
                 if (feed!!.items.any { it.link != reading?.link }) item { Text("More from ${feed.title.ifBlank { cleanHost(url) }}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(feed!!.items.filter { it != item }, key = { it.link + it.title }) { e ->
@@ -158,14 +160,14 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
                                 "h3" -> Text(html(b.html), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
                                 "h4" -> Text(html(b.html), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                                 "li" -> androidx.compose.foundation.layout.Row(Modifier.padding(start = 4.dp)) {
-                                    Text("•", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 10.dp))
+                                    Text(stringResource(Res.string.text), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 10.dp))
                                     RichBlock(b.html, TextFormat.Html, style = MaterialTheme.typography.bodyLarge)
                                 }
                                 else -> RichBlock(b.html, TextFormat.Html, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp))
                             }
                         }
-                        Text("From Wikipedia, under CC BY-SA 4.0.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = { openExternally(a.url) }, modifier = Modifier.fillMaxWidth()) { Text("Open on Wikipedia") }
+                        Text(stringResource(Res.string.from_wikipedia_under_cc_by_sa_4_0), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick = { openExternally(a.url) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.open_on_wikipedia)) }
                     }
                 }
             }
@@ -193,7 +195,7 @@ fun YoutubeScreen(vm: FeedViewModel, id: String) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 info?.title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
                 info?.channel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                OutlinedButton(onClick = { openYoutube() }, modifier = Modifier.fillMaxWidth()) { Text("Open in YouTube") }
+                OutlinedButton(onClick = { openYoutube() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.open_in_youtube)) }
             }
         }
     }

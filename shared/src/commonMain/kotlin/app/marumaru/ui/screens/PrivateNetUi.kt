@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -63,10 +65,10 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 )
                 OutlinedTextField(
                     input, { input = it; PrivateNet.inviteIn(it)?.let { c -> invite = c; signUp = true } }, singleLine = true,
-                    label = { Text("Address or invite link") }, placeholder = { Text("friends.example") },
+                    label = { Text(stringResource(Res.string.address_or_invite_link)) }, placeholder = { Text(stringResource(Res.string.friends_example)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                 )
-                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
+                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.next_step)) }
             } else {
                 val (host, m) = f
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -85,12 +87,12 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     }
                 }
                 val joining = signUp && canSignUp
-                OutlinedTextField(user, { user = it }, singleLine = true, label = { Text("Username") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it }, singleLine = true, label = { Text(stringResource(Res.string.username)) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
-                    password, { password = it }, singleLine = true, label = { Text("Password") },
+                    password, { password = it }, singleLine = true, label = { Text(stringResource(Res.string.password)) },
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
                 )
-                if (joining && m.signup == "invite") OutlinedTextField(invite, { invite = it }, singleLine = true, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth())
+                if (joining && m.signup == "invite") OutlinedTextField(invite, { invite = it }, singleLine = true, label = { Text(stringResource(Res.string.invite_code)) }, modifier = Modifier.fillMaxWidth())
                 Button(
                     enabled = user.isNotBlank() && password.isNotBlank() && (!joining || m.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
                     onClick = { vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }) },

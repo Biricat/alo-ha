@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -82,7 +84,7 @@ fun ShortsFeed(
     }
     if (posts.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (loadingMore) Loading() else Text("No vertical videos here.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
+            if (loadingMore) Loading() else Text(stringResource(Res.string.no_vertical_videos_here), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
         }
         return
     }
@@ -166,7 +168,7 @@ private fun ShortActions(vm: FeedViewModel, p: Post, modifier: Modifier) {
                 ShortAction(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(if (p.reposted) "Undo" else "Boost") }, onClick = { menu = false; env.repost(p) })
-                    DropdownMenuItem(text = { Text("Quote") }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
+                    DropdownMenuItem(text = { Text(stringResource(Res.string.quote)) }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
                 }
             }
             ShortAction(Ix.Send.vec(), null, "Share", Color.White) { env.share(p) }

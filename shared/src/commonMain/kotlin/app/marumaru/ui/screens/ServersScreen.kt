@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,7 +71,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
             item {
                 OutlinedTextField(
                     query, { query = it }, singleLine = true,
-                    placeholder = { Text("Search, or type any server address") },
+                    placeholder = { Text(stringResource(Res.string.search_or_type_any_server_address)) },
                     leadingIcon = { Icon(Ix.Search.vec(), null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     shape = RoundedCornerShape(12.dp),
@@ -159,7 +161,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = { showSignIn = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign in") }
+                        Button(onClick = { showSignIn = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.sign_in)) }
                         if (d.info.open != false) {
                             OutlinedButton(
                                 onClick = { if (Servers.nativeSignUp(n)) vm.push(Route.SignUp(n, host)) else runCatching { uri.openUri(Servers.signUpPage(n, host)) } },
@@ -216,22 +218,22 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
     Scaffold(topBar = { AppBar(title = "Create account", subtitle = if (n == Network.Nostr) "Nostr" else host, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (n == Network.Nostr) {
-                Text("Your key is made and kept on this device; back it up in Accounts, or the account can't be recovered.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(user, { user = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(answer, { answer = it }, label = { Text("About you (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text("Create key") }
+                Text(stringResource(Res.string.your_key_is_made_and_kept_on_this_device), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(answer, { answer = it }, label = { Text(stringResource(Res.string.about_you_optional)) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.create_key)) }
             } else {
-                OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.username)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) "Email" else "Email (optional)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                OutlinedTextField(password, { password = it }, label = { Text(stringResource(Res.string.password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
                 details?.question?.let { q ->
                     Text(q, style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(answer, { answer = it }, label = { Text("Your answer") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(answer, { answer = it }, label = { Text(stringResource(Res.string.your_answer)) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 }
                 if (n == Network.PeerTube && details?.info?.approval == true) {
-                    OutlinedTextField(answer, { answer = it }, label = { Text("Why do you want to join?") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(answer, { answer = it }, label = { Text(stringResource(Res.string.why_do_you_want_to_join)) }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 }
                 captcha?.let { c ->
                     val bmp = remember(c) { runCatching { c.png.decodeToImageBitmap() }.getOrNull() }
@@ -239,7 +241,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                         bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
                         IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh.vec(), "New captcha") }
                     }
-                    OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text("Letters in the image") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text(stringResource(Res.string.letters_in_the_image)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
                 if (details?.rules?.isNotEmpty() == true) Text("By joining you agree to $host's rules.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Button(
@@ -253,8 +255,8 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Create account") }
-                Text("Passwords need at least 8 characters.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                ) { Text(stringResource(Res.string.create_account)) }
+                Text(stringResource(Res.string.passwords_need_at_least_8_characters), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
             }
             vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         }
@@ -273,7 +275,7 @@ private fun LanguageFilter(picked: String?, languages: List<String>, onPick: (St
             leadingIcon = { Icon(Ix.Language.vec(), null, Modifier.size(18.dp)) },
         )
         androidx.compose.material3.DropdownMenu(open, { open = false }, Modifier.height(400.dp)) {
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Any language") }, onClick = { onPick(null); open = false })
+            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.any_language)) }, onClick = { onPick(null); open = false })
             languages.forEach { code ->
                 androidx.compose.material3.DropdownMenuItem(text = { Text(Lang.name(code)) }, onClick = { onPick(code); open = false })
             }

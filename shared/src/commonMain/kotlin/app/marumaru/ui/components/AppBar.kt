@@ -2,6 +2,9 @@
 // Modified for MaruMaru: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.mihon
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
+
 import app.marumaru.Ix
 import app.marumaru.vec
 import androidx.compose.material.icons.Icons
@@ -225,7 +228,7 @@ fun AppBarActions(
             positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
             tooltip = {
                 PlainTooltip {
-                    Text("More options")
+                    Text(stringResource(Res.string.more_options))
                 }
             },
             state = rememberTooltipState(),
@@ -366,7 +369,7 @@ fun SearchToolbar(
                         positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
                             PlainTooltip {
-                                Text("Search")
+                                Text(stringResource(Res.string.search))
                             }
                         },
                         state = rememberTooltipState(),
@@ -386,7 +389,7 @@ fun SearchToolbar(
                         positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
                             PlainTooltip {
-                                Text("Reset")
+                                Text(stringResource(Res.string.reset))
                             }
                         },
                         state = rememberTooltipState(),

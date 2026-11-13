@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -56,5 +58,5 @@ fun <T> ChoiceDialog(title: String, options: List<T>, selected: T, label: (T) ->
             }
         }
     },
-    confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.done)) } },
 )
