@@ -1,8 +1,8 @@
 package app.marumaru
 
 /**
- * What runs on the device without the network: language identification (fastText) and translation (Mozilla's
- * Bergamot) on Android. iOS has neither yet, so it never guesses and never translates.
+ * What runs on the device without the network: language identification and translation (fastText and Mozilla's
+ * Bergamot on Android; NaturalLanguage and Apple's Translation framework on iPhone).
  */
 expect object OnDevice {
     /** (language code, probability) for [text], or null when it can't tell. */

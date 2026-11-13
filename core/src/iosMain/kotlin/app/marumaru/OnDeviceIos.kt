@@ -26,6 +26,12 @@ interface AppleIntelligence {
     /** The language of [text] (NLLanguageRecognizer), or null when it can't tell. */
     fun detectLanguage(text: String): LanguageGuess?
 
+    /** The languages Apple's Translation framework supports (base codes like "de"); [done] once known. */
+    fun translationLanguages(done: (List<String>) -> Unit)
+
+    /** [texts] translated on the device when the [from]→[to] pair is installed (iOS 26); [done] gets null otherwise. */
+    fun translate(texts: List<String>, from: String, to: String, done: (List<String>?) -> Unit)
+
     /** FoundationModels can answer text prompts: iOS 26 or later, an Apple Intelligence iPhone, turned on, model ready. */
     fun writesText(): Boolean
 
@@ -49,17 +55,24 @@ actual object OnDevice {
         apple = bridge
         describes = runCatching { bridge.describesImages() }.getOrDefault(false)
         Understand.install(AppleIntelligenceText(bridge))
+        runCatching { bridge.translationLanguages { languages = it.toSet() } }
     }
 
     @kotlin.concurrent.Volatile private var describes = false
 
     actual fun detectLanguage(text: String): Pair<String, Float>? = apple?.detectLanguage(text)?.let { it.code to it.confidence }
 
-    // shortcut: Apple's Translation framework needs a SwiftUI translationTask session; it comes with the screens (step 7).
-    actual val translationLanguages: Set<String> = emptySet()
-    actual fun canTranslate(code: String): Boolean = false
+    @kotlin.concurrent.Volatile private var languages: Set<String> = emptySet()
+
+    /** Apple's Translation framework, on the device; pairs are downloaded in the system's settings (Translate). */
+    actual val translationLanguages: Set<String> get() = languages
+    actual fun canTranslate(code: String): Boolean = Lang.base(code) in languages
     actual suspend fun prepareTranslation(from: String, to: String) {}
-    actual suspend fun translate(texts: List<String>, from: String, to: String): List<String> = error("Translation isn't on iOS yet.")
+    actual suspend fun translate(texts: List<String>, from: String, to: String): List<String> {
+        val bridge = apple ?: error("Translation isn't available.")
+        return suspendCancellableCoroutine { c -> bridge.translate(texts, Lang.base(from), Lang.base(to)) { c.resume(it) } }
+            ?: error("Download ${languageName(from)} and ${languageName(to)} in Settings, Apps, Translate.")
+    }
 
     actual val describesImages: Boolean get() = describes
 

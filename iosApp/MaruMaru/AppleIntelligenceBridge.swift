@@ -1,6 +1,9 @@
 import Foundation
 import NaturalLanguage
 import UIKit
+#if canImport(Translation)
+import Translation
+#endif
 import Shared
 #if canImport(FoundationModels)
 import FoundationModels
@@ -29,6 +32,35 @@ final class AppleIntelligenceBridge: NSObject, AppleIntelligence {
                     Attachment(image)
                 }.content
                 done(text?.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            return
+        }
+        #endif
+        done(nil)
+    }
+
+    func translationLanguages(done: @escaping ([String]) -> Void) {
+        #if canImport(Translation)
+        if #available(iOS 18.0, *) {
+            Task { done(Array(Set(await LanguageAvailability().supportedLanguages.compactMap { $0.languageCode?.identifier }))) }
+            return
+        }
+        #endif
+        done([])
+    }
+
+    func translate(texts: [String], from: String, to: String, done: @escaping ([String]?) -> Void) {
+        #if canImport(Translation)
+        if #available(iOS 26.0, *) {
+            Task {
+                do {
+                    // Only pairs already installed: downloading needs the system's own prompt, which apps can't show from here.
+                    let session = TranslationSession(installedSource: Locale.Language(identifier: from), target: Locale.Language(identifier: to))
+                    let out = try await session.translations(from: texts.map { TranslationSession.Request(sourceText: $0) })
+                    done(out.map { $0.targetText })
+                } catch {
+                    done(nil)
+                }
             }
             return
         }
