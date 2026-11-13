@@ -15,5 +15,19 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "app.marumaru.desktop.MainKt"
+        nativeDistributions {
+            targetFormats(
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg,
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
+                org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb,
+            )
+            packageName = "MaruMaru"
+            packageVersion = "1.0.0"
+            description = "The open social web in one app"
+            vendor = "2D2Cat"
+            // The JVM modules the app needs at run time (keychain over JNA, SQLite, the desktop and networking).
+            modules("java.sql", "java.naming", "jdk.unsupported", "java.net.http")
+            macOS { bundleID = "app.marumaru" }
+        }
     }
 }

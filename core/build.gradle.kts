@@ -55,6 +55,9 @@ kotlin {
         }
         getByName("desktopMain").dependencies {
             implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
+            // The system keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) holds the key to
+            // the encrypted accounts file.
+            implementation("com.github.javakeyring:java-keyring:1.0.4")
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.24.0")
         }
         androidMain.dependencies {

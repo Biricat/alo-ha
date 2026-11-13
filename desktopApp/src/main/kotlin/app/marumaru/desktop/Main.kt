@@ -5,14 +5,13 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.unit.dp
 import app.marumaru.AccountStore
-import app.marumaru.SessionAccountVault
 import app.marumaru.installUserText
 import app.marumaru.Session
 import app.marumaru.shared.MaruMaruApp
 
 fun main() = application {
     if (Session.store == null) {
-        Session.store = AccountStore(SessionAccountVault())
+        Session.store = AccountStore(app.marumaru.DesktopAccountVault())
         installUserText()
         // Pictures through the app's own HTTP client, cached on disk like the phones.
         coil3.SingletonImageLoader.setSafe { ctx ->
