@@ -97,7 +97,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
             r?.isFailure == true -> Box(Modifier.padding(pad)) {
                 EmptyScreen(
                     r.exceptionOrNull()?.friendly ?: "Couldn't load this thread.",
-                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }),
+                    actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }),
                 )
             }
             else -> {

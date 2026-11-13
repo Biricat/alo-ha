@@ -72,7 +72,7 @@ fun AccountsScreen(vm: FeedViewModel) {
     val count = vm.accounts.size
     LaunchedEffect(count) { adding = null } // close the dialog once an account lands
 
-    Scaffold(topBar = { AppBar(title = "Accounts", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.accounts), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item { HeadingItem("Your accounts") }
             if (vm.accounts.isEmpty()) {
@@ -241,7 +241,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                     browser -> Hint("You'll sign in on $host's own page. MaruMaru never sees your password.")
                     n == Network.Nostr -> {
                         OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.nsec_npub_or_public_key)) }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
-                        Hint("An nsec lets you post, react and message; it's encrypted with your phone's keystore. An npub signs in read-only.")
+                        Hint(stringResource(Res.string.an_nsec_lets_you_post_react_and_message))
                     }
                     else -> {
                         OutlinedTextField(user, { user = it }, label = { Text(if (n == Network.Bluesky) "Handle or email" else "Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -256,7 +256,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                         if (vm.needsCode) {
                             OutlinedTextField(code, { code = it }, label = { Text(stringResource(Res.string.t_6_digit_code)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                         }
-                        if (n == Network.Bluesky) Hint("Make one in Bluesky › Settings › Privacy and security › App passwords, with messages allowed.")
+                        if (n == Network.Bluesky) Hint(stringResource(Res.string.make_one_in_bluesky_settings_privacy_and))
                     }
                 }
                 vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }

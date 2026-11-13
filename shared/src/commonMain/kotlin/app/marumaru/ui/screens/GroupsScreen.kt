@@ -179,7 +179,7 @@ fun GroupAdminScreen(vm: FeedViewModel, s: Showcase) {
     val m = vm.moderates.firstOrNull { it.name.equals(s.name.ifBlank { s.param }.removePrefix("c/"), ignoreCase = true) }
     val lemmy = m?.let { vm.account(it.account) }
     val own = Groups.ownAccount(s, vm.accounts)
-    Scaffold(topBar = { AppBar(title = "Manage", subtitle = s.title, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.manage), subtitle = s.title, navigateUp = { vm.pop() }) }) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when {
                 m != null && lemmy != null -> LemmyAdmin(vm, lemmy, m)

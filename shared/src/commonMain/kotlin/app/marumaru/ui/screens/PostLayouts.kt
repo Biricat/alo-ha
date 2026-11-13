@@ -284,9 +284,9 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     if (vm != null && d != null) {
         when {
             d == "report" -> ReportDialog(vm, p.target()) { dialog = null }
-            d == "modremove" -> ConfirmDialog("Remove this from the community?", "Members won't see it any more.", "Remove", { dialog = null }) { vm.modRemove(p, true) }
+            d == "modremove" -> ConfirmDialog(stringResource(Res.string.remove_this_from_the_community), "Members won't see it any more.", "Remove", { dialog = null }) { vm.modRemove(p, true) }
             d == "modban" -> ConfirmDialog("Ban ${p.handle}?", "They can't post or comment in the community any more, and what they posted there is removed.", "Ban", { dialog = null }) { vm.modBan(p, removeData = true) }
-            d == "delete" -> ConfirmDialog("Delete this post?", "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
+            d == "delete" -> ConfirmDialog(stringResource(Res.string.delete_this_post), "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
                 "Block ${p.handle}?",
                 "You won't see their posts anywhere in MaruMaru." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",

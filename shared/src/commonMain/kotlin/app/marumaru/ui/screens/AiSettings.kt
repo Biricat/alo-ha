@@ -50,7 +50,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AiSettingsScreen(vm: FeedViewModel) {
     Scaffold(
-        topBar = { AppBar(title = "AI models", navigateUp = { vm.pop() }) },
+        topBar = { AppBar(title = stringResource(Res.string.ai_models), navigateUp = { vm.pop() }) },
         floatingActionButton = {
             androidx.compose.material3.ExtendedFloatingActionButton(
                 text = { Text(stringResource(Res.string.add_model)) }, icon = { Icon(Ix.Add.vec(), null) }, onClick = { vm.push(Route.AiModel(null)) },
@@ -63,7 +63,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
             )
             // The phone's own model, where it has one: nothing to set up, nothing leaves the phone.
-            if (vm.onDeviceAi) app.marumaru.mihon.TextPreferenceWidget(title = Ai.onDevice.title, subtitle = "Nothing leaves the phone", icon = Ix.Magic.vec())
+            if (vm.onDeviceAi) app.marumaru.mihon.TextPreferenceWidget(title = Ai.onDevice.title, subtitle = stringResource(Res.string.nothing_leaves_the_phone), icon = Ix.Magic.vec())
             if (vm.aiModels.isEmpty() && !vm.onDeviceAi) Text(stringResource(Res.string.no_models_yet), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             vm.aiModels.forEach { c ->
                 app.marumaru.mihon.TextPreferenceWidget(
@@ -80,7 +80,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
 /** Which model writes photo descriptions (✨ in the composer); a long-press on ✨ there picks another for once. */
 @Composable
 fun AltTextScreen(vm: FeedViewModel) {
-    Scaffold(topBar = { AppBar(title = "Alt text", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.alt_text), navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
             Text(
                 "✨ next to a photo in the composer writes its description. A photo is sent to the model only when you tap ✨; long-press ✨ to use another model once.",
@@ -101,7 +101,7 @@ fun AltTextScreen(vm: FeedViewModel) {
             }
             app.marumaru.mihon.TextPreferenceWidget(
                 title = if (vm.readyAi.isEmpty()) "Add a model" else "Manage models",
-                subtitle = "Pick one that can see images",
+                subtitle = stringResource(Res.string.pick_one_that_can_see_images),
                 icon = Ix.Add.vec(),
                 onPreferenceClick = { vm.push(Route.AiSettings) },
             )

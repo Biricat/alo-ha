@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -152,7 +154,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
         }
         vm.needAccount?.let { why ->
-            ConfirmDialog("Sign in", why, "Add account", { vm.needAccount = null }, dismiss = "Not now", danger = false) { vm.push(Route.Accounts) }
+            ConfirmDialog(stringResource(Res.string.sign_in), why, "Add account", { vm.needAccount = null }, dismiss = "Not now", danger = false) { vm.push(Route.Accounts) }
         }
         BackHandler(enabled = top != null) { vm.pop() }
         BackHandler(enabled = top == null && tab != Tab.Home) { nav.tab = Tab.Home }
@@ -469,7 +471,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
                     "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
-                    actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd.vec()) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts.vec(), onAddAccount)),
+                    actions = listOf(EmptyScreenAction(stringResource(Res.string.follow_someone), Ix.UserAdd.vec()) { vm.push(Route.LocalFollows) }, EmptyScreenAction(stringResource(Res.string.add_account), Ix.Accounts.vec(), onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading -> Box(pullable) // the first posts land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
@@ -479,13 +481,13 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                         tab == ForYouTab -> "You're all caught up. Pull to refresh for more."
                         else -> "Nothing here yet."
                     },
-                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { vm.refresh(tab, force = true) }),
+                    actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: they appear in a moment.
                 posts.isEmpty() && matching.isNotEmpty() -> Box(pullable)
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
-                    actions = listOf(EmptyScreenAction("Filters", Ix.Filter.vec(), onOpenSheet)),
+                    actions = listOf(EmptyScreenAction(stringResource(Res.string.filters), Ix.Filter.vec(), onOpenSheet)),
                 )
                 else -> PostFeed(
                     vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
@@ -505,7 +507,7 @@ private fun OpenLinkScreen(vm: FeedViewModel, route: Route.OpenLink) {
     LaunchedEffect(route) { error = vm.resolveLink(route) }
     Scaffold(topBar = { AppBar(title = cleanHost(route.url), navigateUp = { vm.pop() }) }) { pad ->
         Box(Modifier.padding(pad)) {
-            error?.let { EmptyScreen(it, actions = listOf(EmptyScreenAction("Open in browser", Ix.Open.vec()) { vm.pop(); runCatching { uri.openUri(route.url) } })) } ?: Loading()
+            error?.let { EmptyScreen(it, actions = listOf(EmptyScreenAction(stringResource(Res.string.open_in_browser), Ix.Open.vec()) { vm.pop(); runCatching { uri.openUri(route.url) } })) } ?: Loading()
         }
     }
 }

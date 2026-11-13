@@ -119,7 +119,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
 fun ModerationScreen(vm: FeedViewModel) {
     var domain by remember { mutableStateOf("") }
     var word by remember { mutableStateOf("") }
-    Scaffold(topBar = { AppBar(title = "Muted and blocked", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.muted_and_blocked), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item { PreferenceGroupHeader("Muted words") }
             item {
@@ -209,7 +209,7 @@ private fun ServerBlocks(vm: FeedViewModel, a: Account) {
 fun LanguagesScreen(vm: FeedViewModel) {
     val seen = remember { vm.seenLanguages }
     val rest = remember { Lang.all.filterNot { it in seen } }
-    Scaffold(topBar = { AppBar(title = "Languages", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.languages), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
@@ -240,7 +240,7 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
 @Composable
 fun RelaysScreen(vm: FeedViewModel) {
     var adding by remember { mutableStateOf("") }
-    Scaffold(topBar = { AppBar(title = "Nostr relays", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.nostr_relays), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(stringResource(Res.string.notes_are_read_from_the_first_relay_that), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
@@ -281,15 +281,15 @@ fun RelaysScreen(vm: FeedViewModel) {
 fun TranslationScreen(vm: FeedViewModel) {
     var picking by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    Scaffold(topBar = { AppBar(title = "Translation", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.translation), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                TextPreferenceWidget(title = "Translate into", subtitle = Lang.name(vm.translateTo), icon = Ix.Language.vec(), onPreferenceClick = { picking = true })
+                TextPreferenceWidget(title = stringResource(Res.string.translate_into), subtitle = Lang.name(vm.translateTo), icon = Ix.Language.vec(), onPreferenceClick = { picking = true })
             }
             item {
                 app.marumaru.mihon.SwitchPreferenceWidget(
-                    title = "Auto-translate",
-                    subtitle = "Translate posts in other languages as they appear",
+                    title = stringResource(Res.string.auto_translate),
+                    subtitle = stringResource(Res.string.translate_posts_in_other_languages_as_th),
                     icon = Ix.Translate.vec(),
                     checked = vm.autoTranslate,
                     onCheckedChanged = vm::changeAutoTranslate,

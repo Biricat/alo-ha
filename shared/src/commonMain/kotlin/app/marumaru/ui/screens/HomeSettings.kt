@@ -57,7 +57,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun FeedsScreen(vm: FeedViewModel) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
-    Scaffold(topBar = { AppBar(title = "Home feeds", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.home_feeds), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item { PreferenceGroupHeader("Tabs on Home") }
             val tabs = vm.allTabs
@@ -227,7 +227,7 @@ fun ForYouScreen(vm: FeedViewModel) {
     var confirmReset by remember { mutableStateOf(false) }
     val memories = s.liked.filter { it.text.isNotBlank() }
     fun count(n: Int, one: String, many: String) = if (n == 0) "None yet" else "$n ${if (n == 1) one else many}"
-    Scaffold(topBar = { AppBar(title = "For you", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.for_you), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Note(
@@ -249,7 +249,7 @@ fun ForYouScreen(vm: FeedViewModel) {
             }
         }
     }
-    if (confirmReset) ConfirmDialog("Start For you over?", "Forgets everything it learned and your settings here. None of it ever left your phone.", "Start over", { confirmReset = false }) { vm.resetForYou() }
+    if (confirmReset) ConfirmDialog(stringResource(Res.string.start_for_you_over), "Forgets everything it learned and your settings here. None of it ever left your phone.", "Start over", { confirmReset = false }) { vm.resetForYou() }
 }
 
 /** One row of the For you settings, opening its own screen. */
@@ -366,7 +366,7 @@ fun LocalFollowsScreen(vm: FeedViewModel) {
             busy = false
         }
     }
-    Scaffold(topBar = { AppBar(title = "Following on this device", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.following_on_this_device), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Note("Follow anyone on any server or network without an account. It stays on this phone; their posts come into Following and For you. You can also tap Follow on any profile.")
@@ -644,7 +644,7 @@ private fun SourceBody(s: CustomSource, posts: List<Post>, onChange: (CustomSour
             }
         }
     }
-    app.marumaru.mihon.SwitchPreferenceWidget(title = "Only posts with pictures or video", checked = s.mediaOnly, onCheckedChanged = { onChange(s.copy(mediaOnly = it)) })
+    app.marumaru.mihon.SwitchPreferenceWidget(title = stringResource(Res.string.only_posts_with_pictures_or_video), checked = s.mediaOnly, onCheckedChanged = { onChange(s.copy(mediaOnly = it)) })
 }
 
 /** A field that offers what its text could be, as you type; picking one adds it. */

@@ -69,7 +69,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
         r == null && known != null -> PostFeed(vm, emptyList(), vm.view.display, vm.filter.cw, contentPadding = pad, loadingMore = true, header = { ProfileHeader(vm, known) })
         r == null -> Box(Modifier.padding(pad)) { Loading() }
         r.isFailure -> Box(Modifier.padding(pad)) {
-            EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
+            EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
         }
         else -> {
             val profile = r.getOrThrow()

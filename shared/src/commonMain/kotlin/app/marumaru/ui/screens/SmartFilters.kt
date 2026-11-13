@@ -32,7 +32,7 @@ import app.marumaru.mihon.secondaryItemAlpha
 @Composable
 fun SmartFiltersScreen(vm: FeedViewModel) {
     val f = vm.filter
-    Scaffold(topBar = { AppBar(title = "Topics and emotions", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.topics_and_emotions), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
@@ -42,19 +42,19 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
             }
             item {
                 SwitchPreferenceWidget(
-                    title = "Understand posts", subtitle = "Topics and emotions from the text",
+                    title = stringResource(Res.string.understand_posts), subtitle = stringResource(Res.string.topics_and_emotions_from_the_text),
                     icon = Ix.Magic.vec(), checked = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(posts = it) },
                 )
             }
             item {
                 SwitchPreferenceWidget(
-                    title = "Look at pictures", subtitle = "What's in them counts toward topics, and nudity is treated as sensitive",
+                    title = stringResource(Res.string.look_at_pictures), subtitle = stringResource(Res.string.what_s_in_them_counts_toward_topics_and),
                     icon = Ix.Gallery.vec(), checked = vm.understandImages, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(images = it) },
                 )
             }
             item {
                 SwitchPreferenceWidget(
-                    title = "Comment filters", subtitle = "Topic and emotion chips above every post's comments",
+                    title = stringResource(Res.string.comment_filters), subtitle = stringResource(Res.string.topic_and_emotion_chips_above_every_post),
                     icon = Ix.Filter.vec(), checked = vm.commentFilters, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(comments = it) },
                 )
             }
@@ -65,7 +65,7 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
                 item { Chips(Topics, f.hiddenTopics) { vm.updateFilter(f.copy(hiddenTopics = it)) } }
                 item {
                     app.marumaru.mihon.TextPreferenceWidget(
-                        title = "Trusted", subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
+                        title = stringResource(Res.string.trusted), subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
                         icon = Ix.Shield.vec(), onPreferenceClick = { vm.push(Route.Trusted) },
                     )
                 }
@@ -85,27 +85,27 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
 fun CommentRulesScreen(vm: FeedViewModel) {
     val r = vm.commentRules
     val set = vm::updateCommentRules
-    Scaffold(topBar = { AppBar(title = "Comment rules", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.comment_rules), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 SwitchPreferenceWidget(
-                    title = "Comment rules", subtitle = "Keep unwelcome replies off your posts",
+                    title = stringResource(Res.string.comment_rules), subtitle = stringResource(Res.string.keep_unwelcome_replies_off_your_posts),
                     icon = Ix.Shield.vec(), checked = r.on, onCheckedChanged = { set(r.copy(on = it)) },
                 )
             }
             if (r.on) item {
                 SwitchPreferenceWidget(
-                    title = "On everyone's posts", subtitle = "Also hide these comments under other people's posts, just for you",
+                    title = stringResource(Res.string.on_everyone_s_posts), subtitle = stringResource(Res.string.also_hide_these_comments_under_other_peo),
                     icon = Ix.EyeSlash.vec(), checked = r.everywhere, onCheckedChanged = { set(r.copy(everywhere = it)) },
                 )
             }
             if (r.on) {
                 item { PreferenceGroupHeader("Not allowed") }
                 item {
-                    SwitchPreferenceWidget(title = "Pictures and videos", icon = Ix.Gallery.vec(), checked = r.noImages, onCheckedChanged = { set(r.copy(noImages = it)) })
+                    SwitchPreferenceWidget(title = stringResource(Res.string.pictures_and_videos), icon = Ix.Gallery.vec(), checked = r.noImages, onCheckedChanged = { set(r.copy(noImages = it)) })
                 }
                 item {
-                    SwitchPreferenceWidget(title = "Links", icon = Ix.Link.vec(), checked = r.noLinks, onCheckedChanged = { set(r.copy(noLinks = it)) })
+                    SwitchPreferenceWidget(title = stringResource(Res.string.links), icon = Ix.Link.vec(), checked = r.noLinks, onCheckedChanged = { set(r.copy(noLinks = it)) })
                 }
                 item { PreferenceGroupHeader("Emotions") }
                 item { Chips(Emotions, r.emotions, enabled = vm.understandPosts) { set(r.copy(emotions = it)) } }
@@ -158,7 +158,7 @@ fun TrustedScreen(vm: FeedViewModel) {
     val f = vm.filter
     var adding by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val privateHosts = vm.accounts.filter { it.network == Network.Private }.map { it.host }.distinct()
-    Scaffold(topBar = { AppBar(title = "Trusted", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.trusted), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(

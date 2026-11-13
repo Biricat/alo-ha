@@ -145,7 +145,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
 @Composable
 private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit) = Page(
     actions = {
-        Primary("Sign in", onClick = onSignIn)
+        Primary(stringResource(Res.string.sign_in), onClick = onSignIn)
         Secondary("Create account", onClick = onCreate)
         Quiet("Just look around", onClick = onLook)
     },
@@ -163,13 +163,13 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
 }
 
 @Composable
-private fun SignInPick(onPick: (Network?) -> Unit) = Page(title = "Sign in") {
+private fun SignInPick(onPick: (Network?) -> Unit) = Page(title = stringResource(Res.string.sign_in)) {
     NetworkRow(Network.Private, "Private network") { onPick(null) }
     publicNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
 }
 
 @Composable
-private fun CreatePick(onPrivate: () -> Unit, onBluesky: () -> Unit, onFediverse: () -> Unit, onNostr: () -> Unit) = Page(title = "Create account") {
+private fun CreatePick(onPrivate: () -> Unit, onBluesky: () -> Unit, onFediverse: () -> Unit, onNostr: () -> Unit) = Page(title = stringResource(Res.string.create_account)) {
     NetworkRow(Network.Private, "Private network", "Invite link or address", onPrivate)
     NetworkRow(Network.Bluesky, "Bluesky", "bsky.app", onBluesky)
     NetworkRow(Network.Mastodon, "Fediverse", "Pick a server", onFediverse)
@@ -190,15 +190,15 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
         title = n.label,
         actions = {
             when {
-                browser -> Primary("Continue", enabled = host.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
+                browser -> Primary(stringResource(Res.string.next_step), enabled = host.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                     scope.launch { vm.browserSignInUrl(n, host)?.let { runCatching { uri.openUri(it) } } }
                 }
                 n == Network.Bluesky -> {
-                    Primary("Sign in", enabled = user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "bsky.social", user, password) }
+                    Primary(stringResource(Res.string.sign_in), enabled = user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "bsky.social", user, password) }
                     Quiet("No account? Create one on bsky.app") { runCatching { uri.openUri("https://bsky.app/") } }
                 }
-                n == Network.Nostr -> Primary("Sign in", enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "relays", user, "") }
-                else -> Primary("Sign in", enabled = host.isNotBlank() && user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
+                n == Network.Nostr -> Primary(stringResource(Res.string.sign_in), enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "relays", user, "") }
+                else -> Primary(stringResource(Res.string.sign_in), enabled = host.isNotBlank() && user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                     vm.signIn(n, host, user, password, code.takeIf { vm.needsCode && it.isNotBlank() })
                 }
             }
@@ -235,7 +235,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
         failed = null
         all = runCatching { vm.serverDirectory(Network.Mastodon) }.onFailure { failed = it.friendly }.getOrNull()?.filter { it.open != false }
     }
-    Page(title = "Pick a server") {
+    Page(title = stringResource(Res.string.pick_a_server)) {
         val langs = all.orEmpty().flatMap { it.languages }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
         if (langs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Any", lang == null) { lang = null }
@@ -266,7 +266,7 @@ private fun JoinServer(vm: FeedViewModel, host: String) {
     Page(
         title = host,
         actions = {
-            Primary("Sign up") { runCatching { uri.openUri(Servers.signUpPage(Network.Mastodon, host)) } }
+            Primary(stringResource(Res.string.sign_up)) { runCatching { uri.openUri(Servers.signUpPage(Network.Mastodon, host)) } }
             Secondary("I've signed up, sign in", enabled = !vm.authBusy) {
                 scope.launch { vm.browserSignInUrl(Network.Mastodon, host)?.let { runCatching { uri.openUri(it) } } }
             }
@@ -293,7 +293,7 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean) {
     Page(
         title = f?.second?.name ?: "Private network",
         actions = {
-            if (f == null) Primary("Continue", enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
+            if (f == null) Primary(stringResource(Res.string.next_step), enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                 PrivateNet.inviteIn(input)?.let { invite = it }
                 scope.launch { found = vm.discoverNetwork(input) }
             } else Primary(
@@ -316,7 +316,7 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean) {
 @Composable
 private fun NostrCreate(vm: FeedViewModel) {
     var name by rememberSaveable { mutableStateOf("") }
-    Page(title = "Nostr", actions = { Primary("Create key", enabled = name.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.createNostr(name, "") } }) {
+    Page(title = stringResource(Res.string.nostr), actions = { Primary(stringResource(Res.string.create_key), enabled = name.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.createNostr(name, "") } }) {
         Field(name, { name = it }, "Name", KeyboardType.Text)
         Status(vm)
     }
@@ -326,7 +326,7 @@ private fun NostrCreate(vm: FeedViewModel) {
 @Composable
 private fun Hide(vm: FeedViewModel) {
     var hide by rememberSaveable { mutableStateOf(setOf<String>()) }
-    Page(title = "Hide", actions = { Primary("Done") { vm.finishOnboarding(hide) } }) {
+    Page(title = stringResource(Res.string.hide), actions = { Primary(stringResource(Res.string.done)) { vm.finishOnboarding(hide) } }) {
         val toggle = { id: String -> hide = if (id in hide) hide - id else hide + id }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(

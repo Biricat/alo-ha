@@ -87,7 +87,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
         modifier = Modifier.padding(bottom),
         topBar = {
             AppBar(
-                title = "Inbox",
+                title = stringResource(Res.string.inbox),
                 actions = {
                     AppBarActions(
                         listOf(
@@ -102,7 +102,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when {
-                vm.accounts.isEmpty() -> EmptyScreen(stringResource(Res.string.sign_in_to_see_mentions_replies_and_foll), actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)))
+                vm.accounts.isEmpty() -> EmptyScreen(stringResource(Res.string.sign_in_to_see_mentions_replies_and_foll), actions = listOf(EmptyScreenAction(stringResource(Res.string.add_account), Ix.UserAdd.vec(), onAddAccount)))
                 else -> {
                     if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
                     LaunchedEffect(vm.inboxErrors, vm.notices.isNotEmpty()) { if (vm.notices.isNotEmpty()) vm.reportOnce(vm.inboxErrors) }

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -100,7 +102,7 @@ private fun DisplayPage(d: DisplaySpec, set: (DisplaySpec) -> Unit) {
 fun AppearanceScreen(vm: FeedViewModel) {
     val d = vm.view.display
     val set = { n: DisplaySpec -> vm.updateView(vm.view.copy(display = n, baseDisplay = n)) }
-    androidx.compose.material3.Scaffold(topBar = { app.marumaru.mihon.AppBar(title = "Appearance", navigateUp = { vm.pop() }) }) { pad ->
+    androidx.compose.material3.Scaffold(topBar = { app.marumaru.mihon.AppBar(title = stringResource(Res.string.appearance), navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
             Chips("Theme", ThemeMode.entries, d.theme, { if (it == ThemeMode.System) "Match system" else if (it == ThemeMode.AMOLED) "Black (AMOLED)" else it.name }) { vm.setThemeEverywhere(it) }
             SliderItem(value = d.textSize, valueRange = 12..22, label = "Text size", valueString = "${d.textSize} sp", onChange = { set(d.copy(textSize = it)) })

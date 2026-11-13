@@ -286,7 +286,7 @@ fun ComposeScreen(
                     quote != null -> "Add an account to quote this."
                     else -> "Add an account to start posting."
                 },
-                actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)),
+                actions = listOf(EmptyScreenAction(stringResource(Res.string.add_account), Ix.UserAdd.vec(), onAddAccount)),
             )
             return@Column
         }

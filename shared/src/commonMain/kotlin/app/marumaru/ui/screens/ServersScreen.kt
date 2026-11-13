@@ -145,7 +145,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
+                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
             }
             else -> {
                 val d = r.getOrThrow()
@@ -215,7 +215,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
     val count = vm.accounts.size
     LaunchedEffect(count) { if (done != null && vm.accounts.any { it.network == n }) vm.pop() }
 
-    Scaffold(topBar = { AppBar(title = "Create account", subtitle = if (n == Network.Nostr) "Nostr" else host, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.create_account), subtitle = if (n == Network.Nostr) "Nostr" else host, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (n == Network.Nostr) {
                 Text(stringResource(Res.string.your_key_is_made_and_kept_on_this_device), style = MaterialTheme.typography.bodyMedium)

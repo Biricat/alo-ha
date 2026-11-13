@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +50,7 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
         topBar = {
             Column {
                 AppBar(
-                    title = "You",
+                    title = stringResource(Res.string.you),
                     actions = {
                         AppBarActions(
                             listOf(
@@ -89,7 +91,7 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
             Box(Modifier.padding(pad)) {
                 EmptyScreen(
                     "Sign in to see your profiles here, one per network.",
-                    actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec()) { vm.push(Route.Accounts) }),
+                    actions = listOf(EmptyScreenAction(stringResource(Res.string.add_account), Ix.UserAdd.vec()) { vm.push(Route.Accounts) }),
                 )
             }
         } else {

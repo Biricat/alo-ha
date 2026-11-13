@@ -91,7 +91,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't read the site's feed: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Open in browser", Ix.Open.vec()) { runCatching { browser.openUri(url) } }))
+                EmptyScreen("Couldn't read the site's feed: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction(stringResource(Res.string.open_in_browser), Ix.Open.vec()) { runCatching { browser.openUri(url) } }))
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 val item = reading
@@ -138,7 +138,7 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
     Scaffold(
         topBar = {
             AppBar(
-                title = a?.title ?: title.replace('_', ' '), subtitle = "Wikipedia · " + host.substringBefore('.'),
+                title = a?.title ?: title.replace('_', ' '), subtitle = stringResource(Res.string.wikipedia) + host.substringBefore('.'),
                 navigateUp = { vm.pop() },
                 actions = { AppBarActions(listOf(app.marumaru.mihon.AppBar.Action("Open in browser", Ix.Open.vec(), onClick = { openExternally(a?.url ?: "https://$host/wiki/$title") }))) },
             )
@@ -147,7 +147,7 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
         val r = result
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
-            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load the article.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
+            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load the article.", actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ })) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

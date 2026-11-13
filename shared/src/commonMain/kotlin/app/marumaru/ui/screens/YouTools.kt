@@ -88,7 +88,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
     val r = result
     when {
         r == null -> Box(Modifier.padding(pad)) { Loading() }
-        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
+        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load.", actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ })) }
         else -> content(r.getOrThrow()) { attempt++ }
     }
 }
@@ -100,7 +100,7 @@ private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, 
 
 @Composable
 fun MessagesScreen(vm: FeedViewModel) {
-    Scaffold(topBar = { AppBar(title = "Messages", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.messages), navigateUp = { vm.pop() }) }) { pad ->
         if (vm.accounts.none { Messages.supported(it.network) }) {
             Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.sign_in_to_mastodon_bluesky_misskey_lemm)) }
             return@Scaffold
@@ -184,7 +184,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
 
 @Composable
 fun BookmarksScreen(vm: FeedViewModel) {
-    Scaffold(topBar = { AppBar(title = "Bookmarks", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.bookmarks), navigateUp = { vm.pop() }) }) { pad ->
         Gradual<Post>({ show -> vm.bookmarks(show) }) { posts, errors, done, _ ->
             when {
                 posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
@@ -204,7 +204,7 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
     var newTitle by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
-    Scaffold(topBar = { AppBar(title = "Lists", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.lists), subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key to version, pad, { vm.lists(a) }) { lists, _ ->
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
@@ -259,7 +259,7 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
     val a = vm.account(key) ?: return
     val scope = rememberCoroutineScope()
     var answered by remember { mutableStateOf(setOf<String>()) }
-    Scaffold(topBar = { AppBar(title = "Follow requests", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.follow_requests), subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key, pad, { vm.followRequests(a) }) { people, _ ->
             val waiting = people.filterNot { it.id in answered }
             if (waiting.isEmpty()) Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.no_one_s_waiting)) }
@@ -290,7 +290,7 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
 fun EditProfileScreen(vm: FeedViewModel, key: String) {
     val a = vm.account(key) ?: return
     val scope = rememberCoroutineScope()
-    Scaffold(topBar = { AppBar(title = "Edit profile", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.edit_profile), subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key, pad, { vm.person(vm.ownProfile(a)) }) { person, _ ->
             var name by remember { mutableStateOf(person.name) }
             var bio by remember { mutableStateOf(person.bio) }
