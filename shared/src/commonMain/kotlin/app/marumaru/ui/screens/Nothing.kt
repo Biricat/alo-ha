@@ -19,7 +19,7 @@ fun NothingHere(vm: FeedViewModel, empty: String, errors: List<String>, retry: (
     EmptyScreen(
         when {
             errors.isEmpty() -> empty
-            signIn -> "Sign in to " + errors.map { it.substringBefore(':') }.distinct().joinToString(", ") + " to see this."
+            signIn -> stringResource(Res.string.sign_in_to_2) + errors.map { it.substringBefore(':') }.distinct().joinToString(", ") + " to see this."
             else -> errors.joinToString("\n")
         },
         actions = listOfNotNull(

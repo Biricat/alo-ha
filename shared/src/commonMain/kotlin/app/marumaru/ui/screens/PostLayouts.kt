@@ -170,10 +170,10 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                 RichName(p.author, p, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
                 env.op?.takeIf { it.id != p.id && it.network == p.network && it.authorId == p.authorId }?.let {
                     Text(
-                        "Author",
+                        stringResource(Res.string.author),
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
-                            .semantics { contentDescription = "Author of the post" },
+                            .describedAs(stringResource(Res.string.author_of_the_post)),
                     )
                 }
                 p.community?.let { c ->
@@ -218,7 +218,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
         modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = stringResource(Res.string.more_options_for_this_post)) { open = true },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Ix.More.vec(), "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ix.More.vec(), stringResource(Res.string.more_options), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             fun item(label: String, icon: DrawableResource, danger: Boolean = false, action: () -> Unit) = @Composable {
                 DropdownMenuItem(
@@ -232,52 +232,52 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             val signedIn = actors.isNotEmpty()
             if (vm != null) {
                 when {
-                    vm.translations.containsKey(p.id) -> item("Show original", Ix.Translate) { vm.showOriginal(p) }()
+                    vm.translations.containsKey(p.id) -> item(stringResource(Res.string.show_original), Ix.Translate) { vm.showOriginal(p) }()
                     // Offered whenever the language isn't yours; unknown languages are detected when you tap it.
                     vm.langOf(p).let { it == null || Lang.canTranslate(it) } && Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" ")) ->
-                        item(vm.langOf(p)?.let { "Translate from ${Lang.name(it)}" } ?: "Translate", Ix.Translate) { vm.translate(p) }()
+                        item(vm.langOf(p)?.let { stringResource(Res.string.translate_from, (Lang.name(it)).toString()) } ?: stringResource(Res.string.translate), Ix.Translate) { vm.translate(p) }()
                 }
                 // Always offered: without an account that can, tapping says which one to add.
-                item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
+                item(if (p.bookmarked) stringResource(Res.string.remove_bookmark) else stringResource(Res.string.bookmark), Ix.Bookmark) {
                     if (actors.any { PostActions.canBookmark(it.network) }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
                 }()
-                item("Quote", Ix.QuoteUp) {
+                item(stringResource(Res.string.quote), Ix.QuoteUp) {
                     if (vm.accounts.any { Social.canQuote(it, p) }) vm.push(Route.Compose(null, quote = p)) else vm.needAccount = "Quote with a ${p.sourceName} account."
                 }()
             }
-            if (p.network.client.federation != Federation.None) item("Share", Ix.Send) { env.share(p) }()
-            p.url?.let { url -> item("Copy link", Ix.Link) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }() }
-            p.url?.let { item("Open on ${p.sourceName}", Ix.Open) { env.openUrl(it) }() }
-            item("View profile", Ix.User) { env.openProfile(p) }()
+            if (p.network.client.federation != Federation.None) item(stringResource(Res.string.share), Ix.Send) { env.share(p) }()
+            p.url?.let { url -> item(stringResource(Res.string.copy_link), Ix.Link) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }() }
+            p.url?.let { item(stringResource(Res.string.open_on, (p.sourceName).toString()), Ix.Open) { env.openUrl(it) }() }
+            item(stringResource(Res.string.view_profile), Ix.User) { env.openProfile(p) }()
             if (vm != null) {
                 if (own != null) {
                     HorizontalDivider(thickness = 0.5.dp)
-                    if (p.network.client.capabilities(own).edits) item("Edit", Ix.Edit) { vm.push(Route.Compose(null, editing = p)) }()
-                    item("Delete", Ix.Trash, danger = true) { dialog = "delete" }()
+                    if (p.network.client.capabilities(own).edits) item(stringResource(Res.string.edit_2), Ix.Edit) { vm.push(Route.Compose(null, editing = p)) }()
+                    item(stringResource(Res.string.delete), Ix.Trash, danger = true) { dialog = "delete" }()
                 } else {
                     HorizontalDivider(thickness = 0.5.dp)
                     val trusted = personKey(p.network, p.handle) in vm.filter.trustedPeople
-                    item(if (trusted) "Stop trusting ${p.handle}" else "Trust ${p.handle}", Ix.Shield) { vm.setTrusted(p, !trusted) }()
-                    item("Not interested", Ix.EyeSlash) { vm.showLess(p) }()
-                    item("Don't recommend ${p.handle}", Ix.Minus) { vm.dontRecommend(p) }()
-                    item("Mute ${p.handle}", Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
-                    item("Block ${p.handle}", Ix.Forbidden, danger = true) { dialog = "block" }()
+                    item(if (trusted) stringResource(Res.string.stop_trusting, (p.handle).toString()) else stringResource(Res.string.trust, (p.handle).toString()), Ix.Shield) { vm.setTrusted(p, !trusted) }()
+                    item(stringResource(Res.string.not_interested), Ix.EyeSlash) { vm.showLess(p) }()
+                    item(stringResource(Res.string.don_t_recommend, (p.handle).toString()), Ix.Minus) { vm.dontRecommend(p) }()
+                    item(stringResource(Res.string.mute_2, (p.handle).toString()), Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
+                    item(stringResource(Res.string.block_2, (p.handle).toString()), Ix.Forbidden, danger = true) { dialog = "block" }()
                     p.authorDomain.takeIf { '.' in it && p.network.client.needsServer }?.let { d ->
-                        item("Block $d", Ix.Global, danger = true) { dialog = "server:$d" }()
+                        item(stringResource(Res.string.block_2, (d).toString()), Ix.Global, danger = true) { dialog = "server:$d" }()
                     }
                     vm.moderating(p)?.let { m ->
                         HorizontalDivider(thickness = 0.5.dp)
                         val name = m.name.substringBefore('@')
                         if (!p.id.startsWith("lemmy-c:")) {
-                            item(if (p.featured) "Unpin in $name" else "Pin in $name", Ix.Star) { vm.modFeature(p, !p.featured) }()
-                            item(if (p.locked) "Unlock comments" else "Lock comments", Ix.Lock) { vm.modLock(p, !p.locked) }()
+                            item(if (p.featured) stringResource(Res.string.unpin_in, (name).toString()) else stringResource(Res.string.pin_in, (name).toString()), Ix.Star) { vm.modFeature(p, !p.featured) }()
+                            item(if (p.locked) stringResource(Res.string.unlock_comments) else stringResource(Res.string.lock_comments), Ix.Lock) { vm.modLock(p, !p.locked) }()
                         }
-                        item("Remove from $name", Ix.Trash, danger = true) { dialog = "modremove" }()
-                        item("Ban ${p.handle} from $name", Ix.Forbidden, danger = true) { dialog = "modban" }()
+                        item(stringResource(Res.string.remove_from, (name).toString()), Ix.Trash, danger = true) { dialog = "modremove" }()
+                        item(stringResource(Res.string.ban_from, (p.handle).toString(), (name).toString()), Ix.Forbidden, danger = true) { dialog = "modban" }()
                     }
-                    if (vm.groupOwner(p) != null) item("Remove from group", Ix.Trash, danger = true) { vm.unshare(p) }()
+                    if (vm.groupOwner(p) != null) item(stringResource(Res.string.remove_from_group), Ix.Trash, danger = true) { vm.unshare(p) }()
                     if (p.network.client.moderation?.canBlockCommunity == true && p.community != null) item("Block ${p.community!!.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
-                    item("Report", Ix.Flag, danger = true) { dialog = "report" }()
+                    item(stringResource(Res.string.report), Ix.Flag, danger = true) { dialog = "report" }()
                 }
             }
         }
@@ -286,19 +286,19 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     if (vm != null && d != null) {
         when {
             d == "report" -> ReportDialog(vm, p.target()) { dialog = null }
-            d == "modremove" -> ConfirmDialog(stringResource(Res.string.remove_this_from_the_community), "Members won't see it any more.", "Remove", { dialog = null }) { vm.modRemove(p, true) }
-            d == "modban" -> ConfirmDialog("Ban ${p.handle}?", "They can't post or comment in the community any more, and what they posted there is removed.", "Ban", { dialog = null }) { vm.modBan(p, removeData = true) }
-            d == "delete" -> ConfirmDialog(stringResource(Res.string.delete_this_post), "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
+            d == "modremove" -> ConfirmDialog(stringResource(Res.string.remove_this_from_the_community), stringResource(Res.string.members_won_t_see_it_any_more), stringResource(Res.string.remove), { dialog = null }) { vm.modRemove(p, true) }
+            d == "modban" -> ConfirmDialog(stringResource(Res.string.ban_2, (p.handle).toString()), stringResource(Res.string.they_can_t_post_or_comment_in_the_commun), stringResource(Res.string.ban), { dialog = null }) { vm.modBan(p, removeData = true) }
+            d == "delete" -> ConfirmDialog(stringResource(Res.string.delete_this_post), stringResource(Res.string.it_s_removed_from_copies_other_servers_a, (p.sourceName).toString()), stringResource(Res.string.delete), { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
-                "Block ${p.handle}?",
-                "You won't see their posts anywhere in Hiroba." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
-                "Block", { dialog = null },
+                stringResource(Res.string.block_3, (p.handle).toString()),
+                stringResource(Res.string.you_won_t_see_their_posts_anywhere_in_hi) + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
+                stringResource(Res.string.block), { dialog = null },
             ) { vm.block(p.target(), mute = false) }
             d.startsWith("server:") -> d.removePrefix("server:").let { domain ->
                 ConfirmDialog(
-                    "Block $domain?",
-                    "Hides everyone on $domain across all your feeds, and blocks the server on each of your accounts that supports it. People there won't be able to follow you.",
-                    "Block server", { dialog = null },
+                    stringResource(Res.string.block_3, (domain).toString()),
+                    stringResource(Res.string.hides_everyone_on_across_all_your_feeds, (domain).toString()),
+                    stringResource(Res.string.block_server), { dialog = null },
                 ) { vm.blockServer(domain) }
             }
         }
@@ -338,7 +338,7 @@ fun VideoCard(p: Post) {
                 Text(
                     listOfNotNull(
                         p.author,
-                        p.views?.let { "${compact(it)} views" } ?: p.appreciations?.takeIf { env.display.counts }?.let { "${compact(it)} ${p.network.appreciations}" },
+                        p.views?.let { stringResource(Res.string.views, (compact(it)).toString()) } ?: p.appreciations?.takeIf { env.display.counts }?.let { "${compact(it)} ${p.network.appreciations}" },
                         timeLabel(p.createdAt, TimeStyle.Relative) + if (env.display.time == TimeStyle.Relative) " ago" else "",
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -363,7 +363,7 @@ private fun Reactions(p: Post) {
                 Modifier.clip(RoundedCornerShape(50))
                     .background(if (r.mine) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                    .clickable(onClickLabel = if (r.mine) "Remove your $label reaction" else "React with $label") { vm.react(p, r.emoji) }
+                    .clickable(onClickLabel = if (r.mine) stringResource(Res.string.remove_your_reaction, (label).toString()) else stringResource(Res.string.react_with, (label).toString())) { vm.react(p, r.emoji) }
                     .semantics(mergeDescendants = true) { contentDescription = "$label, ${r.count}" + if (r.mine) ", yours" else "" }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -420,7 +420,7 @@ private fun YoutubeCard(id: String) {
         else Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             AsyncImage("https://i.ytimg.com/vi/$id/hqdefault.jpg", null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.Center).size(56.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Ix.PlayBold.vec(), "Play", tint = Color.White)
+                Icon(Ix.PlayBold.vec(), stringResource(Res.string.play), tint = Color.White)
             }
         }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -438,7 +438,7 @@ private fun LinkCardView(c: LinkCard) {
     val feed = c.feed ?: vm?.previews?.get(c.url)?.feed
     Column(
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClickLabel = if (feed != null) "Read in app" else "Open link") { if (vm != null) vm.openCard(c.url, env.openUrl) else env.openUrl(c.url) },
+            .clickable(onClickLabel = if (feed != null) stringResource(Res.string.read_in_app) else stringResource(Res.string.open_link)) { if (vm != null) vm.openCard(c.url, env.openUrl) else env.openUrl(c.url) },
     ) {
         // A picture that doesn't load leaves no empty box: the card keeps just its words.
         var failed by remember(c.image) { mutableStateOf(false) }
@@ -481,11 +481,11 @@ private fun Modifier.postActions(p: Post): Modifier {
     val env = LocalPostEnv.current
     val actions = buildList {
         add(CustomAccessibilityAction(if (p.liked) "Undo ${p.network.appreciations.removeSuffix("s")}" else p.network.appreciations.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.like(p); true })
-        add(CustomAccessibilityAction("Reply") { env.reply(p); true })
+        add(CustomAccessibilityAction(stringResource(Res.string.reply)) { env.reply(p); true })
         if (p.network.client.capabilities(null).reposts) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
-        env.vm?.takeIf { PostActions.canBookmark(p.network) }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) "Remove bookmark" else "Bookmark") { vm.toggleBookmark(p); true }) }
-        add(CustomAccessibilityAction("Open profile") { env.openProfile(p); true })
-        if (p.network.client.federation != Federation.None) add(CustomAccessibilityAction("Share") { env.share(p); true })
+        env.vm?.takeIf { PostActions.canBookmark(p.network) }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) stringResource(Res.string.remove_bookmark) else stringResource(Res.string.bookmark)) { vm.toggleBookmark(p); true }) }
+        add(CustomAccessibilityAction(stringResource(Res.string.open_profile)) { env.openProfile(p); true })
+        if (p.network.client.federation != Federation.None) add(CustomAccessibilityAction(stringResource(Res.string.share)) { env.share(p); true })
     }
     return semantics { customActions = actions }
 }
@@ -505,7 +505,7 @@ private fun PollBlock(p: Post) {
                 Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp))
                     .border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                     .then(
-                        if (showResults) Modifier.semantics(mergeDescendants = true) { contentDescription = "${o.title}, ${(share * 100).toInt()} percent" + if (i in poll.voted) ", your vote" else "" }
+                        if (showResults) Modifier.describedAs(stringResource(Res.string.percent, (o.title).toString(), ((share * 100).toInt()).toString()) + if (i in poll.voted) ", your vote" else "", merge = true)
                         else Modifier.toggleable(value = i in picked, role = if (poll.multiple) Role.Checkbox else Role.RadioButton) {
                             picked = if (poll.multiple) (if (i in picked) picked - i else picked + i) else setOf(i)
                             if (!poll.multiple) env.vm?.vote(p, picked)
@@ -522,9 +522,9 @@ private fun PollBlock(p: Post) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                listOfNotNull(poll.voters?.let { "$it votes" }, when {
-                    poll.expired -> "Closed"
-                    poll.expiresAt != null -> "Ends in " + timeLabel(kotlin.time.Clock.System.now(), TimeStyle.Relative, poll.expiresAt!!)
+                listOfNotNull(poll.voters?.let { stringResource(Res.string.votes, (it).toString()) }, when {
+                    poll.expired -> stringResource(Res.string.closed)
+                    poll.expiresAt != null -> stringResource(Res.string.ends_in) + timeLabel(kotlin.time.Clock.System.now(), TimeStyle.Relative, poll.expiresAt!!)
                     else -> null
                 }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
@@ -575,18 +575,18 @@ internal fun Counts(p: Post) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.offset(x = (-8).dp)) {
         if (p.network == Network.Lemmy) {
             // Lemmy: up and down votes, each with its count, and what share of the votes are up.
-            Stat(Ix.ArrowUp.vec(), p.upvotes ?: p.appreciations, "upvotes", p.liked, "Upvote", upvoteColor) { env.like(p) }
-            Stat(Ix.ArrowDown.vec(), p.downvotes, "downvotes", p.disliked, "Downvote", downvoteColor) { env.downvote(p) }
+            Stat(Ix.ArrowUp.vec(), p.upvotes ?: p.appreciations, "upvotes", p.liked, stringResource(Res.string.upvote), upvoteColor) { env.like(p) }
+            Stat(Ix.ArrowDown.vec(), p.downvotes, "downvotes", p.disliked, stringResource(Res.string.downvote), downvoteColor) { env.downvote(p) }
             val up = p.upvotes ?: 0
             val total = up + (p.downvotes ?: 0)
             if (total > 0) Text(
                 "${(up * 100f / total).roundToInt()}%",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp)
-                    .semantics { contentDescription = "${(up * 100f / total).roundToInt()} percent upvoted" },
+                    .describedAs(stringResource(Res.string.percent_upvoted, ((up * 100f / total).roundToInt()).toString())),
             )
-        } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
-        Stat(Ix.Message.vec(), p.replies, "replies", false, "Reply") { env.reply(p) }
+        } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, stringResource(Res.string.like), likeColor) { env.like(p) }
+        Stat(Ix.Message.vec(), p.replies, "replies", false, stringResource(Res.string.reply)) { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
         val boostable = p.network.client.capabilities(null).reposts ||
             (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network.client.reachRank != null } == true)
@@ -594,10 +594,10 @@ internal fun Counts(p: Post) {
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }
-            Stat(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, p.network.forwards, p.reposted, "$verb or quote") { menu = true }
+            Stat(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, p.network.forwards, p.reposted, stringResource(Res.string.or_quote, (verb).toString())) { menu = true }
             DropdownMenu(menu, { menu = false }) {
                 if (boostable) DropdownMenuItem(
-                    text = { Text(if (p.reposted) "Undo ${verb.lowercase()}" else verb) },
+                    text = { Text(if (p.reposted) stringResource(Res.string.undo_2, (verb.lowercase()).toString()) else verb) },
                     leadingIcon = { Icon(Ix.Repeat.vec(), null, Modifier.size(20.dp)) },
                     onClick = { menu = false; env.repost(p) },
                 )
@@ -609,7 +609,7 @@ internal fun Counts(p: Post) {
             }
         }
         // Private posts don't travel: no reposts (not boostable) and no sharing out.
-        if (p.network.client.federation != Federation.None) Stat(Ix.Send.vec(), null, "", false, "Share") { env.share(p) }
+        if (p.network.client.federation != Federation.None) Stat(Ix.Send.vec(), null, "", false, stringResource(Res.string.share)) { env.share(p) }
     }
 }
 
@@ -666,7 +666,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
     val index = p.media.indexOf(m).coerceAtLeast(0)
     Box(
         modifier.clip(RoundedCornerShape(0.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(if (opensViewer && !hidden) Modifier.clickable(onClickLabel = if (m.video) "Play video" else "View image") { env.openMedia(p, index) } else Modifier),
+            .then(if (opensViewer && !hidden) Modifier.clickable(onClickLabel = if (m.video) stringResource(Res.string.play_video) else stringResource(Res.string.view_image)) { env.openMedia(p, index) } else Modifier),
     ) {
         AsyncImage(
             // A GIF's thumbnail is a still frame; the original animates.
@@ -715,7 +715,7 @@ private fun AltBadge(alt: String, modifier: Modifier) {
 @Composable
 private fun BoxScope.VideoMarks(m: Media) {
     Box(Modifier.align(Alignment.Center).size(44.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-        Icon(Ix.PlayBold.vec(), "Video", tint = Color.White)
+        Icon(Ix.PlayBold.vec(), stringResource(Res.string.video), tint = Color.White)
     }
     m.durationSec?.let {
         Text(
@@ -739,7 +739,7 @@ private fun MediaBlock(p: Post) {
     when (LocalPostEnv.current.display.media) {
         MediaMode.Thumbnails -> Unit // drawn beside the text instead
         MediaMode.Hidden -> Text(
-            if (p.media.first().video) "Video hidden" else "${p.media.size} photo${if (p.media.size > 1) "s" else ""} hidden",
+            if (p.media.first().video) stringResource(Res.string.video_hidden) else "${p.media.size} photo${if (p.media.size > 1) "s" else ""} hidden",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -884,7 +884,7 @@ fun GridTile(p: Post) {
             }
         } else {
             MediaImage(p, first, Modifier.fillMaxSize(), opensViewer = false)
-            if (p.media.size > 1) Icon(Ix.Gallery.vec(), "${p.media.size} photos", Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = Color.White)
+            if (p.media.size > 1) Icon(Ix.Gallery.vec(), stringResource(Res.string.photos, (p.media.size).toString()), Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = Color.White)
         }
         if (env.display.marker != Marker.None) NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
@@ -903,7 +903,7 @@ fun CardPost(p: Post) {
                 // The score column is the upvote button, as on Lemmy.
                 val tint = if (p.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(
-                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (p.liked) "Remove upvote" else "Upvote") { env.like(p) }.padding(4.dp),
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (p.liked) stringResource(Res.string.remove_upvote) else stringResource(Res.string.upvote)) { env.like(p) }.padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(if (p.liked) Ix.ArrowUpBold.vec() else Ix.ArrowUp.vec(), "points", tint = tint, modifier = Modifier.size(18.dp))
@@ -928,7 +928,7 @@ fun CardPost(p: Post) {
                     PollBlock(p)
                     Attachments(p)
                 }
-                Stat(Ix.Message.vec(), p.replies.takeIf { env.display.counts }, "comments", false, "Reply") { env.reply(p) }
+                Stat(Ix.Message.vec(), p.replies.takeIf { env.display.counts }, "comments", false, stringResource(Res.string.reply)) { env.reply(p) }
             }
             if (env.display.media != MediaMode.Hidden) Thumb(p, 72)
         }

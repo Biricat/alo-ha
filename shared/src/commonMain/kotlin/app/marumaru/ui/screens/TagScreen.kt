@@ -1,5 +1,9 @@
 package app.marumaru
 
+import app.marumaru.res.*
+
+import org.jetbrains.compose.resources.stringResource
+
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -38,15 +42,15 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
     Scaffold(
         topBar = {
             AppBar(
-                title = "#$tag", subtitle = only?.label ?: "Across your networks", navigateUp = { vm.pop() },
-                actions = { app.marumaru.mihon.AppBarActions(listOf(app.marumaru.mihon.AppBar.Action("Add to custom feed", Ix.Feeds.vec(), onClick = { adding = true }))) },
+                title = "#$tag", subtitle = only?.label ?: stringResource(Res.string.across_your_networks), navigateUp = { vm.pop() },
+                actions = { app.marumaru.mihon.AppBarActions(listOf(app.marumaru.mihon.AppBar.Action(stringResource(Res.string.add_to_custom_feed), Ix.Feeds.vec(), onClick = { adding = true }))) },
             )
         },
     ) { pad ->
         when {
             posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
             posts.isEmpty() -> Box(Modifier.padding(pad)) {
-                NothingHere(vm, "No recent posts with #$tag.", errors) { attempt++ }
+                NothingHere(vm, stringResource(Res.string.no_recent_posts_with, (tag).toString()), errors) { attempt++ }
             }
             // A tag on Loops is short vertical video: it opens as the full-screen Shorts swiper.
             else -> Box(if (only == Network.Loops) Modifier.padding(pad) else Modifier) { PostFeed(

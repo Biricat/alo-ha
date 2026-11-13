@@ -103,12 +103,12 @@ private fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifie
 fun MuteButton(vm: FeedViewModel, modifier: Modifier = Modifier) {
     Box(
         modifier.size(34.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f))
-            .clickable(onClickLabel = if (vm.videoMuted) "Turn sound on" else "Mute") { vm.toggleVideoMuted() },
+            .clickable(onClickLabel = if (vm.videoMuted) stringResource(Res.string.turn_sound_on) else stringResource(Res.string.mute)) { vm.toggleVideoMuted() },
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
         androidx.compose.material3.Icon(
             (if (vm.videoMuted) Ix.VolumeSlash else Ix.Volume).vec(),
-            if (vm.videoMuted) "Sound off" else "Sound on",
+            if (vm.videoMuted) stringResource(Res.string.sound_off) else stringResource(Res.string.sound_on),
             Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White,
         )
     }

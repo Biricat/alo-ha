@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 fun ProfileScreen(vm: FeedViewModel, ref: ProfileRef, known: Person? = null) {
     var title by remember { mutableStateOf(known) }
     Scaffold(
-        topBar = { AppBar(title = title?.name?.replace(Regex(""":[A-Za-z0-9_+\-]+(@[A-Za-z0-9.\-]+)?:"""), "")?.trim()?.ifBlank { null } ?: "Profile", subtitle = title?.handle ?: networkName(ref.network, ref.host), navigateUp = { vm.pop() }) },
+        topBar = { AppBar(title = title?.name?.replace(Regex(""":[A-Za-z0-9_+\-]+(@[A-Za-z0-9.\-]+)?:"""), "")?.trim()?.ifBlank { null } ?: stringResource(Res.string.profile), subtitle = title?.handle ?: networkName(ref.network, ref.host), navigateUp = { vm.pop() }) },
     ) { pad -> ProfileContent(vm, ref, pad, known) { title = it } }
 }
 
@@ -69,7 +69,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
         r == null && known != null -> PostFeed(vm, emptyList(), vm.view.display, vm.filter.cw, contentPadding = pad, loadingMore = true, header = { ProfileHeader(vm, known) })
         r == null -> Box(Modifier.padding(pad)) { Loading() }
         r.isFailure -> Box(Modifier.padding(pad)) {
-            EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
+            EmptyScreen(r.exceptionOrNull()?.friendly ?: stringResource(Res.string.couldn_t_load_this_profile), actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
         }
         else -> {
             val profile = r.getOrThrow()
@@ -131,9 +131,9 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
         // Mutuals are yours to check: shown only on your own profiles.
         val mine = vm.accounts.any { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
         val stats = listOfNotNull(
-            person.posts?.let { "${compact(it)} posts" },
-            person.followers?.let { "${compact(it)} followers" },
-            person.following?.let { "${compact(it)} following" },
+            person.posts?.let { stringResource(Res.string.posts, (compact(it)).toString()) },
+            person.followers?.let { stringResource(Res.string.followers, (compact(it)).toString()) },
+            person.following?.let { stringResource(Res.string.following_2, (compact(it)).toString()) },
         )
         if (Connections.supported(person.network)) {
             // Followers, following and mutuals open their lists.
@@ -191,7 +191,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
     var lists by remember { mutableStateOf<List<UserList>?>(null) }
     val domain = person.target().domain
     androidx.compose.foundation.layout.Box {
-        androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More.vec(), "More options for ${person.handle}") }
+        androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More.vec(), stringResource(Res.string.more_options_for, (person.handle).toString())) }
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
             if (Lists.supported(person.network)) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.add_to_list)) }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
@@ -211,8 +211,8 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             vm,
             CustomSource(CustomSource.Kind.Person, when (person.network) { Network.Nostr -> bech32("npub", person.id); else -> person.target().fullHandle }),
         ) { dialog = null }
-        "block" -> ConfirmDialog("Block ${person.handle}?", "You won't see them anywhere in Hiroba, and they're blocked on your ${networkName(person.network, person.host)} account if you have one.", "Block", { dialog = null }) { vm.block(person.target(), mute = false) }
-        "server" -> ConfirmDialog("Block $domain?", "Hides everyone on $domain across your feeds and blocks the server on each of your accounts that supports it.", "Block server", { dialog = null }) { vm.blockServer(domain) }
+        "block" -> ConfirmDialog(stringResource(Res.string.block_3, (person.handle).toString()), stringResource(Res.string.you_won_t_see_them_anywhere_in_hiroba_an, (networkName(person.network, person.host)).toString()), stringResource(Res.string.block), { dialog = null }) { vm.block(person.target(), mute = false) }
+        "server" -> ConfirmDialog(stringResource(Res.string.block_3, (domain).toString()), stringResource(Res.string.hides_everyone_on_across_your_feeds_and, (domain).toString()), stringResource(Res.string.block_server), { dialog = null }) { vm.blockServer(domain) }
     }
     lists?.let { ls ->
         androidx.compose.material3.AlertDialog(

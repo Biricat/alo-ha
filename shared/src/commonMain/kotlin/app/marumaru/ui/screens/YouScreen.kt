@@ -54,14 +54,14 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     actions = {
                         AppBarActions(
                             listOf(
-                                app.marumaru.mihon.AppBar.Action("Bookmarks", Ix.Bookmark.vec(), onClick = { vm.push(Route.Bookmarks) }),
-                                app.marumaru.mihon.AppBar.Action("Settings", Ix.Setting.vec(), onClick = { vm.push(Route.Settings) }),
-                                app.marumaru.mihon.AppBar.OverflowAction("Accounts", onClick = { vm.push(Route.Accounts) }),
+                                app.marumaru.mihon.AppBar.Action(stringResource(Res.string.bookmarks), Ix.Bookmark.vec(), onClick = { vm.push(Route.Bookmarks) }),
+                                app.marumaru.mihon.AppBar.Action(stringResource(Res.string.settings), Ix.Setting.vec(), onClick = { vm.push(Route.Settings) }),
+                                app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.accounts), onClick = { vm.push(Route.Accounts) }),
                             ) + accounts.getOrNull(pager.currentPage)?.let { a ->
                                 listOfNotNull(
-                                    app.marumaru.mihon.AppBar.OverflowAction("Edit profile", onClick = { vm.push(Route.EditProfile(a.key)) }),
-                                    if (Lists.supported(a.network)) app.marumaru.mihon.AppBar.OverflowAction("Lists", onClick = { vm.push(Route.ListsOf(a.key)) }) else null,
-                                    if (AccountTools.hasFollowRequests(a.network)) app.marumaru.mihon.AppBar.OverflowAction("Follow requests", onClick = { vm.push(Route.FollowRequests(a.key)) }) else null,
+                                    app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.edit_profile), onClick = { vm.push(Route.EditProfile(a.key)) }),
+                                    if (Lists.supported(a.network)) app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.lists), onClick = { vm.push(Route.ListsOf(a.key)) }) else null,
+                                    if (AccountTools.hasFollowRequests(a.network)) app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.follow_requests), onClick = { vm.push(Route.FollowRequests(a.key)) }) else null,
                                 )
                             }.orEmpty(),
                         )
@@ -90,7 +90,7 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
         if (accounts.isEmpty()) {
             Box(Modifier.padding(pad)) {
                 EmptyScreen(
-                    "Sign in to see your profiles here, one per network.",
+                    stringResource(Res.string.sign_in_to_see_your_profiles_here_one_pe),
                     actions = listOf(EmptyScreenAction(stringResource(Res.string.add_account), Ix.UserAdd.vec()) { vm.push(Route.Accounts) }),
                 )
             }
@@ -108,7 +108,7 @@ private fun OwnProfile(vm: FeedViewModel, a: Account) {
     val r = ref
     when {
         r == null -> Loading()
-        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.")
+        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: stringResource(Res.string.couldn_t_load_your_profile))
         // Your handle and saved avatar show at once; the rest of the profile loads underneath.
         else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, vm.avatars[a.key], me.host, via = a.key)) }
     }

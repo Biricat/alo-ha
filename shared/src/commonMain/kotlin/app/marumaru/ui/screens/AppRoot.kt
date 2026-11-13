@@ -154,7 +154,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
         }
         vm.needAccount?.let { why ->
-            ConfirmDialog(stringResource(Res.string.sign_in), why, "Add account", { vm.needAccount = null }, dismiss = "Not now", danger = false) { vm.push(Route.Accounts) }
+            ConfirmDialog(stringResource(Res.string.sign_in), why, stringResource(Res.string.add_account), { vm.needAccount = null }, dismiss = stringResource(Res.string.not_now), danger = false) { vm.push(Route.Accounts) }
         }
         BackHandler(enabled = top != null) { vm.pop() }
         BackHandler(enabled = top == null && tab != Tab.Home) { nav.tab = Tab.Home }
@@ -321,7 +321,7 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
         containerColor = MaterialTheme.colorScheme.background,
         header = {
             androidx.compose.material3.FloatingActionButton(onClick = onNewPost, containerColor = MaterialTheme.colorScheme.primary) {
-                Icon(Ix.AddSquare.vec(), "New post")
+                Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post))
             }
         },
         windowInsets = WindowInsets.statusBars,
@@ -377,7 +377,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, unrea
                     androidx.compose.material3.BadgedBox(badge = { if (t == Tab.Inbox && unread) androidx.compose.material3.Badge() }) {
                         Icon(
                             (if (selected) t.selectedIcon else t.icon).vec(),
-                            contentDescription = if (t == Tab.Inbox && unread) "${t.text()}, new" else t.text(),
+                            contentDescription = if (t == Tab.Inbox && unread) stringResource(Res.string.new, (t.text()).toString()) else t.text(),
                             modifier = Modifier.size(26.dp),
                             tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -408,16 +408,16 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onOpenSheet) {
-                        Icon(Ix.Filter.vec(), "Filters", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+                        Icon(Ix.Filter.vec(), stringResource(Res.string.filters), tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
-                        "Hiroba",
+                        stringResource(Res.string.marumaru),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
                     // New post lives here on phones (pull down to refresh); the rail and sidebar carry it on wider windows.
-                    if (onNewPost != null) IconButton(onClick = onNewPost) { Icon(Ix.AddSquare.vec(), "New post") } else Spacer(Modifier.size(48.dp))
+                    if (onNewPost != null) IconButton(onClick = onNewPost) { Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post)) } else Spacer(Modifier.size(48.dp))
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
@@ -471,23 +471,23 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
             val pullable = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
-                    "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
+                    stringResource(Res.string.follow_people_from_their_profile_no_acco),
                     actions = listOf(EmptyScreenAction(stringResource(Res.string.follow_someone), Ix.UserAdd.vec()) { vm.push(Route.LocalFollows) }, EmptyScreenAction(stringResource(Res.string.add_account), Ix.Accounts.vec(), onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading -> Box(pullable) // the first posts land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
-                        !state.loaded -> "Pull down to load."
-                        tab == ForYouTab -> "You're all caught up. Pull to refresh for more."
-                        else -> "Nothing here yet."
+                        !state.loaded -> stringResource(Res.string.pull_down_to_load)
+                        tab == ForYouTab -> stringResource(Res.string.you_re_all_caught_up_pull_to_refresh_for)
+                        else -> stringResource(Res.string.nothing_here_yet)
                     },
                     actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: they appear in a moment.
                 posts.isEmpty() && matching.isNotEmpty() -> Box(pullable)
                 posts.isEmpty() -> EmptyScreen(
-                    "Nothing matches your filters.",
+                    stringResource(Res.string.nothing_matches_your_filters),
                     actions = listOf(EmptyScreenAction(stringResource(Res.string.filters), Ix.Filter.vec(), onOpenSheet)),
                 )
                 else -> PostFeed(

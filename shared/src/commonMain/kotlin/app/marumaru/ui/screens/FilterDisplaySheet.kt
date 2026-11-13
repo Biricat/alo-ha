@@ -70,30 +70,30 @@ fun FilterDisplaySheet(
 
 @Composable
 private fun FilterPage(f: FilterSpec, set: (FilterSpec) -> Unit) {
-    HeadingItem("Networks")
+    HeadingItem(stringResource(Res.string.networks))
     publicNetworks.forEach { n ->
         val on = n in f.networks
         CheckboxItem(n.label, on) { set(f.copy(networks = if (on) f.networks - n else f.networks + n)) }
     }
-    HeadingItem("Show")
-    CheckboxItem("Reposts and boosts", f.reposts) { set(f.copy(reposts = !f.reposts)) }
-    CheckboxItem("Replies", f.replies) { set(f.copy(replies = !f.replies)) }
-    CheckboxItem("Only posts with media", f.mediaOnly) { set(f.copy(mediaOnly = !f.mediaOnly)) }
+    HeadingItem(stringResource(Res.string.show))
+    CheckboxItem(stringResource(Res.string.reposts_and_boosts), f.reposts) { set(f.copy(reposts = !f.reposts)) }
+    CheckboxItem(stringResource(Res.string.kind_replies), f.replies) { set(f.copy(replies = !f.replies)) }
+    CheckboxItem(stringResource(Res.string.only_posts_with_media), f.mediaOnly) { set(f.copy(mediaOnly = !f.mediaOnly)) }
     // Content warnings and muted words are set-once: Settings (Content warnings, Muted and blocked).
 }
 
 @Composable
 private fun SortPage(f: FilterSpec, set: (FilterSpec) -> Unit) {
-    SortItem("Latest", sortDescending = true.takeIf { f.sort == Sort.Latest }) { set(f.copy(sort = Sort.Latest)) }
-    SortItem("Most liked", sortDescending = true.takeIf { f.sort == Sort.Top }) { set(f.copy(sort = Sort.Top)) }
+    SortItem(stringResource(Res.string.latest), sortDescending = true.takeIf { f.sort == Sort.Latest }) { set(f.copy(sort = Sort.Latest)) }
+    SortItem(stringResource(Res.string.sort_liked), sortDescending = true.takeIf { f.sort == Sort.Top }) { set(f.copy(sort = Sort.Top)) }
 }
 
 @Composable
 private fun DisplayPage(d: DisplaySpec, set: (DisplaySpec) -> Unit) {
-    SettingsChipRow("Layout") {
+    SettingsChipRow(stringResource(Res.string.layout)) {
         Layout.entries.forEach { l -> FilterChip(selected = d.layout == l, onClick = { set(d.copy(layout = l)) }, label = { Text(l.name) }) }
     }
-    Chips("Media", MediaMode.entries, d.media) { set(d.copy(media = it)) }
+    Chips(stringResource(Res.string.media), MediaMode.entries, d.media) { set(d.copy(media = it)) }
     // The rest are set-once preferences: Settings → Appearance.
 }
 
@@ -104,14 +104,14 @@ fun AppearanceScreen(vm: FeedViewModel) {
     val set = { n: DisplaySpec -> vm.updateView(vm.view.copy(display = n, baseDisplay = n)) }
     androidx.compose.material3.Scaffold(topBar = { app.marumaru.mihon.AppBar(title = stringResource(Res.string.appearance), navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-            Chips("Theme", ThemeMode.entries, d.theme, { if (it == ThemeMode.System) "Match system" else if (it == ThemeMode.AMOLED) "Black (AMOLED)" else it.name }) { vm.setThemeEverywhere(it) }
-            SliderItem(value = d.textSize, valueRange = 12..22, label = "Text size", valueString = "${d.textSize} sp", onChange = { set(d.copy(textSize = it)) })
-            Chips("Density", Spacing.entries, d.spacing) { set(d.copy(spacing = it)) }
-            Chips("Network marker", Marker.entries, d.marker) { set(d.copy(marker = it)) }
-            Chips("Timestamps", TimeStyle.entries, d.time) { set(d.copy(time = it)) }
-            Chips("Avatars", AvatarShape.entries, d.avatar) { set(d.copy(avatar = it)) }
-            HeadingItem("Posts")
-            CheckboxItem("Show counts", d.counts) { set(d.copy(counts = !d.counts)) }
+            Chips(stringResource(Res.string.theme), ThemeMode.entries, d.theme, { if (it == ThemeMode.System) "Match system" else if (it == ThemeMode.AMOLED) "Black (AMOLED)" else it.name }) { vm.setThemeEverywhere(it) }
+            SliderItem(value = d.textSize, valueRange = 12..22, label = stringResource(Res.string.text_size), valueString = stringResource(Res.string.sp, (d.textSize).toString()), onChange = { set(d.copy(textSize = it)) })
+            Chips(stringResource(Res.string.density), Spacing.entries, d.spacing) { set(d.copy(spacing = it)) }
+            Chips(stringResource(Res.string.network_marker), Marker.entries, d.marker) { set(d.copy(marker = it)) }
+            Chips(stringResource(Res.string.timestamps), TimeStyle.entries, d.time) { set(d.copy(time = it)) }
+            Chips(stringResource(Res.string.avatars), AvatarShape.entries, d.avatar) { set(d.copy(avatar = it)) }
+            HeadingItem(stringResource(Res.string.posts_2))
+            CheckboxItem(stringResource(Res.string.show_counts), d.counts) { set(d.copy(counts = !d.counts)) }
         }
     }
 }

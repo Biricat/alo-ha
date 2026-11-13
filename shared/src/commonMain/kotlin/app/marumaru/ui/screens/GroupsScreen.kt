@@ -144,13 +144,13 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
     val scope = rememberCoroutineScope()
     // Unknown (the check failed): offered as not joined, so the button still works.
     LaunchedEffect(s.param, from) { from?.let { state = vm.joined(s, it) ?: Groups.Joined.No } }
-    IconButton(onClick = { vm.postIn(s) }) { Icon(Ix.Edit.vec(), "Post in ${s.title}") }
-    if (vm.runs(s)) IconButton(onClick = { vm.push(Route.GroupAdmin(s)) }) { Icon(Ix.Setting.vec(), "Manage ${s.title}") }
+    IconButton(onClick = { vm.postIn(s) }) { Icon(Ix.Edit.vec(), stringResource(Res.string.post_in, (s.title).toString())) }
+    if (vm.runs(s)) IconButton(onClick = { vm.push(Route.GroupAdmin(s)) }) { Icon(Ix.Setting.vec(), stringResource(Res.string.manage_2, (s.title).toString())) }
     val a = from
     val on = state == Groups.Joined.Yes || state == Groups.Joined.Requested
     Box {
         Text(
-            when (state) { Groups.Joined.Yes -> "Joined"; Groups.Joined.Requested -> "Requested"; else -> if (s.locked) "Ask to join" else "Join" },
+            when (state) { Groups.Joined.Yes -> stringResource(Res.string.joined); Groups.Joined.Requested -> stringResource(Res.string.requested); else -> if (s.locked) stringResource(Res.string.ask_to_join) else stringResource(Res.string.join) },
             style = MaterialTheme.typography.labelLarge,
             color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(10.dp))
@@ -168,7 +168,7 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
             }
         }
     }
-    if (leaving) ConfirmDialog("Leave ${s.title}?", "${a?.handle} leaves the group, and its tab comes off Home.", "Leave", { leaving = false }, danger = false) {
+    if (leaving) ConfirmDialog(stringResource(Res.string.leave_2, (s.title).toString()), stringResource(Res.string.leaves_the_group_and_its_tab_comes_off_h, (a?.handle).toString()), stringResource(Res.string.leave), { leaving = false }, danger = false) {
         a?.let { scope.launch { vm.join(s, it, false)?.let { r -> state = r } } }
     }
 }
@@ -193,7 +193,7 @@ fun GroupAdminScreen(vm: FeedViewModel, s: Showcase) {
 
 @Composable
 private fun LemmyAdmin(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
-    val titles = listOf("Reports", "Settings", "Moderators", "Banned")
+    val titles = listOf(stringResource(Res.string.reports), stringResource(Res.string.settings), stringResource(Res.string.moderators), stringResource(Res.string.banned_2))
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
@@ -301,15 +301,15 @@ private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: B
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(adding, { adding = it.trim() }, Modifier.weight(1f), placeholder = { Text(stringResource(Res.string.name_server)) }, singleLine = true)
-                Button(enabled = '@' in adding, onClick = { change(adding, true) }) { Text(if (banned) "Ban" else "Add") }
+                Button(enabled = '@' in adding, onClick = { change(adding, true) }) { Text(if (banned) stringResource(Res.string.ban) else stringResource(Res.string.add)) }
             }
         }
-        if (list.isEmpty()) item { Text(if (banned) "No one is banned." else "No moderators.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (list.isEmpty()) item { Text(if (banned) stringResource(Res.string.no_one_is_banned) else stringResource(Res.string.no_moderators), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(list, key = { it }) { h ->
             ListItem(
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 headlineContent = { Text("@$h", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                trailingContent = { TextButton(onClick = { change(h, false) }) { Text(if (banned) "Unban" else "Remove") } },
+                trailingContent = { TextButton(onClick = { change(h, false) }) { Text(if (banned) stringResource(Res.string.unban) else stringResource(Res.string.remove)) } },
             )
         }
     }
@@ -329,10 +329,10 @@ private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
                 supportingContent = { Text(stringResource(Res.string.people_waiting_to_join)) },
             )
             Text(
-                "To take a post out of the group, open its menu in the group's feed and choose Remove from group.",
+                stringResource(Res.string.to_take_a_post_out_of_the_group_open_its),
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            PreferenceGroupHeader("Members")
+            PreferenceGroupHeader(stringResource(Res.string.members))
         }
         val list = members
         if (list == null) item { if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading() } else items(list, key = { it.id }) { p ->

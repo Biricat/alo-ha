@@ -67,7 +67,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { Icon(Ix.Flag.vec(), null) },
-        title = { Text(if (x.post != null) "Report post" else "Report ${x.handle}") },
+        title = { Text(if (x.post != null) stringResource(Res.string.report_post) else stringResource(Res.string.report_2, (x.handle).toString())) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
@@ -121,7 +121,7 @@ fun ModerationScreen(vm: FeedViewModel) {
     var word by remember { mutableStateOf("") }
     Scaffold(topBar = { AppBar(title = stringResource(Res.string.muted_and_blocked), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            item { PreferenceGroupHeader("Muted words") }
+            item { PreferenceGroupHeader(stringResource(Res.string.muted_words)) }
             item {
                 val add = {
                     val w = word.trim()
@@ -137,15 +137,15 @@ fun ModerationScreen(vm: FeedViewModel) {
                     TextButton(enabled = word.isNotBlank(), onClick = add) { Text(stringResource(Res.string.mute)) }
                 }
                 Text(
-                    "Hidden in every feed, and muted on your accounts too.",
+                    stringResource(Res.string.hidden_in_every_feed_and_muted_on_your_a),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
             items(vm.filter.muted, key = { "w:$it" }) { w ->
-                Entry(w, "Muted word", Ix.VolumeSlash) { vm.unmuteWord(w) }
+                Entry(w, stringResource(Res.string.muted_word), Ix.VolumeSlash) { vm.unmuteWord(w) }
             }
 
-            item { PreferenceGroupHeader("Block a server") }
+            item { PreferenceGroupHeader(stringResource(Res.string.block_a_server)) }
             item {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
@@ -155,20 +155,20 @@ fun ModerationScreen(vm: FeedViewModel) {
                     TextButton(enabled = '.' in domain, onClick = { vm.blockServer(domain); domain = "" }) { Text(stringResource(Res.string.block)) }
                 }
                 Text(
-                    "Hides everyone on that server in every feed, and blocks it on each of your accounts that can (Mastodon, Pixelfed, Misskey, Lemmy, PeerTube).",
+                    stringResource(Res.string.hides_everyone_on_that_server_in_every_f),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
-            if (vm.filter.blockedDomains.isNotEmpty() || vm.filter.hiddenPeople.isNotEmpty() || vm.filter.blockedCommunities.isNotEmpty()) item { PreferenceGroupHeader("On this device") }
+            if (vm.filter.blockedDomains.isNotEmpty() || vm.filter.hiddenPeople.isNotEmpty() || vm.filter.blockedCommunities.isNotEmpty()) item { PreferenceGroupHeader(stringResource(Res.string.on_this_device_2)) }
             items(vm.filter.blockedCommunities.sorted(), key = { "c:$it" }) { c ->
-                Entry(c, "Community, hidden everywhere", Ix.People) { vm.unblockCommunityLocally(c) }
+                Entry(c, stringResource(Res.string.community_hidden_everywhere), Ix.People) { vm.unblockCommunityLocally(c) }
             }
             items(vm.filter.blockedDomains.sorted(), key = { "d:$it" }) { d ->
-                Entry(d, "Server, hidden everywhere", Ix.Global) { vm.unblockServerLocally(d) }
+                Entry(d, stringResource(Res.string.server_hidden_everywhere), Ix.Global) { vm.unblockServerLocally(d) }
             }
             items(vm.filter.hiddenPeople.sorted(), key = { "p:$it" }) { key ->
                 val (net, handle) = key.split(':', limit = 2)
-                Entry("@$handle", "${Network.valueOf(net).label} person, hidden everywhere", Ix.User) { vm.unhide(key) }
+                Entry("@$handle", stringResource(Res.string.person_hidden_everywhere, (Network.valueOf(net).label).toString()), Ix.User) { vm.unhide(key) }
             }
             vm.accounts.forEach { a -> item(key = "a:${a.key}") { ServerBlocks(vm, a) } }
         }
@@ -217,9 +217,9 @@ fun LanguagesScreen(vm: FeedViewModel) {
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
-            if (seen.isNotEmpty()) item { PreferenceGroupHeader("In your feeds") }
+            if (seen.isNotEmpty()) item { PreferenceGroupHeader(stringResource(Res.string.ui_in_your_feeds)) }
             items(seen, key = { "s:$it" }) { LanguageRow(vm, it) }
-            item { PreferenceGroupHeader("All languages") }
+            item { PreferenceGroupHeader(stringResource(Res.string.all_languages)) }
             items(rest, key = { "a:$it" }) { LanguageRow(vm, it) }
         }
     }
@@ -230,7 +230,7 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
     val shown = code !in vm.filter.hiddenLanguages
     TextPreferenceWidget(
         title = Lang.name(code),
-        subtitle = if (shown) null else "Hidden",
+        subtitle = if (shown) null else stringResource(Res.string.hidden),
         widget = { Switch(checked = shown, onCheckedChange = null, colors = switchColors()) },
         onPreferenceClick = { vm.setLanguageHidden(code, shown) },
     )
@@ -250,7 +250,7 @@ fun RelaysScreen(vm: FeedViewModel) {
                     title = r.removePrefix("wss://"),
                     icon = Ix.Server.vec(),
                     widget = {
-                        IconButton(onClick = { vm.updateRelays(vm.relays - r) }, enabled = vm.relays.size > 1) { Icon(Ix.Trash.vec(), "Remove $r") }
+                        IconButton(onClick = { vm.updateRelays(vm.relays - r) }, enabled = vm.relays.size > 1) { Icon(Ix.Trash.vec(), stringResource(Res.string.remove_2, (r).toString())) }
                     },
                 )
             }
@@ -295,27 +295,27 @@ fun TranslationScreen(vm: FeedViewModel) {
                     onCheckedChanged = vm::changeAutoTranslate,
                 )
             }
-            item { PreferenceGroupHeader("Never auto-translate") }
+            item { PreferenceGroupHeader(stringResource(Res.string.never_auto_translate)) }
             item {
                 Text(
-                    "Posts in these languages stay as written. You can still translate one from its ⋯ menu.",
+                    stringResource(Res.string.posts_in_these_languages_stay_as_written),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha(),
                 )
             }
             items(vm.noAutoTranslate.sortedBy { Lang.name(it) }, key = { "n:$it" }) { code ->
-                Entry(Lang.name(code), "Left as written", Ix.Language) { vm.setAutoTranslateLanguage(code, true) }
+                Entry(Lang.name(code), stringResource(Res.string.left_as_written), Ix.Language) { vm.setAutoTranslateLanguage(code, true) }
             }
             item { TextButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(Res.string.add_language)) } }
             item {
                 Text(
-                    "Translation runs on your phone. The first time for each language it downloads a model of about 40 MB from Mozilla.",
+                    stringResource(Res.string.translation_runs_on_your_phone_the_first),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
         }
     }
     if (picking || adding) LanguagePicker(
-        title = if (picking) "Translate into" else "Never auto-translate",
+        title = if (picking) stringResource(Res.string.translate_into) else stringResource(Res.string.never_auto_translate),
         exclude = if (adding) vm.noAutoTranslate + vm.translateTo else emptySet(),
         onDismiss = { picking = false; adding = false },
     ) { code ->

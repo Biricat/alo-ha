@@ -141,7 +141,7 @@ fun AppBar(
                     IconButton(onClick = onCancelActionMode) {
                         Icon(
                             imageVector = Ix.Close.vec(),
-                            contentDescription = "Cancel",
+                            contentDescription = stringResource(Res.string.cancel),
                         )
                     }
                 } else {
@@ -239,7 +239,7 @@ fun AppBarActions(
             ) {
                 Icon(
                     Ix.More.vec(),
-                    contentDescription = "More options",
+                    contentDescription = stringResource(Res.string.more_options),
                 )
             }
         }
@@ -344,7 +344,7 @@ fun SearchToolbar(
                     placeholder = {
                         Text(
                             modifier = Modifier.secondaryItemAlpha(),
-                            text = (placeholderText ?: "Search…"),
+                            text = (placeholderText ?: stringResource(Res.string.search_2)),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -380,7 +380,7 @@ fun SearchToolbar(
                         ) {
                             Icon(
                                 Ix.Search.vec(),
-                                contentDescription = "Search",
+                                contentDescription = stringResource(Res.string.search),
                             )
                         }
                     }
@@ -404,7 +404,7 @@ fun SearchToolbar(
                         ) {
                             Icon(
                                 Ix.Close.vec(),
-                                contentDescription = "Reset",
+                                contentDescription = stringResource(Res.string.reset),
                             )
                         }
                     }
@@ -427,7 +427,7 @@ fun UpIcon(
         ?: Ix.ArrowLeft.vec()
     Icon(
         imageVector = icon,
-        contentDescription = "Navigate up",
+        contentDescription = stringResource(Res.string.navigate_up),
         modifier = modifier,
     )
 }

@@ -25,7 +25,7 @@ fun ConfirmDialog(
     text: String,
     confirm: String,
     onDismiss: () -> Unit,
-    dismiss: String = "Cancel",
+    dismiss: String = stringResource(Res.string.cancel),
     danger: Boolean = true,
     onConfirm: () -> Unit,
 ) = AlertDialog(

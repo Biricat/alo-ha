@@ -60,7 +60,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
             Text(
-                "Use your own API keys. Add as many models as you like, from any provider. Keys are stored encrypted on this phone, and usage is billed by each provider.",
+                stringResource(Res.string.use_your_own_api_keys_add_as_many_models),
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
             )
             // The phone's own model, where it has one: nothing to set up, nothing leaves the phone.
@@ -88,7 +88,7 @@ fun AltTextScreen(vm: FeedViewModel) {
                 "✨ next to a photo in the composer writes its description. A photo is sent to the model only when you tap ✨; long-press ✨ to use another model once.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
             )
-            PreferenceGroupHeader("Model")
+            PreferenceGroupHeader(stringResource(Res.string.model))
             vm.readyAi.forEach { c ->
                 Row(
                     Modifier.fillMaxWidth().selectable(vm.ai.id == c.id, role = Role.RadioButton) { vm.chooseAltTextModel(c.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -102,7 +102,7 @@ fun AltTextScreen(vm: FeedViewModel) {
                 }
             }
             app.marumaru.mihon.TextPreferenceWidget(
-                title = if (vm.readyAi.isEmpty()) "Add a model" else "Manage models",
+                title = if (vm.readyAi.isEmpty()) stringResource(Res.string.add_a_model) else stringResource(Res.string.manage_models),
                 subtitle = stringResource(Res.string.pick_one_that_can_see_images),
                 icon = Ix.Add.vec(),
                 onPreferenceClick = { vm.push(Route.AiSettings) },
@@ -122,7 +122,7 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
     var status by remember { mutableStateOf<String?>(null) }
     var pick by remember { mutableStateOf(false) }
     var providers by remember { mutableStateOf(false) }
-    Scaffold(topBar = { AppBar(title = if (saved == null) "Add model" else c.title, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = if (saved == null) stringResource(Res.string.add_model) else c.title, navigateUp = { vm.pop() }) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -210,7 +210,7 @@ private fun OnDeviceModels(vm: FeedViewModel) {
             RadioButton(vm.openModel.id == e.id && have, null, enabled = have)
             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                 Text(e.name)
-                Text("${e.bytes / 1_000_000} MB · ${e.license}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                Text(stringResource(Res.string.mb, (e.bytes / 1_000_000).toString(), (e.license).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 if (progress != null) androidx.compose.material3.LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
             }
             when {

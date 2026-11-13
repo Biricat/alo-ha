@@ -2,6 +2,10 @@
 // Modified for Hiroba: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.mihon
 
+import app.marumaru.res.*
+
+import org.jetbrains.compose.resources.stringResource
+
 import app.marumaru.Ix
 import app.marumaru.vec
 import androidx.compose.material.icons.Icons
@@ -66,13 +70,13 @@ fun RadioMenuItem(
             if (isChecked) {
                 Icon(
                     imageVector = Icons.Rounded.RadioButtonChecked,
-                    contentDescription = "selected",
+                    contentDescription = stringResource(Res.string.selected),
                     tint = MaterialTheme.colorScheme.primary,
                 )
             } else {
                 Icon(
                     imageVector = Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = "not_selected",
+                    contentDescription = stringResource(Res.string.not_selected),
                 )
             }
         },

@@ -104,7 +104,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                         if (Pip.supported()) Box(
                             Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = stringResource(Res.string.picture_in_picture)) { Pip.enter() },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Ix.PictureFrame.vec(), "Picture in picture", Modifier.size(18.dp), tint = Color.White) }
+                        ) { Icon(Ix.PictureFrame.vec(), stringResource(Res.string.picture_in_picture), Modifier.size(18.dp), tint = Color.White) }
                         MuteButton(vm)
                     }
                 }
@@ -112,7 +112,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
                         .clickable(onClickLabel = stringResource(Res.string.close)) { vm.pop() },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Ix.ArrowLeft.vec(), "Back", Modifier.size(18.dp), tint = Color.White) }
+                ) { Icon(Ix.ArrowLeft.vec(), stringResource(Res.string.back), Modifier.size(18.dp), tint = Color.White) }
             }
         }
         ScaledText(display) {
@@ -123,7 +123,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             Text(post.title ?: post.text.lineSequence().firstOrNull().orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Text(
                                 listOfNotNull(
-                                    post.views?.let { "${compact(it)} views" },
+                                    post.views?.let { stringResource(Res.string.views, (compact(it)).toString()) },
                                     timeLabel(post.createdAt, TimeStyle.Relative) + " ago",
                                     m?.durationSec?.let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" },
                                 ).joinToString(" · "),
@@ -144,7 +144,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             if (post.text.isNotBlank() && post.title != null) {
                                 Column(
                                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .clickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded }.padding(12.dp),
+                                        .clickable(onClickLabel = if (expanded) stringResource(Res.string.show_less) else stringResource(Res.string.show_more)) { expanded = !expanded }.padding(12.dp),
                                 ) {
                                     PostBody(post, maxLines = if (expanded) Int.MAX_VALUE else 3, style = MaterialTheme.typography.bodyMedium)
                                     if (!expanded) Text(stringResource(Res.string.more), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)

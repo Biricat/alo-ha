@@ -121,7 +121,7 @@ private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
         // The picture fills the screen, cropped, like the video over it; it stays until the first frame is drawn.
         MediaImage(p, m, Modifier.fillMaxSize())
         if (playing && resumed && !covered) ShortVideo(vm, p, m, paused)
-        if (!covered) Box(Modifier.fillMaxSize().clickable(onClickLabel = if (paused) "Play" else "Pause") { paused = !paused })
+        if (!covered) Box(Modifier.fillMaxSize().clickable(onClickLabel = if (paused) stringResource(Res.string.play) else stringResource(Res.string.pause)) { paused = !paused })
         if (paused) Icon(Ix.PlayBold.vec(), null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White.copy(alpha = 0.8f))
         // Words over the bottom of the picture stay readable on a dark fade.
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))).padding(top = 120.dp))
@@ -157,7 +157,7 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
         if (words.isNotBlank()) Text(
             words, color = Color.White, style = MaterialTheme.typography.bodyMedium,
             maxLines = if (open) 12 else 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable(onClickLabel = if (open) "Show less" else "Show more") { open = !open },
+            modifier = Modifier.clickable(onClickLabel = if (open) stringResource(Res.string.show_less) else stringResource(Res.string.show_more)) { open = !open },
         )
     }
 }
@@ -166,18 +166,18 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
 private fun ShortActions(vm: FeedViewModel, p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ShortAction(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, "Like", if (p.liked) Color(0xFFFF3040) else Color.White) { env.like(p) }
-        ShortAction(Ix.Message.vec(), p.replies, "Comments", Color.White) { env.open(p) }
+        ShortAction(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, stringResource(Res.string.like), if (p.liked) Color(0xFFFF3040) else Color.White) { env.like(p) }
+        ShortAction(Ix.Message.vec(), p.replies, stringResource(Res.string.comments), Color.White) { env.open(p) }
         if (p.network != Network.Private) {
             Box {
                 var menu by remember { mutableStateOf(false) }
-                ShortAction(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
+                ShortAction(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, stringResource(Res.string.boost_or_quote), if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (p.reposted) "Undo" else "Boost") }, onClick = { menu = false; env.repost(p) })
+                    DropdownMenuItem(text = { Text(if (p.reposted) stringResource(Res.string.undo) else stringResource(Res.string.boost)) }, onClick = { menu = false; env.repost(p) })
                     DropdownMenuItem(text = { Text(stringResource(Res.string.quote)) }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
                 }
             }
-            ShortAction(Ix.Send.vec(), null, "Share", Color.White) { env.share(p) }
+            ShortAction(Ix.Send.vec(), null, stringResource(Res.string.share), Color.White) { env.share(p) }
         }
         MuteButton(vm)
     }

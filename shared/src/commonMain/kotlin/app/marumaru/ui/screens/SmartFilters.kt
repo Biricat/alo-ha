@@ -37,7 +37,7 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Hiroba reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
+                    stringResource(Res.string.hiroba_reads_posts_and_comments_on_your),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
@@ -60,19 +60,19 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
                 )
             }
             if (vm.understandPosts) {
-                item { PreferenceGroupHeader("Hide emotions") }
+                item { PreferenceGroupHeader(stringResource(Res.string.hide_emotions)) }
                 item { Chips(Emotions, f.hiddenEmotions) { vm.updateFilter(f.copy(hiddenEmotions = it)) } }
                 item { PreferenceGroupHeader(stringResource(Res.string.hide_posts_about)) }
                 item { TopicFilters(f.hiddenTopics) { vm.updateFilter(f.copy(hiddenTopics = it)) } }
                 item {
                     app.marumaru.mihon.TextPreferenceWidget(
-                        title = stringResource(Res.string.trusted), subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
+                        title = stringResource(Res.string.trusted), subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) stringResource(Res.string.people_and_servers_these_filters_skip) else stringResource(Res.string.trusted_2, (n).toString()) },
                         icon = Ix.Shield.vec(), onPreferenceClick = { vm.push(Route.Trusted) },
                     )
                 }
                 item {
                     Text(
-                        "Hidden posts and comments disappear from every feed and thread. A hidden comment takes its replies with it.",
+                        stringResource(Res.string.hidden_posts_and_comments_disappear_from),
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }
@@ -101,21 +101,21 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                 )
             }
             if (r.on) {
-                item { PreferenceGroupHeader("Not allowed") }
+                item { PreferenceGroupHeader(stringResource(Res.string.not_allowed)) }
                 item {
                     SwitchPreferenceWidget(title = stringResource(Res.string.pictures_and_videos), icon = Ix.Gallery.vec(), checked = r.noImages, onCheckedChanged = { set(r.copy(noImages = it)) })
                 }
                 item {
                     SwitchPreferenceWidget(title = stringResource(Res.string.links), icon = Ix.Link.vec(), checked = r.noLinks, onCheckedChanged = { set(r.copy(noLinks = it)) })
                 }
-                item { PreferenceGroupHeader("Emotions") }
+                item { PreferenceGroupHeader(stringResource(Res.string.emotions)) }
                 item { Chips(Emotions, r.emotions, enabled = vm.understandPosts) { set(r.copy(emotions = it)) } }
-                item { PreferenceGroupHeader("Topics") }
+                item { PreferenceGroupHeader(stringResource(Res.string.topics)) }
                 item { Chips(Topics, r.topics, enabled = vm.understandPosts) { set(r.copy(topics = it)) } }
                 if (!vm.understandPosts) item {
                     Text(stringResource(Res.string.turn_on_understand_posts_in_topics_and_e), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
                 }
-                item { PreferenceGroupHeader("When a reply breaks them") }
+                item { PreferenceGroupHeader(stringResource(Res.string.ui_when_a_reply_breaks_them)) }
                 RuleAction.entries.forEach { a ->
                     item {
                         androidx.compose.foundation.layout.Row(
@@ -132,7 +132,7 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                 }
                 item {
                     Text(
-                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while Hiroba is open and every 15 minutes in the background. Your own replies are never touched.",
+                        stringResource(Res.string.with_remove_new_replies_to_your_posts_ar),
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }
@@ -163,12 +163,12 @@ fun TrustedScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Posts and comments from these are shown as they are: no sensitive-content hiding, nudity detection, topic or emotion filters, and your comment rules leave them alone. Trust someone from a post's ⋯ menu.",
+                    stringResource(Res.string.posts_and_comments_from_these_are_shown),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
             if (privateHosts.isNotEmpty()) {
-                item { PreferenceGroupHeader("Your private networks") }
+                item { PreferenceGroupHeader(stringResource(Res.string.your_private_networks)) }
                 privateHosts.forEach { h ->
                     item(key = "pn:$h") {
                         SwitchPreferenceWidget(
@@ -178,7 +178,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                     }
                 }
             }
-            item { PreferenceGroupHeader("Servers") }
+            item { PreferenceGroupHeader(stringResource(Res.string.servers_2)) }
             f.trustedServers.filterNot { it in privateHosts }.sorted().forEach { d ->
                 item(key = "s:$d") {
                     app.marumaru.mihon.TextPreferenceWidget(
@@ -196,7 +196,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                     androidx.compose.material3.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text(stringResource(Res.string.add)) }
                 }
             }
-            item { PreferenceGroupHeader("People") }
+            item { PreferenceGroupHeader(stringResource(Res.string.people_2)) }
             if (f.trustedPeople.isEmpty()) item {
                 Text(stringResource(Res.string.no_one_yet), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             }

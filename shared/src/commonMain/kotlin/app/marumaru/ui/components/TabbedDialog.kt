@@ -2,6 +2,10 @@
 // Modified for Hiroba: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.mihon
 
+import app.marumaru.res.*
+
+import org.jetbrains.compose.resources.stringResource
+
 import app.marumaru.Ix
 import app.marumaru.vec
 import androidx.compose.material.icons.Icons
@@ -91,7 +95,7 @@ private fun MoreMenu(
         IconButton(onClick = { expanded = true }) {
             Icon(
                 imageVector = Ix.More.vec(),
-                contentDescription = "More",
+                contentDescription = stringResource(Res.string.more_2),
             )
         }
         DropdownMenu(

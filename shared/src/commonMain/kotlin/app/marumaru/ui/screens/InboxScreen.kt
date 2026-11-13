@@ -91,9 +91,9 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 actions = {
                     AppBarActions(
                         listOf(
-                            app.marumaru.mihon.AppBar.Action("Messages", Ix.Messages.vec(), onClick = { vm.push(Route.Messages) }),
-                            app.marumaru.mihon.AppBar.Action("Filter", Ix.Filter.vec(), iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
-                            app.marumaru.mihon.AppBar.Action("Refresh", Ix.Refresh.vec(), onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
+                            app.marumaru.mihon.AppBar.Action(stringResource(Res.string.messages), Ix.Messages.vec(), onClick = { vm.push(Route.Messages) }),
+                            app.marumaru.mihon.AppBar.Action(stringResource(Res.string.filter), Ix.Filter.vec(), iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
+                            app.marumaru.mihon.AppBar.Action(stringResource(Res.string.refresh), Ix.Refresh.vec(), onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
                         ),
                     )
                 },
@@ -112,7 +112,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                         if (vm.notices.isEmpty() && !vm.inboxLoading && vm.inboxErrors.isNotEmpty()) {
                             NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
                         } else if (shown.isEmpty() && !vm.inboxLoading) {
-                            EmptyScreen(if (filtered) "Nothing matches the inbox filter." else "No notifications yet.")
+                            EmptyScreen(if (filtered) stringResource(Res.string.nothing_matches_the_inbox_filter) else stringResource(Res.string.no_notifications_yet))
                         } else {
                             val list = androidx.compose.foundation.lazy.rememberLazyListState()
                             // Older notifications load as you near the bottom.
@@ -132,7 +132,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     }
 
     if (filterOpen) {
-        TabbedDialog(onDismissRequest = { onFilter(false) }, tabTitles = listOf("Filter")) {
+        TabbedDialog(onDismissRequest = { onFilter(false) }, tabTitles = listOf(stringResource(Res.string.filter))) {
             Column(Modifier.padding(vertical = TabbedDialogPaddings.Vertical).verticalScroll(rememberScrollState())) {
                 NoticeKind.entries.forEach { k ->
                     val on = k in vm.inboxKinds

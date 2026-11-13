@@ -105,7 +105,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
             // Back + progress
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp)) {
-                    if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft.vec(), "Back", tint = Color.White) }
+                    if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft.vec(), stringResource(Res.string.back), tint = Color.White) }
                 }
                 Row(Modifier.weight(1f).padding(end = 56.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(4) { i ->
@@ -146,8 +146,8 @@ fun OnboardingScreen(vm: FeedViewModel) {
 private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit) = Page(
     actions = {
         Primary(stringResource(Res.string.sign_in), onClick = onSignIn)
-        Secondary("Create account", onClick = onCreate)
-        Quiet("Just look around", onClick = onLook)
+        Secondary(stringResource(Res.string.create_account), onClick = onCreate)
+        Quiet(stringResource(Res.string.just_look_around), onClick = onLook)
     },
 ) {
     Spacer(Modifier.height(40.dp))
@@ -164,16 +164,16 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
 
 @Composable
 private fun SignInPick(onPick: (Network?) -> Unit) = Page(title = stringResource(Res.string.sign_in)) {
-    NetworkRow(Network.Private, "Private network") { onPick(null) }
+    NetworkRow(Network.Private, stringResource(Res.string.private_network)) { onPick(null) }
     signInNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
 }
 
 @Composable
 private fun CreatePick(onPrivate: () -> Unit, onBluesky: () -> Unit, onFediverse: () -> Unit, onNostr: () -> Unit) = Page(title = stringResource(Res.string.create_account)) {
-    NetworkRow(Network.Private, "Private network", "Invite link or address", onPrivate)
-    NetworkRow(Network.Bluesky, "Bluesky", "bsky.app", onBluesky)
-    NetworkRow(Network.Mastodon, "Fediverse", "Pick a server", onFediverse)
-    NetworkRow(Network.Nostr, "Nostr", "A key on this phone", onNostr)
+    NetworkRow(Network.Private, stringResource(Res.string.private_network), stringResource(Res.string.invite_link_or_address), onPrivate)
+    NetworkRow(Network.Bluesky, stringResource(Res.string.bluesky), "bsky.app", onBluesky)
+    NetworkRow(Network.Mastodon, stringResource(Res.string.fediverse), stringResource(Res.string.pick_a_server), onFediverse)
+    NetworkRow(Network.Nostr, stringResource(Res.string.nostr), stringResource(Res.string.a_key_on_this_phone), onNostr)
 }
 
 /** One network's sign-in, in place. */
@@ -195,7 +195,7 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
                 }
                 n == Network.Bluesky -> {
                     Primary(stringResource(Res.string.sign_in), enabled = user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "bsky.social", user, password) }
-                    Quiet("No account? Create one on bsky.app") { runCatching { uri.openUri("https://bsky.app/") } }
+                    Quiet(stringResource(Res.string.no_account_create_one_on_bsky_app)) { runCatching { uri.openUri("https://bsky.app/") } }
                 }
                 n == Network.Nostr -> Primary(stringResource(Res.string.sign_in), enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "relays", user, "") }
                 else -> Primary(stringResource(Res.string.sign_in), enabled = host.isNotBlank() && user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
@@ -204,18 +204,18 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
             }
         },
     ) {
-        if (n.client.needsServer) Field(host, { host = it }, "Server", KeyboardType.Uri)
+        if (n.client.needsServer) Field(host, { host = it }, stringResource(Res.string.server), KeyboardType.Uri)
         if (!browser) {
             when (n) {
                 Network.Bluesky -> {
-                    Field(user, { user = it }, "Handle or email", KeyboardType.Email)
-                    Field(password, { password = it }, "App password", KeyboardType.Password, secret = true)
+                    Field(user, { user = it }, stringResource(Res.string.handle_or_email), KeyboardType.Email)
+                    Field(password, { password = it }, stringResource(Res.string.app_password), KeyboardType.Password, secret = true)
                 }
                 Network.Nostr -> Field(user, { user = it }, "nsec or npub", KeyboardType.Ascii, secret = true)
                 else -> {
-                    Field(user, { user = it }, "Username", KeyboardType.Email)
-                    Field(password, { password = it }, "Password", KeyboardType.Password, secret = true)
-                    if (vm.needsCode) Field(code, { code = it }, "Two-factor code", KeyboardType.Number)
+                    Field(user, { user = it }, stringResource(Res.string.username), KeyboardType.Email)
+                    Field(password, { password = it }, stringResource(Res.string.password), KeyboardType.Password, secret = true)
+                    if (vm.needsCode) Field(code, { code = it }, stringResource(Res.string.two_factor_code), KeyboardType.Number)
                 }
             }
         }
@@ -238,7 +238,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
     Page(title = stringResource(Res.string.pick_a_server)) {
         val langs = all.orEmpty().flatMap { it.languages }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
         if (langs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Any", lang == null) { lang = null }
+            Pill(stringResource(Res.string.any), lang == null) { lang = null }
             langs.forEach { l -> Pill(Lang.name(l), lang == l) { lang = l } }
         }
         val list = all
@@ -250,7 +250,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
             Tile(onClick = { onPick(s.domain) }) {
                 Column(Modifier.weight(1f)) {
                     Text(s.name.ifBlank { s.domain }, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(listOfNotNull(s.domain, s.users?.let { "${compact(it)} people" }, "approval".takeIf { s.approval }).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1)
+                    Text(listOfNotNull(s.domain, s.users?.let { stringResource(Res.string.people, (compact(it)).toString()) }, "approval".takeIf { s.approval }).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1)
                 }
                 Icon(Ix.ArrowRight.vec(), null, tint = Muted, modifier = Modifier.size(18.dp))
             }
@@ -267,7 +267,7 @@ private fun JoinServer(vm: FeedViewModel, host: String) {
         title = host,
         actions = {
             Primary(stringResource(Res.string.sign_up)) { runCatching { uri.openUri(Servers.signUpPage(Network.Mastodon, host)) } }
-            Secondary("I've signed up, sign in", enabled = !vm.authBusy) {
+            Secondary(stringResource(Res.string.i_ve_signed_up_sign_in), enabled = !vm.authBusy) {
                 scope.launch { vm.browserSignInUrl(Network.Mastodon, host)?.let { runCatching { uri.openUri(it) } } }
             }
         },
@@ -291,23 +291,23 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean) {
     val f = found
     val joining = signUp && f?.second?.signup != "closed"
     Page(
-        title = f?.second?.name ?: "Private network",
+        title = f?.second?.name ?: stringResource(Res.string.private_network),
         actions = {
             if (f == null) Primary(stringResource(Res.string.next_step), enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                 PrivateNet.inviteIn(input)?.let { invite = it }
                 scope.launch { found = vm.discoverNetwork(input) }
             } else Primary(
-                if (joining) "Create account" else "Sign in",
+                if (joining) stringResource(Res.string.create_account) else stringResource(Res.string.sign_in),
                 enabled = user.isNotBlank() && password.isNotBlank() && (!joining || f.second.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
                 busy = vm.authBusy,
             ) { vm.joinPrivate(f.first, f.second, user, password, joining, invite.takeIf { joining }) }
         },
     ) {
-        if (f == null) Field(input, { input = it }, "Address or invite link", KeyboardType.Uri)
+        if (f == null) Field(input, { input = it }, stringResource(Res.string.address_or_invite_link), KeyboardType.Uri)
         else {
-            Field(user, { user = it }, "Username", KeyboardType.Email)
-            Field(password, { password = it }, "Password", KeyboardType.Password, secret = true)
-            if (joining && f.second.signup == "invite") Field(invite, { invite = it }, "Invite code", KeyboardType.Ascii)
+            Field(user, { user = it }, stringResource(Res.string.username), KeyboardType.Email)
+            Field(password, { password = it }, stringResource(Res.string.password), KeyboardType.Password, secret = true)
+            if (joining && f.second.signup == "invite") Field(invite, { invite = it }, stringResource(Res.string.invite_code), KeyboardType.Ascii)
         }
         Status(vm)
     }
@@ -317,7 +317,7 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean) {
 private fun NostrCreate(vm: FeedViewModel) {
     var name by rememberSaveable { mutableStateOf("") }
     Page(title = stringResource(Res.string.nostr), actions = { Primary(stringResource(Res.string.create_key), enabled = name.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.createNostr(name, "") } }) {
-        Field(name, { name = it }, "Name", KeyboardType.Text)
+        Field(name, { name = it }, stringResource(Res.string.name), KeyboardType.Text)
         Status(vm)
     }
 }
@@ -331,7 +331,7 @@ private fun Hide(vm: FeedViewModel) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
                 // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
-                "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
+                "hostile" to stringResource(Res.string.hostile), "politics" to stringResource(Res.string.politics), "crypto" to stringResource(Res.string.crypto), "threads" to stringResource(Res.string.threads_accounts),
             ).forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
         }
         Text(stringResource(Res.string.languages), color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))

@@ -74,11 +74,11 @@ fun AccountsScreen(vm: FeedViewModel) {
 
     Scaffold(topBar = { AppBar(title = stringResource(Res.string.accounts), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            item { HeadingItem("Your accounts") }
+            item { HeadingItem(stringResource(Res.string.your_accounts)) }
             if (vm.accounts.isEmpty()) {
                 item {
                     Text(
-                        "No accounts yet, so Home shows public posts from each network. Add one to see your own timeline, or join a network below.",
+                        stringResource(Res.string.no_accounts_yet_so_home_shows_public_pos),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).secondaryItemAlpha(),
                     )
@@ -101,7 +101,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
-            item { HeadingItem("Sign in") }
+            item { HeadingItem(stringResource(Res.string.sign_in)) }
             items(signInNetworks) { n ->
                 ListItem(
                     headlineContent = { Text(n.label) },
@@ -123,11 +123,11 @@ fun AccountsScreen(vm: FeedViewModel) {
                     modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.add_a_private_network)) { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
                 )
             }
-            item { HeadingItem("Join a network") }
+            item { HeadingItem(stringResource(Res.string.join_a_network)) }
             items(publicNetworks) { n ->
                 ListItem(
                     headlineContent = { Text(stringResource(Res.string.new_account, (n.label).toString())) },
-                    supportingContent = { Text(if (n == Network.Nostr) "Make a key on this phone" else if (n == Network.Bluesky) "Sign up at bsky.app" else "Choose a server to join") },
+                    supportingContent = { Text(if (n == Network.Nostr) stringResource(Res.string.make_a_key_on_this_phone) else if (n == Network.Bluesky) stringResource(Res.string.sign_up_at_bsky_app) else stringResource(Res.string.choose_a_server_to_join)) },
                     leadingContent = { Icon(Ix.UserAdd.vec(), null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable {
@@ -191,7 +191,7 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, onAddKe
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Ix.More.vec(), "Options for ${a.handle}") }
+        IconButton(onClick = { open = true }) { Icon(Ix.More.vec(), stringResource(Res.string.options_for, (a.handle).toString())) }
         DropdownMenu(open, { open = false }) {
             if (several && !a.preferred) DropdownMenuItem(text = { Text(stringResource(Res.string.use_for_discover_and_all)) }, onClick = { open = false; vm.setPreferred(a) })
             if (!a.network.client.capabilities(a).canWrite) DropdownMenuItem(text = { Text(stringResource(Res.string.add_private_key_to_post)) }, onClick = { open = false; onAddKey() })
@@ -203,9 +203,9 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, onAddKe
         }
     }
     if (confirm) ConfirmDialog(
-        "Sign out of ${a.handle}?",
-        if (a.network == Network.Nostr && a.secret != null) "Your private key is removed from this phone. Make sure you've backed it up, or you'll lose this account." else "You can sign in again any time.",
-        "Sign out", { confirm = false },
+        stringResource(Res.string.sign_out_of, (a.handle).toString()),
+        if (a.network == Network.Nostr && a.secret != null) stringResource(Res.string.your_private_key_is_removed_from_this_ph) else stringResource(Res.string.you_can_sign_in_again_any_time),
+        stringResource(Res.string.sign_out), { confirm = false },
     ) { vm.remove(a) }
 }
 
@@ -234,20 +234,20 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { NetworkMark(n, 32) },
-        title = { Text(if (n == Network.Bluesky || n == Network.Nostr) "Sign in to ${n.label}" else "Sign in to $host") },
+        title = { Text(if (n == Network.Bluesky || n == Network.Nostr) stringResource(Res.string.sign_in_to, (n.label).toString()) else stringResource(Res.string.sign_in_to, (host).toString())) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
-                    browser -> Hint("You'll sign in on $host's own page. Hiroba never sees your password.")
+                    browser -> Hint(stringResource(Res.string.you_ll_sign_in_on_s_own_page_hiroba_neve, (host).toString()))
                     n == Network.Nostr -> {
                         OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.nsec_npub_or_public_key)) }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
                         Hint(stringResource(Res.string.an_nsec_lets_you_post_react_and_message))
                     }
                     else -> {
-                        OutlinedTextField(user, { user = it }, label = { Text(if (n == Network.Bluesky) "Handle or email" else "Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(user, { user = it }, label = { Text(if (n == Network.Bluesky) stringResource(Res.string.handle_or_email) else stringResource(Res.string.username_or_email)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(
                             password, { password = it },
-                            label = { Text(if (n == Network.Bluesky) "App password" else "Password") },
+                            label = { Text(if (n == Network.Bluesky) stringResource(Res.string.app_password) else stringResource(Res.string.password)) },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -274,7 +274,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                     Icon(Ix.Open.vec(), null, Modifier.size(18.dp).padding(end = 4.dp))
                     Text(stringResource(Res.string.sign_in_on_web))
                 } else {
-                    Text(if (n == Network.Nostr) "Add" else "Sign in")
+                    Text(if (n == Network.Nostr) stringResource(Res.string.add) else stringResource(Res.string.sign_in))
                 }
             }
         },

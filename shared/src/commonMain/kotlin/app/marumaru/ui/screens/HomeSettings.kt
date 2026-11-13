@@ -59,7 +59,7 @@ fun FeedsScreen(vm: FeedViewModel) {
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     Scaffold(topBar = { AppBar(title = stringResource(Res.string.home_feeds), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            item { PreferenceGroupHeader("Tabs on Home") }
+            item { PreferenceGroupHeader(stringResource(Res.string.tabs_on_home)) }
             val tabs = vm.allTabs
             itemsIndexed(tabs, key = { _, t -> "tab:${t.key}" }) { i, t ->
                 val f = t.source
@@ -69,22 +69,22 @@ fun FeedsScreen(vm: FeedViewModel) {
                     if (f == null || custom) null else f.network,
                     t.title + if (hidden) " (hidden)" else "",
                     when {
-                        t == FollowingTab -> "Your timelines from every account"
-                        t == ForYouTab -> "Ranked for you on your phone"
-                        t == AllTab -> "Popular on every network"
-                        custom -> "Custom feed · ${f!!.subtitle}"
+                        t == FollowingTab -> stringResource(Res.string.your_timelines_from_every_account)
+                        t == ForYouTab -> stringResource(Res.string.ranked_for_you_on_your_phone)
+                        t == AllTab -> stringResource(Res.string.popular_on_every_network)
+                        custom -> stringResource(Res.string.custom_feed, (f!!.subtitle).toString())
                         else -> vm.account(f!!.account)?.handle ?: f.subtitle
                     },
                     builtIn = f == null,
                 ) {
-                    IconButton(onClick = { vm.moveTab(t.key, -1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), "Move ${t.title} left", Modifier.size(20.dp)) }
-                    IconButton(onClick = { vm.moveTab(t.key, 1) }, enabled = i < tabs.lastIndex) { Icon(Ix.ChevronDown.vec(), "Move ${t.title} right", Modifier.size(20.dp)) }
+                    IconButton(onClick = { vm.moveTab(t.key, -1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), stringResource(Res.string.move_left, (t.title).toString()), Modifier.size(20.dp)) }
+                    IconButton(onClick = { vm.moveTab(t.key, 1) }, enabled = i < tabs.lastIndex) { Icon(Ix.ChevronDown.vec(), stringResource(Res.string.move_right, (t.title).toString()), Modifier.size(20.dp)) }
                     when {
                         f == null -> IconButton(onClick = { vm.setTabHidden(t.key, !hidden) }) {
-                            Icon(if (hidden) Ix.EyeSlash.vec() else Ix.Eye.vec(), if (hidden) "Show ${t.title}" else "Hide ${t.title}", Modifier.size(20.dp))
+                            Icon(if (hidden) Ix.EyeSlash.vec() else Ix.Eye.vec(), if (hidden) stringResource(Res.string.show_2, (t.title).toString()) else stringResource(Res.string.hide_2, (t.title).toString()), Modifier.size(20.dp))
                         }
-                        custom -> IconButton(onClick = { vm.push(Route.EditCustomFeed(f!!.param)) }) { Icon(Ix.Edit.vec(), "Edit ${t.title}", Modifier.size(20.dp)) }
-                        else -> IconButton(onClick = { vm.setPinned(f!!, false) }) { Icon(Ix.Minus.vec(), "Remove ${t.title} from Home", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) }
+                        custom -> IconButton(onClick = { vm.push(Route.EditCustomFeed(f!!.param)) }) { Icon(Ix.Edit.vec(), stringResource(Res.string.edit, (t.title).toString()), Modifier.size(20.dp)) }
+                        else -> IconButton(onClick = { vm.setPinned(f!!, false) }) { Icon(Ix.Minus.vec(), stringResource(Res.string.remove_from_home, (t.title).toString()), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -92,17 +92,17 @@ fun FeedsScreen(vm: FeedViewModel) {
                 Text(stringResource(Res.string.add_feeds_lists_communities_or_channels), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             }
 
-            item { PreferenceGroupHeader("Custom feeds") }
+            item { PreferenceGroupHeader(stringResource(Res.string.custom_feeds)) }
             item {
                 Text(
-                    "Mix people, hashtags, servers and keywords from any network into one feed. No account needed.",
+                    stringResource(Res.string.mix_people_hashtags_servers_and_keywords),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha(),
                 )
             }
             vm.customFeeds.forEach { c ->
                 item(key = "custom:${c.id}") {
                     FeedRow(null, c.name, c.sources.joinToString(", ") { it.title }) {
-                        IconButton(onClick = { vm.push(Route.EditCustomFeed(c.id)) }) { Icon(Ix.Edit.vec(), "Edit ${c.name}", Modifier.size(20.dp)) }
+                        IconButton(onClick = { vm.push(Route.EditCustomFeed(c.id)) }) { Icon(Ix.Edit.vec(), stringResource(Res.string.edit, (c.name).toString()), Modifier.size(20.dp)) }
                     }
                 }
             }
@@ -113,14 +113,14 @@ fun FeedsScreen(vm: FeedViewModel) {
                 }
             }
 
-            item { PreferenceGroupHeader("Add from your accounts") }
-            if (vm.accounts.isEmpty()) item { EmptyItem("Sign in to add feeds from your networks.") }
+            item { PreferenceGroupHeader(stringResource(Res.string.add_from_your_accounts)) }
+            if (vm.accounts.isEmpty()) item { EmptyItem(stringResource(Res.string.sign_in_to_add_feeds_from_your_networks)) }
             vm.accounts.forEach { a ->
                 item(key = "acct:${a.key}") {
                     val expanded = open == a.key
                     val count = vm.pinned.count { it.account == a.key }
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Hide feeds" else "Show feeds") { open = if (expanded) null else a.key }
+                        Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) stringResource(Res.string.hide_feeds) else stringResource(Res.string.show_feeds)) { open = if (expanded) null else a.key }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -173,7 +173,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
         val on = vm.pinned.any { it.key == f.key }
         FeedRow(f.network, f.title, f.subtitle) {
             IconButton(onClick = { vm.setPinned(f, !on) }) {
-                Icon(if (on) Ix.Tick.vec() else Ix.Add.vec(), if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),
+                Icon(if (on) Ix.Tick.vec() else Ix.Add.vec(), if (on) stringResource(Res.string.remove_from_home, (f.title).toString()) else stringResource(Res.string.add_to_home, (f.title).toString()), Modifier.size(22.dp),
                     tint = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
             }
         }
@@ -196,7 +196,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
             }
             found?.let { f ->
                 when {
-                    f.isFailure -> Note("Search failed: ${f.exceptionOrNull()?.friendly}")
+                    f.isFailure -> Note(stringResource(Res.string.search_failed, (f.exceptionOrNull()?.friendly).toString()))
                     f.getOrThrow().isEmpty() -> Note("No feeds match \"$query\".")
                     else -> f.getOrThrow().forEach { row(it) }
                 }
@@ -206,8 +206,8 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
         val r = result
         when {
             r == null -> Loading()
-            r.isFailure -> Note("Couldn't load feeds: ${r.exceptionOrNull()?.friendly}")
-            r.getOrThrow().isEmpty() -> Note("Nothing to add from this account yet.")
+            r.isFailure -> Note(stringResource(Res.string.couldn_t_load_feeds, (r.exceptionOrNull()?.friendly).toString()))
+            r.getOrThrow().isEmpty() -> Note(stringResource(Res.string.nothing_to_add_from_this_account_yet))
             else -> r.getOrThrow().forEach { row(it) }
         }
     }
@@ -231,25 +231,25 @@ fun ForYouScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Note(
-                    "Your timelines mixed with what's popular across the fediverse, ranked by a model that runs only on your phone. " +
-                        "It has learned from ${s.updates} things you did. Changes apply as you scroll and when you pull to refresh.",
+                    stringResource(Res.string.your_timelines_mixed_with_what_s_popular) +
+                        stringResource(Res.string.it_has_learned_from_things_you_did_chang, (s.updates).toString()),
                 )
             }
-            item { Part("Show me", "Popular, newer, photos, replies, reposts") { vm.push(Route.ForYouPart("show")) } }
-            item { Part("Networks and servers", count(s.servers.size, "server you engage with", "servers you engage with")) { vm.push(Route.ForYouPart("sources")) } }
+            item { Part(stringResource(Res.string.show_me), stringResource(Res.string.popular_newer_photos_replies_reposts)) { vm.push(Route.ForYouPart("show")) } }
+            item { Part(stringResource(Res.string.networks_and_servers), count(s.servers.size, "server you engage with", "servers you engage with")) { vm.push(Route.ForYouPart("sources")) } }
             item {
-                Part("Posts it learned from", count(memories.count { it.kind != "Opened" }, "post you engaged with", "posts you engaged with") +
+                Part(stringResource(Res.string.posts_it_learned_from), count(memories.count { it.kind != "Opened" }, "post you engaged with", "posts you engaged with") +
                     memories.count { it.kind == "Opened" }.takeIf { it > 0 }?.let { " · $it opened" }.orEmpty()) { vm.push(Route.ForYouPart("posts")) }
             }
-            item { Part("Things you like in pictures", s.objects.take(4).joinToString(", ") { it.first }.ifBlank { "None yet" }) { vm.push(Route.ForYouPart("things")) } }
-            item { Part("People", count(s.authors.size, "person you engage with", "people you engage with") + s.lessAuthors.size.takeIf { it > 0 }?.let { " · $it not recommended" }.orEmpty()) { vm.push(Route.ForYouPart("people")) } }
-            item { Part("Not interested in", count(s.disliked.count { it.isNotBlank() }, "post", "posts")) { vm.push(Route.ForYouPart("less")) } }
+            item { Part(stringResource(Res.string.things_you_like_in_pictures), s.objects.take(4).joinToString(", ") { it.first }.ifBlank { stringResource(Res.string.none_yet) }) { vm.push(Route.ForYouPart("things")) } }
+            item { Part(stringResource(Res.string.people_2), count(s.authors.size, "person you engage with", "people you engage with") + s.lessAuthors.size.takeIf { it > 0 }?.let { " · $it not recommended" }.orEmpty()) { vm.push(Route.ForYouPart("people")) } }
+            item { Part(stringResource(Res.string.not_interested_in), count(s.disliked.count { it.isNotBlank() }, "post", "posts")) { vm.push(Route.ForYouPart("less")) } }
             item {
                 OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(Res.string.start_over), color = MaterialTheme.colorScheme.error) }
             }
         }
     }
-    if (confirmReset) ConfirmDialog(stringResource(Res.string.start_for_you_over), "Forgets everything it learned and your settings here. None of it ever left your phone.", "Start over", { confirmReset = false }) { vm.resetForYou() }
+    if (confirmReset) ConfirmDialog(stringResource(Res.string.start_for_you_over), stringResource(Res.string.forgets_everything_it_learned_and_your_s), stringResource(Res.string.start_over), { confirmReset = false }) { vm.resetForYou() }
 }
 
 /** One row of the For you settings, opening its own screen. */
@@ -271,8 +271,8 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
     val s = vm.forYouSummary
     var expanded by remember { mutableStateOf(setOf<String>()) }
     val title = when (part) {
-        "show" -> "Show me"; "sources" -> "Networks and servers"; "posts" -> "Posts it learned from"
-        "things" -> "Things you like in pictures"; "people" -> "People"; else -> "Not interested in"
+        "show" -> stringResource(Res.string.show_me); "sources" -> stringResource(Res.string.networks_and_servers); "posts" -> stringResource(Res.string.posts_it_learned_from)
+        "things" -> stringResource(Res.string.things_you_like_in_pictures); "people" -> stringResource(Res.string.people_2); else -> stringResource(Res.string.not_interested_in)
     }
     Scaffold(topBar = { AppBar(title = title, navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
@@ -281,17 +281,17 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
                     item(key = "k:${k.name}") { Tuner(k.label, s.knobs[k] ?: 0.0) { v -> vm.tuneForYou { setKnob(k, v) } } }
                 }
                 "sources" -> {
-                    item { PreferenceGroupHeader("Networks") }
+                    item { PreferenceGroupHeader(stringResource(Res.string.networks)) }
                     Network.entries.forEach { n ->
                         item(key = "n:${n.name}") {
                             val learned = s.networks[n] ?: 0.0
-                            Tuner(n.label, s.networkBias[n] ?: 0.0, note = if (learned > 0) "${learned.toInt()} interactions" else null, network = n) { v -> vm.tuneForYou { setNetworkBias(n, v) } }
+                            Tuner(n.label, s.networkBias[n] ?: 0.0, note = if (learned > 0) stringResource(Res.string.interactions, (learned.toInt()).toString()) else null, network = n) { v -> vm.tuneForYou { setNetworkBias(n, v) } }
                         }
                     }
-                    item { PreferenceGroupHeader("Servers") }
-                    if (s.servers.isEmpty()) item { Note("Servers show up here as you engage with people on them.") }
+                    item { PreferenceGroupHeader(stringResource(Res.string.servers_2)) }
+                    if (s.servers.isEmpty()) item { Note(stringResource(Res.string.servers_show_up_here_as_you_engage_with)) }
                     s.servers.forEach { (server, learned) ->
-                        item(key = "s:$server") { Tuner(server, s.serverBias[server] ?: 0.0, note = "${learned.toInt().coerceAtLeast(1)} interactions") { v -> vm.tuneForYou { setServerBias(server, v) } } }
+                        item(key = "s:$server") { Tuner(server, s.serverBias[server] ?: 0.0, note = stringResource(Res.string.interactions, (learned.toInt().coerceAtLeast(1)).toString())) { v -> vm.tuneForYou { setServerBias(server, v) } } }
                     }
                 }
                 "posts" -> {
@@ -303,7 +303,7 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
                         item(key = "h:$key") { PreferenceGroupHeader(header) }
                         if (items.isEmpty()) { item(key = "e:$key") { Note(empty!!) }; return }
                         (if (key in expanded) items else items.take(15)).forEach { m ->
-                            item(key = "m:$key:${m.index}") { Removable(m.text, "Forget this", note = m.kind) { vm.tuneForYou { forgetLiked(m.index) } } }
+                            item(key = "m:$key:${m.index}") { Removable(m.text, stringResource(Res.string.forget_this), note = m.kind) { vm.tuneForYou { forgetLiked(m.index) } } }
                         }
                         if (key !in expanded && items.size > 15) item(key = "more:$key") {
                             TextButton(onClick = { expanded = expanded + key }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(Res.string.show_all, (items.size).toString())) }
@@ -315,34 +315,34 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
                     section("opened", "Posts you opened · these count much less", null, memories.filter { it.kind == "Opened" })
                 }
                 "things" -> {
-                    if (s.objects.isEmpty()) item { Note("Like posts with pictures and what's in them (cats, birds, mountains…) shows up here, and you'll see more of it.") }
+                    if (s.objects.isEmpty()) item { Note(stringResource(Res.string.like_posts_with_pictures_and_what_s_in_t)) }
                     s.objects.forEach { (name, _) ->
-                        item(key = "o:$name") { Removable(name.replaceFirstChar { it.uppercase() }, "Forget this") { vm.tuneForYou { forgetObject(name) } } }
+                        item(key = "o:$name") { Removable(name.replaceFirstChar { it.uppercase() }, stringResource(Res.string.forget_this)) { vm.tuneForYou { forgetObject(name) } } }
                     }
                 }
                 "people" -> {
-                    item { PreferenceGroupHeader("People you engage with") }
-                    if (s.authors.isEmpty()) item { Note("Nobody yet.") }
+                    item { PreferenceGroupHeader(stringResource(Res.string.people_you_engage_with)) }
+                    if (s.authors.isEmpty()) item { Note(stringResource(Res.string.nobody_yet)) }
                     s.authors.forEach { (key, score) ->
                         item(key = "a:$key") {
                             val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
-                            Removable("@$handle", "Stop boosting", note = "${score.toInt()} interactions", network = net) { vm.tuneForYou { forgetAuthor(key) } }
+                            Removable("@$handle", stringResource(Res.string.stop_boosting), note = stringResource(Res.string.interactions, (score.toInt()).toString()), network = net) { vm.tuneForYou { forgetAuthor(key) } }
                         }
                     }
                     if (s.lessAuthors.isNotEmpty()) {
-                        item { PreferenceGroupHeader("Not recommended") }
+                        item { PreferenceGroupHeader(stringResource(Res.string.not_recommended)) }
                         s.lessAuthors.forEach { key ->
                             item(key = "x:$key") {
                                 val (net, handle) = key.split(':', limit = 2).let { (a, b) -> runCatching { Network.valueOf(a) }.getOrNull() to b }
-                                Removable("@$handle", "Recommend again", network = net) { vm.tuneForYou { allowAuthor(key) } }
+                                Removable("@$handle", stringResource(Res.string.recommend_again), network = net) { vm.tuneForYou { allowAuthor(key) } }
                             }
                         }
                     }
                 }
                 else -> {
                     val disliked = s.disliked.withIndex().filter { it.value.isNotBlank() }
-                    if (disliked.isEmpty()) item { Note("Nothing yet. Tap ⋯ › Not interested on a post and it shows up here.") }
-                    disliked.forEach { (i, text) -> item(key = "d:$i:$text") { Removable(text, "Forget this") { vm.tuneForYou { forgetDisliked(i) } } } }
+                    if (disliked.isEmpty()) item { Note(stringResource(Res.string.nothing_yet_tap_not_interested_on_a_post)) }
+                    disliked.forEach { (i, text) -> item(key = "d:$i:$text") { Removable(text, stringResource(Res.string.forget_this)) { vm.tuneForYou { forgetDisliked(i) } } } }
                 }
             }
         }
@@ -369,7 +369,7 @@ fun LocalFollowsScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = stringResource(Res.string.following_on_this_device), navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                Note("Follow anyone on any server or network without an account. It stays on this phone; their posts come into Following and For you. You can also tap Follow on any profile.")
+                Note(stringResource(Res.string.follow_anyone_on_any_server_or_network_w))
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -383,7 +383,7 @@ fun LocalFollowsScreen(vm: FeedViewModel) {
                     androidx.compose.material3.Button(onClick = ::add, enabled = handle.isNotBlank() && !busy) { Text(stringResource(Res.string.follow)) }
                 }
             }
-            if (vm.localFollows.isNotEmpty()) item { PreferenceGroupHeader(if (vm.localFollows.size == 1) "1 person" else "${vm.localFollows.size} people") }
+            if (vm.localFollows.isNotEmpty()) item { PreferenceGroupHeader(if (vm.localFollows.size == 1) "1 person" else stringResource(Res.string.people, (vm.localFollows.size).toString())) }
             vm.localFollows.forEach { f ->
                 item(key = "f:${f.network}:${f.handle}") {
                     Row(
@@ -417,14 +417,14 @@ private fun Tuner(label: String, value: Double, note: String? = null, network: N
             Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
             note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text(
-                when { v <= -0.75f -> "Much less"; v < -0.1f -> "Less"; v >= 0.75f -> "Much more"; v > 0.1f -> "More"; else -> "As learned" },
+                when { v <= -0.75f -> stringResource(Res.string.much_less); v < -0.1f -> stringResource(Res.string.less); v >= 0.75f -> stringResource(Res.string.much_more); v > 0.1f -> stringResource(Res.string.more_2); else -> stringResource(Res.string.ui_as_learned) },
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Slider(
             value = v, onValueChange = { v = it }, onValueChangeFinished = { onChange(v.toDouble()) },
             valueRange = -1f..1f, steps = 3,
-            modifier = Modifier.semantics { contentDescription = "${label}: less or more" },
+            modifier = Modifier.describedAs(stringResource(Res.string.less_or_more, (label).toString())),
         )
     }
 }
@@ -470,11 +470,11 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     Scaffold(topBar = {
         Column {
             AppBar(
-                title = if (existing == null) "New custom feed" else "Edit feed", navigateUp = { vm.pop() },
+                title = if (existing == null) stringResource(Res.string.new_custom_feed) else stringResource(Res.string.edit_feed), navigateUp = { vm.pop() },
                 actions = { TextButton(enabled = draft.sources.isNotEmpty(), onClick = save) { Text(stringResource(Res.string.save)) } },
             )
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
-                listOf("Steps", "Preview" + (state?.posts?.size?.takeIf { it > 0 }?.let { " · $it" } ?: "")).forEachIndexed { i, t ->
+                listOf(stringResource(Res.string.steps), stringResource(Res.string.preview) + (state?.posts?.size?.takeIf { it > 0 }?.let { " · $it" } ?: "")).forEachIndexed { i, t ->
                     androidx.compose.material3.Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
                 }
             }
@@ -485,7 +485,7 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
             else Preview(vm, draft, tab, state) { draft = it }
         }
     }
-    if (confirmDelete && existing != null) ConfirmDialog("Delete \"${existing.name}\"?", "It's removed from Home too.", "Delete", { confirmDelete = false }) {
+    if (confirmDelete && existing != null) ConfirmDialog("Delete \"${existing.name}\"?", stringResource(Res.string.it_s_removed_from_home_too), stringResource(Res.string.delete), { confirmDelete = false }) {
         vm.deleteCustomFeed(existing); vm.pop()
     }
 }
@@ -500,7 +500,7 @@ private fun Recipe(vm: FeedViewModel, draft: CustomFeed, onChange: (CustomFeed) 
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             OutlinedTextField(draft.name, { onChange(draft.copy(name = it)) }, label = { Text(stringResource(Res.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
-            Note("Steps run from the top. Leave out and Keep only act on what's brought in above them.")
+            Note(stringResource(Res.string.steps_run_from_the_top_leave_out_and_kee))
         }
         itemsIndexed(draft.steps, key = { i, _ -> "step:$i" }) { i, st ->
             StepCard(
@@ -546,18 +546,18 @@ private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep,
             Text("${i + 1}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 12.dp))
             Column(Modifier.weight(1f)) {
                 Text(st.type.label, style = MaterialTheme.typography.titleSmall)
-                Text(st.summary.ifEmpty { "Tap to set up" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(st.summary.ifEmpty { stringResource(Res.string.tap_to_set_up) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 found?.let { r ->
                     val n = r.getOrNull()?.size ?: 0
                     Text(
-                        when { r.isFailure -> r.exceptionOrNull()?.friendly ?: "Doesn't answer."; n == 0 -> "Nothing right now with these steps."; else -> "$n recent posts" },
+                        when { r.isFailure -> r.exceptionOrNull()?.friendly ?: stringResource(Res.string.doesn_t_answer); n == 0 -> stringResource(Res.string.nothing_right_now_with_these_steps); else -> stringResource(Res.string.recent_posts, (n).toString()) },
                         style = MaterialTheme.typography.labelSmall,
                         color = if (r.isFailure || n == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            IconButton(onClick = { onMove(-1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), "Move step ${i + 1} up", Modifier.size(20.dp)) }
-            IconButton(onClick = { onMove(1) }, enabled = i < draft.steps.lastIndex) { Icon(Ix.ChevronDown.vec(), "Move step ${i + 1} down", Modifier.size(20.dp)) }
+            IconButton(onClick = { onMove(-1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), stringResource(Res.string.move_step_up, (i + 1).toString()), Modifier.size(20.dp)) }
+            IconButton(onClick = { onMove(1) }, enabled = i < draft.steps.lastIndex) { Icon(Ix.ChevronDown.vec(), stringResource(Res.string.move_step_down, (i + 1).toString()), Modifier.size(20.dp)) }
         }
         if (open) Column(Modifier.padding(bottom = 8.dp)) {
             when (st.type) {
@@ -565,7 +565,7 @@ private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep,
                     SmartAdd("#hashtags, words, @people, a community or server", { t -> CustomSource.readings(t).map { it.title to it.kind.label } }) { t, k ->
                         onChange(st.copy(source = CustomSource.readings(t)[k]))
                     }
-                    Note("Separate several with commas: cat, kitten, kitty.")
+                    Note(stringResource(Res.string.separate_several_with_commas_cat_kitten))
                 } else SourceBody(s, found?.getOrNull().orEmpty()) { onChange(st.copy(source = it)) }
                 FeedStep.Type.Leave, FeedStep.Type.Keep -> RuleBody(st, onChange)
                 FeedStep.Type.Sort -> androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -618,12 +618,12 @@ private fun RuleBody(st: FeedStep, onChange: (FeedStep) -> Unit) {
 private fun SourceBody(s: CustomSource, posts: List<Post>, onChange: (CustomSource) -> Unit) {
     if (s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) {
         val tag = s.kind == CustomSource.Kind.Tag
-        Note(if (tag) "Posts with any of these hashtags." else "Posts with any of these words.")
-        HostList(s.words, if (tag) "Add hashtags" else "Add words", clean = { w -> w.trim().removePrefix("#").let { if (tag) it.filter { c -> c.isLetterOrDigit() || c == '_' } else it } }, split = true) {
+        Note(if (tag) stringResource(Res.string.posts_with_any_of_these_hashtags) else stringResource(Res.string.posts_with_any_of_these_words))
+        HostList(s.words, if (tag) stringResource(Res.string.add_hashtags) else stringResource(Res.string.add_words), clean = { w -> w.trim().removePrefix("#").let { if (tag) it.filter { c -> c.isLetterOrDigit() || c == '_' } else it } }, split = true) {
             if (it.isNotEmpty()) onChange(s.copy(value = it.joinToString(", ")))
         }
     }
-    Note(if (s.networks.isEmpty()) "From every network. Pick some to take only those." else "Only from " + s.networks.joinToString { it.label } + ".")
+    Note(if (s.networks.isEmpty()) stringResource(Res.string.from_every_network_pick_some_to_take_onl) else stringResource(Res.string.only_from) + s.networks.joinToString { it.label } + ".")
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         publicNetworks.forEach { n ->
             androidx.compose.material3.FilterChip(
@@ -634,7 +634,7 @@ private fun SourceBody(s: CustomSource, posts: List<Post>, onChange: (CustomSour
         }
     }
     if (s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) {
-        Note(if (s.servers.isEmpty()) "Looked up on every server. Add servers to look only on those." else "Looked up only on these servers.")
+        Note(if (s.servers.isEmpty()) stringResource(Res.string.looked_up_on_every_server_add_servers_to) else stringResource(Res.string.looked_up_only_on_these_servers))
         HostList(s.servers, "pixelfed.social") { onChange(s.copy(servers = it)) }
         // The servers its posts come from now, busiest first: one tap to look only there.
         val seen = posts.groupingBy { it.authorDomain }.eachCount().filterKeys { '.' in it && it !in s.servers }.entries.sortedByDescending { it.value }.take(8)
@@ -711,7 +711,7 @@ private fun HostList(items: List<String>, hint: String, clean: (String) -> Strin
         text = ""
     }
     Column {
-        items.forEach { h -> Removable(h, "Remove") { onChange(items - h) } }
+        items.forEach { h -> Removable(h, stringResource(Res.string.remove)) { onChange(items - h) } }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 text, { text = it }, singleLine = true, placeholder = { Text(hint) }, modifier = Modifier.weight(1f),

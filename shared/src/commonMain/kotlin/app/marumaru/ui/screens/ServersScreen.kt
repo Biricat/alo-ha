@@ -66,7 +66,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
     var result by remember { mutableStateOf<Result<List<ServerInfo>>?>(null) }
     LaunchedEffect(n, attempt) { result = runCatching { vm.serverDirectory(n) } }
     val label = n.label
-    Scaffold(topBar = { AppBar(title = if (signUp) "Pick a server to join" else "$label servers", subtitle = label, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = if (signUp) stringResource(Res.string.pick_a_server_to_join) else stringResource(Res.string.servers, (label).toString()), subtitle = label, navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 OutlinedTextField(
@@ -78,20 +78,20 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 )
                 Text(
-                    if (signUp) "Each server has its own rules and moderators, but you can follow and talk to people on any of them. Pick one that suits you; you can move later."
-                    else "Your server is where your account lives. Pick it to sign in, or to browse $label from there." +
+                    if (signUp) stringResource(Res.string.each_server_has_its_own_rules_and_modera)
+                    else stringResource(Res.string.your_server_is_where_your_account_lives, (label).toString()) +
                         if (n == Network.Misskey) " Includes servers running Misskey forks like Sharkey, Iceshrimp and CherryPick." else "",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha(),
                 )
             }
             val typed = cleanHost(query)
             if ('.' in typed) item {
-                ServerRow(ServerInfo(n, typed, typed, "Go to this server")) { vm.push(Route.ServerOf(n, typed)) }
+                ServerRow(ServerInfo(n, typed, typed, stringResource(Res.string.go_to_this_server))) { vm.push(Route.ServerOf(n, typed)) }
             }
             val r = result
             when {
                 r == null -> item { Loading() }
-                r.isFailure -> item { EmptyItem("Couldn't load the directory: ${r.exceptionOrNull()?.friendly}", "Retry") { attempt++ } }
+                r.isFailure -> item { EmptyItem(stringResource(Res.string.couldn_t_load_the_directory, (r.exceptionOrNull()?.friendly).toString()), stringResource(Res.string.retry)) { attempt++ } }
                 else -> {
                     val q = query.trim().lowercase()
                     val all = r.getOrThrow()
@@ -103,7 +103,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
                     // Languages the directory lists, most common first.
                     val languages = all.flatMap { s -> s.languages.map { it.substringBefore('-').lowercase() }.distinct() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
                     if (languages.isNotEmpty()) item { LanguageFilter(language, languages) { language = it } }
-                    item { PreferenceGroupHeader((if (signUp) "Open for sign-ups" else "Directory") + " · ${list.size}") }
+                    item { PreferenceGroupHeader((if (signUp) stringResource(Res.string.open_for_sign_ups) else stringResource(Res.string.directory)) + " · ${list.size}") }
                     items(list, key = { it.domain }) { s -> ServerRow(s) { vm.push(Route.ServerOf(n, s.domain)) } }
                 }
             }
@@ -123,8 +123,8 @@ private fun ServerRow(s: ServerInfo, onClick: () -> Unit) {
             if (s.description.isNotBlank()) Text(s.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val facts = listOfNotNull(
                 s.software?.takeIf { it != "Misskey" },
-                s.users?.let { "${compact(it)} people" },
-                when { s.open == false -> "Closed"; s.approval -> "Approval needed"; s.open == true -> "Open"; else -> null },
+                s.users?.let { stringResource(Res.string.people, (compact(it)).toString()) },
+                when { s.open == false -> stringResource(Res.string.closed); s.approval -> stringResource(Res.string.approval_needed); s.open == true -> stringResource(Res.string.open_2); else -> null },
                 s.languages.take(3).joinToString(", ") { it.uppercase() }.ifBlank { null },
             )
             if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -145,7 +145,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
+                EmptyScreen(stringResource(Res.string.couldn_t_reach, (host).toString(), (r.exceptionOrNull()?.friendly).toString()), actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
             }
             else -> {
                 val d = r.getOrThrow()
@@ -156,7 +156,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
                         Text(
                             listOfNotNull(
                                 d.info.users?.let { "${compact(it)} ${if (n == Network.Mastodon) "active people" else "people"}" },
-                                when { d.info.open == false -> "Sign-ups closed"; d.info.approval -> "Sign-ups need approval"; d.info.open == true -> "Open for sign-ups"; else -> null },
+                                when { d.info.open == false -> stringResource(Res.string.sign_ups_closed); d.info.approval -> stringResource(Res.string.sign_ups_need_approval); d.info.open == true -> stringResource(Res.string.open_for_sign_ups); else -> null },
                                 d.version?.let { "v$it" },
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -166,18 +166,18 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
                             OutlinedButton(
                                 onClick = { if (Servers.nativeSignUp(n)) vm.push(Route.SignUp(n, host)) else runCatching { uri.openUri(Servers.signUpPage(n, host)) } },
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text(if (Servers.nativeSignUp(n)) "Create account" else "Create account on $host") }
+                            ) { Text(if (Servers.nativeSignUp(n)) stringResource(Res.string.create_account) else stringResource(Res.string.create_account_on, (host).toString())) }
                             if (!Servers.nativeSignUp(n)) {
                                 Text(stringResource(Res.string.sign_up_opens_in_your_browser_because_ch, (host).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                             }
                         }
                         if (n != Network.Bluesky) OutlinedButton(onClick = { vm.setBrowseHost(n, host); vm.pop() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.browse_from_here, (n.label).toString())) }
 
-                        if (d.about.isNotBlank()) Section("About") { RichBlock(d.about, d.aboutFormat, style = MaterialTheme.typography.bodyMedium) }
-                        if (d.rules.isNotEmpty()) Section("Rules") {
+                        if (d.about.isNotBlank()) Section(stringResource(Res.string.about)) { RichBlock(d.about, d.aboutFormat, style = MaterialTheme.typography.bodyMedium) }
+                        if (d.rules.isNotEmpty()) Section(stringResource(Res.string.rules)) {
                             d.rules.forEachIndexed { i, rule -> Text("${i + 1}. $rule", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) }
                         }
-                        if (d.admin != null || d.contact != null) Section("Run by") {
+                        if (d.admin != null || d.contact != null) Section(stringResource(Res.string.run_by)) {
                             listOfNotNull(d.admin, d.contact).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
@@ -215,7 +215,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
     val count = vm.accounts.size
     LaunchedEffect(count) { if (done != null && vm.accounts.any { it.network == n }) vm.pop() }
 
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.create_account), subtitle = if (n == Network.Nostr) "Nostr" else host, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = stringResource(Res.string.create_account), subtitle = if (n == Network.Nostr) stringResource(Res.string.nostr) else host, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (n == Network.Nostr) {
                 Text(stringResource(Res.string.your_key_is_made_and_kept_on_this_device), style = MaterialTheme.typography.bodyMedium)
@@ -224,7 +224,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                 Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.create_key)) }
             } else {
                 OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.username)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) "Email" else "Email (optional)") }, singleLine = true,
+                OutlinedTextField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) stringResource(Res.string.email) else stringResource(Res.string.email_optional)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(password, { password = it }, label = { Text(stringResource(Res.string.password)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
@@ -238,8 +238,8 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                 captcha?.let { c ->
                     val bmp = remember(c) { runCatching { c.png.decodeToImageBitmap() }.getOrNull() }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
-                        IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh.vec(), "New captcha") }
+                        bmp?.let { Image(it, stringResource(Res.string.captcha_image), Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
+                        IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh.vec(), stringResource(Res.string.new_captcha)) }
                     }
                     OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text(stringResource(Res.string.letters_in_the_image)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
@@ -271,7 +271,7 @@ private fun LanguageFilter(picked: String?, languages: List<String>, onPick: (St
         androidx.compose.material3.FilterChip(
             selected = picked != null,
             onClick = { open = true },
-            label = { Text(picked?.let { Lang.name(it) } ?: "Any language") },
+            label = { Text(picked?.let { Lang.name(it) } ?: stringResource(Res.string.any_language)) },
             leadingIcon = { Icon(Ix.Language.vec(), null, Modifier.size(18.dp)) },
         )
         androidx.compose.material3.DropdownMenu(open, { open = false }, Modifier.height(400.dp)) {

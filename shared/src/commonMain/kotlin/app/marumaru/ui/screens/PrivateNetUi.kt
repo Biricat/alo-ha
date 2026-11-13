@@ -52,7 +52,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
     val look = { scope.launch { found = vm.discoverNetwork(input) } }
     LaunchedEffect(Unit) { if (input0.isNotBlank()) look() }
 
-    Scaffold(topBar = { AppBar(title = found?.second?.name ?: "Private network", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = found?.second?.name ?: stringResource(Res.string.private_network), navigateUp = { vm.pop() }) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -60,7 +60,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
             val f = found
             if (f == null) {
                 Text(
-                    "A private network is a social network someone runs for their own group. Ask them for its address or an invite link.",
+                    stringResource(Res.string.a_private_network_is_a_social_network_so),
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),
                 )
                 OutlinedTextField(
@@ -81,7 +81,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 val canSignUp = m.signup != "closed"
                 if (canSignUp) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf(false to "Sign in", true to "Sign up").forEachIndexed { i, (v, label) ->
+                        listOf(false to stringResource(Res.string.sign_in), true to stringResource(Res.string.sign_up)).forEachIndexed { i, (v, label) ->
                             SegmentedButton(signUp == v, { signUp = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
                         }
                     }
@@ -97,10 +97,10 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     enabled = user.isNotBlank() && password.isNotBlank() && (!joining || m.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
                     onClick = { vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (joining) "Create account" else "Sign in") }
+                ) { Text(if (joining) stringResource(Res.string.create_account) else stringResource(Res.string.sign_in)) }
                 if (!canSignUp) Text(stringResource(Res.string.new_accounts_on_are_made_by_whoever_runs, (m.name).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Text(
-                    "Posts from ${m.name} stay private: Hiroba never shares them to other networks, lists them anywhere or sends them to AI.",
+                    stringResource(Res.string.posts_from_stay_private_hiroba_never_sha, (m.name).toString()),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),
                 )
             }

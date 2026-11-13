@@ -89,7 +89,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
     val r = result
     when {
         r == null -> Box(Modifier.padding(pad)) { Loading() }
-        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load.", actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ })) }
+        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: stringResource(Res.string.couldn_t_load_2), actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ })) }
         else -> content(r.getOrThrow()) { attempt++ }
     }
 }
@@ -279,7 +279,7 @@ fun BookmarksScreen(vm: FeedViewModel) {
         Gradual<Post>({ show -> vm.bookmarks(show) }) { posts, errors, done, _ ->
             when {
                 posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
-                posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(if (errors.isEmpty()) "Nothing bookmarked yet. Bookmark posts from their ⋯ menu." else "Couldn't load " + errors.joinToString("; ")) }
+                posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(if (errors.isEmpty()) stringResource(Res.string.nothing_bookmarked_yet_bookmark_posts_fr) else stringResource(Res.string.couldn_t_load_3) + errors.joinToString("; ")) }
                 else -> PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done)
             }
         }
@@ -308,11 +308,11 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
                 items(lists.distinctBy { it.id }, key = { it.id }) { l ->
                     Column {
                         ListItem(
-                            modifier = Modifier.clickable(onClickLabel = if (open == l.id) "Hide members" else "Show members") { open = if (open == l.id) null else l.id },
+                            modifier = Modifier.clickable(onClickLabel = if (open == l.id) stringResource(Res.string.hide_members) else stringResource(Res.string.show_members)) { open = if (open == l.id) null else l.id },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { Icon(Ix.People.vec(), null) },
                             headlineContent = { Text(l.title) },
-                            trailingContent = { IconButton(onClick = { scope.launch { if (vm.deleteList(a, l)) version++ } }) { Icon(Ix.Trash.vec(), "Delete ${l.title}") } },
+                            trailingContent = { IconButton(onClick = { scope.launch { if (vm.deleteList(a, l)) version++ } }) { Icon(Ix.Trash.vec(), stringResource(Res.string.delete_2, (l.title).toString())) } },
                         )
                         if (open == l.id) ListMembers(vm, a, l)
                     }
@@ -336,7 +336,7 @@ private fun ListMembers(vm: FeedViewModel, a: Account, l: UserList) {
                     leadingContent = { PersonAvatar(p, 36) },
                     headlineContent = { Text(p.name, maxLines = 1) },
                     supportingContent = { Text(p.handle, maxLines = 1) },
-                    trailingContent = { IconButton(onClick = { scope.launch { if (vm.removeFromList(a, l, ref)) version++ } }) { Icon(Ix.UserMinus.vec(), "Remove ${p.name}") } },
+                    trailingContent = { IconButton(onClick = { scope.launch { if (vm.removeFromList(a, l, ref)) version++ } }) { Icon(Ix.UserMinus.vec(), stringResource(Res.string.remove_2, (p.name).toString())) } },
                 )
             }
         }
@@ -435,7 +435,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (saving) "Saving…" else "Save") }
+                    ) { Text(if (saving) stringResource(Res.string.saving) else stringResource(Res.string.save)) }
                 }
             }
         }
@@ -489,7 +489,7 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
         people.isEmpty() && loading -> Column {
             Loading()
         }
-        people.isEmpty() -> EmptyScreen(error ?: when (kind) { Connection.Mutuals -> "0 mutuals"; else -> "No one here yet." })
+        people.isEmpty() -> EmptyScreen(error ?: when (kind) { Connection.Mutuals -> "0 mutuals"; else -> stringResource(Res.string.no_one_here_yet) })
         else -> LazyColumn(Modifier.fillMaxSize(), state) {
             if (kind == Connection.Mutuals) item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -528,7 +528,7 @@ private fun NewChatDialog(vm: FeedViewModel, onDismiss: () -> Unit) {
                         Text(a.handle)
                     }
                 }
-                OutlinedTextField(people, { people = it }, label = { Text(stringResource(Res.string.matrix_ids)) }, placeholder = { Text("@name:matrix.org") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(people, { people = it }, label = { Text(stringResource(Res.string.matrix_ids)) }, placeholder = { Text(stringResource(Res.string.name_matrix_org)) }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(Res.string.room_name)) }, modifier = Modifier.fillMaxWidth())
             }
         },

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import org.jetbrains.compose.resources.stringResource
+
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -70,7 +72,7 @@ fun NetworkBadge(n: Network, modifier: Modifier = Modifier) {
 fun ThreadsBadge(modifier: Modifier = Modifier) {
     Box(
         modifier.size(16.dp).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape).background(Color.Black, CircleShape)
-            .semantics { contentDescription = "Threads" },
+            .describedAs(stringResource(Res.string.threads)),
         contentAlignment = Alignment.Center,
     ) { Icon(org.jetbrains.compose.resources.painterResource(Res.drawable.ic_net_threads), null, Modifier.size(10.dp), Color.White) }
 }
@@ -119,7 +121,7 @@ fun Loading(modifier: Modifier = Modifier) {
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(1_000); slow = true }
     Box(modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
         if (slow) CircularProgressIndicator(
-            Modifier.size(22.dp).semantics { contentDescription = "Loading" },
+            Modifier.size(22.dp).describedAs(stringResource(Res.string.loading)),
             strokeWidth = 2.dp,
             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
             trackColor = androidx.compose.ui.graphics.Color.Transparent,
