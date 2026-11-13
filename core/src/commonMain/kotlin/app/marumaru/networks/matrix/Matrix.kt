@@ -217,6 +217,8 @@ object MatrixMessages : MessagesPart {
                 group = !r.isDirect,
             )
         }.sortedByDescending { it.at }
+        // The names the iOS notification extension shows for pushes (it never opens the encrypted store).
+        runCatching { keyValues("matrixrooms").edit { putString(a.key, json.encodeToString(list.associate { it.ref to it.people.joinToString { p -> p.name } })) } }
         // Every room is in the local store at once, so there is no further page.
         return Chunk(list, null)
     }

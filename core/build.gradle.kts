@@ -31,8 +31,8 @@ kotlin {
             }
         }
     }
-    iosArm64()
-    iosSimulatorArm64()
+    // A small static framework of its own for the iOS notification extension, which can't fit the whole UI (Shared).
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { it.binaries.framework { baseName = "Core"; isStatic = true } }
 
     sourceSets {
         commonMain.dependencies {

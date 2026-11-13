@@ -35,7 +35,7 @@ async function apnsJwt(env) {
 }
 
 /** A visible alert the extension rewrites (mutable-content); it carries only which account to check. */
-async function wake(env, device, account) {
+async function wake(env, device, account, room) {
   const token = await env.DEVICES.get(device);
   if (!token) return 410;
   const host = env.APNS_SANDBOX === "1" ? "api.sandbox.push.apple.com" : "api.push.apple.com";
@@ -48,7 +48,8 @@ async function wake(env, device, account) {
       "apns-priority": "10",
       "apns-collapse-id": account.slice(0, 64),
     },
-    body: JSON.stringify({ aps: { alert: { title: "MaruMaru", body: "New notification" }, "mutable-content": 1, sound: "default" }, account }),
+    // A Matrix room id (never its content) lets the extension name the chat from the app's own list.
+    body: JSON.stringify({ aps: { alert: { title: "MaruMaru", body: "New notification" }, "mutable-content": 1, sound: "default" }, account, ...(room ? { room } : {}) }),
   });
   // Apple says the token is gone: forget the device, and its servers stop being answered.
   if (r.status === 410 || r.status === 400) await env.DEVICES.delete(device);
@@ -77,7 +78,8 @@ export default {
       const rejected = [];
       for (const d of body?.notification?.devices ?? []) {
         const p = typeof d.pushkey === "string" ? pathParts(d.pushkey) : null;
-        if (!p || (await wake(env, p.device, p.account)) === 410) rejected.push(d.pushkey);
+        const room = typeof body.notification.room_id === "string" ? body.notification.room_id.slice(0, 255) : undefined;
+        if (!p || (await wake(env, p.device, p.account, room)) === 410) rejected.push(d.pushkey);
       }
       return Response.json({ rejected });
     }

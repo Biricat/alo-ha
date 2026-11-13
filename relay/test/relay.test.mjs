@@ -45,3 +45,13 @@ test("bad registrations and paths are refused", async () => {
   assert.equal((await relay.fetch(new Request("https://r/register", { method: "POST", body: "{}" }), e)).status, 400);
   assert.equal((await relay.fetch(new Request("https://r/push/../x", { method: "POST" }), e)).status, 404);
 });
+
+test("Matrix: the room id (not content) is passed on", async () => {
+  const e = env();
+  const { device } = await (await relay.fetch(new Request("https://r/register", { method: "POST", body: JSON.stringify({ token: "cd".repeat(32) }) }), e)).json();
+  const n = await relay.fetch(new Request("https://r/_matrix/push/v1/notify", { method: "POST", body: JSON.stringify({ notification: { room_id: "!abc:matrix.org", event_id: "$e", devices: [{ pushkey: `https://r/push/${device}/acct2` }] } }) }), e);
+  assert.deepEqual((await n.json()).rejected, []);
+  const body = JSON.parse(sent.at(-1).init.body);
+  assert.equal(body.room, "!abc:matrix.org");
+  assert.equal(body.account, "acct2");
+});
