@@ -13,6 +13,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -233,8 +235,8 @@ suspend fun nostrQuery(filter: String, relays: List<String> = nostrRelays): List
 }
 
 /** Every relay's answer to [filter], merged; for reading what you're about to replace. Fails only if no relay answered. */
-suspend fun nostrQueryAll(filter: String, relays: List<String> = nostrRelays): List<JsonElement> = kotlinx.coroutines.coroutineScope {
-    val answers = relays.map { relay -> async { runCatching { nostrQueryOne(relay, filter) } } }.awaitAll()
+suspend fun nostrQueryAll(filter: String, relays: List<String> = nostrRelays, auth: NostrAuth? = null): List<JsonElement> = kotlinx.coroutines.coroutineScope {
+    val answers = relays.map { relay -> async { runCatching { nostrQueryOne(relay, filter, auth) } } }.awaitAll()
     answers.firstOrNull { it.isSuccess } ?: throw answers.firstNotNullOfOrNull { it.exceptionOrNull() } ?: IllegalStateException("No relay answered.")
     answers.flatMap { it.getOrDefault(emptyList()) }
 }
@@ -248,17 +250,29 @@ inline fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: Htt
 }
 
 /** One REQ against [relay]: the events it sends until EOSE (or what arrived before the timeout). */
-private suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement> {
+/** Signs a relay's NIP-42 challenge: the kind-22242 event for (relay, challenge). */
+typealias NostrAuth = (relay: String, challenge: String) -> JsonObject
+
+private suspend fun nostrQueryOne(relay: String, filter: String, auth: NostrAuth? = null): List<JsonElement> {
     val events = mutableListOf<JsonElement>()
     try {
         withTimeout(12_000) {
             httpClient.webSocket(relay) {
                 send(Frame.Text("""["REQ","q",$filter]"""))
+                var authed = false
                 for (frame in incoming) {
                     val m = (frame as? Frame.Text)?.readText()?.let { runCatching { json.parseToJsonElement(it) as JsonArray }.getOrNull() } ?: continue
                     when (m[0].str) {
                         "EVENT" -> m.getOrNull(2)?.let { events += it }
-                        "EOSE", "CLOSED" -> break
+                        // NIP-42: DM relays serve private messages only to their recipient, signed in.
+                        "AUTH" -> if (auth != null && !authed) {
+                            val challenge = m.getOrNull(1).str ?: continue
+                            send(Frame.Text(buildJsonArray { add(JsonPrimitive("AUTH")); add(auth(relay, challenge)) }.toString()))
+                            authed = true
+                        }
+                        "OK" -> if (authed) send(Frame.Text("""["REQ","q",$filter]"""))
+                        "CLOSED" -> if (!(auth != null && m.getOrNull(2).str.orEmpty().startsWith("auth-required"))) break
+                        "EOSE" -> break
                     }
                 }
             }

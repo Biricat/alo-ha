@@ -242,39 +242,63 @@ object NostrModeration : ModerationPart {
     }
 }
 
-/** Direct messages: NIP-04 (kind 4), encrypted to the other person's key. */
+/**
+ * Direct messages: NIP-17 gift wraps (kind 1059, from the DM relays people list in kind 10050) and old NIP-04 (kind 4)
+ * merged into one history. Sending uses NIP-17 when everyone in the chat lists DM relays, otherwise NIP-04; never both.
+ */
 object NostrMessages : MessagesPart {
     override val encrypted get() = true
 
-    private suspend fun dms(me: String) =
-        (nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":200}""") + nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":200}""")).distinctBy { it["id"].str }
+    /** One message either way: who's in the chat besides me ([peers]), and whether I wrote it. */
+    private class Dm(val id: String, val peers: List<String>, val mine: Boolean, val text: String?, val at: Long)
 
-    private fun peerOf(e: JsonElement, me: String) =
-        if (e["pubkey"].str == me) e["tags"].list.firstOrNull { it[0].str == "p" }?.get(1).str.orEmpty() else e["pubkey"].str.orEmpty()
+    private suspend fun myRelays(me: String) = Nip17.dmRelays(me).ifEmpty { nostrRelays }
+
+    private suspend fun dms(a: Account): List<Dm> = coroutineScope {
+        val me = a.token
+        val key = a.nostrSecret()
+        val wraps = async {
+            runCatching { nostrQueryAll("""{"kinds":[1059],"#p":["$me"],"limit":500}""", myRelays(me), Nip17.auth(key)) }.getOrDefault(emptyList())
+                .distinctBy { it["id"].str }.mapNotNull { Nip17.unwrap(key, it) }.distinctBy { it.id }
+                .map { r -> Dm(r.id, (r.to + r.author).distinct().filter { it != me }.sorted(), r.author == me, r.text, r.at) }
+        }
+        val old = (nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":200}""") + nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":200}""")).distinctBy { it["id"].str }.map { e ->
+            val mine = e["pubkey"].str == me
+            val peer = if (mine) e["tags"].list.firstOrNull { it[0].str == "p" }?.get(1).str.orEmpty() else e["pubkey"].str.orEmpty()
+            Dm(e["id"].str.orEmpty(), listOf(peer), mine, runCatching { NostrSign.decrypt(key, peer, e["content"].str.orEmpty()) }.getOrNull(), e["created_at"].str?.toLongOrNull() ?: 0)
+        }
+        // Sending to myself has no peers; it's still a chat (notes to self).
+        (wraps.await() + old).map { if (it.peers.isEmpty()) Dm(it.id, listOf(me), it.mine, it.text, it.at) else it }
+    }
+
+    private fun ref(peers: List<String>) = peers.joinToString(",")
 
     override suspend fun conversations(a: Account): List<Conversation> {
-        val key = a.nostrSecret()
-        val peers = dms(a.token).groupBy { peerOf(it, a.token) }
-        val profiles = runCatching { nostrProfiles(peers.keys) }.getOrDefault(emptyMap())
-        return peers.map { (peer, list) ->
-            val newest = list.maxBy { it["created_at"].str?.toLongOrNull() ?: 0 }
-            Conversation(a.key, Network.Nostr, peer, listOf(nostrPerson(peer, profiles[peer])),
-                runCatching { NostrSign.decrypt(key, peer, newest["content"].str.orEmpty()) }.getOrDefault("Encrypted message"),
-                Instant.fromEpochSeconds(newest["created_at"].str?.toLongOrNull() ?: 0), false)
+        val chats = dms(a).groupBy { ref(it.peers) }
+        val profiles = runCatching { nostrProfiles(chats.values.flatMap { it.first().peers }.toSet()) }.getOrDefault(emptyMap())
+        return chats.map { (ref, list) ->
+            val newest = list.maxBy { it.at }
+            Conversation(a.key, Network.Nostr, ref, newest.peers.map { nostrPerson(it, profiles[it]) },
+                newest.text ?: UserText.Str(Msg.EncryptedMessage).resolve(), Instant.fromEpochSeconds(newest.at), false)
         }.sortedByDescending { it.at }
     }
 
-    override suspend fun messages(a: Account, c: Conversation): List<Message> {
-        val key = a.nostrSecret()
-        return dms(a.token).filter { peerOf(it, a.token) == c.ref }.map { e ->
-            Message(e["id"].str.orEmpty(), e["pubkey"].str == a.token, runCatching { NostrSign.decrypt(key, c.ref, e["content"].str.orEmpty()) }.getOrDefault("Couldn't decrypt"),
-                Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0))
-        }.sortedBy { it.at }
-    }
+    override suspend fun messages(a: Account, c: Conversation): List<Message> =
+        dms(a).filter { ref(it.peers) == c.ref }.map { Message(it.id, it.mine, it.text ?: UserText.Str(Msg.CouldntDecrypt).resolve(), Instant.fromEpochSeconds(it.at)) }.sortedBy { it.at }
 
-    override suspend fun send(a: Account, c: Conversation, text: String) {
+    override suspend fun send(a: Account, c: Conversation, text: String) = coroutineScope {
         val key = a.nostrSecret()
-        NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, c.ref, text), listOf(listOf("p", c.ref))))
+        val peers = c.ref.split(",").filter { it.isNotBlank() }
+        val relays = peers.map { p -> async { p to Nip17.dmRelays(p) } }.map { it.await() }
+        if (relays.all { it.second.isNotEmpty() }) {
+            val sends = relays.map { (p, r) -> async { NostrSign.publish(Nip17.wrap(key, peers, p, text), r) } } +
+                // A copy wrapped for me, so what I sent stays in my history on every device.
+                async { NostrSign.publish(Nip17.wrap(key, peers, a.token, text), myRelays(a.token)) }
+            sends.forEach { it.await() }
+        } else {
+            require(peers.size == 1) { UserText.Str(Msg.GroupNeedsDmRelays).resolve() }
+            NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, peers[0], text), listOf(listOf("p", peers[0]))))
+        }
     }
 
     override suspend fun start(a: Account, person: Person) = Conversation(a.key, Network.Nostr, person.id, listOf(person), "", kotlin.time.Clock.System.now(), false)

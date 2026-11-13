@@ -35,17 +35,24 @@ object NostrSign {
     fun event(secret: String, kind: Int, content: String, tags: List<List<String>> = emptyList(), createdAt: Long = nowMillis() / 1000): JsonObject {
         val pub = pubkey(secret)
         val tagJson = buildJsonArray { tags.forEach { t -> add(buildJsonArray { t.forEach { add(JsonPrimitive(it)) } }) } }
-        // NIP-01: the id is the sha256 of this exact array, serialised without spaces.
-        val serial = buildJsonArray {
-            add(JsonPrimitive(0)); add(JsonPrimitive(pub)); add(JsonPrimitive(createdAt)); add(JsonPrimitive(kind)); add(tagJson); add(JsonPrimitive(content))
-        }.toString()
-        val id = sha256(serial.encodeToByteArray())
+        val id = idOf(pub, createdAt, kind, tagJson, content)
         val sig = Secp256k1.signSchnorr(id, bytes(secret), secureRandom(32))
         return buildJsonObject {
             put("id", hex(id)); put("pubkey", pub); put("created_at", createdAt); put("kind", kind)
             put("tags", tagJson); put("content", content); put("sig", hex(sig))
         }
     }
+
+    // NIP-01: the id is the sha256 of this exact array, serialised without spaces.
+    private fun idOf(pub: String, createdAt: Long, kind: Int, tags: JsonElement, content: String) = sha256(buildJsonArray {
+        add(JsonPrimitive(0)); add(JsonPrimitive(pub)); add(JsonPrimitive(createdAt)); add(JsonPrimitive(kind)); add(tags); add(JsonPrimitive(content))
+    }.toString().encodeToByteArray())
+
+    /** Whether [e]'s id matches its contents and its signature is its author's. */
+    fun verify(e: JsonElement): Boolean = runCatching {
+        val id = idOf(e["pubkey"].str!!, e["created_at"].str!!.toLong(), e["kind"].str!!.toInt(), e["tags"] ?: JsonArray(emptyList()), e["content"].str!!)
+        hex(id) == e["id"].str && Secp256k1.verifySchnorr(bytes(e["sig"].str!!), id, bytes(e["pubkey"].str!!))
+    }.getOrDefault(false)
 
     /** Sends [event] to every relay; succeeds if at least one accepts it. */
     suspend fun publish(event: JsonObject, relays: List<String> = nostrRelays) {

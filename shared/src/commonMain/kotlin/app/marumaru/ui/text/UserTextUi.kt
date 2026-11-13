@@ -19,6 +19,9 @@ val Msg.res: StringResource get() = when (this) {
     Msg.Unreachable -> Res.string.error_unreachable
     Msg.Unreadable -> Res.string.error_unreadable
     Msg.Generic -> Res.string.error_generic
+    Msg.EncryptedMessage -> Res.string.encrypted_message
+    Msg.CouldntDecrypt -> Res.string.couldnt_decrypt
+    Msg.GroupNeedsDmRelays -> Res.string.error_group_dm_relays
 }
 
 /** Puts the app's translated strings behind [UserText.resolve] (call once at start). */
