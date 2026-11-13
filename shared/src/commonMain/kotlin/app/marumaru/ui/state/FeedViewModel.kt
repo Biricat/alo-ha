@@ -18,6 +18,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.json.Json
 
 /** A Home tab: Following, All, or a pinned network feed. */
@@ -557,6 +558,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
      */
     fun prefetchImages(posts: List<Post>) {
+        prefetchLinks(posts)
         prefetchLock.withLock { if (prefetched.size > 50_000) prefetched.clear() }
         posts.forEach { p ->
             // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
@@ -564,6 +566,30 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
                 listOfNotNull(p.avatar, p.card?.image) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
             urls.forEach(::fetchAhead)
+        }
+    }
+
+    /** Link work at most this many at once, so it never crowds out the feeds themselves. */
+    private val linkWork = kotlinx.coroutines.sync.Semaphore(8)
+
+    /**
+     * What [posts] link to is fetched as they arrive, not when they're on screen: the post a link points at, a YouTube
+     * video's title, a web page's card and its picture. Their cards are then ready before you scroll to them.
+     */
+    private fun prefetchLinks(posts: List<Post>) = posts.forEach { p ->
+        if (p.quoted != null) return@forEach
+        val link = Links.firstPostLink(p)
+        val yt = if (link == null) Web.firstYoutube(p) else null
+        val web = if (link == null && yt == null && p.card == null) Web.firstWebLink(p) else null
+        if (link == null && yt == null && web == null) return@forEach
+        viewModelScope.launch {
+            linkWork.withPermit {
+                when {
+                    link != null -> linkedPost(link)?.let { prefetchImages(listOf(it)) }
+                    yt != null -> { youtubeInfo(yt); fetchAhead("https://i.ytimg.com/vi/$yt/hqdefault.jpg") }
+                    web != null -> preview(web)?.image?.let(::fetchAhead)
+                }
+            }
         }
     }
 

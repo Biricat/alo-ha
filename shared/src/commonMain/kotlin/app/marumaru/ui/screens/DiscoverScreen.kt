@@ -267,7 +267,6 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                 if (posts.isNotEmpty()) {
                     section("Popular posts")
                     items(posts, key = { "p:" + it.id }) { p -> TimelinePost(vm.shown(p)) }
-                    if (if (n == null) vm.discoverLoading.isNotEmpty() else n in vm.discoverLoading) item { Loading() }
                 }
             }
         }

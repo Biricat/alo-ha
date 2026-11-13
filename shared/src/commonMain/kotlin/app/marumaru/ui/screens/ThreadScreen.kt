@@ -124,7 +124,6 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             // Hidden replies (filtered, or pictures still being checked) go with their replies: see pickComments.
                             val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
-                            if (r == null) item(key = "loading") { Loading() }
                             if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                             if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
                             if (r != null && t.replies.isEmpty()) {
@@ -139,8 +138,9 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                             // Near the end, the next page of replies (networks that page them).
                             if (t.next != null) item(key = "more:${t.next}") {
+                                // No loading row: the next replies just appear below.
                                 LaunchedEffect(t.next) { val more = vm.moreReplies(t); if (result?.getOrNull()?.next == t.next) result = Result.success(more) }
-                                Loading()
+                                Box(Modifier.size(1.dp))
                             }
                         }
                         }

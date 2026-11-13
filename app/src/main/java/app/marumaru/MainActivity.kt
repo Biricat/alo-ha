@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
                         .addInterceptor(privateImageAuth).build()
                 }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
+                add(coil3.video.VideoFrameDecoder.Factory())
             }.diskCache(::imageDiskCache).build()
         }
         Pip.activity = java.lang.ref.WeakReference(this)

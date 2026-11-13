@@ -413,7 +413,6 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
                     supportingContent = { Text(p.handle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
-            if (loading) item { Loading() }
         }
     }
 }

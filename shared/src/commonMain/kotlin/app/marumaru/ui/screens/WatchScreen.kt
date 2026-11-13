@@ -153,7 +153,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     }
                     val t = thread
                     when {
-                        t == null -> item { Loading() }
+                        t == null -> Unit
                         t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
@@ -166,7 +166,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             val loaded = t.getOrNull()
                             if (loaded?.next != null) item(key = "more:${loaded.next}") {
                                 LaunchedEffect(loaded.next) { val more = vm.moreReplies(loaded); if (thread?.getOrNull()?.next == loaded.next) thread = Result.success(more) }
-                                Loading()
+                                Box(Modifier.size(1.dp))
                             }
                         }
                     }

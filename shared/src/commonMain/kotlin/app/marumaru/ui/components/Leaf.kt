@@ -1,5 +1,7 @@
 package app.marumaru
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.background
@@ -111,8 +113,11 @@ fun EmptyItem(text: String, action: String? = null, onAction: (() -> Unit)? = nu
 /** The one loading indicator: a small spinner, centred, instead of a bar across the screen. */
 @Composable
 fun Loading(modifier: Modifier = Modifier) {
+    // Most loads finish within a second: only a slow one ever shows the spinner, so it doesn't flash.
+    var slow by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(1_000); slow = true }
     Box(modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
+        if (slow) CircularProgressIndicator(
             Modifier.size(22.dp).semantics { contentDescription = "Loading" },
             strokeWidth = 2.dp,
             color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
