@@ -243,7 +243,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
         }
         val list = all
         failed?.let { why ->
-            Text("Couldn't load the list of servers. $why", color = Muted, fontSize = 14.sp)
+            Text(stringResource(Res.string.couldn_t_load_the_list_of_servers, (why).toString()), color = Muted, fontSize = 14.sp)
             Tile(onClick = { attempt++ }) { Text(stringResource(Res.string.try_again), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
         } ?: if (list == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp) }
         else list.filter { lang == null || lang in it.languages || it.languages.isEmpty() }.take(30).forEach { s ->

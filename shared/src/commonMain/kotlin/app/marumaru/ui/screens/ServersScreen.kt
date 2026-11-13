@@ -114,7 +114,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
 @Composable
 private fun ServerRow(s: ServerInfo, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${s.domain}", onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open, (s.domain).toString()), onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AsyncImage(s.image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(s.network.tint.copy(alpha = 0.25f)))
@@ -168,10 +168,10 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text(if (Servers.nativeSignUp(n)) "Create account" else "Create account on $host") }
                             if (!Servers.nativeSignUp(n)) {
-                                Text("Sign-up opens in your browser because $host checks it there (email, captcha). Come back and sign in once you're done.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                                Text(stringResource(Res.string.sign_up_opens_in_your_browser_because_ch, (host).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                             }
                         }
-                        if (n != Network.Bluesky) OutlinedButton(onClick = { vm.setBrowseHost(n, host); vm.pop() }, modifier = Modifier.fillMaxWidth()) { Text("Browse ${n.label} from here") }
+                        if (n != Network.Bluesky) OutlinedButton(onClick = { vm.setBrowseHost(n, host); vm.pop() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.browse_from_here, (n.label).toString())) }
 
                         if (d.about.isNotBlank()) Section("About") { RichBlock(d.about, d.aboutFormat, style = MaterialTheme.typography.bodyMedium) }
                         if (d.rules.isNotEmpty()) Section("Rules") {
@@ -243,7 +243,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                     }
                     OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text(stringResource(Res.string.letters_in_the_image)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
-                if (details?.rules?.isNotEmpty() == true) Text("By joining you agree to $host's rules.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                if (details?.rules?.isNotEmpty() == true) Text(stringResource(Res.string.by_joining_you_agree_to_s_rules, (host).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Button(
                     enabled = user.isNotBlank() && password.length >= 8 && !vm.authBusy && (n != Network.PeerTube || email.isNotBlank()),
                     onClick = {

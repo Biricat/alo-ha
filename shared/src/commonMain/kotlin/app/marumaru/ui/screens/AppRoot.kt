@@ -362,7 +362,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, unrea
                             this.selected = selected
                         }
                         .combinedClickable(
-                            onClickLabel = "Open ${t.label}",
+                            onClickLabel = stringResource(Res.string.open, (t.label).toString()),
                             onLongClickLabel = t.longPress, // TalkBack lists this as an action
                             onClick = { onTap(t) },
                             onLongClick = {

@@ -1,5 +1,9 @@
 package app.marumaru
 
+import app.marumaru.res.*
+
+import org.jetbrains.compose.resources.stringResource
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -80,7 +84,7 @@ private fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifie
         VideoSurface(v, Modifier.matchParentSize(), controls = false, fill = true)
         // The thumbnail stays on top until the first frame is actually drawn.
         if (!v.firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.matchParentSize())
-        Box(Modifier.matchParentSize().clickable(onClickLabel = "Watch", onClick = onOpen))
+        Box(Modifier.matchParentSize().clickable(onClickLabel = stringResource(Res.string.watch), onClick = onOpen))
         left?.let { s ->
             androidx.compose.material3.Text(
                 "${s / 60}:${(s % 60).toString().padStart(2, '0')}",

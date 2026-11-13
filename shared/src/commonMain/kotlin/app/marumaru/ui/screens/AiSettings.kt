@@ -131,7 +131,7 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
                     trailingIcon = { Icon(Ix.ChevronDown.vec(), null, Modifier.size(20.dp)) }, modifier = Modifier.fillMaxWidth(),
                 )
                 // The read-only field doesn't take taps itself; this layer opens the menu.
-                Box(Modifier.matchParentSize().clickable(onClickLabel = "Choose provider") { providers = true })
+                Box(Modifier.matchParentSize().clickable(onClickLabel = stringResource(Res.string.choose_provider)) { providers = true })
                 DropdownMenu(providers, { providers = false }) {
                     // A saved model of a provider no longer offered still shows its own provider here.
                     (AiProvider.offered + listOfNotNull(c.provider.takeIf { it.removed })).forEach { p ->

@@ -306,7 +306,7 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
                             item(key = "m:$key:${m.index}") { Removable(m.text, "Forget this", note = m.kind) { vm.tuneForYou { forgetLiked(m.index) } } }
                         }
                         if (key !in expanded && items.size > 15) item(key = "more:$key") {
-                            TextButton(onClick = { expanded = expanded + key }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show all ${items.size}") }
+                            TextButton(onClick = { expanded = expanded + key }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(Res.string.show_all, (items.size).toString())) }
                         }
                     }
                     section("liked", "Because you liked", "Nothing yet. Like, reply to, repost or bookmark posts and they show up here.",
@@ -424,7 +424,7 @@ private fun Tuner(label: String, value: Double, note: String? = null, network: N
         Slider(
             value = v, onValueChange = { v = it }, onValueChangeFinished = { onChange(v.toDouble()) },
             valueRange = -1f..1f, steps = 3,
-            modifier = Modifier.semantics { contentDescription = "$label: less or more" },
+            modifier = Modifier.semantics { contentDescription = "${label}: less or more" },
         )
     }
 }
@@ -729,7 +729,7 @@ fun AddToCustomFeedDialog(vm: FeedViewModel, source: CustomSource, onDismiss: ()
     var newName by remember { mutableStateOf("") }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add ${source.title} to a custom feed") },
+        title = { Text(stringResource(Res.string.add_to_a_custom_feed, (source.title).toString())) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 vm.customFeeds.forEach { f ->

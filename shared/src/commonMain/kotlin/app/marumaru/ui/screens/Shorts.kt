@@ -140,7 +140,7 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
     var open by remember(p.id) { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.clickable(onClickLabel = "View profile") { env.openProfile(p) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.clickable(onClickLabel = stringResource(Res.string.view_profile)) { env.openProfile(p) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Avatar(p, 36)
             Column {
                 Text(p.author, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

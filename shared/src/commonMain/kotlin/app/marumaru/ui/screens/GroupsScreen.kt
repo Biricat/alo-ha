@@ -123,7 +123,7 @@ private fun NewCommunityDialog(vm: FeedViewModel, onDismiss: () -> Unit, onCreat
 private fun AccountChoice(accounts: List<Account>, chosen: Account, onChoose: (Account) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }) { Text("As ${chosen.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        OutlinedButton(onClick = { open = true }) { Text(stringResource(Res.string.ui_as, (chosen.handle).toString()), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         DropdownMenu(open, { open = false }) {
             accounts.forEach { a -> DropdownMenuItem(text = { Text(a.handle) }, leadingIcon = { NetworkLogo(a.network, Modifier.size(18.dp)) }, onClick = { open = false; onChoose(a) }) }
         }
@@ -246,7 +246,7 @@ private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
                         maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.push(Route.ThreadOf(r.post)) }.padding(4.dp),
                     )
-                    Text("by ${r.post.handle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.by, (r.post.handle).toString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         fun act(block: suspend () -> Unit) = scope.launch { if (vm.io { block(); LemmyCommunities.resolve(a, r) } != null) done = done + r.id }
                         Button(onClick = { act { LemmyCommunities.remove(a, r.post, true, r.reason) } }) { Text(stringResource(Res.string.remove)) }
@@ -352,7 +352,7 @@ private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
 private fun HubzillaAdmin(forum: Account) {
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Hubzilla doesn't let apps run forums. These open ${forum.host}, signed in as your channel.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(Res.string.hubzilla_doesn_t_let_apps_run_forums_the, (forum.host).toString()), color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/connections") } }) { Text(stringResource(Res.string.members_and_join_requests)) }
         OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/settings") } }) { Text(stringResource(Res.string.forum_settings)) }
     }

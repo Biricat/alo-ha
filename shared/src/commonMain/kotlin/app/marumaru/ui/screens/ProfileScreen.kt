@@ -139,12 +139,12 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             // Followers, following and mutuals open their lists.
             val ref = ProfileRef(person.network, person.host, person.id, person.via)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                person.posts?.let { Text("${compact(it)} posts", style = MaterialTheme.typography.bodyMedium) }
+                person.posts?.let { Text(stringResource(Res.string.posts, (compact(it)).toString()), style = MaterialTheme.typography.bodyMedium) }
                 listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (mine) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
                     Text(
                         (n?.let { "${compact(it)} " } ?: "") + kind.label.lowercase(),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        modifier = Modifier.clickable(onClickLabel = "Show ${kind.label.lowercase()}") { vm.push(Route.ConnectionsOf(ref, person.name, kind)) },
+                        modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.show_2, (kind.label.lowercase()).toString())) { vm.push(Route.ConnectionsOf(ref, person.name, kind)) },
                     )
                 }
             }
@@ -200,7 +200,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.mute)) }, onClick = { open = false; vm.block(person.target(), mute = true) })
             androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.block), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "block" })
             if ('.' in domain && person.network != Network.Bluesky && person.network != Network.Nostr) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Block $domain", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "server" })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.block_2, (domain).toString()), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "server" })
             }
             androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.report), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "report" })
         }

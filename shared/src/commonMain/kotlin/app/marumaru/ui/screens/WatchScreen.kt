@@ -102,7 +102,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     else coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
                     androidx.compose.foundation.layout.Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (Pip.supported()) Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = "Picture in picture") { Pip.enter() },
+                            Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = stringResource(Res.string.picture_in_picture)) { Pip.enter() },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Ix.PictureFrame.vec(), "Picture in picture", Modifier.size(18.dp), tint = Color.White) }
                         MuteButton(vm)
@@ -110,7 +110,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                 }
                 Box(
                     Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
-                        .clickable(onClickLabel = "Close") { vm.pop() },
+                        .clickable(onClickLabel = stringResource(Res.string.close)) { vm.pop() },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Ix.ArrowLeft.vec(), "Back", Modifier.size(18.dp), tint = Color.White) }
             }
@@ -130,7 +130,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(
-                                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Open channel") { vm.openProfile(post) },
+                                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClickLabel = stringResource(Res.string.open_channel)) { vm.openProfile(post) },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
@@ -156,7 +156,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     val t = thread
                     when {
                         t == null -> Unit
-                        t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
+                        t.isFailure -> item { Text(stringResource(Res.string.couldn_t_load_comments, (t.exceptionOrNull()?.friendly).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)

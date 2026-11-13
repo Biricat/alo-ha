@@ -108,7 +108,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     supportingContent = { Text(howToSignIn(n)) },
                     leadingContent = { NetworkMark(n) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(onClickLabel = "Sign in to ${n.label}") {
+                    modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.sign_in_to, (n.label).toString())) {
                         vm.authMessage = null
                         if (!n.client.needsServer) adding = n else vm.push(Route.Servers(n, signUp = false))
                     }.padding(horizontal = 8.dp),
@@ -120,13 +120,13 @@ fun AccountsScreen(vm: FeedViewModel) {
                     supportingContent = { Text(stringResource(Res.string.add_one_by_its_address_or_an_invite_link)) },
                     leadingContent = { NetworkMark(Network.Private) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(onClickLabel = "Add a private network") { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
+                    modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.add_a_private_network)) { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
                 )
             }
             item { HeadingItem("Join a network") }
             items(publicNetworks) { n ->
                 ListItem(
-                    headlineContent = { Text("New ${n.label} account") },
+                    headlineContent = { Text(stringResource(Res.string.new_account, (n.label).toString())) },
                     supportingContent = { Text(if (n == Network.Nostr) "Make a key on this phone" else if (n == Network.Bluesky) "Sign up at bsky.app" else "Choose a server to join") },
                     leadingContent = { Icon(Ix.UserAdd.vec(), null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
@@ -154,7 +154,7 @@ fun AccountsScreen(vm: FeedViewModel) {
             title = { Text(stringResource(Res.string.add_your_private_key)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Your nsec lets MaruMaru post as ${a.handle} and stays encrypted on this device.")
+                    Text(stringResource(Res.string.your_nsec_lets_marumaru_post_as_and_stay, (a.handle).toString()))
                     OutlinedTextField(nsec, { nsec = it }, label = { Text(stringResource(Res.string.nsec1)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },

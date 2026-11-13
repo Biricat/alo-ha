@@ -113,7 +113,7 @@ fun MessagesScreen(vm: FeedViewModel) {
                     if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem("No conversations yet. Start one from someone's profile.") }
                     items(convs.distinctBy { it.account + it.ref }, key = { it.account + it.ref }) { c ->
                         ListItem(
-                            modifier = Modifier.clickable(onClickLabel = "Open conversation") { vm.push(Route.ChatOf(c)) },
+                            modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.open_conversation)) { vm.push(Route.ChatOf(c)) },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = {
                                 Box {
@@ -307,14 +307,14 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                 Box {
                     Box(
                         Modifier.fillMaxWidth().height(140.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .then(if (upload && AccountTools.hasBanner(a.network)) Modifier.clickable(onClickLabel = "Change banner") { pickBanner() } else Modifier),
+                            .then(if (upload && AccountTools.hasBanner(a.network)) Modifier.clickable(onClickLabel = stringResource(Res.string.change_banner)) { pickBanner() } else Modifier),
                     ) {
                         AsyncImage(banner?.preview ?: bannerUrl.ifBlank { null }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         if (upload && AccountTools.hasBanner(a.network)) Edit(Modifier.align(Alignment.Center))
                     }
                     Box(
                         Modifier.padding(start = 16.dp, top = 96.dp).size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).clip(CircleShape)
-                            .then(if (upload) Modifier.clickable(onClickLabel = "Change profile picture") { pickAvatar() } else Modifier),
+                            .then(if (upload) Modifier.clickable(onClickLabel = stringResource(Res.string.change_profile_picture)) { pickAvatar() } else Modifier),
                     ) {
                         PersonPicture(avatar?.preview ?: person.avatar, person.name, person.handle, Modifier.fillMaxSize())
                         if (upload) Edit(Modifier.align(Alignment.Center))

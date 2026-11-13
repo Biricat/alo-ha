@@ -142,7 +142,7 @@ private fun Modifier.originStripe(p: Post): Modifier {
 fun Avatar(p: Post, size: Int = 40) {
     val env = LocalPostEnv.current
     val shape = if (env.display.avatar == AvatarShape.Circle) CircleShape else RoundedCornerShape(28)
-    Box(Modifier.size(size.dp).clickable(onClickLabel = "Open profile") { env.openProfile(p) }) {
+    Box(Modifier.size(size.dp).clickable(onClickLabel = stringResource(Res.string.open_profile)) { env.openProfile(p) }) {
         LetterAvatar(p.author, p.handle, Modifier.fillMaxSize().clip(shape))
         if (p.avatar != null) AsyncImage(
             model = p.avatar,
@@ -186,7 +186,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                             if ('@' in full) withStyle(androidx.compose.ui.text.SpanStyle(color = muted, fontWeight = FontWeight.Normal)) { append("@" + full.substringAfter('@')) }
                         },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "Open $full") { env.vm?.openGroupOf(p) },
+                        modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = stringResource(Res.string.open, (full).toString())) { env.vm?.openGroupOf(p) },
                     )
                 }
                 if (env.display.marker == Marker.Name) Text(HomeSoftware.of(p).let { networkName(it, if (it == p.network) p.host else p.authorDomain) }, color = HomeSoftware.of(p).tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -197,7 +197,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
             // Replies say who they answer, so they don't read as new posts.
             if (p.replyingTo != null && p.replyingTo != p.handle) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Ix.Message.vec(), null, Modifier.size(12.dp), tint = muted)
-                Text("Replying to ${p.replyingTo}", color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(Res.string.replying_to, (p.replyingTo).toString()), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
         // Pulled up and right so the dots line up with the name and the post's edge.
@@ -213,7 +213,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     var dialog by remember { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Box(
-        modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = "More options for this post") { open = true },
+        modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = stringResource(Res.string.more_options_for_this_post)) { open = true },
         contentAlignment = Alignment.Center,
     ) {
         Icon(Ix.More.vec(), "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -314,7 +314,7 @@ private val TALL_VIDEO = 520.dp
 fun VideoCard(p: Post) {
     val env = LocalPostEnv.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).padding(bottom = env.display.spacing.vertical + 4.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).padding(bottom = env.display.spacing.vertical + 4.dp)) {
         val first = p.media.firstOrNull()
         // Each video in its own shape (known before it loads, so nothing jumps): an upright one stays upright, centred
         // on black and no taller than [TALL_VIDEO], instead of being cropped to a wide frame.
@@ -412,7 +412,7 @@ private fun YoutubeCard(id: String) {
     var playing by remember(id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(enabled = !playing, onClickLabel = "Play video") { playing = true },
+            .clickable(enabled = !playing, onClickLabel = stringResource(Res.string.play_video)) { playing = true },
     ) {
         if (playing) YoutubePlayer(id, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         else Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
@@ -456,7 +456,7 @@ private fun QuotedPost(q: Post) {
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClickLabel = "Open quoted post") { env.open(q) }.padding(12.dp),
+            .clickable(onClickLabel = stringResource(Res.string.open_quoted_post)) { env.open(q) }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -643,7 +643,7 @@ private fun CwGate(p: Post, content: @Composable () -> Unit) {
     val open = env.cwMode == CwMode.Show || key in env.revealed
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
         Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("CW: ${p.cw}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(Res.string.cw, (p.cw).toString()), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
             if (!open) TextButton(onClick = { env.reveal(key) }) { Text(stringResource(Res.string.show)) }
         }
     }
@@ -679,7 +679,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
         if (hidden) {
             // The dark scrim keeps sensitive media covered on Android < 12, where blur() does nothing.
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(key) },
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = stringResource(Res.string.show_sensitive_media)) { env.reveal(key) },
                 contentAlignment = Alignment.Center,
             ) { Text(stringResource(Res.string.sensitive_tap_to_show), color = Color.White, style = MaterialTheme.typography.labelLarge) }
         } else if (m.video) {
@@ -705,7 +705,7 @@ private fun AltBadge(alt: String, modifier: Modifier) {
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
         modifier = modifier.padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.7f))
-            .clickable(onClickLabel = "Read image description") { show = true }.padding(horizontal = 6.dp, vertical = 2.dp),
+            .clickable(onClickLabel = stringResource(Res.string.read_image_description)) { show = true }.padding(horizontal = 6.dp, vertical = 2.dp),
     )
     if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text(stringResource(Res.string.image_description)) }, text = { Text(alt) }, confirmButton = { TextButton(onClick = { show = false }) { Text(stringResource(Res.string.done)) } })
 }
@@ -787,7 +787,7 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
     val line = MaterialTheme.colorScheme.outlineVariant
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p)
+            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).originStripe(p)
                 .drawBehind {
                     val x = 32.dp.toPx() // the avatar's centre: 14 dp padding + half of 36
                     val top = env.display.spacing.vertical.toPx()
@@ -839,7 +839,7 @@ fun QuoteCard(p: Post, modifier: Modifier = Modifier) {
 fun GalleryPost(p: Post) {
     val env = LocalPostEnv.current
     // Tapping anywhere but the photo opens the post and its comments; the photo opens full screen.
-    Column(Modifier.clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p).padding(bottom = env.display.spacing.vertical)) {
+    Column(Modifier.clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).originStripe(p).padding(bottom = env.display.spacing.vertical)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Avatar(p, 30)
             Box(Modifier.weight(1f)) { Meta(p, showHandle = false) }
@@ -874,7 +874,7 @@ fun GalleryPost(p: Post) {
 @Composable
 fun GridTile(p: Post) {
     val env = LocalPostEnv.current
-    Box(Modifier.aspectRatio(1f).clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p)) {
+    Box(Modifier.aspectRatio(1f).clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p)) {
         val first = p.media.firstOrNull()
         if (first == null) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp)) {
@@ -938,7 +938,7 @@ fun CompactPost(p: Post) {
     val env = LocalPostEnv.current
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p).padding(horizontal = 12.dp, vertical = env.display.spacing.vertical * 0.7f),
+            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).originStripe(p).padding(horizontal = 12.dp, vertical = env.display.spacing.vertical * 0.7f),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Avatar(p, 26)
@@ -946,7 +946,7 @@ fun CompactPost(p: Post) {
                 Meta(p, showHandle = false)
                 val collapsed = p.cw != null && env.cwMode != CwMode.Show && "cw:${p.id}" !in env.revealed
                 when {
-                    collapsed -> Text("CW: ${p.cw}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    collapsed -> Text(stringResource(Res.string.cw, (p.cw).toString()), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     p.title != null -> Text(p.title!!, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     else -> PostBody(p, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -960,7 +960,7 @@ fun CompactPost(p: Post) {
 @Composable
 fun VideoPost(p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
-    Box(modifier.background(Color.Black).clickable(onClickLabel = "Open") { env.open(p) }.postActions(p)) {
+    Box(modifier.background(Color.Black).clickable(onClickLabel = stringResource(Res.string.open_2)) { env.open(p) }.postActions(p)) {
         val first = p.media.firstOrNull()
         if (first != null) {
             MediaImage(p, first, Modifier.fillMaxSize(), crop = first.aspect?.let { it < 1f } ?: true)
@@ -968,7 +968,7 @@ fun VideoPost(p: Post, modifier: Modifier) {
             QuoteCard(p, Modifier.fillMaxSize())
         }
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

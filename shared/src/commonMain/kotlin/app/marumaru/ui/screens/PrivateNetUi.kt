@@ -98,7 +98,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     onClick = { vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }) },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (joining) "Create account" else "Sign in") }
-                if (!canSignUp) Text("New accounts on ${m.name} are made by whoever runs it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                if (!canSignUp) Text(stringResource(Res.string.new_accounts_on_are_made_by_whoever_runs, (m.name).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Text(
                     "Posts from ${m.name} stay private: MaruMaru never shares them to other networks, lists them anywhere or sends them to AI.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),

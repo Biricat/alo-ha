@@ -289,7 +289,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                 maxLines = 6,
                 decorationBox = { inner ->
-                    if (text.isEmpty()) Text("Reply to ${target.handle}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (text.isEmpty()) Text(stringResource(Res.string.reply_to, (target.handle).toString()), style = MaterialTheme.typography.bodyLarge, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     inner()
                 },
             )
@@ -372,7 +372,7 @@ private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawB
 @Composable
 private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show ${hidden.size} more replies", onClick = onOpen)
+        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = stringResource(Res.string.show_more_replies, (hidden.size).toString()), onClick = onOpen)
             .padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {

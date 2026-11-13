@@ -71,10 +71,10 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
-                    account == null -> Text("Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
+                    account == null -> Text(stringResource(Res.string.add_a_account_to_report_or_block_to_stop, (x.network.label).toString(), (x.handle).toString()))
                     x.post == null && !Moderation.canReport(x.network, false) -> Text(stringResource(Res.string.lemmy_takes_reports_on_posts_and_comment))
                     else -> {
-                        Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                        Text(stringResource(Res.string.your_report_goes_to_the_moderators_of_is, (account.host).toString(), (x.handle).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                         ReportReason.entries.forEach { r ->
                             Row(
                                 Modifier.fillMaxWidth().selectable(reason == r, role = Role.RadioButton) { reason = r }.padding(vertical = 6.dp),
@@ -87,7 +87,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                         OutlinedTextField(comment, { comment = it }, label = { Text(stringResource(Res.string.note)) }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (remote) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Also send to ${x.domain}", Modifier.weight(1f))
+                                Text(stringResource(Res.string.also_send_to, (x.domain).toString()), Modifier.weight(1f))
                                 Switch(forward, { forward = it }, colors = switchColors())
                             }
                         }
@@ -191,7 +191,7 @@ private fun ServerBlocks(vm: FeedViewModel, a: Account) {
     val r = result
     when {
         r == null -> Loading()
-        r.isFailure -> Text("Couldn't load: ${r.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+        r.isFailure -> Text(stringResource(Res.string.couldn_t_load, (r.exceptionOrNull()?.friendly).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
         r.getOrThrow().isEmpty() -> Text(stringResource(Res.string.nothing_muted_or_blocked), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha())
         else -> r.getOrThrow().groupBy { it.kind }.forEach { (kind, list) ->
             Text(kind.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))

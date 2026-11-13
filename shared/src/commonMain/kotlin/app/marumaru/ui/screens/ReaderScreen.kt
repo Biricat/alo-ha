@@ -102,17 +102,17 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
                             item.at?.let { Text(timeLabel(it, TimeStyle.Absolute), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             item.image?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) }
                             RichBlock(item.html, TextFormat.Html, style = MaterialTheme.typography.bodyLarge)
-                            OutlinedButton(onClick = { runCatching { browser.openUri(item.link) } }, modifier = Modifier.fillMaxWidth()) { Text("Read on ${cleanHost(item.link)}") }
+                            OutlinedButton(onClick = { runCatching { browser.openUri(item.link) } }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.read_on, (cleanHost(item.link)).toString())) }
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }
                 } else if (feed!!.items.none { Web.samePage(it.link, url) } && feed.items.isNotEmpty()) {
                     item { Text(stringResource(Res.string.this_article_isn_t_in_the_site_s_feed_an), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
                 }
-                if (feed!!.items.any { it.link != reading?.link }) item { Text("More from ${feed.title.ifBlank { cleanHost(url) }}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
+                if (feed!!.items.any { it.link != reading?.link }) item { Text(stringResource(Res.string.more_from, (feed.title.ifBlank { cleanHost(url) }).toString()), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(feed!!.items.filter { it != item }, key = { it.link + it.title }) { e ->
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = "Read") { reading = e }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.read)) { reading = e }.padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

@@ -273,7 +273,7 @@ fun ComposeScreen(
             )
             Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
                 if (replyTo == null && editing == null && vm.drafts.isNotEmpty()) {
-                    TextButton(onClick = { showDrafts = true }) { Text("Drafts ${vm.drafts.size}", color = MaterialTheme.colorScheme.onSurface) }
+                    TextButton(onClick = { showDrafts = true }) { Text(stringResource(Res.string.drafts_2, (vm.drafts.size).toString()), color = MaterialTheme.colorScheme.onSurface) }
                 }
             }
         }
@@ -332,7 +332,7 @@ fun ComposeScreen(
                         val chosen = group?.title ?: community.ifBlank { null }
                         Row(
                             Modifier.clip(CircleShape).border(0.5.dp, if (chosen != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
-                                .clickable(onClickLabel = "Choose group") { pickingGroup = true }.padding(start = 10.dp, end = if (chosen != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
+                                .clickable(onClickLabel = stringResource(Res.string.choose_group)) { pickingGroup = true }.padding(start = 10.dp, end = if (chosen != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Ix.People.vec(), null, Modifier.size(14.dp))
@@ -416,7 +416,7 @@ fun ComposeScreen(
                                         var pick by remember { mutableStateOf(false) }
                                         Box(
                                             Modifier.size(32.dp).clip(CircleShape).combinedClickable(
-                                                onClickLabel = "Describe with ${vm.ai.title}",
+                                                onClickLabel = stringResource(Res.string.describe_with, (vm.ai.title).toString()),
                                                 onLongClickLabel = "Choose AI provider",
                                                 onClick = go,
                                                 onLongClick = { if (vm.readyAi.size > 1) pick = true },
@@ -478,7 +478,7 @@ fun ComposeScreen(
                 }
                 LaunchedEffect(parts.size) { if (parts.isNotEmpty()) runCatching { partFocus.requestFocus() } }
                 Row(
-                    Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = "Add another post to this thread") { parts.add("") }
+                    Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = stringResource(Res.string.add_another_post_to_this_thread)) { parts.add("") }
                         .padding(start = 25.dp, top = 4.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(21.dp),
@@ -652,7 +652,7 @@ private fun CharCounter(text: String, targets: List<Account>) {
         left.toString(),
         style = MaterialTheme.typography.labelLarge,
         color = if (left < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { contentDescription = "$left characters left on ${n.label}" },
+        modifier = Modifier.semantics { contentDescription = "${left} characters left on ${n.label}" },
     )
 }
 
