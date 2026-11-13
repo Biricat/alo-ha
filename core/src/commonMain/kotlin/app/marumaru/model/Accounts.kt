@@ -32,7 +32,11 @@ data class PendingAuth(
     val clientSecret: String? = null,
 )
 
-const val REDIRECT_URI = "marumaru://auth"
+/**
+ * Where browser sign-ins come back: the app's own link on phones; on desktop a loopback address
+ * (http://127.0.0.1:port/auth) the app listens on, set at start.
+ */
+@kotlin.concurrent.Volatile var REDIRECT_URI = "marumaru://auth"
 
 /** Where a browser sign-in waits for its redirect (the app keeps it on disk; Android may kill the app meanwhile). */
 interface PendingStore {
