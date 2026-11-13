@@ -2549,6 +2549,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         pinned = pinned.filterNot { it.account == a.key }
         save()
         store.save(accounts)
+        // Its push registration goes with it (after saving: the registration reads the saved accounts).
+        if (notificationsOn) host.scheduleInbox(true)
         refresh(FollowingTab)
         forgetDiscover(a.network)
     }
@@ -2572,6 +2574,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         }.onFailure { say(Res.string.signed_in_but_couldn_t_add_its_home_tab, (it.friendly).toString()) }
         refreshAvatars()
         store.save(accounts)
+        // A new account gets its push registration where its server pushes (after saving: it reads the saved accounts).
+        if (notificationsOn) host.scheduleInbox(true)
         authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."
         refresh(FollowingTab)
         if (a.network == Network.Lemmy) loadModerates()

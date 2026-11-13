@@ -24,6 +24,8 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     // Pixelfed has no lists.
     override val lists = if (n == Network.Pixelfed) null else MastodonLists(n)
     override val messages = MastodonMessages(n)
+    /** Mastodon's push API; Pixelfed only where a server answers it (otherwise the timed check stays). */
+    override val push = MastodonPush
     override val groups = MastodonGroups(n)
     override val account = MastodonAccount(n)
     override val signIn = MastodonSignIn(n)
@@ -567,7 +569,8 @@ class MastodonAccount(private val n: Network) : AccountPart {
 
 /** OAuth: register this app on the server, send the person to its authorize page, then trade the code for a token. */
 class MastodonSignIn(private val n: Network) : SignInPart {
-    private val scopes = "read write follow"
+    // Push permission for wake-ups; Pixelfed rejects scopes it doesn't know, so it keeps the three.
+    private val scopes = if (n == Network.Pixelfed) "read write follow" else "read write follow push"
 
     override val browser get() = true
 
@@ -645,4 +648,22 @@ class MastodonDirectory(private val n: Network) : DirectoryPart {
     }
 
     override fun signUpPage(host: String) = if (n == Network.Mastodon) "https://$host/auth/sign_up" else "https://$host/register"
+}
+
+/** Mastodon's push subscription: every kind of notification, from anyone (blocks and mutes are applied by the check). */
+object MastodonPush : PushPart {
+    private val alerts = listOf("mention", "status", "reblog", "follow", "follow_request", "favourite", "poll", "update", "quote")
+
+    override suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys) {
+        Session.withToken(a) { t ->
+            Req("https://${a.host}/api/v1/push/subscription").post(Body.Form(
+                listOf("subscription[endpoint]" to endpoint, "subscription[keys][p256dh]" to keys.p256dh, "subscription[keys][auth]" to keys.auth, "data[policy]" to "all") +
+                    alerts.map { "data[alerts][$it]" to "true" },
+            )).fetch(t)
+        }
+    }
+
+    override suspend fun unsubscribe(a: Account, endpoint: String) {
+        Session.withToken(a) { t -> delete("https://${a.host}/api/v1/push/subscription", t) }
+    }
 }

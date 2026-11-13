@@ -24,6 +24,7 @@ object MisskeyClient : NetworkClient, Timeline, Discovery {
     override val moderation get() = MisskeyModeration
     override val lists get() = MisskeyLists
     override val messages get() = MisskeyMessages
+    override val push get() = MisskeyPush
     override val groups get() = MisskeyGroups
     override val account get() = MisskeyAccount
     override val signIn get() = MisskeySignIn
@@ -526,4 +527,15 @@ object MisskeyDirectory : DirectoryPart {
     }
 
     override fun signUpPage(host: String) = "https://$host/"
+}
+
+/** Misskey's own push registration (sw/register), the one its web app uses. */
+object MisskeyPush : PushPart {
+    override suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys) {
+        MisskeyClient.api(a.host, "sw/register", a.token) { put("endpoint", endpoint); put("auth", keys.auth); put("publickey", keys.p256dh); put("sendReadMessage", false) }
+    }
+
+    override suspend fun unsubscribe(a: Account, endpoint: String) {
+        MisskeyClient.api(a.host, "sw/unregister", a.token) { put("endpoint", endpoint) }
+    }
 }

@@ -96,6 +96,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    // Push without Google: the person's UnifiedPush distributor (ntfy, or one built into the phone) wakes the app.
+    implementation("org.unifiedpush.android:connector:3.3.5")
     // On-device ML, all open source. Text embeddings for For you (MediaPipe, Apache-2.0); LiteRT (Apache-2.0) runs the
     // picture models. Translation (Bergamot) and language ID (fastText) are native: see native/bergamot.
     implementation("com.google.mediapipe:tasks-text:1.2.2")
