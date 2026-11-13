@@ -15,7 +15,7 @@ import okhttp3.Request
 
 /** Loads a library built by native/bergamot/build.sh; false when this phone's ABI has none. */
 private fun loads(lib: String) = runCatching { System.loadLibrary(lib) }
-    .onFailure { android.util.Log.w("MaruMaru", "No $lib", it) }.isSuccess
+    .onFailure { android.util.Log.w("Hiroba", "No $lib", it) }.isSuccess
 
 /** Language identification with fastText's lid.176 model (CC-BY-SA 3.0), bundled in the app. */
 object FastText {
@@ -35,7 +35,7 @@ object FastText {
             val f = File(c.noBackupFilesDir, "lid.176.ftz")
             if (!f.exists()) c.assets.open("lid.176.ftz").use { i -> File(c.noBackupFilesDir, "lid.tmp").also { t -> t.outputStream().use { i.copyTo(it) }; t.renameTo(f) } }
             load(f.path)
-        }.onFailure { android.util.Log.w("MaruMaru", "fastText model failed", it) }.isSuccess).also { ready = it }
+        }.onFailure { android.util.Log.w("Hiroba", "fastText model failed", it) }.isSuccess).also { ready = it }
     }
 
     private val punctuation = Regex("""[^\p{L}\p{M}\p{N}\s]+""")

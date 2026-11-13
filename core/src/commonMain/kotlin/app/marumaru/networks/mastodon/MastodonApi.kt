@@ -580,7 +580,7 @@ class MastodonSignIn(private val n: Network) : SignInPart {
     override val browser get() = true
 
     override suspend fun authorizeUrl(host: String, store: PendingStore): String {
-        val app = Req("https://$host/api/v1/apps").post(Body.Form(listOf("client_name" to "MaruMaru", "redirect_uris" to REDIRECT_URI, "scopes" to scopes))).fetch()
+        val app = Req("https://$host/api/v1/apps").post(Body.Form(listOf("client_name" to "Hiroba", "redirect_uris" to REDIRECT_URI, "scopes" to scopes))).fetch()
         val state = newState()
         store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
         return "https://$host/oauth/authorize?" + query(

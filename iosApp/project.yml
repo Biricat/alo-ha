@@ -43,7 +43,7 @@ targets:
         MARKETING_VERSION: "0.3.2"
         CURRENT_PROJECT_VERSION: "15"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: MaruMaru
+        INFOPLIST_KEY_CFBundleDisplayName: Hiroba
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
@@ -76,7 +76,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.marumaru.NotificationService
         CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: MaruMaru
+        INFOPLIST_KEY_CFBundleDisplayName: Hiroba
         MARKETING_VERSION: "0.3.2"
         CURRENT_PROJECT_VERSION: "15"
         FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../core/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]

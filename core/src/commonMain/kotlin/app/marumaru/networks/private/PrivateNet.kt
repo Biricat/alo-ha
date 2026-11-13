@@ -10,8 +10,8 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * Private networks: anyone's own social network, added in MaruMaru by its address. The server implements
- * MaruMaru's small open API (docs/private-networks.md) and describes itself at `/.well-known/marumaru.json`.
+ * Private networks: anyone's own social network, added in Hiroba by its address. The server implements
+ * Hiroba's small open API (docs/private-networks.md) and describes itself at `/.well-known/marumaru.json`.
  *
  * Nothing from a private network is federated, listed in a directory, shared to other networks or sent to AI.
  */
@@ -73,7 +73,7 @@ object PrivateNet : NetworkClient, Timeline {
     suspend fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
         val res = request(Req("https://$host/.well-known/marumaru.json"))
-        if (!res.ok) error("$host isn't set up for MaruMaru.")
+        if (!res.ok) error("$host isn't set up for Hiroba.")
         val body = res.body
         return host to parse(body).also { remember(host, it) }
     }

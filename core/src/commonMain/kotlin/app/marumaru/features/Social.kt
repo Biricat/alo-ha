@@ -78,7 +78,7 @@ object Social {
     /** [a] can quote [q] the network's own way (a real quote post). */
     fun quotesNatively(a: Account, q: Post) = nativeQuotes(a.network) && canActOn(a, q)
 
-    /** [a] can quote [q]: natively, or across networks as a link MaruMaru shows as a quote. Private posts never leave. */
+    /** [a] can quote [q]: natively, or across networks as a link Hiroba shows as a quote. Private posts never leave. */
     fun canQuote(a: Account, q: Post) = q.network.client.federation != Federation.None && a.network.client.capabilities(a).canWrite &&
         (quotesNatively(a, q) || ((nativeQuotes(a.network) || a.network.client.federation == Federation.None) && q.url != null))
 
@@ -255,7 +255,7 @@ object Social {
 
     private suspend fun publishOnce(a: Account, draft: Draft, asLink: Boolean): Post? {
         blocker(a, draft)?.let { error(it) }
-        // Across networks a quote is the post's link; MaruMaru shows the link as a quote.
+        // Across networks a quote is the post's link; Hiroba shows the link as a quote.
         val d = draft.quote?.takeIf { asLink || !quotesNatively(a, it) }?.let { q -> draft.copy(text = draft.text.trimEnd() + "\n\n" + q.url, quote = null) } ?: draft
         val tl = a.network.tl()
         d.editing?.let { tl.edit(a, it, d); return null }

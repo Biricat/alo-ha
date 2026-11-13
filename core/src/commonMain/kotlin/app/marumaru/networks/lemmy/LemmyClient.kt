@@ -436,7 +436,7 @@ object LemmySignIn : SignInPart {
     }
 }
 
-/** Lemmy's servers from lemmyverse.net; sign-up runs inside MaruMaru (with the server's captcha and question). */
+/** Lemmy's servers from lemmyverse.net; sign-up runs inside Hiroba (with the server's captcha and question). */
 object LemmyDirectory : DirectoryPart {
     override val software = setOf("lemmy")
 
@@ -490,7 +490,7 @@ object LemmyDirectory : DirectoryPart {
             when {
                 r["registration_created"].bool -> "$host will review your application. Sign in once it's approved."
                 r["verify_email_sent"].bool -> "Check your email to confirm the account, then sign in."
-                else -> "Account created. Sign in to MaruMaru."
+                else -> "Account created. Sign in to Hiroba."
             },
         )
     }

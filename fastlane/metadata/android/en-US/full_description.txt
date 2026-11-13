@@ -1,4 +1,4 @@
-<p>MaruMaru brings the open social web into one app. Read, post and reply on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr side by side, with one account per network or none at all.</p>
+<p>Hiroba brings the open social web into one app. Read, post and reply on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr side by side, with one account per network or none at all.</p>
 
 <p><b>One home for every network</b></p>
 <ul>
@@ -12,7 +12,7 @@
 <ul>
 <li>Filter posts by topic (politics, crypto and more), by tone (hostile posts) and by language.</li>
 <li>Posts are understood on the device. Nothing is sent to a server to decide what you see.</li>
-<li>Set rules for replies under your own posts and let MaruMaru tidy them up.</li>
+<li>Set rules for replies under your own posts and let Hiroba tidy them up.</li>
 </ul>
 
 <p><b>Discover</b></p>

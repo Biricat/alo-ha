@@ -223,7 +223,7 @@
     <string name="wss_relay_example_com">wss://relay.example.com</string>
     <string name="reset_to_defaults">Reset to defaults</string>
     <string name="add_language">Add language</string>
-    <string name="marumaru">MaruMaru</string>
+    <string name="marumaru">Hiroba</string>
     <string name="try_again">Try again</string>
     <string name="languages">Languages</string>
     <string name="youtube">YouTube</string>
@@ -237,7 +237,7 @@
     <string name="username">Username</string>
     <string name="password">Password</string>
     <string name="invite_code">Invite code</string>
-    <string name="hidden_everywhere_in_marumaru">Hidden everywhere in MaruMaru.</string>
+    <string name="hidden_everywhere_in_marumaru">Hidden everywhere in Hiroba.</string>
     <string name="unhide">Unhide</string>
     <string name="following">Following</string>
     <string name="message">Message</string>
@@ -336,7 +336,7 @@
     <string name="privacy_policy">Privacy policy</string>
     <string name="no_analytics_no_ads_what_the_app_sends_a">No analytics, no ads; what the app sends and where</string>
     <string name="terms">Terms</string>
-    <string name="support_marumaru">Support MaruMaru</string>
+    <string name="support_marumaru">Support Hiroba</string>
     <string name="ko_fi_com_2d2cat">ko-fi.com/2d2cat</string>
     <string name="open_source_licenses">Open source licenses</string>
     <string name="notifications">Notifications</string>
@@ -360,7 +360,7 @@
     <string name="sign_in_to">Sign in to %1$s</string>
     <string name="add_a_private_network">Add a private network</string>
     <string name="new_account">New %1$s account</string>
-    <string name="your_nsec_lets_marumaru_post_as_and_stay">Your nsec lets MaruMaru post as %1$s and stays encrypted on this device.</string>
+    <string name="your_nsec_lets_marumaru_post_as_and_stay">Your nsec lets Hiroba post as %1$s and stays encrypted on this device.</string>
     <string name="choose_provider">Choose provider</string>
     <string name="open">Open %1$s</string>
     <string name="watch">Watch</string>
@@ -448,7 +448,7 @@
     <string name="copied_paste_it_somewhere_safe">Copied. Paste it somewhere safe.</string>
     <string name="couldn_t_read_that_file">Couldn't read that file: %1$s</string>
     <string name="saved">Saved.</string>
-    <string name="allow_notifications_for_marumaru_in_sett">Allow notifications for MaruMaru in Settings to turn this on.</string>
+    <string name="allow_notifications_for_marumaru_in_sett">Allow notifications for Hiroba in Settings to turn this on.</string>
     <string name="couldn_t_reply">Couldn't reply: %1$s</string>
     <string name="couldn_t_follow">Couldn't follow %1$s: %2$s</string>
     <string name="couldn_t_read_that_image">Couldn't read that image.</string>

@@ -11,6 +11,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** AES-256-GCM with a key held by the Android Keystore; the app can use the key but never read it. */
 object Vault {
+    // The key's name from before the app was called Hiroba; renaming it would lose access to saved accounts.
     private const val ALIAS = "MaruMaru-accounts"
 
     private fun key(): SecretKey {

@@ -48,7 +48,7 @@ object MatrixConfig {
     const val CLIENT_URI = "https://2d2cat.gitlab.io/marumaru"
     /** Native-app redirects must use the client page's domain reversed (RFC 8252); declared in the manifest and Info.plist. */
     const val PHONE_REDIRECT = "io.gitlab.2d2cat:/auth"
-    const val DEVICE_NAME = "MaruMaru"
+    const val DEVICE_NAME = "Hiroba"
     const val PAGE = 50L
     /** How long a message waits for its keys before showing as one that can't be decrypted. */
     val DECRYPT_WAIT = 3.seconds
@@ -62,7 +62,7 @@ object MatrixConfig {
 
 /**
  * Matrix: messages only (direct chats and rooms), through Trixnity. Trixnity's store is the source of truth for rooms,
- * messages, tokens and device keys; nothing is copied into MaruMaru's own tables, and tokens never pass through
+ * messages, tokens and device keys; nothing is copied into Hiroba's own tables, and tokens never pass through
  * [Session]. [Account.token] holds the Matrix user id.
  */
 object MatrixNetwork : NetworkClient {

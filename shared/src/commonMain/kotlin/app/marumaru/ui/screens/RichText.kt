@@ -100,7 +100,7 @@ internal fun withEmojis(src: AnnotatedString, resolve: (String) -> String?): Pai
 internal fun richBody(p: Post, s: RichStyles): AnnotatedString = retarget(richBodyRaw(p, s), p)
 
 /**
- * Points mention and hashtag links (from HTML, Markdown or Bluesky facets) at MaruMaru's own screens:
+ * Points mention and hashtag links (from HTML, Markdown or Bluesky facets) at Hiroba's own screens:
  * `marumaru://tag/<tag>` and `marumaru://user/<network>/<host>/<handle>`. Other links are left alone.
  */
 internal fun retarget(a: AnnotatedString, p: Post): AnnotatedString {

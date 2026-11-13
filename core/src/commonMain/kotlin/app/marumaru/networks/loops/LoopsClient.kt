@@ -469,7 +469,7 @@ object LoopsSignIn : SignInPart {
 
     override suspend fun authorizeUrl(host: String, store: PendingStore): String {
         val app = Req("https://$host/api/v1/apps").post(jsonBody(buildJsonObject {
-            put("client_name", "MaruMaru")
+            put("client_name", "Hiroba")
             put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(REDIRECT_URI)) })
         })).fetch()
         val state = newState()

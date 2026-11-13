@@ -289,7 +289,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             d == "delete" -> ConfirmDialog(stringResource(Res.string.delete_this_post), "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
                 "Block ${p.handle}?",
-                "You won't see their posts anywhere in MaruMaru." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
+                "You won't see their posts anywhere in Hiroba." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
                 "Block", { dialog = null },
             ) { vm.block(p.target(), mute = false) }
             d.startsWith("server:") -> d.removePrefix("server:").let { domain ->

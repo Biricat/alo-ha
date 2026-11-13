@@ -233,7 +233,7 @@ fun SettingsScreen(vm: FeedViewModel) {
             item { PreferenceGroupHeader("Notifications") }
             item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
-            item { TextPreferenceWidget(title = stringResource(Res.string.about), subtitle = "MaruMaru $version", icon = Ix.Info.vec()) }
+            item { TextPreferenceWidget(title = stringResource(Res.string.about), subtitle = "Hiroba $version", icon = Ix.Info.vec()) }
             item {
                 TextPreferenceWidget(
                     title = stringResource(Res.string.source_code),
@@ -302,7 +302,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
     )
 }
 
-/** Where MaruMaru reads networks you haven't signed in to: a server per network, and Nostr's relays. */
+/** Where Hiroba reads networks you haven't signed in to: a server per network, and Nostr's relays. */
 @Composable
 fun BrowseServersScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = stringResource(Res.string.browse_without_an_account), navigateUp = { vm.pop() }) }) { pad ->

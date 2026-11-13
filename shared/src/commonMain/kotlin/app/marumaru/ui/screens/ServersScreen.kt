@@ -196,7 +196,7 @@ private fun Section(title: String, content: @Composable () -> Unit) {
     }
 }
 
-/** Sign-up inside MaruMaru: Lemmy and PeerTube through their APIs, Nostr by making a key on the device. */
+/** Sign-up inside Hiroba: Lemmy and PeerTube through their APIs, Nostr by making a key on the device. */
 @Composable
 fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
     val scope = rememberCoroutineScope()

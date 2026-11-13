@@ -1,4 +1,4 @@
-// MaruMaru's core, without Compose UI: models, filters, blocks, networking, every network client, the databases,
+// Hiroba's core, without Compose UI: models, filters, blocks, networking, every network client, the databases,
 // settings and the platform seams. The UI (`shared`) and, on iOS, the notification extension build on it.
 plugins {
     id("org.jetbrains.kotlin.multiplatform")

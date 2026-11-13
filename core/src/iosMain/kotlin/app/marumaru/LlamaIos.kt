@@ -6,7 +6,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** llama.cpp on iPhone, implemented in Swift (iosApp/MaruMaru/LlamaBridge.swift) over llama.xcframework. */
+/** llama.cpp on iPhone, implemented in Swift (iosApp/Hiroba/LlamaBridge.swift) over llama.xcframework. */
 interface LlamaBridge {
     /** Loads the model at [path] (replacing any loaded one); false when it couldn't. */
     fun load(path: String, threads: Int, nCtx: Int): Boolean

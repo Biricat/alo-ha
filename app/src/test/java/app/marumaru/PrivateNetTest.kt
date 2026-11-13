@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Runs MaruMaru's private-network client against a tiny local server that follows docs/private-networks.md. */
+/** Runs Hiroba's private-network client against a tiny local server that follows docs/private-networks.md. */
 class PrivateNetTest {
     private lateinit var server: HttpServer
     private val seen = mutableListOf<String>()

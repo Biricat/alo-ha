@@ -4,7 +4,7 @@ package app.marumaru
 data class Capabilities(
     val charLimit: Int = 10_000,
     val reposts: Boolean = true,
-    /** Real quote posts; elsewhere a quote is the post's link, which MaruMaru shows as a quote. */
+    /** Real quote posts; elsewhere a quote is the post's link, which Hiroba shows as a quote. */
     val nativeQuotes: Boolean = false,
     val polls: Boolean = false,
     val edits: Boolean = false,
@@ -152,7 +152,7 @@ interface ModerationPart {
     suspend fun muteWord(a: Account, word: String, on: Boolean): Unit = error("${networkName(a.network, a.host)} can't mute words from apps.")
     suspend fun blockServer(a: Account, domain: String, on: Boolean): Unit = error("${networkName(a.network, a.host)} can't block whole servers.")
 
-    /** What [a] has blocked and muted there (people, servers, communities, words), so MaruMaru hides them everywhere. */
+    /** What [a] has blocked and muted there (people, servers, communities, words), so Hiroba hides them everywhere. */
     suspend fun synced(a: Account): AccountBlocks? = null
 
     /** What [a] has blocked or muted on its server, each with how to undo it. */
@@ -261,7 +261,7 @@ interface DirectoryPart {
     /** The server's own sign-up page, for sign-ups that need a browser (captchas, email checks). */
     fun signUpPage(host: String): String
 
-    /** Sign-up runs inside MaruMaru. */
+    /** Sign-up runs inside Hiroba. */
     val nativeSignUp: Boolean get() = false
 }
 

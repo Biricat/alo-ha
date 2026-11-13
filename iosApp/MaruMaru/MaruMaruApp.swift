@@ -1,7 +1,7 @@
 import SwiftUI
 import Shared
 
-/** MaruMaru on iOS: the shared Kotlin and Compose code, full screen. */
+/** Hiroba on iOS: the shared Kotlin and Compose code, full screen. */
 @main
 struct MaruMaruApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate

@@ -1595,7 +1595,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     // ---------- links ----------
 
-    /** Opens MaruMaru's own screen for [url] (a tag, a profile, a post); false means the browser should have it. */
+    /** Opens Hiroba's own screen for [url] (a tag, a profile, a post); false means the browser should have it. */
     fun openInApp(url: String): Boolean {
         Web.youtubeId(url)?.let { push(Route.YouTube(it)); return true }
         val target = Links.parse(url) ?: return false

@@ -1,5 +1,5 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
-// Modified for MaruMaru: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
+// Modified for Hiroba: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.mihon
 
 import androidx.compose.foundation.layout.PaddingValues

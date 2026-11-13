@@ -3,9 +3,9 @@ package app.marumaru
 /** App-wide values in one place. Each network's own servers and limits live in its folder under networks/. */
 object AppConfig {
     // ---------- network ----------
-    const val USER_AGENT = "MaruMaru/0.1"
+    const val USER_AGENT = "Hiroba/0.1"
     /** Wikimedia asks every client to name itself (User-Agent policy). shortcut: add a contact once the app has a site. */
-    const val WIKI_USER_AGENT = "MaruMaru/0.1"
+    const val WIKI_USER_AGENT = "Hiroba/0.1"
     const val REQUEST_TIMEOUT_MS = 30_000L
     /** Picture descriptions can take a while, especially with thinking on. */
     const val AI_TIMEOUT_MS = 120_000L

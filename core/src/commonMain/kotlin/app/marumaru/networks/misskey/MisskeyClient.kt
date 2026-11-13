@@ -485,7 +485,7 @@ object MisskeySignIn : SignInPart {
     override suspend fun authorizeUrl(host: String, store: PendingStore): String {
         val session = newState()
         store.pending = PendingAuth(Network.Misskey, host, session)
-        return "https://$host/miauth/$session?" + query("name" to "MaruMaru", "callback" to REDIRECT_URI, "permission" to permissions.joinToString(","))
+        return "https://$host/miauth/$session?" + query("name" to "Hiroba", "callback" to REDIRECT_URI, "permission" to permissions.joinToString(","))
     }
 
     override suspend fun finish(params: io.ktor.http.Parameters, p: PendingAuth): Account {

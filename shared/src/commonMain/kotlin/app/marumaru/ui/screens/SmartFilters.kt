@@ -37,7 +37,7 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "MaruMaru reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
+                    "Hiroba reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
@@ -132,7 +132,7 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                 }
                 item {
                     Text(
-                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while MaruMaru is open and every 15 minutes in the background. Your own replies are never touched.",
+                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while Hiroba is open and every 15 minutes in the background. Your own replies are never touched.",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }

@@ -97,7 +97,7 @@ object Servers {
     /** The server's own sign-up page, for networks whose sign-up needs a browser (captchas, email checks). */
     fun signUpPage(n: Network, host: String): String = (n.client.directory ?: error("${n.label} has no servers.")).signUpPage(host)
 
-    /** Networks whose sign-up runs inside MaruMaru. */
+    /** Networks whose sign-up runs inside Hiroba. */
     fun nativeSignUp(n: Network) = n == Network.Nostr || n.client.directory?.nativeSignUp == true
 
 

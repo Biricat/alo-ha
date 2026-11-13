@@ -234,7 +234,7 @@ object CustomFeeds {
         val info = Req(href ?: error("$host doesn't say what it runs.")).fetch()
         val name = info["software"]["name"].str.orEmpty().lowercase()
         return Network.entries.firstOrNull { n -> n.client.directory?.software?.contains(name) == true }
-            ?: error("$host runs ${name.ifBlank { "something" }} MaruMaru can't read yet.")
+            ?: error("$host runs ${name.ifBlank { "something" }} Hiroba can't read yet.")
     }
 
     /** "@user@server" on any software, a Bluesky handle, or a Nostr npub/key: who it is. Blocking. */
@@ -374,7 +374,7 @@ object CustomFeeds {
         CustomSource.Kind.Server -> {
             val host = cleanHost(s.value)
             val n = software(host)
-            (n.client.timeline ?: error("$host isn't a server MaruMaru can read a timeline from.")).local(host, accounts.firstOrNull { a -> a.network == n && a.host == host }, cursor)
+            (n.client.timeline ?: error("$host isn't a server Hiroba can read a timeline from.")).local(host, accounts.firstOrNull { a -> a.network == n && a.host == host }, cursor)
         }
     }
 }

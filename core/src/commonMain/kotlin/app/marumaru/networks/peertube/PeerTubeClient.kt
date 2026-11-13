@@ -352,7 +352,7 @@ object PeerTubeAccount : AccountPart {
     }
 }
 
-/** The server's own OAuth client, with your password; sign-up runs inside MaruMaru. */
+/** The server's own OAuth client, with your password; sign-up runs inside Hiroba. */
 object PeerTubeSignIn : SignInPart {
     override suspend fun signIn(host: String, user: String, password: String, code: String?): Account {
         val client = Req("https://$host/api/v1/oauth-clients/local").fetch()

@@ -238,7 +238,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
-                    browser -> Hint("You'll sign in on $host's own page. MaruMaru never sees your password.")
+                    browser -> Hint("You'll sign in on $host's own page. Hiroba never sees your password.")
                     n == Network.Nostr -> {
                         OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.nsec_npub_or_public_key)) }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
                         Hint(stringResource(Res.string.an_nsec_lets_you_post_react_and_message))

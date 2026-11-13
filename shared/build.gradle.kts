@@ -1,4 +1,4 @@
-// MaruMaru's shared UI (Compose Multiplatform) for Android, iOS and desktop, on top of `core`.
+// Hiroba's shared UI (Compose Multiplatform) for Android, iOS and desktop, on top of `core`.
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")

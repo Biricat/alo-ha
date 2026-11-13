@@ -1,4 +1,4 @@
-// MaruMaru for desktop (macOS, Windows, Linux): the shared Compose UI in a window.
+// Hiroba for desktop (macOS, Windows, Linux): the shared Compose UI in a window.
 plugins {
     id("org.jetbrains.kotlin.jvm")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -21,7 +21,7 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb,
             )
-            packageName = "MaruMaru"
+            packageName = "Hiroba"
             packageVersion = "1.0.0"
             description = "The open social web in one app"
             vendor = "2D2Cat"

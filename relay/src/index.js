@@ -1,4 +1,4 @@
-// MaruMaru push relay (iOS): turns a server's push into an Apple wake-up for the app's Notification Service Extension.
+// Hiroba push relay (iOS): turns a server's push into an Apple wake-up for the app's Notification Service Extension.
 //
 // - POST /register {"token": "<APNs device token hex>"}  ->  {"device": "<id>"}  (the app, once per install or token change)
 // - POST /push/<device>/<account>   Web Push from Mastodon or Misskey (body encrypted; never read or kept)
@@ -49,7 +49,7 @@ async function wake(env, device, account, room) {
       "apns-collapse-id": account.slice(0, 64),
     },
     // A Matrix room id (never its content) lets the extension name the chat from the app's own list.
-    body: JSON.stringify({ aps: { alert: { title: "MaruMaru", body: "New notification" }, "mutable-content": 1, sound: "default" }, account, ...(room ? { room } : {}) }),
+    body: JSON.stringify({ aps: { alert: { title: "Hiroba", body: "New notification" }, "mutable-content": 1, sound: "default" }, account, ...(room ? { room } : {}) }),
   });
   // Apple says the token is gone: forget the device, and its servers stop being answered.
   if (r.status === 410 || r.status === 400) await env.DEVICES.delete(device);
@@ -90,6 +90,6 @@ export default {
       // Web Push: 201 accepted; 410 tells the server to drop this subscription.
       return new Response(null, { status: status === 410 ? 410 : 201 });
     }
-    return new Response("MaruMaru push relay", { status: 404 });
+    return new Response("Hiroba push relay", { status: 404 });
   },
 };

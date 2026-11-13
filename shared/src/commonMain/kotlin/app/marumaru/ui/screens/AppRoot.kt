@@ -109,7 +109,7 @@ enum class Tab(val icon: DrawableResource, val selectedIcon: DrawableResource, v
 
 @Composable
 fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
-    // Every link in the app goes through here: tags, mentions and post links open in MaruMaru, the rest in the browser.
+    // Every link in the app goes through here: tags, mentions and post links open in Hiroba, the rest in the browser.
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
     val handler = remember(vm, browser) {
         object : androidx.compose.ui.platform.UriHandler {
@@ -411,7 +411,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         Icon(Ix.Filter.vec(), "Filters", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
-                        "MaruMaru",
+                        "Hiroba",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),

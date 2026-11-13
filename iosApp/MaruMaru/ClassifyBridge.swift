@@ -16,7 +16,7 @@ final class ClassifyBridgeImpl: NSObject, ClassifyBridge {
         let options = TextEmbedderOptions()
         options.baseOptions.modelAssetPath = path
         options.l2Normalize = true
-        do { return try TextEmbedder(options: options) } catch { NSLog("MaruMaru: sentence encoder failed to load: \(error)"); return nil }
+        do { return try TextEmbedder(options: options) } catch { NSLog("Hiroba: sentence encoder failed to load: \(error)"); return nil }
     }
     private let embedLock = NSLock()
 
@@ -29,7 +29,7 @@ final class ClassifyBridgeImpl: NSObject, ClassifyBridge {
             return e.map { KotlinFloat(value: $0.floatValue) }
         } catch {
             // A failed run can leave MediaPipe's graph broken for every later call: start a fresh one.
-            NSLog("MaruMaru: embedding failed: \(error)")
+            NSLog("Hiroba: embedding failed: \(error)")
             loaded = nil
             return nil
         }
@@ -64,7 +64,7 @@ final class ClassifyBridgeImpl: NSObject, ClassifyBridge {
         // The simulator has no Neural Engine context for Vision's classifier; the CPU does the same work.
         if let cpu = (try? request.supportedComputeStageDevices)?[.main]?.first(where: { "\($0)".contains("CPU") }) { request.setComputeDevice(cpu, for: .main) }
         #endif
-        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { NSLog("MaruMaru: Vision failed: \(error)") }
+        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { NSLog("Hiroba: Vision failed: \(error)") }
         return (request.results ?? []).filter { $0.confidence >= 0.3 && !broad.contains($0.identifier) }
             .sorted { $0.confidence > $1.confidence }.prefix(3)
             .map { $0.identifier.replacingOccurrences(of: "_", with: " ") }

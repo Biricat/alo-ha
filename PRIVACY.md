@@ -1,6 +1,6 @@
 # Privacy policy
 
-MaruMaru has no servers of its own, no MaruMaru account, no analytics and no ads. The developer receives nothing about you or how you use the app.
+Hiroba has no servers of its own, no Hiroba account, no analytics and no ads. The developer receives nothing about you or how you use the app.
 
 ## What stays on your phone
 

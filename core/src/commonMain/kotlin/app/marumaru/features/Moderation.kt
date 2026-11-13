@@ -42,7 +42,7 @@ object Moderation {
     fun canMute(n: Network) = n.client.moderation?.canMute ?: false
     fun canBlockServer(n: Network) = n.client.moderation?.canBlockServer ?: false
 
-    /** Whether [n] keeps muted words that MaruMaru can set. */
+    /** Whether [n] keeps muted words that Hiroba can set. */
     fun canMuteWords(n: Network) = n.client.moderation?.canMuteWords ?: false
 
     private fun of(a: Account, doing: String) = a.network.client.moderation ?: error("$doing on ${a.host}.")

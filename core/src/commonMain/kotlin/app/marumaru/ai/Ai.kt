@@ -139,7 +139,7 @@ object Ai {
                             })
                         }
                     },
-                    mapOf("Authorization" to "Bearer ${c.apiKey}", "HTTP-Referer" to "https://MaruMaru.app", "X-Title" to "MaruMaru"),
+                    mapOf("Authorization" to "Bearer ${c.apiKey}", "HTTP-Referer" to "https://2d2cat.gitlab.io/marumaru", "X-Title" to "Hiroba"),
                 )
                 r["choices"][0]["message"]["content"].str.orEmpty()
             }
