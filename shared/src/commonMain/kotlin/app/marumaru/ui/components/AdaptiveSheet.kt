@@ -48,3 +48,8 @@ fun AdaptiveSheet(
 private val dialogProperties = DialogProperties(
     usePlatformDefaultWidth = false,
 )
+
+/** The app's sheet: from the bottom on phones, a centred dialog on wide windows. Screens use this, not Material's sheet. */
+@Composable
+fun BottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) =
+    AdaptiveSheet(onDismissRequest = onDismiss, modifier = modifier, content = content)

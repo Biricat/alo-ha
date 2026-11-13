@@ -582,7 +582,7 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
             ?.let { Showcase(Network.Lemmy, "community", it, it.substringAfter('@'), it, "c/$it", null, it) }
         found = (listOfNotNull(typed) + results).filterNot(vm.filter::hidesShowcase)
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+    BottomSheet(onDismiss = onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             OutlinedTextField(
                 q, { q = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.search)) },
