@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds libmarumaru_llama (llama.cpp + jni.cpp) from source:
 #   Android ABIs into app/src/main/jniLibs, and "desktop" for this computer into core/src/desktopMain/resources/natives.
-# Usage: native/llama/build.sh [abi... | desktop]   (default: arm64-v8a armeabi-v7a x86_64 desktop)
+#   "ios": llama.xcframework (iPhone and simulator, Metal) into iosApp/Frameworks, built by llama.cpp's own script.
+# Usage: native/llama/build.sh [abi... | desktop | ios]   (default: arm64-v8a armeabi-v7a x86_64 desktop)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -25,7 +26,12 @@ TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && TARGETS=(arm64-v8a armeabi-v7a x86_64 desktop)
 for t in "${TARGETS[@]}"; do
   out="$WORK/$t"
-  if [ "$t" = desktop ]; then
+  if [ "$t" = ios ]; then
+    (cd "$WORK/src" && ./build-xcframework.sh ios-sim ios-device >/dev/null)
+    mkdir -p "$ROOT/iosApp/Frameworks"
+    rm -rf "$ROOT/iosApp/Frameworks/llama.xcframework"
+    cp -R "$WORK/src/build-apple/llama.xcframework" "$ROOT/iosApp/Frameworks/"
+  elif [ "$t" = desktop ]; then
     JAVA_HOME="$JNI_JDK" "$CMAKE_BIN/cmake" -S "$HERE" -B "$out" -G Ninja -DCMAKE_MAKE_PROGRAM="$CMAKE_BIN/ninja" -DCMAKE_BUILD_TYPE=Release \
       -DLLAMA_SRC="$WORK/src" -DGGML_METAL=OFF -DGGML_BLAS=OFF >/dev/null
     "$CMAKE_BIN/ninja" -C "$out" marumaru_llama >/dev/null
