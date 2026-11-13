@@ -68,6 +68,8 @@ kotlin {
         }
         getByName("jvmSharedTest").dependencies {
             implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
+            // Nostr signing in tests on the computer.
+            implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.24.0")
         }
         iosMain.dependencies {
             implementation("io.ktor:ktor-client-darwin:3.6.1")

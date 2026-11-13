@@ -21,3 +21,6 @@ actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArr
         init(if (encrypt) javax.crypto.Cipher.ENCRYPT_MODE else javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
     }.doFinal(data)
 actual fun deleteFile(path: String) { java.io.File(path).deleteRecursively() }
+
+actual fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray =
+    javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256")) }.doFinal(data)

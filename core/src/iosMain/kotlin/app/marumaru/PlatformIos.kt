@@ -80,3 +80,13 @@ actual fun cacheDir(): String =
     (platform.Foundation.NSSearchPathForDirectoriesInDomains(platform.Foundation.NSCachesDirectory, platform.Foundation.NSUserDomainMask, true).first() as String)
 
 actual fun deleteFile(path: String) { platform.Foundation.NSFileManager.defaultManager.removeItemAtPath(path, null) }
+
+@OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+actual fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
+    val out = ByteArray(32)
+    // Pinned with a spare byte so empty arrays still have an address.
+    (key + 0).usePinned { k -> (data + 0).usePinned { d -> out.usePinned { o ->
+        platform.CoreCrypto.CCHmac(platform.CoreCrypto.kCCHmacAlgSHA256, k.addressOf(0), key.size.toULong(), d.addressOf(0), data.size.toULong(), o.addressOf(0))
+    } } }
+    return out
+}
