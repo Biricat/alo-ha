@@ -14,6 +14,10 @@ data class Conversation(
     val privacy: Privacy = Privacy.ServerReads,
     /** The network's pointer to the newest message, where it needs one to read or answer (Mastodon's last post). */
     val anchor: String? = null,
+    /** Someone asked to talk (an invite); it's accepted or declined before replying. */
+    val request: Boolean = false,
+    /** A group or room rather than a chat with one person. */
+    val group: Boolean = false,
 )
 
 /** One page of a list and the cursor for the next, or null when there is nothing further. */
@@ -65,4 +69,8 @@ object Messages {
 
     /** Opens (or finds) the conversation with [person], ready for [send]. */
     suspend fun start(a: Account, person: Person): Conversation = of(a).start(a, person)
+
+    suspend fun answerRequest(a: Account, c: Conversation, accept: Boolean) = of(a).answerRequest(a, c, accept)
+    suspend fun leave(a: Account, c: Conversation) = of(a).leave(a, c)
+    suspend fun startWith(a: Account, people: List<String>, name: String?) = of(a).startWith(a, people, name)
 }

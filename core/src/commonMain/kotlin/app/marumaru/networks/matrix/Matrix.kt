@@ -207,8 +207,10 @@ object MatrixMessages : MessagesPart {
                 a.key, Network.Matrix, r.roomId.full, people.ifEmpty { listOf(person(r.roomId.full, null)) },
                 last?.let(::text) ?: (if (r.encrypted) UserText.Str(Msg.EncryptedMessage).resolve() else ""),
                 r.lastRelevantEventTimestamp ?: kotlin.time.Instant.fromEpochMilliseconds(0),
-                c.notification.getCount(r.roomId).first() > 0,
+                c.notification.getCount(r.roomId).first() > 0 || r.membership == Membership.INVITE,
                 if (r.encrypted) Privacy.Encrypted else Privacy.ServerReads,
+                request = r.membership == Membership.INVITE,
+                group = !r.isDirect,
             )
         }.sortedByDescending { it.at }
         // Every room is in the local store at once, so there is no further page.
@@ -252,6 +254,42 @@ object MatrixMessages : MessagesPart {
                 preset = de.connect2x.trixnity.clientserverapi.model.room.CreateRoom.Request.Preset.TRUSTED_PRIVATE,
                 initialState = listOf(de.connect2x.trixnity.core.model.events.InitialStateEvent(de.connect2x.trixnity.core.model.events.m.room.EncryptionEventContent(), "")),
             ).getOrThrow()
+
+    override val requests get() = true
+
+    /** Invites are message requests: accepting joins the room (a direct one is marked direct by Trixnity), declining leaves it. */
+    override suspend fun answerRequest(a: Account, c: Conversation, accept: Boolean) {
+        val api = MatrixSessions.client(a).api.room
+        if (accept) api.joinRoom(RoomId(c.ref)).getOrThrow() else api.leaveRoom(RoomId(c.ref)).getOrThrow()
+    }
+
+    override val canLeave get() = true
+    override suspend fun leave(a: Account, c: Conversation) {
+        val client = MatrixSessions.client(a)
+        client.api.room.leaveRoom(RoomId(c.ref)).getOrThrow()
+        client.room.forgetRoom(RoomId(c.ref), force = true)
+    }
+
+    override val startsByAddress get() = true
+
+    /** One person and no name: their direct chat (an existing one, or a new encrypted one). Otherwise a new encrypted room. */
+    override suspend fun startWith(a: Account, people: List<String>, name: String?): Conversation {
+        val client = MatrixSessions.client(a)
+        val ids = people.map { id -> UserId(id.trim().let { if (it.startsWith("@")) it else "@$it" }.let { if (':' in it) it else "$it:${a.host}" }) }
+        require(ids.isNotEmpty())
+        if (ids.size == 1 && name.isNullOrBlank()) {
+            val p = person(ids[0].full, null)
+            return Conversation(a.key, Network.Matrix, directRoom(client, ids[0]).full, listOf(p), "", kotlin.time.Clock.System.now(), false, Privacy.Encrypted)
+        }
+        val room = client.api.room.createRoom(
+            name = name?.ifBlank { null }, invite = ids.toSet(),
+            preset = de.connect2x.trixnity.clientserverapi.model.room.CreateRoom.Request.Preset.PRIVATE,
+            initialState = listOf(de.connect2x.trixnity.core.model.events.InitialStateEvent(de.connect2x.trixnity.core.model.events.m.room.EncryptionEventContent(), "")),
+        ).getOrThrow()
+        val people2 = name?.ifBlank { null }?.let { listOf(Person(network = Network.Matrix, id = room.full, name = it, handle = room.full, avatar = null, host = a.host)) }
+            ?: ids.map { person(it.full, null) }
+        return Conversation(a.key, Network.Matrix, room.full, people2, "", kotlin.time.Clock.System.now(), false, Privacy.Encrypted, group = true)
+    }
 
     override suspend fun start(a: Account, person: Person): Conversation {
         val client = MatrixSessions.client(a)

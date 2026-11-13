@@ -370,13 +370,26 @@ object LoopsMessages : MessagesPart {
     private fun conversation(c: JsonElement?, a: Account) = Conversation(
         a.key, Network.Loops, c["id"].str.orEmpty(), c["participants"].list.map { person(it, a) }, text(c["last_message"]),
         time(c["updated_at"].str ?: c["last_message"]["created_at"].str), c["unread"].bool,
+        request = c["state"].str == "request", group = c["type"].str == "group",
     )
 
     private fun withCursor(url: String, cursor: String?) = Paged.join(url, cursor?.let { "cursor=${enc(it)}" })
 
     override suspend fun conversations(a: Account, cursor: String?) = Session.withToken(a) { t ->
+        // Message requests are listed apart on Loops; they come first, on the first page.
+        val requests = if (cursor == null) runCatching { LoopsClient.call("${dm(a)}/conversations?filter=requests&limit=40", t)["data"].list.map { conversation(it, a) } }.getOrDefault(emptyList()) else emptyList()
         val r = LoopsClient.call(withCursor("${dm(a)}/conversations?limit=40", cursor), t)
-        Chunk(r["data"].list.map { conversation(it, a) }, r["meta"]["next_cursor"].str)
+        Chunk(requests + r["data"].list.map { conversation(it, a) }, r["meta"]["next_cursor"].str)
+    }
+
+    override val requests get() = true
+    override suspend fun answerRequest(a: Account, c: Conversation, accept: Boolean) {
+        Session.withToken(a) { t -> LoopsClient.call("${dm(a)}/conversations/${c.ref}/${if (accept) "accept" else "decline"}", t, post = true) }
+    }
+
+    override val canLeave get() = true
+    override suspend fun leave(a: Account, c: Conversation) {
+        Session.withToken(a) { t -> LoopsClient.call("${dm(a)}/conversations/${c.ref}/${if (c.group) "leave" else "hide"}", t, post = true) }
     }
 
     override suspend fun messages(a: Account, c: Conversation, cursor: String?) = Session.withToken(a) { t ->

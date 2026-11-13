@@ -188,6 +188,18 @@ interface MessagesPart {
 
     /** The conversation with [person], ready for [send]. */
     suspend fun start(a: Account, person: Person): Conversation
+
+    /** Message requests (invites from people you don't follow back) can be accepted or declined. */
+    val requests: Boolean get() = false
+    suspend fun answerRequest(a: Account, c: Conversation, accept: Boolean): Unit = error("${networkName(a.network, a.host)} has no message requests.")
+
+    /** Leaving a group conversation (or room). */
+    val canLeave: Boolean get() = false
+    suspend fun leave(a: Account, c: Conversation): Unit = error("${networkName(a.network, a.host)} can't leave conversations.")
+
+    /** Starting a chat with people by their address ([people]); with a [name], a named group. Where people have no profiles to start from (Matrix). */
+    val startsByAddress: Boolean get() = false
+    suspend fun startWith(a: Account, people: List<String>, name: String?): Conversation = error("${networkName(a.network, a.host)} starts chats from profiles.")
 }
 
 interface GroupsPart {

@@ -114,6 +114,11 @@
     <string name="hide_posts_about">Hide posts about</string>
     <string name="hide_posts_about_hint">In your own words. The model on this device reads each post.</string>
     <string name="hide_posts_about_example">crypto hype</string>
+    <string name="new_chat">New chat</string>
+    <string name="message_request">Message request</string>
+    <string name="leave">Leave</string>
+    <string name="matrix_ids">Matrix IDs</string>
+    <string name="room_name">Room name (optional)</string>
     <string name="encrypted_message">Encrypted message</string>
     <string name="couldnt_decrypt">Couldn't decrypt</string>
     <string name="error_group_dm_relays">Everyone here needs DM relays.</string>

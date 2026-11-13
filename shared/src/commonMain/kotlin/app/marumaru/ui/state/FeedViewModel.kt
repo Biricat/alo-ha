@@ -2350,6 +2350,19 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     suspend fun messages(c: Conversation, cursor: String? = null) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c, cursor) }
     suspend fun sendMessage(c: Conversation, text: String) = io { Messages.send(account(c.account)!!, c, text) } != null
 
+    /** Accepts or declines a message request; true when done. */
+    suspend fun answerRequest(c: Conversation, accept: Boolean) = io { Messages.answerRequest(account(c.account)!!, c, accept) } != null
+
+    suspend fun leaveConversation(c: Conversation) = io { Messages.leave(account(c.account)!!, c) } != null
+
+    /** Accounts whose network starts chats by address (Matrix IDs), for New chat. */
+    val addressAccounts get() = accounts.filter { it.network.client.messages?.startsByAddress == true }
+
+    /** Opens a new chat (or the existing direct one) with [people] from [a]; a [name] makes it a named group. */
+    fun startChat(a: Account, people: List<String>, name: String?) {
+        viewModelScope.launch { io { Messages.startWith(a, people, name) }?.let { push(Route.ChatOf(it)) } }
+    }
+
     /** Opens a chat with [person] from your account on their network. */
     fun messagePerson(person: Person) {
         val a = accountOn(person.network, person.host)?.takeIf { Messages.supported(it.network) }

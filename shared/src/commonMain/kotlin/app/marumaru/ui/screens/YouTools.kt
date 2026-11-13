@@ -101,7 +101,13 @@ private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, 
 
 @Composable
 fun MessagesScreen(vm: FeedViewModel) {
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.messages), navigateUp = { vm.pop() }) }) { pad ->
+    var newChat by remember { mutableStateOf(false) }
+    Scaffold(topBar = {
+        AppBar(title = stringResource(Res.string.messages), navigateUp = { vm.pop() }, actions = {
+            if (vm.addressAccounts.isNotEmpty()) TextButton({ newChat = true }) { Text(stringResource(Res.string.new_chat)) }
+        })
+    }) { pad ->
+        if (newChat) NewChatDialog(vm) { newChat = false }
         if (vm.accounts.none { Messages.supported(it.network) }) {
             Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.sign_in_to_mastodon_bluesky_misskey_lemm)) }
             return@Scaffold
@@ -132,7 +138,7 @@ fun MessagesScreen(vm: FeedViewModel) {
                             }
                         },
                         headlineContent = { Text(c.people.joinToString { it.name }.ifBlank { stringResource(Res.string.conversation) }, fontWeight = if (c.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(c.last, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = { Text(if (c.request) stringResource(Res.string.message_request) else c.last, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         trailingContent = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (c.privacy == Privacy.Encrypted) Icon(Ix.Lock.vec(), stringResource(c.privacy.res), Modifier.size(12.dp).padding(end = 2.dp).secondaryItemAlpha())
@@ -158,6 +164,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
     var reload by remember { mutableIntStateOf(0) }
     var sending by remember { mutableStateOf(false) }
     var msgs by remember(c.ref) { mutableStateOf<List<Message>?>(null) }
+    var accepted by remember(c.ref) { mutableStateOf(!c.request) }
     var older by remember(c.ref) { mutableStateOf<String?>(null) }
     var error by remember(c.ref) { mutableStateOf<String?>(null) }
     LaunchedEffect(c.ref, reload) {
@@ -179,8 +186,9 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
         AppBar(
             title = title, subtitle = c.people.firstOrNull()?.handle ?: c.network.label, navigateUp = { vm.pop() },
             actions = {
-                // A chat with one person can block them (here, and on accounts that can).
-                if (other != null && c.ref != "new") TextButton({ vm.block(Target(other.network, other.host, other.id, other.handle, other.name), mute = false); vm.pop() }) { Text(stringResource(Res.string.block)) }
+                // A chat with one person can block them (here, and on accounts that can); a group can be left.
+                if (other != null && !c.group && c.ref != "new") TextButton({ vm.block(Target(other.network, other.host, other.id, other.handle, other.name), mute = false); vm.pop() }) { Text(stringResource(Res.string.block)) }
+                if (c.group && c.network.client.messages?.canLeave == true) TextButton({ scope.launch { if (vm.leaveConversation(c)) vm.pop() } }) { Text(stringResource(Res.string.leave)) }
             },
         )
     }) { pad ->
@@ -225,7 +233,11 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
                 }
             }
             HorizontalDivider(thickness = 0.5.dp)
-            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            // A request is answered before anything can be sent.
+            if (accepted == false) Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ scope.launch { if (vm.answerRequest(c, false)) vm.pop() } }, Modifier.weight(1f)) { Text(stringResource(Res.string.decline)) }
+                Button({ scope.launch { if (vm.answerRequest(c, true)) { accepted = true; reload++ } } }, Modifier.weight(1f)) { Text(stringResource(Res.string.accept)) }
+            } else Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(text, { text = it }, placeholder = { Text(stringResource(Res.string.message)) }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
                 IconButton(
                     enabled = text.isNotBlank() && !sending,
@@ -479,4 +491,33 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
             }
         }
     }
+}
+
+/** New chat by address (Matrix IDs): one ID opens the direct chat; several, or a name, make a room. */
+@Composable
+private fun NewChatDialog(vm: FeedViewModel, onDismiss: () -> Unit) {
+    val accounts = vm.addressAccounts
+    var account by remember { mutableStateOf(accounts.first()) }
+    var people by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(Res.string.new_chat)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (accounts.size > 1) accounts.forEach { a ->
+                    Row(Modifier.fillMaxWidth().clickable { account = a }, verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(account.key == a.key, { account = a })
+                        Text(a.handle)
+                    }
+                }
+                OutlinedTextField(people, { people = it }, label = { Text(stringResource(Res.string.matrix_ids)) }, placeholder = { Text("@name:matrix.org") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(Res.string.room_name)) }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton({ vm.startChat(account, people.split(',', ' ', '\n').filter { it.isNotBlank() }, name); onDismiss() }, enabled = people.isNotBlank()) { Text(stringResource(Res.string.start)) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(Res.string.cancel)) } },
+    )
 }
