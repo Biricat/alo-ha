@@ -47,3 +47,27 @@ object GeminiNano {
         return runCatching { Bergamot.prepare("en", to); Bergamot.translate(listOf(english), "en", to).single() }.getOrDefault(english)
     }
 }
+
+/** Gemini Nano answering prompts (ML Kit's Prompt API, through AICore), on phones that have it. */
+object GeminiNanoText : Understand.Model {
+    private val model by lazy { com.google.mlkit.genai.prompt.Generation.getClient() }
+
+    @Volatile private var available = false
+
+    override val name get() = "Gemini Nano"
+    override fun ready() = available
+
+    /** Read once at launch; the model downloads in the background where the phone allows it. */
+    fun check() = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        val status = runCatching { model.checkStatus() }.getOrDefault(FeatureStatus.UNAVAILABLE)
+        available = status == FeatureStatus.AVAILABLE
+        if (status == FeatureStatus.DOWNLOADABLE || status == FeatureStatus.DOWNLOADING) runCatching {
+            model.download().collect { if (it is com.google.mlkit.genai.common.DownloadStatus.DownloadCompleted) available = true }
+        }
+    }
+
+    override suspend fun answer(instructions: String, prompt: String, maxWords: Int): String? = runCatching {
+        // shortcut: instructions go ahead of the prompt, which every Nano version takes; the system-prompt feature isn't on all phones.
+        model.generateContent("$instructions\n\nPost:\n$prompt").candidates.firstOrNull()?.text
+    }.getOrNull()?.trim()?.ifBlank { null }
+}

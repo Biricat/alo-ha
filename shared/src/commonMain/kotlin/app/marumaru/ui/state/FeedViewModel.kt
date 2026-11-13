@@ -122,6 +122,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     var filter by mutableStateOf(prefs.getString("filter", null)?.let { runCatching { json.decodeFromString<FilterSpec>(it) }.getOrNull() } ?: FilterSpec())
         private set
 
+    init { Classify.filters = filter.hiddenTopics }
+
     /** Network feeds pinned as extra Home tabs, in the order they were pinned. */
     var pinned by mutableStateOf(prefs.getString("pinned", null)?.let { runCatching { json.decodeFromString<List<FeedSource>>(it) }.getOrNull() }.orEmpty())
         private set
@@ -929,6 +931,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     fun updateFilter(f: FilterSpec) {
         Discover.blockedServers = f.blockedServers()
+        Classify.filters = f.hiddenTopics
         // Choosing a different sort is the one time a feed is re-sorted; otherwise new posts only ever go below.
         if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key || key.startsWith("custom")) st else st.copy(posts = inOrder(st.posts, f.sort)) }
         filter = f
@@ -2266,6 +2269,39 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     fun deleteDraft(d: SavedDraft) {
         drafts = drafts - d
         viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.deleteDraft(d.savedAt.toString()) } }
+    }
+
+    // ---------- language models on the device ----------
+
+    /** Open models downloading now, by id, with how far along (0..1). */
+    var modelDownloads by mutableStateOf(emptyMap<String, Float>())
+        private set
+    var openModel by mutableStateOf(OpenModels.chosen)
+        private set
+    var modelTest by mutableStateOf<ModelTest.Result?>(null)
+        private set
+    var modelTesting by mutableStateOf(false)
+        private set
+
+    fun downloadModel(e: OpenModels.Entry) {
+        if (e.id in modelDownloads) return
+        modelDownloads = modelDownloads + (e.id to 0f)
+        viewModelScope.launch {
+            io { OpenModels.download(e) { p -> modelDownloads = modelDownloads + (e.id to p) } }
+            modelDownloads = modelDownloads - e.id
+            chooseModel(e)
+        }
+    }
+
+    fun chooseModel(e: OpenModels.Entry) { OpenModels.chosen = e; openModel = e; modelTest = null }
+
+    fun deleteModel(e: OpenModels.Entry) { OpenModels.delete(e); openModel = OpenModels.chosen; modelTest = null }
+
+    /** Measures the model in use: CPU and battery per post, and what it writes. */
+    fun testModel() {
+        if (modelTesting) return
+        modelTesting = true
+        viewModelScope.launch { modelTest = io { ModelTest.run() }; modelTesting = false }
     }
 
     // ---------- messages, lists, profile tools ----------

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.FilterChip
@@ -61,8 +62,8 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
             if (vm.understandPosts) {
                 item { PreferenceGroupHeader("Hide emotions") }
                 item { Chips(Emotions, f.hiddenEmotions) { vm.updateFilter(f.copy(hiddenEmotions = it)) } }
-                item { PreferenceGroupHeader("Hide topics") }
-                item { Chips(Topics, f.hiddenTopics) { vm.updateFilter(f.copy(hiddenTopics = it)) } }
+                item { PreferenceGroupHeader(stringResource(Res.string.hide_posts_about)) }
+                item { TopicFilters(f.hiddenTopics) { vm.updateFilter(f.copy(hiddenTopics = it)) } }
                 item {
                     app.marumaru.mihon.TextPreferenceWidget(
                         title = stringResource(Res.string.trusted), subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
@@ -206,6 +207,26 @@ fun TrustedScreen(vm: FeedViewModel) {
                         widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text(stringResource(Res.string.remove)) } },
                     )
                 }
+            }
+        }
+    }
+}
+
+/** Filters in the person's own words ("crypto hype", "people dunking on others"); the on-device model checks posts against them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TopicFilters(filters: Set<String>, onChange: (Set<String>) -> Unit) {
+    var adding by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp)) {
+        Text(stringResource(Res.string.hide_posts_about_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(adding, { adding = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.hide_posts_about_example)) }, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton({ onChange(filters + adding.trim()); adding = "" }, enabled = adding.isNotBlank()) { Text(stringResource(Res.string.add)) }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            filters.forEach { t ->
+                androidx.compose.material3.InputChip(selected = false, onClick = { onChange(filters - t) }, label = { Text(t) },
+                    trailingIcon = { androidx.compose.material3.Icon(Ix.Close.vec(), stringResource(Res.string.remove), Modifier.size(16.dp)) })
             }
         }
     }

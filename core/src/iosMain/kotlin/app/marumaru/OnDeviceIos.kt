@@ -25,6 +25,20 @@ interface AppleIntelligence {
 
     /** The language of [text] (NLLanguageRecognizer), or null when it can't tell. */
     fun detectLanguage(text: String): LanguageGuess?
+
+    /** FoundationModels can answer text prompts: iOS 26 or later, an Apple Intelligence iPhone, turned on, model ready. */
+    fun writesText(): Boolean
+
+    /** The model's answer to [prompt] after [instructions]; [done] gets null when it couldn't. */
+    fun answer(instructions: String, prompt: String, maxTokens: Int, done: (String?) -> Unit)
+}
+
+/** Apple Intelligence's language model as one of [Understand]'s models. */
+class AppleIntelligenceText(private val bridge: AppleIntelligence) : Understand.Model {
+    override val name get() = "Apple Intelligence"
+    override fun ready() = runCatching { bridge.writesText() }.getOrDefault(false)
+    override suspend fun answer(instructions: String, prompt: String, maxWords: Int): String? =
+        suspendCancellableCoroutine { c -> bridge.answer(instructions, prompt, maxWords * 2) { c.resume(it) } }
 }
 
 actual object OnDevice {
@@ -34,6 +48,7 @@ actual object OnDevice {
     fun install(bridge: AppleIntelligence) {
         apple = bridge
         describes = runCatching { bridge.describesImages() }.getOrDefault(false)
+        Understand.install(AppleIntelligenceText(bridge))
     }
 
     @kotlin.concurrent.Volatile private var describes = false

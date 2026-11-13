@@ -129,10 +129,17 @@ class ForYou {
 
     val trainedOn get() = state.updates
 
-    private fun embed(p: Post): FloatArray? = vectors.getOrPut(p.id) {
-        val text = listOfNotNull(p.title, p.text, p.community).joinToString("\n").take(400)
-        if (text.length < 8) null else Classify.embed(text)
-    }.also { if (vectors.size > 4000) vectors.clear() }
+    /**
+     * What [p] means, as a vector: from the language model's description of it when there is one (its subject, angle
+     * and stance, so liking a careful analysis doesn't pull in outrage on the same subject), else from its own words.
+     */
+    private fun embed(p: Post): FloatArray? {
+        val about = p.about ?: Classify.about(p.id)
+        return vectors.getOrPut(p.id + (about != null)) {
+            val text = about ?: listOfNotNull(p.title, p.text, p.community).joinToString("\n").take(400)
+            if (text.length < 8) null else Classify.embed(text)
+        }.also { if (vectors.size > 4000) vectors.clear() }
+    }
 
     private fun features(p: Post, now: Instant, inNetwork: Boolean): DoubleArray {
         val v = embed(p)

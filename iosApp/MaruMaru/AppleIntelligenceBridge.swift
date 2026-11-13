@@ -36,6 +36,30 @@ final class AppleIntelligenceBridge: NSObject, AppleIntelligence {
         done(nil)
     }
 
+    func writesText() -> Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            if case .available = SystemLanguageModel.default.availability { return true }
+        }
+        #endif
+        return false
+    }
+
+    func answer(instructions: String, prompt: String, maxTokens: Int32, done: @escaping (String?) -> Void) {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            Task {
+                // A fresh session per post: a reused one fills its context window and carries one post into the next.
+                let session = LanguageModelSession(instructions: instructions)
+                let text = try? await session.respond(to: prompt, options: GenerationOptions(maximumResponseTokens: Int(maxTokens))).content
+                done(text?.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            return
+        }
+        #endif
+        done(nil)
+    }
+
     func detectLanguage(text: String) -> LanguageGuess? {
         let r = NLLanguageRecognizer()
         r.processString(text)

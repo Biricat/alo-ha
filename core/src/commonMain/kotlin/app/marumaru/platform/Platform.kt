@@ -116,6 +116,14 @@ expect fun cacheDir(): String
 /** Deletes the file or folder (with everything in it) at [path], if there is one. */
 expect fun deleteFile(path: String)
 
+expect fun fileExists(path: String): Boolean
+
+/** CPU time this app has used so far, in seconds (all threads): what work costs in battery. */
+expect fun processCpuSeconds(): Double
+
+/** The battery's remaining charge in µAh where the system reports it (Android); null elsewhere. */
+expect fun batteryMicroAh(): Long?
+
 /** Moves a file or folder; false when it couldn't. */
 expect fun renameFile(from: String, to: String): Boolean
 

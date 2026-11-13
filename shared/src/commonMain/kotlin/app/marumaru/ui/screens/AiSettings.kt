@@ -24,6 +24,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -64,6 +65,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
             )
             // The phone's own model, where it has one: nothing to set up, nothing leaves the phone.
             if (vm.onDeviceAi) app.marumaru.mihon.TextPreferenceWidget(title = Ai.onDevice.title, subtitle = stringResource(Res.string.nothing_leaves_the_phone), icon = Ix.Magic.vec())
+            OnDeviceModels(vm)
             if (vm.aiModels.isEmpty() && !vm.onDeviceAi) Text(stringResource(Res.string.no_models_yet), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             vm.aiModels.forEach { c ->
                 app.marumaru.mihon.TextPreferenceWidget(
@@ -187,3 +189,50 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
         }
     }
 }
+
+/**
+ * The language model that reads posts on this device (for For you and plain-word filters): the phone's own where it has
+ * one, else an open model to download. Test measures CPU and battery per post and shows what it writes.
+ */
+@Composable
+private fun OnDeviceModels(vm: FeedViewModel) {
+    PreferenceGroupHeader(stringResource(Res.string.reads_posts))
+    Text(stringResource(Res.string.reads_posts_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+    val inUse = Understand.model?.name
+    Text(stringResource(Res.string.model_in_use, inUse ?: stringResource(Res.string.none)), modifier = Modifier.padding(16.dp))
+    if (OpenModels.runs) OpenModels.all.forEach { e ->
+        val have = OpenModels.downloaded(e)
+        val progress = vm.modelDownloads[e.id]
+        Row(
+            Modifier.fillMaxWidth().selectable(vm.openModel.id == e.id && have, enabled = have, role = Role.RadioButton) { vm.chooseModel(e) }.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(vm.openModel.id == e.id && have, null, enabled = have)
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text(e.name)
+                Text("${e.bytes / 1_000_000} MB · ${e.license}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                if (progress != null) androidx.compose.material3.LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
+            when {
+                progress != null -> {}
+                have -> TextButton({ vm.deleteModel(e) }) { Text(stringResource(Res.string.delete)) }
+                else -> TextButton({ vm.downloadModel(e) }) { Text(stringResource(Res.string.download)) }
+            }
+        }
+    }
+    if (inUse != null) TextButton({ vm.testModel() }, enabled = !vm.modelTesting, modifier = Modifier.padding(horizontal = 8.dp)) {
+        Text(stringResource(if (vm.modelTesting) Res.string.testing else Res.string.test))
+    }
+    vm.modelTest?.let { r ->
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(Res.string.model_test_result, r.model, r.cpuSecondsPerPost.tenths(), r.secondsPerPost.tenths()))
+            r.mAhPer100?.let { Text(stringResource(Res.string.model_test_battery, it.tenths())) }
+            r.samples.forEach { (post, about) ->
+                Text(post, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                Text(about ?: "—", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+            }
+        }
+    }
+}
+
+private fun Double.tenths() = (kotlin.math.round(this * 10) / 10).toString()

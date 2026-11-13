@@ -130,6 +130,8 @@ data class Post(
     val emotion: String? = null,
     val imageLabels: List<String> = emptyList(),
     val nudity: Boolean = false,
+    /** What it's really about, in the on-device language model's words ([Understand]): subject, angle, stance, kind. */
+    val about: String? = null,
     /** Its pictures haven't been checked on the device yet; they stay covered until they are. */
     val picturesPending: Boolean = false,
     /** Found sensitive after it was already on screen: its media stays covered rather than the post disappearing (and the feed jumping). */
@@ -463,7 +465,7 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         (p.repostByHandle == null || !f.hidesAuthor(p.network, p.repostByHandle, p.host) && !f.mutesRepostsBy(p.network, p.repostByHandle, p.host)) &&
         (p.quoted == null || !f.hidesAuthor(p.quoted.network, p.quoted.handle, p.quoted.host, p.quoted.authorId)) &&
         (p.parent == null || !f.hidesAuthor(p.parent.network, p.parent.handle, p.parent.host, p.parent.authorId)) &&
-        (f.trusts(p) || (p.topics.none { it in f.hiddenTopics } && p.emotion !in f.hiddenEmotions)) &&
+        (f.trusts(p) || (!Classify.hiddenBy(p, f.hiddenTopics) && p.emotion !in f.hiddenEmotions)) &&
         !(f.cw == CwMode.Hide && p.cw != null) &&
         f.muted.none { w ->
             p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true || p.cw?.contains(w, ignoreCase = true) == true ||

@@ -11,9 +11,10 @@ class ClassifyFiltersTest {
         Post(id, Network.Mastodon, id, "@$id@x.org", null, Epoch, text, topics = topics, emotion = emotion,
             media = if (media) listOf(Media("u", null, null)) else emptyList())
 
-    @Test fun hidesPostsByTopicAndEmotion() {
-        val f = FilterSpec(hiddenTopics = setOf("crypto"), hiddenEmotions = setOf("anger"))
-        val kept = listOf(p("a", topics = setOf("crypto", "tech")), p("b", emotion = "anger"), p("c", topics = setOf("tech"), emotion = "joy")).filtered(f, keepOrder = true)
+    /** Topic filters are the person's own words, checked by meaning (TopicFilterTest); emotions still hide here. */
+    @Test fun hidesPostsByEmotion() {
+        val f = FilterSpec(hiddenEmotions = setOf("anger"))
+        val kept = listOf(p("b", emotion = "anger"), p("c", emotion = "joy")).filtered(f, keepOrder = true)
         assertEquals(listOf("c"), kept.map { it.id })
     }
 
@@ -70,17 +71,17 @@ class MfmTest {
 }
 
 class TrustTest {
-    private fun p(handle: String, n: Network = Network.Mastodon, host: String = "x.org", nudity: Boolean = false, topics: Set<String> = emptySet()) =
-        Post(handle, n, "a", handle, null, Epoch, "hi", host = host, nudity = nudity, topics = topics)
+    private fun p(handle: String, n: Network = Network.Mastodon, host: String = "x.org", nudity: Boolean = false, emotion: String? = null) =
+        Post(handle, n, "a", handle, null, Epoch, "hi", host = host, nudity = nudity, emotion = emotion)
 
     @Test fun trustedPeopleAndServersSkipNsfwAndClassification() {
-        val f = FilterSpec(hiddenTopics = setOf("crypto"), trustedPeople = setOf("Mastodon:sam@good.social"), trustedServers = setOf("art.example", "friends.test"))
+        val f = FilterSpec(hiddenEmotions = setOf("anger"), trustedPeople = setOf("Mastodon:sam@good.social"), trustedServers = setOf("art.example", "friends.test"))
         val posts = listOf(
             p("@sam@good.social", nudity = true),                // trusted person
-            p("@ana@art.example", topics = setOf("crypto")),     // trusted server
+            p("@ana@art.example", emotion = "anger"),            // trusted server
             p("@zed", Network.Private, "friends.test", nudity = true), // trusted private network
             p("@bob@bad.social", nudity = true),                 // hidden: detected nudity
-            p("@eve@x.social", topics = setOf("crypto")),        // hidden: topic
+            p("@eve@x.social", emotion = "anger"),               // hidden: emotion
         )
         assertEquals(listOf("@sam@good.social", "@ana@art.example", "@zed"), posts.filtered(f, keepOrder = true).map { it.handle })
     }

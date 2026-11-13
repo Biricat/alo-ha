@@ -87,7 +87,13 @@ object Classify {
 
     /** What labelling found for one post, as kept on disk. */
     @Serializable
-    data class Saved(val topics: Set<String> = emptySet(), val emotion: String? = null, val imageLabels: List<String> = emptyList(), val nudity: Boolean = false)
+    data class Saved(
+        val topics: Set<String> = emptySet(), val emotion: String? = null, val imageLabels: List<String> = emptyList(), val nudity: Boolean = false,
+        /** The language model's description ([Understand.about]), added once it has run. */
+        val about: String? = null,
+        /** The model's answers for the person's filters (filter → hide), kept so each is asked once. */
+        val verdicts: Map<String, Boolean> = emptyMap(),
+    )
 
     /**
      * Labels by post id (+ whether its pictures were checked), kept in the user database so no post is ever labelled
@@ -135,7 +141,11 @@ object Classify {
     private suspend fun label(p: Post, images: Boolean, priority: Int = 0): Post {
         // A post whose pictures were checked has its text labels too.
         (saved(p.id + images) ?: if (!images) saved(p.id + true) else null)
-            ?.let { done -> return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) }) }
+            ?.let { done ->
+                if (done.about == null) describeLater(p, done.imageLabels, priority)
+                if (filters.isNotEmpty()) saving.launch { vector(done.about ?: filterText(p)) }
+                return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, about = done.about ?: about(p.id), quoted = p.quoted?.let { label(it, images, priority) })
+            }
         // Two pictures at most, by thumbnail (GIFs and videos by their still).
         val e = engine ?: return p
         val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { downloads.run(priority) { e.picture(m.thumb ?: m.url) } } }.awaitAll().filterNotNull() }
@@ -143,7 +153,87 @@ object Classify {
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
         keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity))
+        if (filters.isNotEmpty()) withContext(Dispatchers.Default) { vector(filterText(p)) }
+        describeLater(p, labels, priority)
         return out
+    }
+
+    /**
+     * Descriptions by the language model, one post at a time (it's the slowest step), nearest first. Feeds never wait
+     * for it: the description is kept and read back by For you and filters ([about]).
+     */
+    private val thinking = Ranked(1)
+    private val describing = SafeMap<String, Boolean>()
+
+    private fun describeLater(p: Post, pictured: List<String>, priority: Int) {
+        if (Understand.model == null || about(p.id) != null || describing.putIfAbsent(p.id, true) != null) return
+        saving.launch {
+            try {
+                thinking.run(priority) {
+                    val about = Understand.about(p, pictured) ?: return@run
+                    keep(p.id + ABOUT, Saved(about = about))
+                    vector(about)
+                    // The person's filters are checked now, ahead of the post being shown, so nothing vanishes from the screen.
+                    judgeAll(p.id, about)
+                }
+            } finally { describing.remove(p.id) }
+        }
+    }
+
+    /** [id]'s description by the language model, once it has one. */
+    fun about(id: String): String? = saved(id + ABOUT)?.about
+
+    /** The person's own topic filters ("crypto hype", "dunking on people"), set by the app as they change. */
+    @Volatile var filters: Set<String> = emptySet()
+        set(v) { field = v; saving.launch { v.forEach { vector(it) } } }
+
+    private val vectorsOf = SafeMap<String, FloatArray?>()
+
+    private fun vector(text: String): FloatArray? = vectorsOf.getOrPut(text) { embed(text.take(600)) }.also { if (vectorsOf.size > 5000) vectorsOf.clear() }
+
+    private fun cosine(a: FloatArray, b: FloatArray): Double {
+        var d = 0.0; var na = 0.0; var nb = 0.0
+        for (i in a.indices) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
+        return if (na == 0.0 || nb == 0.0) 0.0 else d / sqrt(na * nb)
+    }
+
+    /** How close [text] is in meaning to [filter], 0..1. */
+    private fun closeness(text: String, filter: String): Double? {
+        val a = vector(text) ?: return null
+        val b = vector(filter) ?: return null
+        return cosine(a, b)
+    }
+
+    /** The same from vectors already worked out (in the background, while labelling); null when they aren't yet. */
+    private fun closenessNow(text: String, filter: String): Double? {
+        val a = vectorsOf[text] ?: return null
+        val b = vectorsOf[filter] ?: return null
+        return cosine(a, b)
+    }
+
+    private fun filterText(p: Post) = listOfNotNull(p.title, p.text).joinToString("\n")
+
+    /** Asks the model about every filter whose answer for [id] isn't known and that's close enough to be in doubt. */
+    internal suspend fun judgeAll(id: String, about: String) {
+        val known = saved(id + JUDGED)?.verdicts.orEmpty()
+        val asked = filters.filter { it !in known && (closeness(about, it) ?: 0.0) >= FILTER_DOUBT }
+            .mapNotNull { f -> Understand.judge(about, f)?.let { f to it } }
+        if (asked.isNotEmpty()) keep(id + JUDGED, Saved(verdicts = known + asked))
+    }
+
+    /**
+     * Whether one of [filters] hides [p]: the model's answer where it gave one; otherwise by meaning, comparing the
+     * filter with the post's description (or its own words).
+     */
+    fun hiddenBy(p: Post, filters: Set<String>): Boolean {
+        if (filters.isEmpty()) return false
+        val verdicts = saved(p.id + JUDGED)?.verdicts.orEmpty()
+        val about = p.about ?: about(p.id)
+        val text = about ?: filterText(p)
+        // Drawing a list never computes vectors: they come from labelling, which runs ahead of the feed.
+        return filters.any { f ->
+            verdicts[f] ?: ((closenessNow(text, f) ?: 0.0) >= if (about != null && Understand.model != null) FILTER_SURE else FILTER_ALONE)
+        }
     }
 
     /**
@@ -180,6 +270,16 @@ object Classify {
     }
 
     private const val RECENT = 3_000
+    /** Descriptions are kept under their own key, so a post's pictures and its description are checked independently. */
+    private const val ABOUT = ":about"
+    private const val JUDGED = ":judged"
+    // shortcut: closeness thresholds set by hand on sample posts; tune with real filters and posts.
+    /** Close enough that the model is asked. */
+    private const val FILTER_DOUBT = 0.25
+    /** Close enough to hide while the model hasn't answered yet. */
+    private const val FILTER_SURE = 0.6
+    /** Without a model, closeness alone decides. */
+    private const val FILTER_ALONE = 0.45
     private const val TOPIC_MIN = 0.35
     private const val EMOTION_MIN = 0.55
 }

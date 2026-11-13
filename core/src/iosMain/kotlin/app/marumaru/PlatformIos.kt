@@ -81,6 +81,8 @@ actual fun cacheDir(): String =
 
 actual fun deleteFile(path: String) { platform.Foundation.NSFileManager.defaultManager.removeItemAtPath(path, null) }
 
+actual fun fileExists(path: String) = platform.Foundation.NSFileManager.defaultManager.fileExistsAtPath(path)
+
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 actual fun renameFile(from: String, to: String): Boolean = platform.Foundation.NSFileManager.defaultManager.moveItemAtPath(from, to, null)
 
