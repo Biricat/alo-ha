@@ -1,6 +1,6 @@
 # Hiroba
 
-An Android app for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr from one place, with direct messages on those that have them and on Matrix. You can sign in to any of them, or browse without an account.
+An app for Android, iPhone and computers (macOS, Windows, Linux) for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr from one place, with direct messages on those that have them and on Matrix. You can sign in to any of them, or browse without an account.
 
 ## Install
 
