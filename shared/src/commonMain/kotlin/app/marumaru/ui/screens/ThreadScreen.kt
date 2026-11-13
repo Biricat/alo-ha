@@ -309,7 +309,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     scope.launch {
                         val failed = vm.publish(Draft(text.trim(), replyTo = target), listOf(account))
                         sending = false
-                        if (failed.isEmpty()) { text = ""; onCleared(); onSent() } else vm.message = "Couldn't reply: ${failed.values.first()}"
+                        if (failed.isEmpty()) { text = ""; onCleared(); onSent() } else vm.say(Res.string.couldn_t_reply, (failed.values.first()).toString())
                     }
                 }) { androidx.compose.material3.Icon(Ix.Send.vec(), "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
             }
@@ -403,7 +403,7 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
     var busy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun load(say: Boolean = false) = person ?: runCatching { vm.person(ProfileRef(p.network, p.host, p.authorId, p.via)) }
-        .onFailure { if (say) vm.message = "Couldn't follow ${p.handle}: ${it.friendly}" }.getOrNull()?.also { person = it }
+        .onFailure { if (say) vm.say(Res.string.couldn_t_follow, (p.handle).toString(), (it.friendly).toString()) }.getOrNull()?.also { person = it }
     var already by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) { load()?.isFollowing?.let { vm.followKnown[key] = it; already = it } }
     if (already) return

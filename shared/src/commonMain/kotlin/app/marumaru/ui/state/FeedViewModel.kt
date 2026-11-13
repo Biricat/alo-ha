@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.res.*
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -151,7 +153,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     }
 
     fun setTabHidden(key: String, hidden: Boolean) {
-        if (hidden && homeTabs.size <= 1) return run { message = "Keep at least one tab on Home." }
+        if (hidden && homeTabs.size <= 1) return run { say(Res.string.keep_at_least_one_tab_on_home) }
         hiddenTabs = if (hidden) hiddenTabs + key else hiddenTabs - key
         homePage = 0
         prefs.edit { putStringSet("hiddenTabs", hiddenTabs) }
@@ -297,7 +299,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     }
 
     suspend fun createCommunity(a: Account, name: String, title: String, description: String, nsfw: Boolean): Showcase? =
-        io { LemmyCommunities.create(a, name, title, description, nsfw) }?.also { s -> loadModerates(); setPinned(Groups.source(s), true); message = "Started ${s.title}." }
+        io { LemmyCommunities.create(a, name, title, description, nsfw) }?.also { s -> loadModerates(); setPinned(Groups.source(s), true); say(Res.string.started, (s.title).toString()) }
 
     /** What a moderator can do to [p] in their community. */
     fun modRemove(p: Post, removed: Boolean, reason: String = "") = modAct(p, if (removed) "Removed." else "Restored.") { a -> LemmyCommunities.remove(a, p, removed, reason) }
@@ -309,13 +311,13 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     }
 
     private fun modAct(p: Post, done: String, act: suspend (Account) -> Unit) {
-        val m = moderating(p) ?: return run { message = "You don't moderate this community from any of your accounts." }
+        val m = moderating(p) ?: return run { say(Res.string.you_don_t_moderate_this_community_from_a) }
         val a = accounts.firstOrNull { it.key == m.account } ?: return run { needAccount = "The account you moderate this community from isn't signed in any more." }
         viewModelScope.launch { io { act(a) }?.let { message = done } }
     }
 
     /** Bans [p] from the group you run as [group]: the group blocks them, so it no longer shares what they post. */
-    suspend fun banFromGroup(group: Account, p: Person) = io { Moderation.block(group, p.target(), true) }?.let { message = "Banned ${p.handle}."; true } ?: false
+    suspend fun banFromGroup(group: Account, p: Person) = io { Moderation.block(group, p.target(), true) }?.let { say(Res.string.banned, (p.handle).toString()); true } ?: false
 
     /** Your account that is the group [p] was shared in (a Friendica group you run). */
     fun groupOwner(p: Post) = p.groupUrl?.let { g -> p.community?.let { c -> accounts.firstOrNull { it.handle.removePrefix("@").equals(c, ignoreCase = true) && it.network in setOf(Network.Friendica, Network.Mastodon) } } }
@@ -326,7 +328,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         viewModelScope.launch {
             io { FriendicaGroups.unshare(g, p) } ?: return@launch
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
-            message = "Removed from ${p.community?.substringBefore('@')}."
+            say(Res.string.removed_from, (p.community?.substringBefore('@')).toString())
         }
     }
 
@@ -376,6 +378,11 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     /** One-line feedback shown as a snackbar. */
     var message by mutableStateOf<String?>(null)
 
+    /** Shows one of the app's own messages (a string resource, in the person's language) as a snackbar. */
+    fun say(res: org.jetbrains.compose.resources.StringResource, vararg args: String) {
+        viewModelScope.launch { message = org.jetbrains.compose.resources.getString(res, *args) }
+    }
+
     /** Servers whose failure was already shown this session ("Mastodon", "PeerTube"): each is told once. */
     private val reportedSources = mutableSetOf<String>()
 
@@ -385,7 +392,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      */
     fun reportOnce(errors: List<String>) {
         val fresh = errors.filter { reportedSources.add(it.substringBefore(':')) }
-        if (fresh.isNotEmpty()) message = "Couldn't load " + fresh.joinToString("; ")
+        if (fresh.isNotEmpty()) say(Res.string.couldn_t_load_list, fresh.joinToString("; "))
     }
 
     /** Why an action needs an account you don't have yet; shown with a way to add one. */
@@ -1028,7 +1035,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         // No account there (or one that can't sign, like a read-only Nostr key), or followed here already: on this device.
         if (a == null || !a.network.client.capabilities(a).canWrite || (!on && followsLocally(person))) {
             setLocalFollow(person, on)
-            if (on) message = "Following ${person.handle} on this device."
+            if (on) say(Res.string.following_on_this_device_2, (person.handle).toString())
             return person.copy(isFollowing = on)
         }
         return try {
@@ -1083,7 +1090,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     suspend fun moreReplies(t: Thread): Thread {
         val cursor = t.next ?: return t
         val (more, next) = withContext(Dispatchers.IO) { runCatching { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) } }
-            .getOrElse { if (it is CancellationException) throw it; message = "Couldn't load more replies: ${it.friendly}"; return t.copy(next = null) }
+            .getOrElse { if (it is CancellationException) throw it; say(Res.string.couldn_t_load_more_replies, (it.friendly).toString()); return t.copy(next = null) }
         val known = t.replies.mapTo(HashSet()) { it.first.id }
         val fresh = more.filter { it.first.id !in known }
         val checked = picturesChecked(quickLabels(fresh.map { it.first })).associateBy { it.id }
@@ -1158,7 +1165,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             cur.next.map { (n, cursor) ->
                 launch(Dispatchers.IO) {
                     val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, cursor) }
-                        .onFailure { if (it !is CancellationException) withContext(Dispatchers.Main) { message = "Couldn't load more from ${n.label}: ${it.friendly}" } }.getOrNull()
+                        .onFailure { if (it !is CancellationException) withContext(Dispatchers.Main) { say(Res.string.couldn_t_load_more_from, (n.label).toString(), (it.friendly).toString()) } }.getOrNull()
                     val ready = page?.let { quickLabels(it.posts) }.orEmpty()
                     withContext(Dispatchers.Main) {
                         val next = page?.next?.takeIf { it != cursor }
@@ -1298,7 +1305,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                     throw e
                 } catch (e: Exception) {
                     discoverNext[net] = null
-                    message = "Couldn't load more from ${net.label}: ${e.friendly}"
+                    say(Res.string.couldn_t_load_more_from, (net.label).toString(), (e.friendly).toString())
                 } finally {
                     discoverLoading = discoverLoading - net
                 }
@@ -1323,9 +1330,9 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = "Couldn't pin this: ${e.friendly}"
+            say(Res.string.couldn_t_pin_this, (e.friendly).toString())
             return false
-        } ?: run { message = "Couldn't find this on ${a.host}."; return false }
+        } ?: run { say(Res.string.couldn_t_find_this_on, (a.host).toString()); return false }
         setPinned(src, true)
         message = "Pinned \"${s.title}\" to Home."
         return true
@@ -1535,7 +1542,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      */
     fun showLess(p: Post) {
         feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { x -> x.id == p.id }) }
-        message = "Got it. You'll see fewer posts like this."
+        say(Res.string.got_it_you_ll_see_fewer_posts_like_this)
         viewModelScope.launch {
             // The model learns first, then everything in For you you haven't reached yet is re-ranked with it (posts
             // that mean much the same dropped), so the change shows now, not at the next refresh. What you've
@@ -1558,13 +1565,13 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     fun dontRecommend(p: Post) {
         tuneForYou { recommendLess(p, true) }
         setFeed(ForYouTab) { it.copy(posts = it.posts.filterNot { x -> personKey(x.network, x.handle) == personKey(p.network, p.handle) }) }
-        message = "For you won't recommend ${p.handle}. Undo in Settings › For you."
+        say(Res.string.ui_for_you_won_t_recommend_undo_in_settings, (p.handle).toString())
     }
 
     fun resetForYou() = viewModelScope.launch {
         forYou.reset()
         forYouSummary = forYou.summary()
-        message = "For you starts fresh."
+        say(Res.string.ui_for_you_starts_fresh)
         refresh(ForYouTab)
     }
 
@@ -1728,7 +1735,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     suspend fun report(x: Target, reason: ReportReason, comment: String, forward: Boolean): Boolean {
         val a = x.post?.let { Social.accountFor(it, accounts) } ?: accountOn(x.network, x.host)
             ?: run { needAccount = "Add a ${x.network.label} account to report."; return false }
-        return io { Moderation.report(a, x, reason, comment, forward) }?.let { message = "Reported. Thanks for keeping it safe."; true } ?: false
+        return io { Moderation.report(a, x, reason, comment, forward) }?.let { say(Res.string.reported_thanks_for_keeping_it_safe); true } ?: false
     }
 
     /**
@@ -1740,7 +1747,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         x.post?.let { learn(it, ForYou.Action.NotInterested) }
         val verb = if (mute) "Muted" else "Blocked"
         val targets = accounts.filter { canModerate(it, x) }
-        if (targets.isEmpty()) return run { message = "$verb ${x.handle} on this device." }
+        if (targets.isEmpty()) return run { say(Res.string.on_this_device, (verb).toString(), (x.handle).toString()) }
         viewModelScope.launch {
             val ok = targets.count { a -> io { if (mute) Moderation.mute(a, x, true) else Moderation.block(a, x, true) } != null }
             message = if (ok > 0) "$verb ${x.handle} here and on $ok account${if (ok > 1) "s" else ""}." else "$verb ${x.handle} on this device."
@@ -1806,7 +1813,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         val key = communityKey(name)
         updateFilter(filter.copy(blockedCommunities = filter.blockedCommunities + key))
         val lemmy = accounts.filter { it.network == Network.Lemmy }
-        if (lemmy.isEmpty()) return run { message = "Blocked $key on this device." }
+        if (lemmy.isEmpty()) return run { say(Res.string.blocked_on_this_device, (key).toString()) }
         viewModelScope.launch {
             val ok = lemmy.count { a -> io { Moderation.blockCommunity(a, key, true) } != null }
             message = if (ok > 0) "Blocked $key here and on Lemmy." else "Blocked $key on this device."
@@ -1856,7 +1863,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             val from = langOf(p) ?: runCatching { Lang.detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull()
             if (from == null) {
                 translations = translations - p.id
-                if (!quiet) message = "Couldn't tell which language this is in."
+                if (!quiet) say(Res.string.couldn_t_tell_which_language_this_is_in)
                 return@launch
             }
             val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
@@ -1870,7 +1877,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             }
             // A failed automatic translation just shows the original.
             translations = if (quiet && r.isFailure) translations - p.id else translations + (p.id to r)
-            if (!quiet) r.exceptionOrNull()?.let { message = "Couldn't translate: ${it.friendly}" }
+            if (!quiet) r.exceptionOrNull()?.let { say(Res.string.couldn_t_translate, (it.friendly).toString()) }
         }
     }
 
@@ -2047,7 +2054,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         viewModelScope.launch {
             io { PostActions.delete(a, p) } ?: return@launch
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
-            message = "Deleted."
+            say(Res.string.deleted)
             nav.popIf(Route.ThreadOf(p))
         }
     }
@@ -2284,7 +2291,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     suspend fun deleteList(a: Account, l: UserList) = io { Lists.delete(a, l) } != null
     suspend fun listMembers(a: Account, l: UserList) = withContext(Dispatchers.IO) { Lists.members(a, l) }
     suspend fun removeFromList(a: Account, l: UserList, ref: String) = io { Lists.remove(a, l, ref) } != null
-    suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person) }?.let { message = "Added to ${l.title}."; true } } ?: false
+    suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person) }?.let { say(Res.string.added_to, (l.title).toString()); true } } ?: false
     suspend fun listsFor(person: Person) = accountOn(person.network)?.takeIf { Lists.supported(it.network) }?.let { io { Lists.lists(it) } }
         ?: run { needAccount = "Lists need a ${networkName(person.network, person.host)} account."; null }
 
@@ -2304,12 +2311,12 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     suspend fun mutuals(ref: ProfileRef, show: (List<Person>) -> Unit = {}) =
         Connections.mutuals(ref, connectionAccount(ref)) { found -> withContext(Dispatchers.Main) { show(found) } }
 
-    suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio) }?.let { message = "Profile saved."; true } ?: false
+    suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio) }?.let { say(Res.string.profile_saved); true } ?: false
 
     fun setPreferred(a: Account) {
         accounts = accounts.map { if (it.network == a.network) it.copy(preferred = it.key == a.key) else it }
         store.save(accounts)
-        message = "${a.handle} now acts for ${networkName(a.network, a.host)} posts from Discover and All."
+        say(Res.string.now_acts_for_posts_from_discover_and_all, (a.handle).toString(), (networkName(a.network, a.host)).toString())
     }
 
     // ---------- settings ----------
@@ -2325,7 +2332,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         Browse.hosts = browseHosts
         settings.edit { putString("browse", json.encodeToString(browseHosts)) }
         discover = discover - n
-        message = "Browsing ${n.label} from ${cleanHost(host)}."
+        say(Res.string.browsing_from, (n.label).toString(), (cleanHost(host)).toString())
         refresh(AllTab)
     }
 
@@ -2386,10 +2393,10 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     /** Adds a private key to a read-only Nostr account so it can post. */
     fun addNostrKey(a: Account, nsec: String): Boolean {
-        val secret = nostrSecretHex(nsec) ?: return run { message = "That isn't a valid nsec."; false }
-        if (NostrSign.pubkey(secret) != a.token) return run { message = "That key belongs to a different account."; false }
+        val secret = nostrSecretHex(nsec) ?: return run { say(Res.string.that_isn_t_a_valid_nsec); false }
+        if (NostrSign.pubkey(secret) != a.token) return run { say(Res.string.that_key_belongs_to_a_different_account); false }
         replaceAccount(a.copy(secret = secret))
-        message = "Nostr posting is on for ${a.handle}."
+        say(Res.string.nostr_posting_is_on_for, (a.handle).toString())
         return true
     }
 
@@ -2466,7 +2473,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             tabOrder = listOf(src.key) + allTabs.map { it.key }.filter { it != src.key }
             prefs.edit { putString("tabOrder", tabOrder.joinToString("\n")) }
             homePage = 0
-        }.onFailure { message = "Signed in, but couldn't add its Home tab: ${it.friendly}" }
+        }.onFailure { say(Res.string.signed_in_but_couldn_t_add_its_home_tab, (it.friendly).toString()) }
         refreshAvatars()
         store.save(accounts)
         authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."

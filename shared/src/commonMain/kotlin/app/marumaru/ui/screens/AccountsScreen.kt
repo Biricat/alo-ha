@@ -179,7 +179,7 @@ fun AccountsScreen(vm: FeedViewModel) {
             },
             confirmButton = {
                 if (!reveal) TextButton(onClick = { reveal = true }) { Text(stringResource(Res.string.show)) }
-                else TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(nsec.orEmpty())); vm.message = "Copied. Paste it somewhere safe." }) { Text(stringResource(Res.string.copy)) }
+                else TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(nsec.orEmpty())); vm.say(Res.string.copied_paste_it_somewhere_safe) }) { Text(stringResource(Res.string.copy)) }
             },
             dismissButton = { TextButton(onClick = { backup = null }) { Text(stringResource(Res.string.done)) } },
         )

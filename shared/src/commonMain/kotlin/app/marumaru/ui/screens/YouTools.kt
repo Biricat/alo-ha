@@ -335,7 +335,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                             scope.launch {
                                 val images = runCatching { avatar?.let { prepareImage(it) } to banner?.let { prepareImage(it) } }.getOrNull()
                                 val ok = when {
-                                    images == null -> { vm.message = "Couldn't read that image."; false }
+                                    images == null -> { vm.say(Res.string.couldn_t_read_that_image); false }
                                     !upload -> vm.setNostrImages(a, pictureUrl.trim(), bannerUrl.trim())
                                     else -> vm.updateImages(a, images.first, images.second)
                                 } && vm.updateProfile(a, name, bio)

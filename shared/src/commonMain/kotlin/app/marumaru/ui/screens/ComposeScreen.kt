@@ -231,7 +231,7 @@ fun ComposeScreen(
                     )
                 }
             } catch (e: Exception) {
-                vm.message = "Couldn't read that file: ${e.friendly}"
+                vm.say(Res.string.couldn_t_read_that_file, (e.friendly).toString())
                 sending = false
                 return@launch
             }

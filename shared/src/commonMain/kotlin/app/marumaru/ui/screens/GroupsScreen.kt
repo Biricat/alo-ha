@@ -281,7 +281,7 @@ private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated
             }
             Switch(modsOnly, { modsOnly = it })
         }
-        Button(onClick = { scope.launch { if (vm.io { LemmyCommunities.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.message = "Saved." } }) { Text(stringResource(Res.string.save)) }
+        Button(onClick = { scope.launch { if (vm.io { LemmyCommunities.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.say(Res.string.saved) } }) { Text(stringResource(Res.string.save)) }
     }
 }
 
