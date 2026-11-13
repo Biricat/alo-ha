@@ -1,5 +1,11 @@
 package app.marumaru
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.Key
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
@@ -166,7 +172,29 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
 
         val open = nav.open
 
-        Box(Modifier.fillMaxSize()) {
+        // Keyboards (desktop, tablets): F5 or Ctrl/⌘-R refreshes, Ctrl/⌘-N writes a post, Esc goes back, Ctrl/⌘-1…4 switch tabs.
+        val keys = Modifier.onPreviewKeyEvent { e ->
+            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown || vm.onboarding) return@onPreviewKeyEvent false
+            val cmd = e.isCtrlPressed || e.isMetaPressed
+            when {
+                e.key == Key.F5 || (cmd && e.key == Key.R) -> {
+                    when (tab) {
+                        Tab.Home -> vm.homeTabs.getOrNull(vm.homePage)?.let { vm.refresh(it, force = true) }
+                        Tab.Inbox -> vm.refreshInbox()
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                }
+                cmd && e.key == Key.N -> { newPost(); true }
+                e.key == Key.Escape && top != null -> { vm.pop(); true }
+                cmd && e.key in listOf(Key.One, Key.Two, Key.Three, Key.Four) -> {
+                    nav.tab = Tab.entries[listOf(Key.One, Key.Two, Key.Three, Key.Four).indexOf(e.key)]
+                    true
+                }
+                else -> false
+            }
+        }
+        Box(Modifier.fillMaxSize().then(keys)) {
             if (vm.onboarding) OnboardingScreen(vm) else Row(Modifier.fillMaxSize()) {
                 // Tablets and wider: a slim rail and one focused column (no sidebar, no panes side by side).
                 if (!compact) NavRail(tab, onTap, onLongPress, newPost, vm.inboxUnread)
