@@ -75,6 +75,9 @@ interface NetworkClient {
     /** Joining groups and communities from this network's accounts; null where it can't. */
     val groups: GroupsPart? get() = null
 
+    /** Push: the server wakes the app when something happens (the app then checks, as it does on a timer); null where it can't. */
+    val push: PushPart? get() = null
+
     /** Editing your own profile and answering follow requests; null where apps can't. */
     val account: AccountPart? get() = null
 
@@ -188,6 +191,9 @@ interface MessagesPart {
 
     /** The conversation with [person], ready for [send]. */
     suspend fun start(a: Account, person: Person): Conversation
+
+    /** How often an open chat or inbox looks for new messages: often where they come from a local store kept in sync (Matrix). */
+    val liveEveryMs: Long get() = 15_000
 
     /** Message requests (invites from people you don't follow back) can be accepted or declined. */
     val requests: Boolean get() = false
@@ -331,4 +337,17 @@ interface Timeline {
     /** Publishes [d] (already checked; cross-network quotes already turned into links). [reply] is the parent's id on [a]'s server. */
     suspend fun publish(a: Account, d: Draft, reply: String?): Post?
     suspend fun edit(a: Account, p: Post, d: Draft)
+}
+
+/** The Web Push public key and auth secret a push endpoint gets (base64url); generated with it, never used to decrypt. */
+data class PushKeys(val p256dh: String, val auth: String)
+
+/**
+ * A server sending wake-ups to a push endpoint (UnifiedPush on Android, the relay on iOS). A wake-up only starts the
+ * account's usual check, so blocks, mutes and comment rules apply as always; nothing is read from the push itself.
+ */
+interface PushPart {
+    /** Has [a]'s server send wake-ups to [endpoint]; throws when it won't (an older sign-in without push permission). */
+    suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys)
+    suspend fun unsubscribe(a: Account, endpoint: String)
 }

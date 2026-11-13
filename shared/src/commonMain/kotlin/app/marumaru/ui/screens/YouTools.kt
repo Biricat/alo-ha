@@ -121,6 +121,12 @@ fun MessagesScreen(vm: FeedViewModel) {
             done = false
             errors = runCatching { vm.conversations({ convs = it }, next) }.getOrElse { listOf(it.friendly) }
             done = true
+            // While the inbox is open, new conversations and messages come in on their own (quietly; errors aren't repeated).
+            val every = vm.accounts.mapNotNull { it.network.client.messages?.liveEveryMs }.minOrNull() ?: return@LaunchedEffect
+            while (true) {
+                kotlinx.coroutines.delay(every)
+                runCatching { vm.conversations({ fresh -> convs = (fresh + convs).distinctBy { it.account + it.ref } }, mutableMapOf()) }
+            }
         }
         if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Scaffold }
         PullToRefreshBox(isRefreshing = false, onRefresh = { attempt++ }, modifier = Modifier.fillMaxSize().padding(pad)) {
@@ -167,6 +173,17 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
     var accepted by remember(c.ref) { mutableStateOf(!c.request) }
     var older by remember(c.ref) { mutableStateOf<String?>(null) }
     var error by remember(c.ref) { mutableStateOf<String?>(null) }
+    // While the chat is open, new messages come in on their own.
+    LaunchedEffect(c.ref) {
+        val every = c.network.client.messages?.liveEveryMs ?: return@LaunchedEffect
+        while (c.ref != "new") {
+            kotlinx.coroutines.delay(every)
+            runCatching { vm.messages(c) }.onSuccess { page ->
+                val known = msgs.orEmpty().mapTo(HashSet()) { it.id }
+                if (page.items.any { it.id !in known }) msgs = (msgs.orEmpty() + page.items).distinctBy { it.id }.sortedBy { it.at }
+            }
+        }
+    }
     LaunchedEffect(c.ref, reload) {
         if (c.ref == "new") { msgs = emptyList(); return@LaunchedEffect }
         error = null

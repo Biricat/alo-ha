@@ -54,6 +54,9 @@ object MatrixConfig {
     val DECRYPT_WAIT = 3.seconds
     /** First sign-in: how long the inbox waits for the first sync before showing what has arrived. */
     val FIRST_SYNC_WAIT = 10.seconds
+    const val APP_ID = "app.marumaru"
+    /** UnifiedPush's own Matrix gateway, for push servers that don't speak Matrix themselves. */
+    const val UP_GATEWAY = "https://matrix.gateway.unifiedpush.org/_matrix/push/v1/notify"
     val SERVERS = listOf("matrix.org", "envs.net", "tchncs.de", "matrix.im", "converser.eu")
 }
 
@@ -69,6 +72,7 @@ object MatrixNetwork : NetworkClient {
     override val signIn get() = MatrixSignIn
     override val directory get() = MatrixDirectory
     override val moderation get() = MatrixModeration
+    override val push get() = MatrixPush
 
     private val caps = Capabilities(reposts = false, likes = false, banner = false, uploadsImages = false)
     override fun capabilities(a: Account?) = caps
@@ -255,6 +259,8 @@ object MatrixMessages : MessagesPart {
                 initialState = listOf(de.connect2x.trixnity.core.model.events.InitialStateEvent(de.connect2x.trixnity.core.model.events.m.room.EncryptionEventContent(), "")),
             ).getOrThrow()
 
+    override val liveEveryMs get() = 2_000L
+
     override val requests get() = true
 
     /** Invites are message requests: accepting joins the room (a direct one is marked direct by Trixnity), declining leaves it. */
@@ -348,5 +354,35 @@ object MatrixModeration : ModerationPart {
         val c = MatrixSessions.client(a)
         return ignored(c).keys.map { u -> BlockEntry(BlockKind.Blocked, u.full, u.full) { block(a, Target(Network.Matrix, a.host, u.full, u.full, u.full), false) } } +
             blockedServers(c).map { d -> BlockEntry(BlockKind.Server, d, d) { blockServer(a, d, false) } }
+    }
+}
+
+/**
+ * Matrix pushes through an HTTP pusher: the homeserver posts to a Matrix push gateway, which forwards to the endpoint.
+ * Payloads carry only event ids, so a push wakes the check and nothing more; the account's token never leaves the app.
+ */
+object MatrixPush : PushPart {
+    /** The endpoint's own server, where it speaks Matrix (ntfy does); UnifiedPush's gateway otherwise. */
+    private suspend fun gateway(endpoint: String): String {
+        val own = Url(endpoint).let { "${it.protocol.name}://${it.host}${if (it.port != it.protocol.defaultPort) ":${it.port}" else ""}/_matrix/push/v1/notify" }
+        val ok = runCatching { Req(own).fetch(null)["unifiedpush"]["gateway"].str == "matrix" }.getOrDefault(false)
+        return if (ok) own else MatrixConfig.UP_GATEWAY
+    }
+
+    override suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys) {
+        val client = MatrixSessions.client(a)
+        client.api.push.setPushers(
+            de.connect2x.trixnity.clientserverapi.model.push.SetPushers.Request.Set(
+                appId = MatrixConfig.APP_ID, pushkey = endpoint, kind = "http", appDisplayName = MatrixConfig.DEVICE_NAME,
+                deviceDisplayName = MatrixConfig.DEVICE_NAME, lang = deviceLanguage(),
+                data = de.connect2x.trixnity.clientserverapi.model.push.PusherData(format = "event_id_only", url = gateway(endpoint)),
+            ),
+        ).getOrThrow()
+    }
+
+    override suspend fun unsubscribe(a: Account, endpoint: String) {
+        MatrixSessions.client(a).api.push.setPushers(
+            de.connect2x.trixnity.clientserverapi.model.push.SetPushers.Request.Remove(appId = MatrixConfig.APP_ID, pushkey = endpoint),
+        ).getOrThrow()
     }
 }
