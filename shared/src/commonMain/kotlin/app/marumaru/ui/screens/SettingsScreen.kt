@@ -162,7 +162,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                     title = stringResource(Res.string.topics_and_emotions),
                     subtitle = when {
                         !vm.understandPosts -> stringResource(Res.string.off)
-                        hidden > 0 -> stringResource(Res.string.hiding) + (vm.filter.hiddenEmotions.map { Emotions[it] } + vm.filter.hiddenTopics.map { Topics[it] }).joinToString(", ").lowercase()
+                        hidden > 0 -> stringResource(Res.string.hiding) + (vm.filter.hiddenEmotions.map { Emotions[it] } + vm.filter.hiddenTopics.map { Topics[it] ?: it }).joinToString(", ").lowercase()
                         else -> stringResource(Res.string.hide_posts_and_comments_by_topic_emotion)
                     },
                     icon = Ix.Magic.vec(),

@@ -42,7 +42,8 @@ object ModelTest {
             if (round == 0) samples = out
         }
         val n = (rounds * posts.size).toDouble()
-        val used = charge?.let { c -> batteryMicroAh()?.let { (c - it).coerceAtLeast(0) } }
+        // Only a real drain counts: on charge, or where the battery isn't real (an emulator), there's nothing to report.
+        val used = charge?.let { c -> batteryMicroAh()?.let { c - it } }?.takeIf { it > 0 && !charging() }
         return Result(m.name, (processCpuSeconds() - cpu) / n, (nowMillis() - start) / 1000.0 / n, used?.let { it / 1000.0 / n * 100 }, samples)
     }
 }
