@@ -89,6 +89,8 @@ sealed interface Route {
     data object Languages : Route
     data object Relays : Route
     data object Messages : Route
+    /** Your profile on each account (top right of Home). */
+    data object You : Route
     data class ChatOf(val conversation: Conversation) : Route
     /** Verifying this device on an account (Matrix), so older encrypted messages decrypt. */
     data class Trust(val account: String) : Route

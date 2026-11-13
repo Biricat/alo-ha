@@ -91,7 +91,6 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 actions = {
                     AppBarActions(
                         listOf(
-                            app.marumaru.mihon.AppBar.Action(stringResource(Res.string.messages), Ix.Messages.vec(), onClick = { vm.push(Route.Messages) }),
                             app.marumaru.mihon.AppBar.Action(stringResource(Res.string.filter), Ix.Filter.vec(), iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
                             app.marumaru.mihon.AppBar.Action(stringResource(Res.string.refresh), Ix.Refresh.vec(), onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
                         ),

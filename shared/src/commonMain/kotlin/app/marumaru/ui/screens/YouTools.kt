@@ -100,10 +100,11 @@ private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, 
 // ---------------- messages ----------------
 
 @Composable
-fun MessagesScreen(vm: FeedViewModel) {
+fun MessagesScreen(vm: FeedViewModel, bottom: androidx.compose.foundation.layout.PaddingValues? = null) {
     var newChat by remember { mutableStateOf(false) }
-    Scaffold(topBar = {
-        AppBar(title = stringResource(Res.string.messages), navigateUp = { vm.pop() }, actions = {
+    // A tab (with the bottom bar's padding) or an opened screen (with a way back).
+    Scaffold(modifier = if (bottom != null) Modifier.padding(bottom) else Modifier, topBar = {
+        AppBar(title = stringResource(Res.string.messages), navigateUp = if (bottom == null) ({ vm.pop() }) else null, actions = {
             if (vm.addressAccounts.isNotEmpty()) TextButton({ newChat = true }) { Text(stringResource(Res.string.new_chat)) }
         })
     }) { pad ->

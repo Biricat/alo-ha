@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 
 /** Your profile on each network you've signed in to, one tab per account. */
 @Composable
-fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
+fun YouScreen(vm: FeedViewModel, bottom: PaddingValues, navigateUp: (() -> Unit)? = null) {
     val accounts = vm.accounts
     val pager = rememberPagerState { vm.accounts.size }
     val scope = rememberCoroutineScope()
@@ -51,6 +51,7 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
             Column {
                 AppBar(
                     title = stringResource(Res.string.you),
+                    navigateUp = navigateUp,
                     actions = {
                         AppBarActions(
                             listOf(

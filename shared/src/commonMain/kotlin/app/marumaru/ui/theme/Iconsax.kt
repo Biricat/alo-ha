@@ -79,6 +79,7 @@ object Ix {
     val Edit = Res.drawable.ic_ix_edit2
     val Trash = Res.drawable.ic_ix_trash
     val Messages = Res.drawable.ic_ix_messages2
+    val MessagesBold = Res.drawable.ic_ix_messages2_bold
     val Link = Res.drawable.ic_ix_link21
     val Tick = Res.drawable.ic_ix_tick_circle
     val Add = Res.drawable.ic_ix_add

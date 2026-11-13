@@ -55,7 +55,7 @@ val Tab.res: StringResource get() = when (this) {
     Tab.Home -> Res.string.tab_home
     Tab.Discover -> Res.string.tab_discover
     Tab.Inbox -> Res.string.tab_inbox
-    Tab.You -> Res.string.tab_you
+    Tab.Messages -> Res.string.messages
 }
 
 @Composable fun NoticeKind.text() = stringResource(res)

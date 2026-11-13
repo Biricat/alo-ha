@@ -103,8 +103,8 @@ import kotlinx.coroutines.launch
 enum class Tab(val icon: DrawableResource, val selectedIcon: DrawableResource, val longPress: String) {
     Home(Ix.Home, Ix.HomeBold, "Filters"),
     Discover(Ix.Search, Ix.SearchBold, "Search"),
+    Messages(Ix.Messages, Ix.MessagesBold, "New chat"),
     Inbox(Ix.Notification, Ix.NotificationBold, "Filter notifications"),
-    You(Ix.User, Ix.UserBold, "Accounts"),
 }
 
 @Composable
@@ -207,14 +207,14 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                         Scaffold(
                             modifier = Modifier.fillMaxSize(),
                             contentWindowInsets = WindowInsets(0),
-                            bottomBar = { if (compact) NavBar(tab, onTap, onLongPress, vm.inboxUnread) },
+                            bottomBar = { if (compact) NavBar(tab, onTap, onLongPress, newPost, vm.inboxUnread) },
                         ) { pad ->
                             Crossfade(tab, animationSpec = tween(200), label = "tab") { t ->
                                 when (t) {
-                                    Tab.Home -> HomeScreen(vm, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) }, onNewPost = if (compact) newPost else null)
+                                    Tab.Home -> HomeScreen(vm, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
                                     Tab.Discover -> DiscoverScreen(vm, pad)
                                     Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
-                                    Tab.You -> YouScreen(vm, pad)
+                                    Tab.Messages -> MessagesScreen(vm, pad)
                                 }
                             }
                         }
@@ -302,6 +302,7 @@ private fun RouteScreen(vm: FeedViewModel, top: Route) {
             Route.Languages -> LanguagesScreen(vm)
             Route.Relays -> RelaysScreen(vm)
             Route.Messages -> MessagesScreen(vm)
+            Route.You -> YouScreen(vm, PaddingValues(0.dp), navigateUp = { vm.pop() })
             is Route.ChatOf -> ChatScreen(vm, top.conversation)
             is Route.Trust -> TrustScreen(vm, top.account)
             Route.Bookmarks -> BookmarksScreen(vm)
@@ -314,19 +315,20 @@ private fun RouteScreen(vm: FeedViewModel, top: Route) {
     }
 }
 
-/** The tabs down the side on tablets, with New post on top (Home's top bar isn't there on other tabs). */
+/** The tabs down the side on tablets and computers, in the bottom bar's order with New post in the middle. */
 @Composable
 private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, onNewPost: () -> Unit, unread: Boolean = false) {
     androidx.compose.material3.NavigationRail(
         containerColor = MaterialTheme.colorScheme.background,
-        header = {
-            androidx.compose.material3.FloatingActionButton(onClick = onNewPost, containerColor = MaterialTheme.colorScheme.primary) {
-                Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post))
-            }
-        },
         windowInsets = WindowInsets.statusBars,
     ) {
         Tab.entries.forEach { t ->
+            if (t == Tab.Messages) androidx.compose.material3.NavigationRailItem(
+                selected = false,
+                onClick = onNewPost,
+                icon = { Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post), Modifier.size(24.dp)) },
+                label = { Text(stringResource(Res.string.post)) },
+            )
             val selected = t == current
             androidx.compose.material3.NavigationRailItem(
                 selected = selected,
@@ -348,11 +350,16 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, unread: Boolean = false) {
+fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, onNewPost: () -> Unit, unread: Boolean = false) {
     val haptics = LocalHapticFeedback.current
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp)) {
             Tab.entries.forEach { t ->
+                // New post sits in the middle of the bar; it opens the composer rather than a tab.
+                if (t == Tab.Messages) Box(
+                    Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = stringResource(Res.string.new_post), onClick = onNewPost),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post), Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface) }
                 val selected = t == current
                 Column(
                     Modifier
@@ -390,7 +397,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, unrea
 
 /** Home: Mihon's app bar, then Following / All tabs that swipe like Mihon's library categories. */
 @Composable
-fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit, onNewPost: (() -> Unit)? = null) {
+fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     val tabs = vm.homeTabs
     // Remember the open tab across bottom-tab switches, which dispose this screen.
     val pager = rememberPagerState(initialPage = vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size }
@@ -410,14 +417,22 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     IconButton(onClick = onOpenSheet) {
                         Icon(Ix.Filter.vec(), stringResource(Res.string.filters), tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
                     }
+                    // As wide as the two buttons on the right, so the title sits in the middle.
+                    Spacer(Modifier.size(48.dp))
                     Text(
                         stringResource(Res.string.marumaru),
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
-                    // New post lives here on phones (pull down to refresh); the rail and sidebar carry it on wider windows.
-                    if (onNewPost != null) IconButton(onClick = onNewPost) { Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post)) } else Spacer(Modifier.size(48.dp))
+                    // Your profile and Settings, top right.
+                    IconButton(onClick = { vm.push(Route.Settings) }) { Icon(Ix.Setting.vec(), stringResource(Res.string.settings)) }
+                    IconButton(onClick = { vm.push(Route.You) }) {
+                        val me = vm.accounts.firstOrNull()
+                        val avatar = me?.let { vm.avatars[it.key] }
+                        if (avatar != null) coil3.compose.AsyncImage(avatar, stringResource(Res.string.you), contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.size(30.dp).clip(androidx.compose.foundation.shape.CircleShape))
+                        else Icon(Ix.User.vec(), stringResource(Res.string.you))
+                    }
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
