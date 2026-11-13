@@ -400,7 +400,7 @@ fun ComposeScreen(
                                     decorationBox = { inner ->
                                         Box {
                                             if (img.alt.isEmpty()) Text(
-                                                if (img.describing) "Writing a description…" else if (images.size == 1) "Describe this photo" else "Describe photo ${i + 1}",
+                                                if (images.size == 1) "Describe this photo" else "Describe photo ${i + 1}",
                                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             inner()

@@ -152,7 +152,7 @@ fun AccountsScreen(vm: FeedViewModel) {
             title = { Text("Add your private key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("With your nsec, MaruMaru can post, react and message as ${a.handle}. The key is encrypted with your phone's keystore and never leaves the device.")
+                    Text("Your nsec lets MaruMaru post as ${a.handle} and stays encrypted on this device.")
                     OutlinedTextField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
@@ -254,7 +254,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                         if (vm.needsCode) {
                             OutlinedTextField(code, { code = it }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                         }
-                        if (n == Network.Bluesky) Hint("Create one in Bluesky under Settings › Privacy and security › App passwords, and turn on direct message access to use Messages. Accounts on other servers (PDSes) work too.")
+                        if (n == Network.Bluesky) Hint("Make one in Bluesky › Settings › Privacy and security › App passwords, with messages allowed.")
                     }
                 }
                 vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }

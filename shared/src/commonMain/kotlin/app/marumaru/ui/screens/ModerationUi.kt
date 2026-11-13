@@ -69,7 +69,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
-                    account == null -> Text("Reports go to ${x.network.label} moderators through your account there. Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
+                    account == null -> Text("Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
                     x.post == null && !Moderation.canReport(x.network, false) -> Text("Lemmy takes reports on posts and comments. Open one of their posts to report it.")
                     else -> {
                         Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
@@ -82,7 +82,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                                 Text(r.label, Modifier.padding(start = 12.dp))
                             }
                         }
-                        OutlinedTextField(comment, { comment = it }, label = { Text("Anything moderators should know (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        OutlinedTextField(comment, { comment = it }, label = { Text("Note") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (remote) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Also send to ${x.domain}", Modifier.weight(1f))

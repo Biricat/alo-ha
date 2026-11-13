@@ -218,7 +218,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             title = { Text("Add to list") },
             text = {
                 Column {
-                    if (ls.isEmpty()) Text("You have no lists yet. Create one from You › ⋯ › Lists.")
+                    if (ls.isEmpty()) Text("No lists yet; make one in You › ⋯ › Lists.")
                     ls.forEach { l ->
                         Text(l.title, Modifier.fillMaxWidth().clickable { scope.launch { vm.addToList(person, l); lists = null } }.padding(vertical = 12.dp))
                     }

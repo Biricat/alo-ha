@@ -244,6 +244,8 @@ object NostrModeration : ModerationPart {
 
 /** Direct messages: NIP-04 (kind 4), encrypted to the other person's key. */
 object NostrMessages : MessagesPart {
+    override val encrypted get() = true
+
     private suspend fun dms(me: String) =
         (nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":200}""") + nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":200}""")).distinctBy { it["id"].str }
 

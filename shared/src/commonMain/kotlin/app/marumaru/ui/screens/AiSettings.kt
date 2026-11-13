@@ -1,5 +1,6 @@
 package app.marumaru
 
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -173,7 +174,7 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
                         checking = false
                     }
                 },
-            ) { Text(if (checking) "Checking…" else "Check key and list models") }
+            ) { if (checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Check key") }
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = c.ready && c != saved, onClick = { vm.saveAi(c); vm.pop() }, modifier = Modifier.weight(1f)) { Text("Save") }

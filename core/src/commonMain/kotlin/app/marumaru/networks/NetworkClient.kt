@@ -162,6 +162,9 @@ interface ListsPart {
 }
 
 interface MessagesPart {
+    /** Messages are encrypted end to end (only who talks to whom, and when, is public); otherwise server admins can read them. */
+    val encrypted: Boolean get() = false
+
     suspend fun conversations(a: Account): List<Conversation>
 
     /** [c]'s messages, oldest first. Reading them doesn't mark them read; see [markRead]. */

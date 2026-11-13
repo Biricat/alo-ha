@@ -216,7 +216,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
     Scaffold(topBar = { AppBar(title = "Create account", subtitle = if (n == Network.Nostr) "Nostr" else host, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (n == Network.Nostr) {
-                Text("A Nostr account is a key pair made right here on your phone. There's no server and no email. Keep a copy of your private key (Accounts › your key › Back up); without it the account can't be recovered.", style = MaterialTheme.typography.bodyMedium)
+                Text("Your key is made and kept on this device; back it up in Accounts, or the account can't be recovered.", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(user, { user = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(answer, { answer = it }, label = { Text("About you (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text("Create key") }
