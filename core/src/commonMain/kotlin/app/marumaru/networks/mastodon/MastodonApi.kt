@@ -1,5 +1,9 @@
 package app.marumaru
 
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.client.request.header
+import io.ktor.websocket.readText
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
@@ -26,6 +30,7 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val messages = MastodonMessages(n)
     /** Mastodon's push API; Pixelfed only where a server answers it (otherwise the timed check stays). */
     override val push = MastodonPush
+    override val stream = MastodonStream
     override val groups = MastodonGroups(n)
     override val account = MastodonAccount(n)
     override val signIn = MastodonSignIn(n)
@@ -665,5 +670,14 @@ object MastodonPush : PushPart {
 
     override suspend fun unsubscribe(a: Account, endpoint: String) {
         Session.withToken(a) { t -> delete("https://${a.host}/api/v1/push/subscription", t) }
+    }
+}
+
+/** Mastodon's streaming API, the user's notification stream. */
+object MastodonStream : StreamPart {
+    override suspend fun notices(a: Account, onNotice: suspend () -> Unit) {
+        httpClient.webSocket("wss://${a.host}/api/v1/streaming?stream=user:notification", request = { header("Authorization", "Bearer ${a.token}") }) {
+            for (f in incoming) if (f is io.ktor.websocket.Frame.Text && "\"notification\"" in f.readText()) onNotice()
+        }
     }
 }

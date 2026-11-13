@@ -1,5 +1,8 @@
 package app.marumaru
 
+import io.ktor.client.plugins.websocket.webSocket
+import io.ktor.websocket.readText
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
@@ -25,6 +28,7 @@ object MisskeyClient : NetworkClient, Timeline, Discovery {
     override val lists get() = MisskeyLists
     override val messages get() = MisskeyMessages
     override val push get() = MisskeyPush
+    override val stream get() = MisskeyStream
     override val groups get() = MisskeyGroups
     override val account get() = MisskeyAccount
     override val signIn get() = MisskeySignIn
@@ -537,5 +541,19 @@ object MisskeyPush : PushPart {
 
     override suspend fun unsubscribe(a: Account, endpoint: String) {
         MisskeyClient.api(a.host, "sw/unregister", a.token) { put("endpoint", endpoint) }
+    }
+}
+
+/** Misskey's streaming: the main channel sends "notification" events. */
+object MisskeyStream : StreamPart {
+    override suspend fun notices(a: Account, onNotice: suspend () -> Unit) {
+        httpClient.webSocket("wss://${a.host}/streaming?i=${enc(a.token)}") {
+            send(io.ktor.websocket.Frame.Text("""{"type":"connect","body":{"channel":"main","id":"main"}}"""))
+            for (f in incoming) {
+                if (f !is io.ktor.websocket.Frame.Text) continue
+                val e = runCatching { json.parseToJsonElement(f.readText()) }.getOrNull() ?: continue
+                if (e["type"].str == "channel" && e["body"]["type"].str == "notification") onNotice()
+            }
+        }
     }
 }

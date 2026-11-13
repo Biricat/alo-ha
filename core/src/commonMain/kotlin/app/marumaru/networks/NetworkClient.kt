@@ -75,6 +75,9 @@ interface NetworkClient {
     /** Joining groups and communities from this network's accounts; null where it can't. */
     val groups: GroupsPart? get() = null
 
+    /** Streaming: the server tells a running app at once when a notification arrives (the computer, while open). */
+    val stream: StreamPart? get() = null
+
     /** Push: the server wakes the app when something happens (the app then checks, as it does on a timer); null where it can't. */
     val push: PushPart? get() = null
 
@@ -350,4 +353,9 @@ interface PushPart {
     /** Has [a]'s server send wake-ups to [endpoint]; throws when it won't (an older sign-in without push permission). */
     suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys)
     suspend fun unsubscribe(a: Account, endpoint: String)
+}
+
+interface StreamPart {
+    /** Listens for [a]'s notifications until the connection ends, calling [onNotice] for each. */
+    suspend fun notices(a: Account, onNotice: suspend () -> Unit)
 }

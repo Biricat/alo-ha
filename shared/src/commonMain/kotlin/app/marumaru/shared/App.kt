@@ -9,7 +9,7 @@ import app.marumaru.Session
 
 /** The whole app, as on Android: one view model over the shared screens. iOS and desktop start here. */
 /** What the desktop's menu bar and tray ask the app to do. */
-enum class AppCommand { NewPost, Refresh, Back }
+enum class AppCommand { NewPost, Refresh, Back, Inbox }
 
 @Composable
 fun MaruMaruApp(host: AppHost, redirects: kotlinx.coroutines.flow.Flow<String>? = null, commands: kotlinx.coroutines.flow.Flow<AppCommand>? = null) {
@@ -25,6 +25,8 @@ fun MaruMaruApp(host: AppHost, redirects: kotlinx.coroutines.flow.Flow<String>? 
                     else -> vm.homeTabs.getOrNull(vm.homePage)?.let { vm.refresh(it, force = true) }
                 }
                 AppCommand.Back -> vm.pop()
+                // New notifications arrived (streaming, desktop): the inbox takes them in.
+                AppCommand.Inbox -> vm.refreshInbox()
             }
         }
     }

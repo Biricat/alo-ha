@@ -52,7 +52,15 @@ fun main() = application {
             override fun androidx.compose.ui.graphics.drawscope.DrawScope.onDraw() { drawCircle(androidx.compose.ui.graphics.Color.White, radius = size.minDimension * 0.42f) }
         }
     }
-    Tray(icon = mark, tooltip = "MaruMaru", onAction = { visible = true }) {
+    // New notifications go to the system's list through the tray, and into the open inbox.
+    val tray = androidx.compose.ui.window.rememberTrayState()
+    val host = androidx.compose.runtime.remember {
+        app.marumaru.DesktopAppHost(
+            notify = { title, text -> tray.sendNotification(androidx.compose.ui.window.Notification(title, text)) },
+            inbox = { commands.tryEmit(AppCommand.Inbox) },
+        )
+    }
+    Tray(icon = mark, state = tray, tooltip = "MaruMaru", onAction = { visible = true }) {
         Item("Open MaruMaru", onClick = { visible = true })
         Item("New post", onClick = { visible = true; commands.tryEmit(AppCommand.NewPost) })
         Separator()
@@ -71,6 +79,6 @@ fun main() = application {
                 Item("Back") { commands.tryEmit(AppCommand.Back) }
             }
         }
-        MaruMaruApp(app.marumaru.DesktopAppHost(), redirects, commands)
+        MaruMaruApp(host, redirects, commands)
     }
 }
