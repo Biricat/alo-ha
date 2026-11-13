@@ -892,7 +892,13 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     suspend fun availableFeeds(a: Account) = withContext(Dispatchers.IO) { Feeds.available(a) }
 
-    suspend fun ownProfile(a: Account) = withContext(Dispatchers.IO) { Feeds.ownProfile(a) }
+    /** Where each account's own profile is, saved (cache database) so You opens on it with nothing to wait for. */
+    private val ownRefs = mutableMapOf<String, ProfileRef>()
+
+    suspend fun ownProfile(a: Account): ProfileRef = ownRefs[a.key] ?: withContext(Dispatchers.IO) {
+        runCatching { Databases.cache.cacheQueries.cached(a.key, "ownProfile").executeAsOneOrNull()?.let { json.decodeFromString<ProfileRef>(it.json) } }.getOrNull()
+            ?: Feeds.ownProfile(a).also { ref -> runCatching { Databases.cache.cacheQueries.putCached(a.key, "ownProfile", json.encodeToString(ref), nowMillis()) } }
+    }.also { ownRefs[a.key] = it }
 
     suspend fun playableUrl(p: Post, m: Media) = withContext(Dispatchers.IO) { Feeds.playableUrl(p, m) }
 
@@ -2519,6 +2525,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             firstScreenReady()
             // Right behind Home's first posts: the inbox (saved, so Inbox opens on it with nothing to wait for).
             if (accounts.isNotEmpty()) refreshInbox()
+            // Then your own profiles, so You opens on them.
+            accounts.forEach { a -> launch { runCatching { ownProfile(a) } } }
             launch(Dispatchers.IO) { Migration.done.await(); Databases.evict() }
             // The phone answers whether it has a model within moments of launch; asked a few times, then kept.
             launch { repeat(10) { if (OnDevice.describesImages) { onDeviceAi = true; return@launch }; kotlinx.coroutines.delay(1_000) } }

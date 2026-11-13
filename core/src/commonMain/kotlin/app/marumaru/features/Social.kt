@@ -23,6 +23,7 @@ fun Thread.updated(posts: List<Post>): Thread {
     return Thread(ancestors.map { by[it.id] ?: it }, by[focus.id] ?: focus, replies.map { (r, d) -> (by[r.id] ?: r) to d }, next)
 }
 /** [handle]: @user@server when known, to find them by name when [id] belongs to another server (posts relayed by FediBuzz). */
+@kotlinx.serialization.Serializable
 data class ProfileRef(val network: Network, val host: String, val id: String, val via: String?, val handle: String? = null)
 /** [next]: the cursor for their older posts ([Social.profilePosts]); null when there are no more. */
 data class Profile(val person: Person, val posts: List<Post>, val next: String? = null)
