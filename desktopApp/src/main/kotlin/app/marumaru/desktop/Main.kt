@@ -1,5 +1,10 @@
 package app.marumaru.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.MenuBar
+import androidx.compose.ui.window.Tray
+
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -7,10 +12,13 @@ import androidx.compose.ui.unit.dp
 import app.marumaru.AccountStore
 import app.marumaru.installUserText
 import app.marumaru.Session
+import app.marumaru.shared.AppCommand
 import app.marumaru.shared.MaruMaruApp
 
 /** Browser sign-ins land on http://127.0.0.1:port/auth; each one is passed to the app. */
 private val redirects = kotlinx.coroutines.flow.MutableSharedFlow<String>(extraBufferCapacity = 4)
+private val commands = kotlinx.coroutines.flow.MutableSharedFlow<AppCommand>(extraBufferCapacity = 4)
+private val isMac = "mac" in System.getProperty("os.name").lowercase()
 
 private fun listenForSignIns() {
     val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0)
@@ -36,8 +44,33 @@ fun main() = application {
             coil3.ImageLoader.Builder(ctx).components { add(coil3.network.okhttp.OkHttpNetworkFetcherFactory()) }.diskCache { app.marumaru.imageDiskCache() }.build()
         }
     }
-    // Resizable from phone width up, so every screen is checked at each size as it moves (step 7).
-    Window(onCloseRequest = ::exitApplication, title = "MaruMaru", state = rememberWindowState(width = 1100.dp, height = 800.dp)) {
-        MaruMaruApp(app.marumaru.DesktopAppHost(), redirects)
+    var visible by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(true) }
+    // MaruMaru's mark: a white circle.
+    val mark = androidx.compose.runtime.remember {
+        object : androidx.compose.ui.graphics.painter.Painter() {
+            override val intrinsicSize = androidx.compose.ui.geometry.Size(32f, 32f)
+            override fun androidx.compose.ui.graphics.drawscope.DrawScope.onDraw() { drawCircle(androidx.compose.ui.graphics.Color.White, radius = size.minDimension * 0.42f) }
+        }
+    }
+    Tray(icon = mark, tooltip = "MaruMaru", onAction = { visible = true }) {
+        Item("Open MaruMaru", onClick = { visible = true })
+        Item("New post", onClick = { visible = true; commands.tryEmit(AppCommand.NewPost) })
+        Separator()
+        Item("Quit", onClick = ::exitApplication)
+    }
+    // Resizable from phone width up; closing the window keeps MaruMaru in the tray.
+    Window(onCloseRequest = { visible = false }, visible = visible, title = "MaruMaru", icon = mark, state = rememberWindowState(width = 1100.dp, height = 800.dp)) {
+        MenuBar {
+            Menu("File") {
+                Item("New post", shortcut = androidx.compose.ui.input.key.KeyShortcut(androidx.compose.ui.input.key.Key.N, meta = isMac, ctrl = !isMac)) { commands.tryEmit(AppCommand.NewPost) }
+                Separator()
+                Item("Quit", onClick = ::exitApplication)
+            }
+            Menu("View") {
+                Item("Refresh", shortcut = androidx.compose.ui.input.key.KeyShortcut(androidx.compose.ui.input.key.Key.R, meta = isMac, ctrl = !isMac)) { commands.tryEmit(AppCommand.Refresh) }
+                Item("Back") { commands.tryEmit(AppCommand.Back) }
+            }
+        }
+        MaruMaruApp(app.marumaru.DesktopAppHost(), redirects, commands)
     }
 }
