@@ -160,7 +160,7 @@
     <string name="no_one_yet">No one yet.</string>
     <string name="more">more</string>
     <string name="no_replies_yet">No replies yet.</string>
-    <string name="sign_in_to_mastodon_bluesky_misskey_lemm">Sign in to Mastodon, Bluesky, Misskey, Lemmy, Pixelfed or Nostr to send messages.</string>
+    <string name="sign_in_to_mastodon_bluesky_misskey_lemm">Sign in to Mastodon, Bluesky, Misskey, Lemmy, Pixelfed, Loops or Nostr to send messages.</string>
     <string name="new_list_name">New list name</string>
     <string name="add_people_to_a_list_from_the_menu_on_th">Add people to a list from the ⋯ menu on their profile. Pin a list as a Home tab in Settings › Feeds.</string>
     <string name="no_one_s_waiting">No one's waiting.</string>

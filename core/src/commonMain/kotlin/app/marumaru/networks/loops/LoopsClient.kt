@@ -15,6 +15,7 @@ object LoopsClient : NetworkClient, Timeline, Discovery {
     override val account get() = LoopsAccount
     override val signIn get() = LoopsSignIn
     override val directory get() = LoopsDirectory
+    override val messages get() = LoopsMessages
     override val federation get() = Federation.ActivityPub
     override val renews get() = true
 
@@ -353,6 +354,51 @@ object LoopsClient : NetworkClient, Timeline, Discovery {
         posts = p["post_count"].int,
         via = via,
     )
+}
+
+/** Direct messages and groups (/api/v1/dm), readable by the server. Message requests appear once accepted on Loops. */
+object LoopsMessages : MessagesPart {
+    private fun dm(a: Account) = "${LoopsClient.base(a.host)}/v1/dm"
+
+    // Participant ids are on the account's own server, so people keep that host for following and blocking.
+    private fun person(p: JsonElement?, a: Account) = LoopsClient.person(p, a.host, a.key).copy(
+        handle = "@" + p["username"].str.orEmpty().removePrefix("@").let { u -> if ('@' in u) u else "$u@${p["domain"].str ?: a.host}" },
+    )
+
+    private fun text(m: JsonElement?) = m["body"].str ?: m["video"]["url"].str ?: m["video"]["share_url"].str.orEmpty()
+
+    private fun conversation(c: JsonElement?, a: Account) = Conversation(
+        a.key, Network.Loops, c["id"].str.orEmpty(), c["participants"].list.map { person(it, a) }, text(c["last_message"]),
+        time(c["updated_at"].str ?: c["last_message"]["created_at"].str), c["unread"].bool,
+    )
+
+    override suspend fun conversations(a: Account) = Session.withToken(a) { t ->
+        LoopsClient.call("${dm(a)}/conversations?limit=40", t)["data"].list.map { conversation(it, a) }
+    }
+
+    override suspend fun messages(a: Account, c: Conversation) = Session.withToken(a) { t ->
+        val others = c.people.mapTo(HashSet()) { it.id }
+        LoopsClient.call("${dm(a)}/conversations/${c.ref}/messages?limit=50", t)["data"].list
+            .map { m -> Message(m["id"].str.orEmpty(), m["sender_id"].str !in others, text(m), time(m["created_at"].str)) }.sortedBy { it.at }
+    }
+
+    override suspend fun markRead(a: Account, c: Conversation) {
+        Session.withToken(a) { t -> LoopsClient.call("${dm(a)}/conversations/${c.ref}/read", t, post = true) }
+    }
+
+    override suspend fun send(a: Account, c: Conversation, text: String) {
+        Session.withToken(a) { t ->
+            LoopsClient.call("${dm(a)}/messages", t, post = true, body = buildJsonObject { put("conversation_id", c.ref.toLong()); put("type", "text"); put("body", text) })
+        }
+    }
+
+    override suspend fun start(a: Account, person: Person) = Session.withToken(a) { t ->
+        val id = if (person.host == a.host) person.id
+            else LoopsClient.call("${LoopsClient.base(a.host)}/v1/search/remote", t, post = true, body = buildJsonObject { put("q", person.handle) })["data"]["users"][0]["id"].str
+                ?: error("${a.host} couldn't find ${person.handle}.")
+        conversation(LoopsClient.call("${dm(a)}/conversations/lookup", t, post = true, body = buildJsonObject { put("participant_id", id.toLong()) })["data"], a)
+            .let { if (it.people.isEmpty()) it.copy(people = listOf(person)) else it }
+    }
 }
 
 /** Reports and blocks (Loops has no mutes and blocks only people on your own server). */
