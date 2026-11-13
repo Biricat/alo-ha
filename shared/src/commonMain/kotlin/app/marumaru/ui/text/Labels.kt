@@ -65,3 +65,9 @@ val Tab.res: StringResource get() = when (this) {
 @Composable fun BlockKind.text() = stringResource(res)
 @Composable fun ReportReason.text() = stringResource(res)
 @Composable fun Tab.text() = stringResource(res)
+
+val Privacy.res: StringResource get() = when (this) {
+    Privacy.Encrypted -> Res.string.privacy_encrypted
+    Privacy.ContactsVisible -> Res.string.privacy_contacts
+    Privacy.ServerReads -> Res.string.privacy_server
+}

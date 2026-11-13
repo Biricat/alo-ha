@@ -2271,11 +2271,25 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     fun account(key: String) = accounts.firstOrNull { it.key == key }
 
     /** Conversations from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
-    suspend fun conversations(show: (List<Conversation>) -> Unit): List<String> = gradually(
-        accounts.filter { Messages.supported(it.network) && it.network.client.capabilities(it).canWrite }, { it.handle },
-        { it.account + it.ref }, { l -> l.sortedByDescending { it.at } }, { a -> Messages.conversations(a) }, show,
-    )
+    suspend fun conversations(show: (List<Conversation>) -> Unit): List<String> = kotlinx.coroutines.coroutineScope {
+        val sources = accounts.filter { Messages.supported(it.network) && it.network.client.capabilities(it).canWrite }
+        // What each account last fetched draws at once; each account's fresh list replaces its own as it arrives.
+        val byAccount = sources.associate { a -> a.key to withContext(Dispatchers.IO) { runCatching { Messages.cached(a) }.getOrDefault(emptyList()) } }.toMutableMap()
+        val errors = mutableListOf<String>()
+        fun emit() = show(byAccount.values.flatten().filterNot { c -> c.people.any { filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }.sortedByDescending { it.at })
+        if (byAccount.values.any { it.isNotEmpty() }) emit()
+        sources.map { a ->
+            launch {
+                runCatching { withContext(Dispatchers.IO) { Messages.conversations(a) } }
+                    .onSuccess { byAccount[a.key] = it; emit() }
+                    .onFailure { if (it is CancellationException) throw it; errors += "${a.handle}: ${it.friendly}" }
+            }
+        }.joinAll()
+        emit()
+        errors
+    }
 
+    suspend fun cachedMessages(c: Conversation) = withContext(Dispatchers.IO) { runCatching { Messages.cachedMessages(account(c.account)!!, c) }.getOrDefault(emptyList()) }
     suspend fun messages(c: Conversation) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c) }
     suspend fun sendMessage(c: Conversation, text: String) = io { Messages.send(account(c.account)!!, c, text) } != null
 

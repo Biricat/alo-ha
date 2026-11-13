@@ -93,6 +93,25 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
     }
 }
 
+/** Shows what was kept on disk at once, then the fresh list; an error shows only when there's nothing to show. */
+@Composable
+private fun <T> Messages(key: Any, cached: suspend () -> List<T>, load: suspend () -> List<T>, content: @Composable (List<T>) -> Unit) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var items by remember(key) { mutableStateOf<List<T>?>(null) }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(key, attempt) {
+        error = null
+        if (items == null) cached().takeIf { it.isNotEmpty() }?.let { items = it }
+        runCatching { load() }.onSuccess { items = it }.onFailure { if (items == null) error = it.friendly }
+    }
+    val shown = items
+    when {
+        shown != null -> content(shown)
+        error != null -> EmptyScreen(error!!, actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
+        else -> Loading()
+    }
+}
+
 @Composable
 private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, p?.name ?: "?", p?.handle ?: "", Modifier.size(size.dp))
 
@@ -123,7 +142,12 @@ fun MessagesScreen(vm: FeedViewModel) {
                             },
                             headlineContent = { Text(c.people.joinToString { it.name }.ifBlank { "Conversation" }, fontWeight = if (c.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { Text(c.last, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            trailingContent = { Text(timeLabel(c.at, TimeStyle.Relative), style = MaterialTheme.typography.labelSmall) },
+                            trailingContent = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (c.privacy == Privacy.Encrypted) Icon(Ix.Lock.vec(), stringResource(c.privacy.res), Modifier.size(12.dp).padding(end = 2.dp).secondaryItemAlpha())
+                                    Text(timeLabel(c.at, TimeStyle.Relative), style = MaterialTheme.typography.labelSmall)
+                                }
+                            },
                         )
                     }
                 }
@@ -142,11 +166,16 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
     Scaffold(topBar = { AppBar(title = title, subtitle = c.people.firstOrNull()?.handle ?: c.network.label, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             Box(Modifier.weight(1f)) {
-                Loaded(c.ref + reload, androidx.compose.foundation.layout.PaddingValues(), { if (c.ref == "new") emptyList() else vm.messages(c) }) { msgs, _ ->
+                Messages(c.ref + reload, { vm.cachedMessages(c) }, { if (c.ref == "new") emptyList() else vm.messages(c) }) { msgs ->
                     val state = rememberLazyListState()
                     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) state.scrollToItem(msgs.lastIndex) }
                     LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (msgs.isEmpty()) item { Text(if (c.network.client.messages?.encrypted == true) "Encrypted; who you talk to is public." else "Server admins can read these.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha()) }
+                        item(key = "privacy") {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                if (c.privacy == Privacy.Encrypted) Icon(Ix.Lock.vec(), null, Modifier.size(12.dp).secondaryItemAlpha())
+                                Text(stringResource(c.privacy.res), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp).secondaryItemAlpha())
+                            }
+                        }
                         items(msgs.distinctBy { it.id }, key = { it.id }) { m ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
                                 Column(

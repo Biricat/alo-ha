@@ -162,8 +162,12 @@ interface ListsPart {
 }
 
 interface MessagesPart {
-    /** Messages are encrypted end to end (only who talks to whom, and when, is public); otherwise server admins can read them. */
-    val encrypted: Boolean get() = false
+    /** Whether [Messages] may keep conversations and messages on disk as they are; false when they are end-to-end encrypted. */
+    val cachePlain: Boolean get() = true
+
+    /** With [cachePlain] off: conversations from this network's own (encrypted) cache, without the network. */
+    suspend fun cached(a: Account): List<Conversation> = emptyList()
+    suspend fun cachedMessages(a: Account, c: Conversation): List<Message> = emptyList()
 
     suspend fun conversations(a: Account): List<Conversation>
 
