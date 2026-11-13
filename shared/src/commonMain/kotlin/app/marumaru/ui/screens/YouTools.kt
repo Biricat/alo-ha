@@ -361,10 +361,10 @@ private fun Edit(modifier: Modifier) = Box(modifier.size(36.dp).clip(CircleShape
 @Composable
 fun ConnectionsScreen(vm: FeedViewModel, ref: ProfileRef, name: String, initial: Connection) {
     var kind by remember { mutableStateOf(initial) }
-    Scaffold(topBar = { AppBar(title = name, subtitle = kind.label, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = name, subtitle = kind.text(), navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Connection.entries.forEach { k -> androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
+                Connection.entries.forEach { k -> androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.text()) }) }
             }
             androidx.compose.runtime.key(kind) { PeopleList(vm, ref, kind) }
         }

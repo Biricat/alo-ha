@@ -136,7 +136,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
             Column(Modifier.padding(vertical = TabbedDialogPaddings.Vertical).verticalScroll(rememberScrollState())) {
                 NoticeKind.entries.forEach { k ->
                     val on = k in vm.inboxKinds
-                    CheckboxItem(k.label, on) { vm.inboxKinds = if (on) vm.inboxKinds - k else vm.inboxKinds + k }
+                    CheckboxItem(k.text(), on) { vm.inboxKinds = if (on) vm.inboxKinds - k else vm.inboxKinds + k }
                 }
             }
         }
@@ -163,7 +163,7 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(20.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Icon(n.kind.icon, n.kind.label, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                ) { Icon(n.kind.icon, n.kind.text(), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
         },
         headlineContent = { Text(n.headline(), maxLines = 1, overflow = TextOverflow.Ellipsis) },

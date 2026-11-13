@@ -203,7 +203,7 @@ data class Person(
     )
 }
 
-enum class NoticeKind(val label: String) { Mention("Mentions"), Reply("Replies"), Reaction("Likes and reactions"), Repost("Reposts"), Follow("Follows"), Other("Other") }
+enum class NoticeKind { Mention, Reply, Reaction, Repost, Follow, Other }
 
 @Serializable
 data class Notice(
@@ -470,7 +470,7 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
     }
 }
 
-enum class ReplySort(val label: String) { Top("Top"), Liked("Most liked"), Newest("Newest"), Oldest("Oldest") }
+enum class ReplySort { Top, Liked, Newest, Oldest }
 
 /**
  * Sorts a thread's replies (flattened depth-first, depth 1 = direct reply) without breaking it apart:

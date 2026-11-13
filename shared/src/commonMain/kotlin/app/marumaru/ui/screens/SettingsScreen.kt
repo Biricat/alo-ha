@@ -105,11 +105,12 @@ fun SettingsScreen(vm: FeedViewModel) {
                 var open by remember { mutableStateOf(false) }
                 TextPreferenceWidget(
                     title = stringResource(Res.string.autoplay_videos),
-                    subtitle = vm.autoplay.label + " · muted, in the feed",
+                    subtitle = stringResource(Res.string.autoplay_summary, vm.autoplay.text()),
                     icon = Ix.Video.vec(),
                     onPreferenceClick = { open = true },
                 )
-                if (open) ChoiceDialog("Autoplay videos", AutoplayMode.entries, vm.autoplay, { it.label }, { open = false }, vm::changeAutoplay)
+                val names = AutoplayMode.entries.associateWith { it.text() }
+                if (open) ChoiceDialog(stringResource(Res.string.autoplay_videos), AutoplayMode.entries, vm.autoplay, { names.getValue(it) }, { open = false }, vm::changeAutoplay)
             }
             item {
                 SwitchPreferenceWidget(

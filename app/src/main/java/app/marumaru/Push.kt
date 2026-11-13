@@ -52,11 +52,11 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         return Result.success()
     }
 
-    private fun show(a: Account, n: Notice) {
+    private suspend fun show(a: Account, n: Notice) {
         val ctx = applicationContext
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).putExtra("tab", "inbox"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val title = (n.who?.name ?: a.network.label) + " · " + n.kind.label.lowercase()
+        val title = (n.who?.name ?: a.network.label) + " · " + org.jetbrains.compose.resources.getString(n.kind.res).lowercase()
         NotificationManagerCompat.from(ctx).notify(
             n.id.hashCode(),
             NotificationCompat.Builder(ctx, CHANNEL)

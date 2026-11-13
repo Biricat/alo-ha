@@ -186,13 +186,13 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
         Text("$count ${if (count == 1) "reply" else "replies"}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Box {
             androidx.compose.material3.TextButton(onClick = { open = true }) {
-                Text(sort.label, color = MaterialTheme.colorScheme.onSurface)
+                Text(sort.text(), color = MaterialTheme.colorScheme.onSurface)
                 androidx.compose.material3.Icon(Ix.ChevronDown.vec(), null, Modifier.padding(start = 4.dp).size(16.dp))
             }
             androidx.compose.material3.DropdownMenu(open, { open = false }) {
                 ReplySort.entries.forEach { s ->
                     androidx.compose.material3.DropdownMenuItem(
-                        text = { Text(s.label) },
+                        text = { Text(s.text()) },
                         trailingIcon = { if (s == sort) androidx.compose.material3.Icon(Ix.Tick.vec(), "Selected", Modifier.size(18.dp)) },
                         onClick = { onSort(s); open = false },
                     )

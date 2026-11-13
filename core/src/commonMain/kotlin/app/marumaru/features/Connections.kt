@@ -7,7 +7,7 @@ import kotlinx.serialization.json.put
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
-enum class Connection(val label: String) { Followers("Followers"), Following("Following"), Mutuals("Mutuals") }
+enum class Connection { Followers, Following, Mutuals }
 
 /** Who follows someone, who they follow, and the overlap. Blocking or suspend; run off the main thread. */
 object Connections {

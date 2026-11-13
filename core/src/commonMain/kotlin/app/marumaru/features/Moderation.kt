@@ -30,7 +30,7 @@ enum class ReportReason(val label: String, val mastodon: String, val bluesky: St
     Other("Something else", "other", "reasonOther", "serverRules", "other"),
 }
 
-enum class BlockKind(val label: String) { Blocked("Blocked"), Muted("Muted"), Server("Blocked servers"), Community("Blocked communities") }
+enum class BlockKind { Blocked, Muted, Server, Community }
 
 /** One block or mute stored on a server, with how to undo it. */
 class BlockEntry(val kind: BlockKind, val label: String, val detail: String, val undo: suspend () -> Unit)

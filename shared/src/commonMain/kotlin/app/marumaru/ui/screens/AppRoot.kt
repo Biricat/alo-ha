@@ -100,11 +100,11 @@ import app.marumaru.mihon.TabText
 import app.marumaru.mihon.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
-enum class Tab(val label: String, val icon: DrawableResource, val selectedIcon: DrawableResource, val longPress: String) {
-    Home("Home", Ix.Home, Ix.HomeBold, "Filters"),
-    Discover("Discover", Ix.Search, Ix.SearchBold, "Search"),
-    Inbox("Inbox", Ix.Notification, Ix.NotificationBold, "Filter notifications"),
-    You("You", Ix.User, Ix.UserBold, "Accounts"),
+enum class Tab(val icon: DrawableResource, val selectedIcon: DrawableResource, val longPress: String) {
+    Home(Ix.Home, Ix.HomeBold, "Filters"),
+    Discover(Ix.Search, Ix.SearchBold, "Search"),
+    Inbox(Ix.Notification, Ix.NotificationBold, "Filter notifications"),
+    You(Ix.User, Ix.UserBold, "Accounts"),
 }
 
 @Composable
@@ -332,10 +332,10 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
                 onClick = { onTap(t) },
                 icon = {
                     androidx.compose.material3.BadgedBox(badge = { if (t == Tab.Inbox && unread) androidx.compose.material3.Badge() }) {
-                        Icon((if (selected) t.selectedIcon else t.icon).vec(), t.label, Modifier.size(24.dp))
+                        Icon((if (selected) t.selectedIcon else t.icon).vec(), t.text(), Modifier.size(24.dp))
                     }
                 },
-                label = { Text(t.label) },
+                label = { Text(t.text()) },
             )
         }
     }
@@ -362,7 +362,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, unrea
                             this.selected = selected
                         }
                         .combinedClickable(
-                            onClickLabel = stringResource(Res.string.open, (t.label).toString()),
+                            onClickLabel = stringResource(Res.string.open, (t.text()).toString()),
                             onLongClickLabel = t.longPress, // TalkBack lists this as an action
                             onClick = { onTap(t) },
                             onLongClick = {
@@ -376,7 +376,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, unrea
                     androidx.compose.material3.BadgedBox(badge = { if (t == Tab.Inbox && unread) androidx.compose.material3.Badge() }) {
                         Icon(
                             (if (selected) t.selectedIcon else t.icon).vec(),
-                            contentDescription = if (t == Tab.Inbox && unread) "${t.label}, new" else t.label,
+                            contentDescription = if (t == Tab.Inbox && unread) "${t.text()}, new" else t.text(),
                             modifier = Modifier.size(26.dp),
                             tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -142,9 +142,9 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
                 person.posts?.let { Text(stringResource(Res.string.posts, (compact(it)).toString()), style = MaterialTheme.typography.bodyMedium) }
                 listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (mine) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
                     Text(
-                        (n?.let { "${compact(it)} " } ?: "") + kind.label.lowercase(),
+                        (n?.let { "${compact(it)} " } ?: "") + kind.text().lowercase(),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.show_2, (kind.label.lowercase()).toString())) { vm.push(Route.ConnectionsOf(ref, person.name, kind)) },
+                        modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.show_2, (kind.text().lowercase()).toString())) { vm.push(Route.ConnectionsOf(ref, person.name, kind)) },
                     )
                 }
             }

@@ -194,7 +194,7 @@ private fun ServerBlocks(vm: FeedViewModel, a: Account) {
         r.isFailure -> Text(stringResource(Res.string.couldn_t_load, (r.exceptionOrNull()?.friendly).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
         r.getOrThrow().isEmpty() -> Text(stringResource(Res.string.nothing_muted_or_blocked), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha())
         else -> r.getOrThrow().groupBy { it.kind }.forEach { (kind, list) ->
-            Text(kind.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            Text(kind.text(), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             list.forEach { e ->
                 Entry(e.label, e.detail, when (kind) { BlockKind.Server -> Ix.Global; BlockKind.Muted -> Ix.VolumeSlash; else -> Ix.Forbidden }) {
                     scope.launch { if (vm.undo(e)) attempt++ }
