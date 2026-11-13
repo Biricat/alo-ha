@@ -77,13 +77,8 @@ private fun Notice.headline(): String {
 fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, onFilter: (Boolean) -> Unit, onAddAccount: () -> Unit) {
     LaunchedEffect(vm.accounts.size) { if (vm.accounts.isNotEmpty()) vm.refreshInbox() }
     // First visit with an account: offer notifications (Android 13+ asks for permission).
-    val ask = rememberNotificationPermission { granted -> if (granted) vm.setNotifications(true) }
-    LaunchedEffect(Unit) {
-        if (!vm.notificationsAsked && vm.accounts.isNotEmpty() && !vm.notificationsOn) {
-            vm.markNotificationsAsked()
-            ask()
-        }
-    }
+    // Looking at Inbox is seeing what's new: the tab's dot goes.
+    LaunchedEffect(vm.notices.firstOrNull()?.id) { vm.markInboxSeen() }
     val filtered = vm.inboxKinds != NoticeKind.entries.toSet()
 
     Scaffold(

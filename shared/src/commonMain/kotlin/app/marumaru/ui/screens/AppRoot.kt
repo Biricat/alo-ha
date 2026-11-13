@@ -159,19 +159,23 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
         }
         val newPost = { vm.push(Route.Compose(null)) }
+        // Phone notifications are offered when an account is added, or when the first new notification arrives for
+        // someone signed in who was never asked; never over onboarding.
+        val askPermission = rememberNotificationPermission { granted -> if (granted) vm.setNotifications(true) }
+        LaunchedEffect(vm.askNotifications) { if (vm.askNotifications) { vm.askedForNotifications(); askPermission() } }
 
         val open = nav.open
 
         Box(Modifier.fillMaxSize()) {
             if (vm.onboarding) OnboardingScreen(vm) else Row(Modifier.fillMaxSize()) {
                 // Tablets and wider: a slim rail and one focused column (no sidebar, no panes side by side).
-                if (!compact) NavRail(tab, onTap, onLongPress, newPost)
+                if (!compact) NavRail(tab, onTap, onLongPress, newPost, vm.inboxUnread)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null)) {
                         Scaffold(
                             modifier = Modifier.fillMaxSize(),
                             contentWindowInsets = WindowInsets(0),
-                            bottomBar = { if (compact) NavBar(tab, onTap, onLongPress) },
+                            bottomBar = { if (compact) NavBar(tab, onTap, onLongPress, vm.inboxUnread) },
                         ) { pad ->
                             Crossfade(tab, animationSpec = tween(200), label = "tab") { t ->
                                 when (t) {
@@ -279,7 +283,7 @@ private fun RouteScreen(vm: FeedViewModel, top: Route) {
 
 /** The tabs down the side on tablets, with New post on top (Home's top bar isn't there on other tabs). */
 @Composable
-private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, onNewPost: () -> Unit) {
+private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, onNewPost: () -> Unit, unread: Boolean = false) {
     androidx.compose.material3.NavigationRail(
         containerColor = MaterialTheme.colorScheme.background,
         header = {
@@ -294,7 +298,11 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
             androidx.compose.material3.NavigationRailItem(
                 selected = selected,
                 onClick = { onTap(t) },
-                icon = { Icon((if (selected) t.selectedIcon else t.icon).vec(), t.label, Modifier.size(24.dp)) },
+                icon = {
+                    androidx.compose.material3.BadgedBox(badge = { if (t == Tab.Inbox && unread) androidx.compose.material3.Badge() }) {
+                        Icon((if (selected) t.selectedIcon else t.icon).vec(), t.label, Modifier.size(24.dp))
+                    }
+                },
                 label = { Text(t.label) },
             )
         }
@@ -307,7 +315,7 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
+fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, unread: Boolean = false) {
     val haptics = LocalHapticFeedback.current
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp)) {
@@ -333,12 +341,14 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(
-                        (if (selected) t.selectedIcon else t.icon).vec(),
-                        contentDescription = t.label,
-                        modifier = Modifier.size(26.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    androidx.compose.material3.BadgedBox(badge = { if (t == Tab.Inbox && unread) androidx.compose.material3.Badge() }) {
+                        Icon(
+                            (if (selected) t.selectedIcon else t.icon).vec(),
+                            contentDescription = if (t == Tab.Inbox && unread) "${t.label}, new" else t.label,
+                            modifier = Modifier.size(26.dp),
+                            tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

@@ -557,22 +557,29 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
      */
     fun prefetchImages(posts: List<Post>) {
-        val ctx = host.imageContext
-        val loader = coil3.SingletonImageLoader.get(ctx)
-        prefetchLock.withLock {
-            if (prefetched.size > 50_000) prefetched.clear()
-            posts.forEach { p ->
-                // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
-                val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
-                val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
-                    listOfNotNull(p.avatar, p.card?.image) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
-                urls.forEach { u ->
-                    if (prefetched.add(u)) loader.enqueue(
-                        coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
-                    )
-                }
-            }
+        prefetchLock.withLock { if (prefetched.size > 50_000) prefetched.clear() }
+        posts.forEach { p ->
+            // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
+            val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
+            val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
+                listOfNotNull(p.avatar, p.card?.image) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
+            urls.forEach(::fetchAhead)
         }
+    }
+
+    /** Starts downloading [url] into the picture cache (once), decoded tiny: the screen loads its own size from the cache. */
+    private fun fetchAhead(url: String) {
+        if (!prefetchLock.withLock { prefetched.add(url) }) return
+        val ctx = host.imageContext
+        coil3.SingletonImageLoader.get(ctx).enqueue(
+            coil3.request.ImageRequest.Builder(ctx).data(url).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
+        )
+    }
+
+    /** Inbox pictures (people's and the posts') start downloading as soon as the notifications are known. */
+    private fun prefetchNotices(found: List<Notice>) {
+        found.forEach { n -> n.who?.avatar?.let(::fetchAhead) }
+        prefetchImages(found.mapNotNull { it.post })
     }
 
     /** [posts] sorted as Home's sort asks. Each batch is sorted on its own and added below, so a feed never reshuffles. */
@@ -1305,6 +1312,29 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         private set
     var inboxKinds by mutableStateOf(NoticeKind.entries.toSet())
 
+    /** When you last looked at Inbox (epoch ms); newer notifications show a dot on the tab. */
+    private var inboxSeenAt by mutableStateOf(settings.getLong("inboxSeenAt", -1L))
+
+    /** Notifications you'd see in Inbox (after its filters, blocks and mutes) that came after you last looked. */
+    val inboxUnread: Boolean get() = inboxSeenAt >= 0 && notices.any { it.at.toEpochMilliseconds() > inboxSeenAt && it.kind in inboxKinds && !filter.hidesNotice(it) }
+
+    /** Called on entering Inbox and when its list is at the top. */
+    fun markInboxSeen() {
+        val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: return
+        if (newest <= inboxSeenAt) return
+        inboxSeenAt = newest
+        settings.edit { putLong("inboxSeenAt", newest) }
+    }
+
+    /** Set when the notification permission should be asked now (see [askedForNotifications]). */
+    var askNotifications by mutableStateOf(false)
+        private set
+
+    fun askedForNotifications() {
+        askNotifications = false
+        markNotificationsAsked()
+    }
+
     fun refreshInbox() {
         if (inboxLoading) return
         viewModelScope.launch {
@@ -1319,6 +1349,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                 launch {
                     try {
                         val found = withContext(Dispatchers.IO) { Social.notifications(a) }
+                        withContext(Dispatchers.IO) { NoticeCache.save(a.key, found) }
                         if (gathering) early += found else mergeNotices(found)
                     } catch (e: CancellationException) {
                         throw e
@@ -1345,6 +1376,11 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         val top = notices.firstOrNull()?.at
         val (newer, older) = if (top == null) fresh to emptyList() else fresh.partition { it.at > top }
         notices = newer + notices + older
+        prefetchNotices(fresh)
+        // Nobody gets a dot for notifications from before this version: the first seen time is the newest one now.
+        if (inboxSeenAt < 0) markInboxSeen()
+        // Signed in but never asked: the first new notification is the moment to offer phone notifications.
+        if (newer.isNotEmpty() && top != null && !notificationsAsked && !notificationsOn && !onboarding) askNotifications = true
     }
 
     /** Accounts with no older notifications left to load. */
@@ -2386,6 +2422,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     private fun addAccount(a: Account) {
         accounts = accounts.filterNot { it.key == a.key } + a
+        // An account added now (not during onboarding) is the moment to offer phone notifications.
+        if (!onboarding && !notificationsAsked && !notificationsOn) askNotifications = true
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
         // A private network gets its own Home tab with everything posted there.
@@ -2441,7 +2479,11 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             runCatching { u.seenIds(5_000).executeAsList() }.getOrNull()?.let { ids -> seenIds.addAll(ids) }
             val progress = runCatching { u.recentProgress(300).executeAsList().associate { it.post_id to json.decodeFromString<List<Long>>(it.json) } }.getOrNull().orEmpty()
             val saved = runCatching { u.drafts().executeAsList().map { json.decodeFromString<SavedDraft>(it.json) } }.getOrNull().orEmpty()
+            // Inbox draws its saved notifications at once; fresh ones come after Home's first posts.
+            // (A removed account's notifications went with it.)
+            val inbox = NoticeCache.load()
             withContext(Dispatchers.Main) {
+                if (notices.isEmpty() && accounts.isNotEmpty()) { notices = inbox.sortedByDescending { it.at }; prefetchNotices(notices) }
                 videoProgress = progress + videoProgress
                 drafts = (drafts + saved).distinctBy { it.savedAt }.sortedByDescending { it.savedAt }
             }
@@ -2449,6 +2491,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         refresh(ForYouTab)
         viewModelScope.launch {
             firstScreenReady()
+            // Right behind Home's first posts: the inbox (saved, so Inbox opens on it with nothing to wait for).
+            if (accounts.isNotEmpty()) refreshInbox()
             launch(Dispatchers.IO) { Migration.done.await(); Databases.evict() }
             // The phone answers whether it has a model within moments of launch; asked a few times, then kept.
             launch { repeat(10) { if (OnDevice.describesImages) { onDeviceAi = true; return@launch }; kotlinx.coroutines.delay(1_000) } }

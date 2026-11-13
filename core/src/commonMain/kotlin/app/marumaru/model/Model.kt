@@ -176,6 +176,7 @@ val fediverseNetworks: Set<Network> by lazy {
 /** A community or group however it's written ("c/name@host", "!name@host", "@name@host"): name@host, lowercase. */
 fun communityKey(c: String) = c.trim().lowercase().removePrefix("!").removePrefix("c/").removePrefix("@")
 
+@Serializable
 data class Person(
     val network: Network,
     val id: String,
@@ -204,6 +205,7 @@ data class Person(
 
 enum class NoticeKind(val label: String) { Mention("Mentions"), Reply("Replies"), Reaction("Likes and reactions"), Repost("Reposts"), Follow("Follows"), Other("Other") }
 
+@Serializable
 data class Notice(
     val id: String,
     val network: Network,
