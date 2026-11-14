@@ -33,10 +33,14 @@ import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.formData
 import io.ktor.client.request.header
 import io.ktor.client.request.request
+import io.ktor.client.request.prepareRequest
+import io.ktor.http.charset
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.charsets.decode
 import kotlinx.io.readByteArray
 import io.ktor.http.ContentType
 import io.ktor.http.Headers
@@ -107,8 +111,10 @@ class Resp(val code: Int, val body: String, val headers: Map<String, List<String
 }
 
 /** Sends [r]. Cancelling the caller stops the request (a slow server never holds a wave up). */
-suspend fun request(r: Req, token: String? = null): Resp {
-    val res = httpClient.request(r.url) {
+suspend fun request(r: Req, token: String? = null): Resp =
+    // Streamed and read once into bytes, then decoded in one pass: reading through the saved call and a text builder
+    // copied every answer several times, and was most of what the app allocated while feeds arrived.
+    httpClient.prepareRequest(r.url) {
         method = HttpMethod.parse(r.method)
         r.timeoutMillis?.let { t -> timeout { requestTimeoutMillis = t } }
         if (r.headers.keys.none { it.equals("User-Agent", true) }) header(HttpHeaders.UserAgent, AppConfig.USER_AGENT)
@@ -128,10 +134,14 @@ suspend fun request(r: Req, token: String? = null): Resp {
                 }
             }))
         }
+    }.execute { res ->
+        val channel = res.bodyAsChannel()
+        val body = r.maxBytes?.let { channel.readBuffer(it) } ?: channel.readBuffer()
+        val charset = res.charset()
+        val text = if (charset == null || charset == io.ktor.utils.io.charsets.Charsets.UTF_8) body.readByteArray().decodeToString()
+            else charset.newDecoder().decode(body)
+        Resp(res.status.value, text, res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
     }
-    val text = r.maxBytes?.let { max -> res.bodyAsChannel().readRemaining(max).readByteArray().decodeToString() } ?: res.bodyAsText()
-    return Resp(res.status.value, text, res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
-}
 
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
 suspend fun call(r: Req, token: String?): JsonElement = request(r, token).json()
