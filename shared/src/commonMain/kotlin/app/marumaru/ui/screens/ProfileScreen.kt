@@ -83,7 +83,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
             androidx.compose.foundation.layout.Column(if (shorts) Modifier.padding(pad) else Modifier) {
             if (shorts) ProfileHeader(vm, profile.person)
             PostFeed(
-                vm, rememberSteady(profile.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest), keepOrder = true)),
+                vm, rememberSteady(rememberFiltered(profile.posts, vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest))),
                 display, vm.filter.cw, Modifier.weight(1f), contentPadding = if (shorts) PaddingValues() else pad, header = { ProfileHeader(vm, profile.person) },
                 loadingMore = loadingMore,
                 onLoadMore = {

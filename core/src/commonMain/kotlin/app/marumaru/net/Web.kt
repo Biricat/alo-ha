@@ -77,6 +77,10 @@ object Web {
 
     internal fun resolve(base: String, href: String) = runCatching { io.ktor.http.URLBuilder(base).takeFrom(href.trim()).buildString() }.getOrDefault(href)
 
+    // Compiled once: these run on every post as feeds arrive.
+    private val anyUrl = Regex("""https?://\S+""")
+    private val urlInText = Regex("""https?://[^\s<>"')\]]+""")
+    private val mediaFile = Regex("""\.(jpe?g|png|gif|webp|mp4|webm)(\?|$)""", RegexOption.IGNORE_CASE)
     private val youtube = Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})""")
 
     /** The video id of a YouTube link, or null. */
@@ -84,7 +88,7 @@ object Web {
 
     /** The first YouTube link in [p]. */
     fun firstYoutube(p: Post): String? =
-        (p.links.map { it.url } + listOfNotNull(p.card?.url) + Regex("""https?://\S+""").findAll(p.body.ifEmpty { p.text }).map { it.value }.toList())
+        (p.links.map { it.url } + listOfNotNull(p.card?.url) + anyUrl.findAll(p.body.ifEmpty { p.text }).map { it.value }.toList())
             .firstNotNullOfOrNull { youtubeId(it) }
 
     data class YoutubeInfo(val title: String, val channel: String)
@@ -193,10 +197,10 @@ object Web {
 
     /** The first ordinary web link in [p] (not a post, profile, tag, image or the post's own address). */
     fun firstWebLink(p: Post): String? =
-        (p.links.map { it.url } + Regex("""https?://[^\s<>"')\]]+""").findAll(p.body.ifEmpty { p.text }).map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }.toList())
+        (p.links.map { it.url } + urlInText.findAll(p.body.ifEmpty { p.text }).map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }.toList())
             .firstOrNull { u ->
                 Links.parse(u) == null && !u.startsWith("marumaru://") && u != p.url &&
-                    !Regex("""\.(jpe?g|png|gif|webp|mp4|webm)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(u) &&
+                    !mediaFile.containsMatchIn(u) &&
                     !(p.host.isNotEmpty() && cleanHost(u) == p.host && ("/tags/" in u || "/@" in u))
             }
 }

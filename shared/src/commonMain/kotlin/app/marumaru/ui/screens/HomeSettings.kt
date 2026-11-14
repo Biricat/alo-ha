@@ -675,7 +675,7 @@ private fun SmartAdd(hint: String, readings: (String) -> List<Pair<String, Strin
 @Composable
 private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: FeedState?, onChange: (CustomFeed) -> Unit) {
     if (draft.sources.isEmpty() || tab == null || state == null) { EmptyScreen(stringResource(Res.string.bring_something_in_on_the_steps_tab_and)); return }
-    val posts = rememberSteady(state.posts.filtered(vm.filter.copy(networks = Network.entries.toSet()), keepOrder = true))
+    val posts = rememberSteady(rememberFiltered(state.posts, vm.filter.copy(networks = Network.entries.toSet())))
     val networks = posts.groupingBy { it.network }.eachCount().entries.sortedByDescending { it.value }
     val servers = posts.groupingBy { it.authorDomain }.eachCount().filterKeys { '.' in it }.entries.sortedByDescending { it.value }.take(20)
     Column(Modifier.fillMaxSize()) {

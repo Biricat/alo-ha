@@ -226,7 +226,7 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
     val env = rememberPostEnv(vm, display, vm.filter.cw)
     // Discover ignores the Home network filter but still honours sensitive content and muted words.
     val all = if (n == null) page.posts else page.posts + vm.discoverMore[n].orEmpty()
-    val posts = rememberSteady(all.distinctBy { it.id }.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true))
+    val posts = rememberSteady(rememberFiltered(remember(all) { all.distinctBy { it.id } }, vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest)))
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     // Keep loading Popular posts as the list nears its end.
     LaunchedEffect(state, posts.size) {
@@ -433,7 +433,7 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
             posts.isEmpty() && loading -> Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
             posts.isEmpty() -> Box(Modifier.padding(pad)) { NothingHere(vm, stringResource(Res.string.nothing_here_yet), listOfNotNull(error)) { load(null) } }
             else -> PostFeed(
-                vm, posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest)),
+                vm, rememberFiltered(posts, vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = false),
                 vm.view.display.copy(layout = if (s.network == Network.PeerTube) Layout.Adaptive else Layout.Timeline), vm.filter.cw,
                 contentPadding = pad,
                 onLoadMore = { if (!loading && next != null) load(next) },

@@ -18,6 +18,8 @@ object Links {
     private val fediProfile = Regex("""^https://([^/]+)/@([^/@?#]+)(?:@([^/?#]+))?/?$""")
     private val lemmyUser = Regex("""^https://([^/]+)/u/([^/?#]+)/?$""")
     private val wikipedia = Regex("""^https?://([a-z\-]+\.)(m\.)?wikipedia\.org/wiki/([^?#]+)""")
+    // Compiled once: building a pattern per post was most of the main thread's work while feeds arrived.
+    private val urlInText = Regex("""https?://[^\s<>"')\]]+""")
     private val fediTag = Regex("""^https://[^/]+/tags?/([^/?#]+)/?$""")
 
     /** A link to a post this app can show inline and open, or null. */
@@ -25,7 +27,7 @@ object Links {
 
     /** The first post link in [p]'s text or links, for embedding it like a quote. */
     fun firstPostLink(p: Post): String? =
-        (p.links.map { it.url } + listOfNotNull(p.card?.url) + Regex("""https?://[^\s<>"')\]]+""").findAll(p.body.ifEmpty { p.text }).map { it.value }.toList())
+        (p.links.map { it.url } + listOfNotNull(p.card?.url) + urlInText.findAll(p.body.ifEmpty { p.text }).map { it.value }.toList())
             .firstOrNull { isPostLink(it) }
 
     sealed interface Target {

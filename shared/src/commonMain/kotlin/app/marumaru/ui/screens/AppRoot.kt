@@ -479,7 +479,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
         PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) }, modifier = Modifier.fillMaxSize()) {
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
-            val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
+            val matching = rememberFiltered(state.posts, vm.filter)
             val posts = rememberSteady(matching)
             // The blank states (first load, pictures being checked) sit in a scrollable box so a pull still registers;
             // EmptyScreen scrolls by itself.

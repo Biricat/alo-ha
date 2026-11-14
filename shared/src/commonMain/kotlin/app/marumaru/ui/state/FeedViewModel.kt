@@ -602,7 +602,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      * What [posts] link to is fetched as they arrive, not when they're on screen: the post a link points at, a YouTube
      * video's title, a web page's card and its picture. Their cards are then ready before you scroll to them.
      */
-    private fun prefetchLinks(posts: List<Post>) = posts.forEach { p ->
+    // Finding the links runs patterns over every post's text: off the main thread.
+    private fun prefetchLinks(posts: List<Post>) = viewModelScope.launch(Dispatchers.Default) { posts.forEach { p ->
         if (p.quoted != null) return@forEach
         val link = Links.firstPostLink(p)
         val yt = if (link == null) Web.firstYoutube(p) else null
@@ -617,7 +618,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                 }
             }
         }
-    }
+    } }
 
     /** Starts downloading [url] into the picture cache (once), decoded tiny: the screen loads its own size from the cache. */
     private fun fetchAhead(url: String) {
@@ -755,6 +756,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      */
     private suspend fun Page.tagged(): Page {
         val tagged = withContext(Dispatchers.Default) { Lang.tag(posts) }
+        HomeSoftware.prepare(tagged)
         if (!understandPosts || tagged.isEmpty()) return copy(posts = tagged)
         val f = filter
         val done = runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
@@ -1190,8 +1192,11 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             )
             show(cur)
             // Pictures are checked post by post, each landing as soon as it's done.
-            posts.filter { it.picturesPending }.forEachIndexed { i, p -> scope.launch { val c = checkOne(p, i); cur = cur.copy(posts = cur.posts.map { if (it.id == c.id) c else it }); show(cur) } }
+            posts.filter { it.picturesPending }.forEachIndexed { i, p -> scope.launch { val c = checkOne(p, i); cur = cur.copy(posts = cur.posts.map { if (it.id == c.id) c else it }); pictures.ask(scope) } }
         }
+
+        /** Checked pictures land together a few times a second, not one list rebuild each. */
+        private val pictures = Coalesced { show(cur) }
 
         suspend fun start() = kotlinx.coroutines.coroutineScope {
             val early = mutableListOf<SearchResults>()
@@ -1278,6 +1283,12 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                     )
                     discover = discover + (n to Result.success(shownPage))
                 }
+                // Checked pictures land together a few times a second, not one page rebuild each.
+                var showing: kotlinx.coroutines.Job? = null
+                fun showSoon() {
+                    if (showing?.isActive == true) return
+                    showing = viewModelScope.launch { kotlinx.coroutines.delay(CHECKED_EVERY_MS); show() }
+                }
                 fun arrived(pg: DiscoverPage) {
                     prefetchImages(pg.posts.take(100))
                     latest = pg
@@ -1297,7 +1308,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                                 viewModelScope.launch {
                                     val r = checkOne(post, 200_000 + order.indexOf(post.id).coerceAtLeast(0))
                                     if (done[r.id]?.picturesPending == true) done[r.id] = r
-                                    show()
+                                    showSoon()
                                 }
                             }
                         }
@@ -1725,6 +1736,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     @androidx.compose.runtime.Stable // see SearchLoad
     inner class TagLoad(private val tag: String, private val only: Network?, private val show: (List<Post>) -> Unit) {
         private var list = emptyList<Post>()
+        /** Checked pictures land together a few times a second, not one list rebuild each. */
+        private val pictures = Coalesced { show(list) }
         /** Each source's cursor for its next page; a source with no more pages drops out. */
         private val next = SafeMap<String, String>()
         val hasMore get() = next.isNotEmpty()
@@ -1736,7 +1749,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             list = list + fresh
             show(list)
             // Pictures are checked post by post, each landing as soon as it's done.
-            fresh.filter { it.picturesPending }.forEachIndexed { i, p -> scope.launch { val c = checkOne(p, i); list = list.map { if (it.id == c.id) c else it }; show(list) } }
+            fresh.filter { it.picturesPending }.forEachIndexed { i, p -> scope.launch { val c = checkOne(p, i); list = list.map { if (it.id == c.id) c else it }; pictures.ask(scope) } }
         }
 
         /** The first page from every source. Returns the errors. */
@@ -2700,3 +2713,12 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
 /** How often checked pictures land in the feed. */
 private const val CHECKED_EVERY_MS = 300L
+
+/** Runs [block] once, [CHECKED_EVERY_MS] after it's first asked for, however many times it's asked meanwhile. */
+private class Coalesced(private val block: () -> Unit) {
+    private var job: kotlinx.coroutines.Job? = null
+    fun ask(scope: kotlinx.coroutines.CoroutineScope) {
+        if (job?.isActive == true) return
+        job = scope.launch { kotlinx.coroutines.delay(CHECKED_EVERY_MS); block() }
+    }
+}

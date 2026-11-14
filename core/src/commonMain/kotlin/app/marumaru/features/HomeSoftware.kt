@@ -38,17 +38,53 @@ object HomeSoftware {
 
     /** The network to show for someone with [handle] seen through [host] on [network]: their own server's, once known. */
     fun of(network: Network, handle: String, host: String): Network {
-        if (network !in fediverse) return network
-        val home = handle.removePrefix("@").substringAfter('@', "").lowercase()
-        if (home.isEmpty() || home == host.lowercase()) return network
+        val home = homeOf(network, handle, host) ?: return network
         known[home]?.let { return it }
-        if (asked.add(home)) scope.launch {
-            val n = lookups.withPermit { runCatching { CustomFeeds.software(home) }.getOrNull() } ?: return@launch
-            withContext(Dispatchers.Main) { known[home] = n }
-            runCatching { Databases.cache.cacheQueries.putCached("", "software|$home", n.name, nowMillis()) }
-        }
+        // Normally asked already, when the post arrived ([prepare]); this covers people shown without a post.
+        ask(home)
         return network
     }
 
     fun of(p: Post) = of(p.network, p.handle, p.host)
+
+    /** Starts looking up the servers of [posts]' authors as the posts arrive, before they're drawn. */
+    fun prepare(posts: List<Post>) = posts.forEach { p ->
+        homeOf(p.network, p.handle, p.host)?.let(::ask)
+        p.quoted?.let { q -> homeOf(q.network, q.handle, q.host)?.let(::ask) }
+    }
+
+    private fun homeOf(network: Network, handle: String, host: String): String? {
+        if (network !in fediverse) return null
+        val home = handle.removePrefix("@").substringAfter('@', "").lowercase()
+        return home.takeIf { it.isNotEmpty() && it != host.lowercase() }
+    }
+
+    private fun ask(home: String) {
+        if (!asked.add(home)) return
+        scope.launch {
+            val n = lookups.withPermit { runCatching { CustomFeeds.software(home) }.getOrNull() } ?: return@launch
+            answers[home] = n
+            publishSoon()
+            runCatching { Databases.cache.cacheQueries.putCached("", "software|$home", n.name, nowMillis()) }
+        }
+    }
+
+    /**
+     * Answers reach the screen together, once a second: each change to [known] redraws every badge on screen, and
+     * hundreds of servers answer in the first minute.
+     */
+    private val answers = SafeMap<String, Network>()
+    private var publishing: kotlinx.coroutines.Job? = null
+    private val publishLock = Lock()
+
+    private fun publishSoon() {
+        publishLock.withLock { if (publishing?.isActive != true) publishing = startPublishing() }
+    }
+
+    private fun startPublishing(): kotlinx.coroutines.Job =
+        scope.launch {
+            delay(1_000)
+            val batch = answers.keys.mapNotNull { h -> answers.remove(h)?.let { h to it } }
+            if (batch.isNotEmpty()) withContext(Dispatchers.Main) { known.putAll(batch) }
+        }.also { job -> job.invokeOnCompletion { if (answers.isNotEmpty()) publishSoon() } }
 }

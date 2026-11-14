@@ -54,7 +54,7 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
             }
             // A tag on Loops is short vertical video: it opens as the full-screen Shorts swiper.
             else -> Box(if (only == Network.Loops) Modifier.padding(pad) else Modifier) { PostFeed(
-                vm, rememberSteady(posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true)),
+                vm, rememberSteady(rememberFiltered(posts, vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest))),
                 vm.view.display.copy(layout = if (only == Network.Loops) Layout.Shorts else Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done || loadingMore,
                 onLoadMore = {
                     if (!loadingMore && load.hasMore) {

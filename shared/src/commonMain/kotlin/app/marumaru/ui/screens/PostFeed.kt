@@ -213,3 +213,15 @@ fun rememberSteady(all: List<Post>): List<Post> {
     }
 }
 
+
+/**
+ * [posts] through [f] (blocks, mutes, muted words, filters), worked out off the main thread each time they change:
+ * on a busy feed that was most of each frame's work. The first time it's worked out at once, so nothing flashes empty.
+ */
+@Composable
+fun rememberFiltered(posts: List<Post>, f: FilterSpec, keepOrder: Boolean = true): List<Post> {
+    val first = remember { posts.filtered(f, keepOrder) }
+    return androidx.compose.runtime.produceState(first, posts, f, keepOrder) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { posts.filtered(f, keepOrder) }
+    }.value
+}
