@@ -466,7 +466,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
 
 @Composable
 private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
-    val state = vm.feed(tab)
+    val state = frozenWhileCovered(vm.feed(tab))
     // Pinned feeds load the first time their tab is shown.
     LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {

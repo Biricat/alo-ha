@@ -118,6 +118,7 @@ fun MessagesScreen(vm: FeedViewModel, bottom: androidx.compose.foundation.layout
         var errors by remember { mutableStateOf(emptyList<String>()) }
         var done by remember { mutableStateOf(false) }
         val next = remember { mutableStateMapOf<String, String?>() }
+        val covered by androidx.compose.runtime.rememberUpdatedState(LocalCovered.current)
         LaunchedEffect(attempt) {
             done = false
             errors = runCatching { vm.conversations({ convs = it }, next) }.getOrElse { listOf(it.friendly) }
@@ -126,6 +127,8 @@ fun MessagesScreen(vm: FeedViewModel, bottom: androidx.compose.foundation.layout
             val every = vm.accounts.mapNotNull { it.network.client.messages?.liveEveryMs }.minOrNull() ?: return@LaunchedEffect
             while (true) {
                 kotlinx.coroutines.delay(every)
+                // Not while another screen covers the inbox: nothing here can be seen.
+                if (covered) continue
                 runCatching { vm.conversations({ fresh -> convs = (fresh + convs).distinctBy { it.account + it.ref } }, mutableMapOf()) }
             }
         }
@@ -177,10 +180,13 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
     var older by remember(c.ref) { mutableStateOf<String?>(null) }
     var error by remember(c.ref) { mutableStateOf<String?>(null) }
     // While the chat is open, new messages come in on their own.
+    val covered by androidx.compose.runtime.rememberUpdatedState(LocalCovered.current)
     LaunchedEffect(c.ref) {
         val every = c.network.client.messages?.liveEveryMs ?: return@LaunchedEffect
         while (c.ref != "new") {
             kotlinx.coroutines.delay(every)
+            // Not while another screen covers the chat: it catches up when it's on top again.
+            if (covered) continue
             runCatching { vm.messages(c) }.onSuccess { page ->
                 val known = msgs.orEmpty().mapTo(HashSet()) { it.id }
                 if (page.items.any { it.id !in known }) msgs = (msgs.orEmpty() + page.items).distinctBy { it.id }.sortedBy { it.at }

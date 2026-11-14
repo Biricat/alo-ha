@@ -28,10 +28,33 @@ private class ExoPlayback(val player: ExoPlayer) : VideoPlayback {
     override fun play(on: Boolean) { player.playWhenReady = on }
 }
 
+/**
+ * Players kept for the next video. Building a player and releasing one each blocks the main thread for tens of
+ * milliseconds, which was a stutter every time a video scrolled past or Shorts moved on.
+ */
+private object Players {
+    private val idle = ArrayDeque<ExoPlayer>()
+    private const val KEEP = 2
+
+    fun take(ctx: Context): ExoPlayer = idle.removeFirstOrNull() ?: ExoPlayer.Builder(ctx.applicationContext)
+        // Seconds ahead, not the default fifty: a feed video rarely plays that long, and the buffer is memory.
+        .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(2_500, 15_000, 1_000, 2_000).build())
+        .build()
+
+    fun give(p: ExoPlayer) {
+        p.playWhenReady = false
+        p.stop()
+        p.clearMediaItems()
+        p.repeatMode = Player.REPEAT_MODE_OFF
+        p.volume = 1f
+        if (idle.size < KEEP) idle.addLast(p) else p.release()
+    }
+}
+
 @Composable
 actual fun rememberVideoPlayback(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, followMute: Boolean, resume: Boolean): VideoPlayback {
     val ctx = LocalContext.current
-    val v = remember(m.url) { ExoPlayback(ExoPlayer.Builder(ctx).build().apply { if (loop) repeatMode = Player.REPEAT_MODE_ONE }) }
+    val v = remember(m.url) { ExoPlayback(Players.take(ctx).apply { if (loop) repeatMode = Player.REPEAT_MODE_ONE }) }
     val player = v.player
     var url by remember(m.url) { mutableStateOf<String?>(null) }
     LaunchedEffect(m.url) {
@@ -48,7 +71,7 @@ actual fun rememberVideoPlayback(vm: FeedViewModel, p: Post, m: Media, loop: Boo
         onDispose {
             player.removeListener(l)
             if (resume) vm.saveVideoPosition(m.url, player.currentPosition, player.duration)
-            player.release()
+            Players.give(player)
         }
     }
     if (followMute) LaunchedEffect(vm.videoMuted) { player.volume = if (vm.videoMuted) 0f else 1f }
@@ -72,6 +95,8 @@ actual fun VideoSurface(v: VideoPlayback, modifier: Modifier, controls: Boolean,
             else PlayerView(c).apply { this.player = player; useController = controls; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) }
         },
         modifier = modifier,
+        // The player goes back to the pool for the next video: this view lets go of it.
+        onRelease = { it.player = null },
     )
 }
 

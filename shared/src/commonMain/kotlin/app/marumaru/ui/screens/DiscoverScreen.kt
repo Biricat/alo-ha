@@ -176,7 +176,7 @@ private fun Browse(vm: FeedViewModel, tab: Network?, onTab: (Network?) -> Unit, 
     }
     HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1) { i ->
         val n = tabs[i]
-        val page = if (n == null) mixed(vm) else vm.discover[n]?.getOrNull()
+        val page = frozenWhileCovered(if (n == null) mixed(vm) else vm.discover[n]?.getOrNull())
         val failed = n != null && vm.discover[n]?.isFailure == true
         when {
             failed -> NothingHere(vm, "", listOf("${n!!.label}: ${vm.discover[n]?.exceptionOrNull()?.friendly}")) { vm.retryDiscover(n) }
@@ -225,7 +225,7 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
     val display = vm.view.display.copy(layout = Layout.Timeline)
     val env = rememberPostEnv(vm, display, vm.filter.cw)
     // Discover ignores the Home network filter but still honours sensitive content and muted words.
-    val all = if (n == null) page.posts else page.posts + vm.discoverMore[n].orEmpty()
+    val all = frozenWhileCovered(if (n == null) page.posts else page.posts + vm.discoverMore[n].orEmpty())
     val posts = rememberSteady(rememberFiltered(remember(all) { all.distinctBy { it.id } }, vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest)))
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     // Keep loading Popular posts as the list nears its end.
