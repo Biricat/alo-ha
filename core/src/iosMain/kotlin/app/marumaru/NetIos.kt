@@ -10,3 +10,5 @@ actual fun platformFriendly(t: Throwable): UserText? = when (t) {
     is DarwinHttpRequestException -> UserText.Str(Msg.Offline)
     else -> null
 }
+
+internal actual fun jsonFromBytes(bytes: ByteArray): kotlinx.serialization.json.JsonElement = json.parseToJsonElement(bytes.decodeToString())

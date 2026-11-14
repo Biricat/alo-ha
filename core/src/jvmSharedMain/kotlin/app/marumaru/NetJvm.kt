@@ -4,6 +4,7 @@ package app.marumaru
 import io.ktor.client.engine.okhttp.OkHttp
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
+import kotlinx.serialization.json.decodeFromStream
 
 // Many requests at once, many to the same server (OkHttp's default is 5 per server): feeds ask servers in parallel.
 // Also the image loader's client (Coil).
@@ -20,3 +21,7 @@ actual fun platformFriendly(t: Throwable): UserText? = when (t) {
     is java.io.IOException -> UserText.Str(Msg.Unreachable)
     else -> null
 }
+
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+internal actual fun jsonFromBytes(bytes: ByteArray): kotlinx.serialization.json.JsonElement =
+    json.decodeFromStream(kotlinx.serialization.json.JsonElement.serializer(), bytes.inputStream())

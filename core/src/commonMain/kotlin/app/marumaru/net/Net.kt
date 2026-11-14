@@ -104,11 +104,25 @@ class Req(val url: String) {
     fun method(m: String, b: Body?) = apply { method = m; body = b }
 }
 
-/** An answer; [url] is where it came from after redirects. */
-class Resp(val code: Int, val body: String, val headers: Map<String, List<String>>, val url: String = "") {
+/**
+ * An answer; [url] is where it came from after redirects. Kept as bytes: JSON is read straight from them ([json]),
+ * and [body] is made only when something asks for the text (a whole copy of every answer otherwise).
+ */
+class Resp(val code: Int, private val bytes: ByteArray, private val charset: io.ktor.utils.io.charsets.Charset?, val headers: Map<String, List<String>>, val url: String = "") {
+    val body: String by lazy {
+        if (charset == null || charset == io.ktor.utils.io.charsets.Charsets.UTF_8) bytes.decodeToString()
+        else charset.newDecoder().decode(kotlinx.io.Buffer().apply { write(bytes) })
+    }
+    /** The answer as JSON, read from the bytes when they're UTF-8 (JSON's own encoding). */
+    internal fun parseJson(): JsonElement =
+        if (charset == null || charset == io.ktor.utils.io.charsets.Charsets.UTF_8) jsonFromBytes(bytes) else json.parseToJsonElement(body)
+    internal val blank get() = bytes.all { it == ' '.code.toByte() || it == '\n'.code.toByte() || it == '\r'.code.toByte() || it == '\t'.code.toByte() }
     val ok get() = code in 200..299
     fun header(name: String) = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
 }
+
+/** JSON parsed straight from UTF-8 bytes, without making the whole text first (JVM: a stream; elsewhere: the text). */
+internal expect fun jsonFromBytes(bytes: ByteArray): JsonElement
 
 /** Sends [r]. Cancelling the caller stops the request (a slow server never holds a wave up). */
 suspend fun request(r: Req, token: String? = null): Resp =
@@ -136,11 +150,8 @@ suspend fun request(r: Req, token: String? = null): Resp =
         }
     }.execute { res ->
         val channel = res.bodyAsChannel()
-        val body = r.maxBytes?.let { channel.readBuffer(it) } ?: channel.readBuffer()
-        val charset = res.charset()
-        val text = if (charset == null || charset == io.ktor.utils.io.charsets.Charsets.UTF_8) body.readByteArray().decodeToString()
-            else charset.newDecoder().decode(body)
-        Resp(res.status.value, text, res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
+        val bytes = (r.maxBytes?.let { channel.readBuffer(it) } ?: channel.readBuffer()).readByteArray()
+        Resp(res.status.value, bytes, res.charset(), res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
     }
 
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
@@ -157,7 +168,7 @@ fun Resp.json(): JsonElement {
         val msg = parsed["message"].str ?: parsed["error_description"].str ?: parsed["error"].let { e -> e["message"].str ?: e.str }
         throw HttpError(it.code, it.body, msg ?: "HTTP ${it.code}")
     }
-    return if (it.body.isBlank()) JsonNull else json.parseToJsonElement(it.body)
+    return if (it.blank) JsonNull else it.parseJson()
 }
 
 /** A page's text (HTML, RSS), or an [HttpError]. */
