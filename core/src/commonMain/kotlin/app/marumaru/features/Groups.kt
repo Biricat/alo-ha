@@ -39,7 +39,8 @@ object Groups {
         val page = cursor?.toIntOrNull() ?: 1
         hubzillaSeen[page]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
         // All, For you, custom feeds and Discover ask for the same pages: one crawl between them.
-        return hubzillaAsked.run(page) { hubzillaCrawl(page).also { hubzillaSeen[page] = nowMillis() to it } }
+        // Only a page that brought posts is kept: offline, or with every forum failing, the next ask tries again.
+        return hubzillaAsked.run(page) { hubzillaCrawl(page).also { if (it.posts.isNotEmpty()) hubzillaSeen[page] = nowMillis() to it } }
     }
 
     private val hubzillaSeen = SafeMap<Int, Pair<Long, Page>>()

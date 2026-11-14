@@ -1969,10 +1969,11 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         // Every language seen gets its model downloading now, not after the wait below runs out.
         todo.mapNotNull { langOf(it) }.distinct().forEach(Lang::prepare)
         val done = SafeMap<String, Translated>()
-        // One language at a time: the same work, but each model loads once instead of the languages pushing each
-        // other's models out (only a few stay loaded).
+        // All at once, as before, but started language by language: the translator takes them in that order (its lock is
+        // first come, first served), so each model loads once instead of languages pushing each other's models out. A
+        // language whose model is still downloading waits on its own and holds up no other.
         kotlinx.coroutines.withTimeoutOrNull(2_000) {
-            todo.groupBy { langOf(it) }.values.forEach { group -> group.map { p -> async { translateNow(p)?.let { done[p.id] = it } } }.awaitAll() }
+            todo.groupBy { langOf(it) }.values.flatten().map { p -> async { translateNow(p)?.let { done[p.id] = it } } }.awaitAll()
         }
         // One state change for the whole page: each one redraws every post on screen.
         withContext(Dispatchers.Main) {
