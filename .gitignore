@@ -17,5 +17,5 @@ CLAUDE.md
 iosApp/MaruMaru.xcodeproj/
 iosApp/build/
 
-# llama.cpp for iOS, built by native/llama/build.sh ios (too large to commit).
+# iOS frameworks built locally (too large to commit).
 iosApp/Frameworks/

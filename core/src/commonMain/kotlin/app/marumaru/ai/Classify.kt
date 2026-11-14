@@ -97,7 +97,7 @@ object Classify {
      */
     private val recent = LinkedHashMap<String, Saved>()
     private val lock = Lock()
-    private val saving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saving = CoroutineScope(SupervisorJob() + backgroundWork)
 
     private fun remember(key: String, s: Saved) = lock.withLock {
         recent.remove(key)
@@ -143,61 +143,24 @@ object Classify {
     suspend fun tag(posts: List<Post>, images: Boolean, priority: Int = 0): List<Post> {
         if (engine == null) return posts
         // Labels are read from the database here, so never on the main thread.
-        val out = withContext(Dispatchers.IO) { posts.mapIndexed { i, p -> async { label(p, images, priority + i) } }.awaitAll() }
-        understand(out)
-        return out
-    }
-
-    /** Meaning vectors by post id, from the embedding model ([Understand]); For you and filters read them. */
-    private val meanings = SafeMap<String, FloatArray>()
-    /** The person's filters as meaning vectors (embedded as queries). */
-    private val filterMeanings = SafeMap<String, FloatArray>()
-
-    /** [id]'s meaning vector, once the embedding model has read it. */
-    fun meaningOf(id: String): FloatArray? = meanings[id]
-
-    /**
-     * Reads [posts] with the embedding model. With filters set, the first ones (what's about to be on screen) are read
-     * before the feed shows them, so nothing disappears once shown; the rest, and everything without filters, in the
-     * background.
-     */
-    private suspend fun understand(posts: List<Post>) {
-        val e = Understand.embedder ?: return
-        val todo = posts.filter { meaningOf(it.id) == null && Understand.textOf(it).isNotEmpty() }
-        if (todo.isEmpty()) return
-        if (meanings.size > MEANINGS_KEEP) meanings.clear()
-        suspend fun read(batch: List<Post>) {
-            val v = runCatching { e.embed(batch.map(Understand::textOf), query = false) }.getOrNull() ?: return
-            batch.zip(v).forEach { (p, m) -> meanings[p.id] = m }
-        }
-        if (filters.isNotEmpty()) {
-            embedFilters(e)
-            read(todo.take(FIRST))
-            saving.launch { todo.drop(FIRST).chunked(FIRST).forEach { read(it) } }
-        } else saving.launch { todo.chunked(FIRST).forEach { read(it) } }
-    }
-
-    private suspend fun embedFilters(e: Understand.Embedder) {
-        val missing = filters.filter { filterMeanings[it] == null }
-        if (missing.isEmpty()) return
-        runCatching { e.embed(missing, query = true) }.getOrNull()?.let { v -> missing.zip(v).forEach { (f, m) -> filterMeanings[f] = m } }
+        return withContext(Dispatchers.IO) { posts.mapIndexed { i, p -> async { label(p, images, priority + i) } }.awaitAll() }
     }
 
     private suspend fun label(p: Post, images: Boolean, priority: Int = 0): Post {
         // A post whose pictures were checked has its text labels too.
         (saved(p.id + images) ?: if (!images) saved(p.id + true) else null)
             ?.let { done ->
-                if (filters.isNotEmpty() && Understand.embedder == null) saving.launch { vector(filterText(p)) }
+                if (filters.isNotEmpty()) saving.launch { vector(filterText(p)) }
                 return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) })
             }
         // Two pictures at most, by thumbnail (GIFs and videos by their still).
         val e = engine ?: return p
         val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { downloads.run(priority) { e.picture(m.thumb ?: m.url) } } }.awaitAll().filterNotNull() }
         val labels = seen.flatMap { it.labels }.distinct()
-        val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
+        val l = withContext(backgroundWork) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
         keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity))
-        if (filters.isNotEmpty() && Understand.embedder == null) withContext(Dispatchers.Default) { vector(filterText(p)) }
+        if (filters.isNotEmpty()) withContext(backgroundWork) { vector(filterText(p)) }
         return out
     }
 
@@ -205,7 +168,7 @@ object Classify {
     @Volatile var filters: Set<String> = emptySet()
         set(v) {
             field = v
-            saving.launch { Understand.embedder?.let { embedFilters(it) } ?: v.forEach { vector(it) } }
+            saving.launch { v.forEach { vector(it) } }
         }
 
     private val vectorsOf = SafeMap<String, FloatArray?>()
@@ -228,14 +191,12 @@ object Classify {
     private fun filterText(p: Post) = listOfNotNull(p.title, p.text).joinToString("\n")
 
     /**
-     * Whether one of [filters] hides [p]: by meaning, comparing the filter's vector with the post's (the embedding
-     * model's where it has read the post, else the small sentence encoder's). Drawing a list never computes vectors:
+     * Whether one of [filters] hides [p]: by meaning, comparing the filter's vector with the post's (the small sentence
+     * encoder's). Drawing a list never computes vectors:
      * they come from labelling, which runs ahead of the feed.
      */
     fun hiddenBy(p: Post, filters: Set<String>): Boolean {
         if (filters.isEmpty()) return false
-        val m = meaningOf(p.id)
-        if (m != null) return filters.any { f -> filterMeanings[f]?.let { cosine(m, it) >= MEANING_MATCH } == true }
         val text = filterText(p)
         return filters.any { f -> (closenessNow(text, f) ?: 0.0) >= FILTER_ALONE }
     }
@@ -275,13 +236,7 @@ object Classify {
 
     // Two keys per post (text labels, and labels with pictures) for several thousand posts; each entry is small.
     private const val RECENT = 20_000
-    /** Meaning vectors kept in memory (768 floats each). */
-    private const val MEANINGS_KEEP = 5_000
-    /** Posts read before a page shows when filters are set: about what fits on screen. */
-    private const val FIRST = 16
-    // Measured on sample posts and filters with EmbeddingGemma: matching pairs scored 0.33 and up, unrelated ones 0.26 at most.
-    private const val MEANING_MATCH = 0.30
-    /** Without a model, closeness alone decides. */
+    /** How close in meaning a post must be to a filter to be hidden. */
     private const val FILTER_ALONE = 0.45
     private const val TOPIC_MIN = 0.35
     private const val EMOTION_MIN = 0.55

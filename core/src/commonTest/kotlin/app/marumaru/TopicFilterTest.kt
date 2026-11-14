@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Filters in plain words, through the embedding model: posts close in meaning to a filter are hidden, others not. */
+/** Filters in plain words, through the sentence encoder: posts close in meaning to a filter are hidden, others not. */
 class TopicFilterTest {
     /** Words as unit vectors: texts sharing words are close. */
     private fun words(text: String) = FloatArray(64).also { v ->
@@ -25,24 +25,14 @@ class TopicFilterTest {
         }
     }
 
-    private inner class Embedder : Understand.Embedder {
-        var read = 0
-        override val name = "words"
-        override fun ready() = true
-        override suspend fun embed(texts: List<String>, query: Boolean): List<FloatArray> { read += texts.size; return texts.map(::words) }
-    }
-
     private fun post(id: String, text: String) = Post(id, Network.Mastodon, "A", "@a", null, Epoch, text, host = "x.social")
 
     @Test fun hidesByMeaning() = runTest {
         Classify.install(Engine(::words))
-        val e = Embedder()
-        Understand.only(e)
         Classify.filters = setOf("crypto hype bitcoin price")
         val hype = post("tf1", "Bitcoin price to the moon, crypto hype everywhere")
         val cat = post("tf2", "my cat knocked coffee onto the keyboard")
         Classify.tag(listOf(hype, cat), images = false)
-        assertTrue(e.read >= 2, "posts were read by the embedder")
         assertTrue(Classify.hiddenBy(hype, Classify.filters))
         assertFalse(Classify.hiddenBy(cat, Classify.filters))
     }

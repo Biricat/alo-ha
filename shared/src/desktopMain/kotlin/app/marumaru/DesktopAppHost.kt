@@ -19,8 +19,7 @@ class DesktopAppHost(
     private val inbox: () -> Unit = {},
 ) : AppHost {
     override val imageContext: coil3.PlatformContext get() = coil3.PlatformContext.INSTANCE
-    /** The embedding model through llama.cpp, as on phones. */
-    override fun startOffline() { Understand.install(LlamaEmbedder) }
+    override fun startOffline() {}
     override fun scheduleGuard() {}
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

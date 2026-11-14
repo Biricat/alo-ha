@@ -22,7 +22,10 @@ object Ap {
     /** Actors seen recently (authors in an outbox write many of its posts), so each is asked for once. */
     private val actors = SafeMap<String, JsonElement>()
 
-    suspend fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > 500) actors.clear(); actors[url] = it }
+    // An outbox's items by one author ask at the same moment: one request between them.
+    suspend fun actor(url: String): JsonElement = actors[url] ?: actorsAsked.run(url) { fetch(url).also { if (actors.size > 500) actors.clear(); actors[url] = it } }
+
+    private val actorsAsked = InFlight<String, JsonElement>()
 
     fun host(url: String) = runCatching { io.ktor.http.Url(url).host }.getOrNull().orEmpty()
 

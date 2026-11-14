@@ -109,12 +109,9 @@ class MainActivity : ComponentActivity() {
         // Animated GIFs (and animated WebP) play instead of showing their first frame.
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx).components {
-                // Private networks may only serve pictures to signed-in members.
-                // Many pictures at once, and many from the same server (OkHttp's default is 5 per server, which made
-                // checks and scrolling queue behind each other).
+                // The app's own client (its connections and request limits), plus sign-in for private networks' pictures.
                 add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
-                    okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = 256; maxRequestsPerHost = 32 })
-                        .addInterceptor(privateImageAuth).build()
+                    http.newBuilder().addInterceptor(privateImageAuth).build()
                 }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
                 add(coil3.video.VideoFrameDecoder.Factory())

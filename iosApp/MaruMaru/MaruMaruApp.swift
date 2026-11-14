@@ -8,8 +8,6 @@ struct MaruMaruApp: App {
     // Apple's on-device models, before anything (background checks included) needs them.
     init() {
         OnDevice.shared.install(bridge: AppleIntelligenceBridge())
-        // Open models through llama.cpp, after Apple Intelligence (used when the iPhone has none).
-        IosLlama.shared.install(b: LlamaBridgeImpl())
         Classify.shared.install(e: IosClassifier(bridge: ClassifyBridgeImpl()))
     }
 

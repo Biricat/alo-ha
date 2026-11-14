@@ -1,8 +1,8 @@
 package app.marumaru
 
 /**
- * Measures the embedding model in use on this device: milliseconds and battery per post, and how many plain-word
- * filters pick the right sample post (the check the model was chosen by).
+ * Measures the sentence encoder on this device: milliseconds and battery per post, and how many plain-word filters
+ * pick the right sample post.
  */
 object ModelTest {
     data class Result(
@@ -34,25 +34,28 @@ object ModelTest {
         "funny pet mishaps", "crypto hype", "travel photography", "machine learning research", "eating out with friends", "mental health support",
     )
 
-    /** Reads the sample posts [rounds] times with the model in use; null when there is none. */
+    private fun embed(texts: List<String>): List<FloatArray>? = texts.map { Classify.embed(it) ?: return null }
+
+    /** Reads the sample posts [rounds] times; null when the encoder isn't there. */
     suspend fun run(rounds: Int = 10): Result? {
-        val e = Understand.embedder ?: return null
-        e.embed(posts.take(1), query = false) ?: return null // loads the model, outside the timing
+        embed(posts.take(1)) ?: return null // loads the model, outside the timing
         val charge = batteryMicroAh()
         val cpu = processCpuSeconds()
         val start = nowMillis()
         var vectors: List<FloatArray>? = null
-        repeat(rounds) { vectors = e.embed(posts, query = false) }
+        repeat(rounds) { vectors = embed(posts) }
         val n = (rounds * posts.size).toDouble()
         val ms = (nowMillis() - start) / n
         val cpuMs = (processCpuSeconds() - cpu) * 1000 / n
         // Only a real drain counts: on charge, or where the battery isn't real (an emulator), there's nothing to report.
         val used = charge?.let { c -> batteryMicroAh()?.let { c - it } }?.takeIf { it > 0 && !charging() }
         val p = vectors ?: return null
-        val f = e.embed(filters, query = true) ?: return null
+        val f = embed(filters) ?: return null
         val right = f.indices.count { i -> p.indices.maxBy { k -> dot(f[i], p[k]) } == i }
-        return Result(e.name, ms, cpuMs, used?.let { it / 1000.0 / n * 100 }, right, filters.size)
+        return Result(MODEL, ms, cpuMs, used?.let { it / 1000.0 / n * 100 }, right, filters.size)
     }
+
+    private const val MODEL = "Universal Sentence Encoder"
 
     private fun dot(a: FloatArray, b: FloatArray) = a.indices.sumOf { (a[it] * b[it]).toDouble() }
 }

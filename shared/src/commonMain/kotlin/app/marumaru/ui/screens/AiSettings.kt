@@ -190,37 +190,12 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
     }
 }
 
-/**
- * The language model that reads posts on this device (for For you and plain-word filters): the phone's own where it has
- * one, else an open model to download. Test measures CPU and battery per post and shows what it writes.
- */
+/** The small sentence encoder that reads posts for For you and plain-word filters; Test measures it on this device. */
 @Composable
 private fun OnDeviceModels(vm: FeedViewModel) {
     PreferenceGroupHeader(stringResource(Res.string.reads_posts))
     Text(stringResource(Res.string.reads_posts_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
-    val inUse = Understand.embedder?.name
-    Text(stringResource(Res.string.model_in_use, inUse ?: stringResource(Res.string.none)), modifier = Modifier.padding(16.dp))
-    if (OpenModels.runs) OpenModels.all.forEach { e ->
-        val have = OpenModels.downloaded(e)
-        val progress = vm.modelDownloads[e.id]
-        Row(
-            Modifier.fillMaxWidth().selectable(vm.openModel.id == e.id && have, enabled = have, role = Role.RadioButton) { vm.chooseModel(e) }.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(vm.openModel.id == e.id && have, null, enabled = have)
-            Column(Modifier.weight(1f).padding(start = 16.dp)) {
-                Text(e.name)
-                Text(stringResource(Res.string.mb, (e.bytes / 1_000_000).toString(), (e.license).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-                if (progress != null) androidx.compose.material3.LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
-            }
-            when {
-                progress != null -> {}
-                have -> TextButton({ vm.deleteModel(e) }) { Text(stringResource(Res.string.delete)) }
-                else -> TextButton({ vm.downloadModel(e) }) { Text(stringResource(Res.string.download)) }
-            }
-        }
-    }
-    if (inUse != null) TextButton({ vm.testModel() }, enabled = !vm.modelTesting, modifier = Modifier.padding(horizontal = 8.dp)) {
+    TextButton({ vm.testModel() }, enabled = !vm.modelTesting, modifier = Modifier.padding(horizontal = 8.dp)) {
         Text(stringResource(if (vm.modelTesting) Res.string.testing else Res.string.test))
     }
     vm.modelTest?.let { r ->

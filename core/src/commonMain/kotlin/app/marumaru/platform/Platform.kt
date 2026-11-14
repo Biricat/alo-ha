@@ -1,5 +1,8 @@
 package app.marumaru
 
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+
 
 // What each platform provides (androidMain, iosMain), and small thread-safe collections that work on both.
 
@@ -63,6 +66,7 @@ class SafeLru<K, V>(private val max: Int) {
     private val m = LinkedHashMap<K, V>()
     private val l = Lock()
     operator fun get(k: K): V? = l.withLock { m.remove(k)?.also { m[k] = it } }
+    operator fun contains(k: K) = l.withLock { k in m }
     operator fun set(k: K, v: V) {
         l.withLock {
             m.remove(k)
@@ -132,3 +136,26 @@ expect fun renameFile(from: String, to: String): Boolean
 
 /** HMAC-SHA256 (NIP-44 and HKDF). */
 expect fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray
+
+/**
+ * Threads for heavy work the app does on its own (models reading posts and pictures, translation, For you ranking):
+ * one per core at background priority, so the screen always gets the processor first.
+ */
+expect val backgroundWork: kotlinx.coroutines.CoroutineDispatcher
+
+/**
+ * One fetch per key at a time: callers asking while it runs wait for its answer instead of fetching the same thing
+ * again. The fetch runs on its own, so one caller leaving doesn't fail the others.
+ */
+class InFlight<K, V> {
+    private val running = SafeMap<K, kotlinx.coroutines.Deferred<V>>()
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    suspend fun run(key: K, fetch: suspend () -> V): V {
+        val mine = scope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) { fetch() }
+        val shared = running.putIfAbsent(key, mine)
+        if (shared != null) { mine.cancel(); return shared.await() }
+        mine.invokeOnCompletion { running.remove(key) }
+        return mine.await()
+    }
+}

@@ -22,3 +22,7 @@ actual fun charging(): Boolean = platform.UIKit.UIDevice.currentDevice.let { d -
     d.batteryMonitoringEnabled = true
     d.batteryState == platform.UIKit.UIDeviceBatteryState.UIDeviceBatteryStateCharging || d.batteryState == platform.UIKit.UIDeviceBatteryState.UIDeviceBatteryStateFull
 }
+
+// Kotlin/Native's Default threads have no priority setting; the work is limited to half the cores instead.
+actual val backgroundWork: kotlinx.coroutines.CoroutineDispatcher =
+    kotlinx.coroutines.Dispatchers.Default.limitedParallelism(2)

@@ -17,10 +17,7 @@ targets:
         buildPhase: resources
       - path: ../app/src/main/assets/classifiers.json
         buildPhase: resources
-    # llama.cpp for open models, built from source by native/llama/build.sh ios.
     dependencies:
-      - framework: Frameworks/llama.xcframework
-        embed: true
       - target: NotificationService
         embed: true
     # Keys Xcode can't set from build settings; merged with the generated ones.

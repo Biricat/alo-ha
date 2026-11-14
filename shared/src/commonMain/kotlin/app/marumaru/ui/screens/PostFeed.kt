@@ -42,14 +42,16 @@ import androidx.compose.ui.unit.dp
 fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou: Boolean = false, op: Post? = null, onReply: ((Post) -> Unit)? = null): PostEnv {
     var revealed by rememberSaveable { mutableStateOf(setOf<String>()) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    return PostEnv(
+    val replyTo by rememberUpdatedState(onReply)
+    // Built once per setting, not per redraw: a new one would redraw every post on screen on every feed change.
+    return remember(vm, display, cw, forYou, op, revealed, uri) { PostEnv(
         display = display,
         cwMode = cw,
         revealed = revealed,
         reveal = { revealed = revealed + it },
         open = { vm.push(Route.ThreadOf(it)) },
         openProfile = { vm.openProfile(it) },
-        reply = onReply ?: { vm.push(Route.Compose(it)) },
+        reply = { p -> replyTo?.invoke(p) ?: vm.push(Route.Compose(p)) },
         like = vm::toggleLike,
         downvote = vm::toggleDownvote,
         repost = vm::toggleRepost,
@@ -63,7 +65,7 @@ fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou:
         vm = vm,
         forYou = forYou,
         op = op,
-    )
+    ) }
 }
 
 /** Text size multiplies the system font scale, never replaces it. */
@@ -110,7 +112,8 @@ fun PostFeed(
     val visual = display.layout in setOf(Layout.Gallery, Layout.Grid, Layout.Video, Layout.Shorts)
     // One entry per post: the same post can arrive twice (a pinned post that's also in the timeline, a repost of
     // something already shown), and duplicate keys would crash the list.
-    val posts = when {
+    // Likes, reposts and edits ([FeedViewModel.overrides]) apply per item below, so one doesn't rebuild the whole list.
+    val posts = remember(all, display.layout) { when {
         // The Video view is only videos.
         display.layout == Layout.Video -> all.filter { p -> p.media.any { it.video } }
         // Shorts is only vertical videos.
@@ -118,13 +121,13 @@ fun PostFeed(
         // Gallery and Grid are pictures only: text posts never show there.
         visual -> all.filter { it.media.isNotEmpty() }
         else -> all
-    }.distinctBy { it.id }.map(vm::shown)
+    }.distinctBy { it.id } }
 
     ScaledText(display) {
         val autoplay = remember { AutoplayFocus() }
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides autoplay) {
             when (display.layout) {
-                Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell) }
+                Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, remember(posts, vm.overrides) { posts.map(vm::shown) }, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell) }
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
@@ -139,7 +142,7 @@ fun PostFeed(
                     }
                     LazyVerticalGrid(GridCells.Adaptive(120.dp), modifier.fillMaxSize(), state, contentPadding) {
                         header?.let { h -> item(span = { GridItemSpan(maxLineSpan) }) { h() } }
-                        items(posts, key = { it.id }) { Box(Modifier.padding(1.dp)) { GridTile(it) } }
+                        items(posts, key = { it.id }) { Box(Modifier.padding(1.dp)) { GridTile(vm.shown(it)) } }
                         item(span = { GridItemSpan(maxLineSpan) }) { footer() }
                     }
                 }
@@ -177,7 +180,7 @@ fun PostFeed(
                     androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
                     LazyColumn(Modifier.fillMaxSize(), state, readablePadding(contentPadding, maxWidth)) {
                         header?.let { h -> item { h() } }
-                        items(posts, key = { it.id }) { p -> Column(Modifier.onRightClick { vm.contextMenuFor = p.id }) { ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) } }
+                        items(posts, key = { it.id }) { p0 -> val p = vm.shown(p0); Column(Modifier.onRightClick { vm.contextMenuFor = p.id }) { ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) } }
                         item { footer() }
                     }
                     }

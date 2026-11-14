@@ -119,7 +119,11 @@ class ForYou {
 
     private val file = joinPath(filesDir(), "foryou.json")
     private val codec = Json { ignoreUnknownKeys = true }
-    private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)!!) }.getOrNull() ?: State()).let(::aligned)
+    // Read on first use (ranking and learning run in the background), not while the app opens.
+    private var loaded: State? = null
+    private var state: State
+        get() = loaded ?: (runCatching { codec.decodeFromString<State>(readFileText(file)!!) }.getOrNull() ?: State()).let(::aligned).also { loaded = it }
+        set(v) { loaded = v }
     private val lock = Mutex()
     private val random = kotlin.random.Random.Default
     private val vectors = HashMap<String, FloatArray?>()
@@ -133,7 +137,7 @@ class ForYou {
      * What [p] means, as a vector: the embedding model's where it has read the post (it tells a careful analysis from
      * outrage on the same subject), else the small sentence encoder's.
      */
-    private fun embed(p: Post): FloatArray? = Classify.meaningOf(p.id) ?: vectors.getOrPut(p.id) {
+    private fun embed(p: Post): FloatArray? = vectors.getOrPut(p.id) {
         val text = listOfNotNull(p.title, p.text, p.community).joinToString("\n").take(400)
         if (text.length < 8) null else Classify.embed(text)
     }.also { if (vectors.size > 4000) vectors.clear() }

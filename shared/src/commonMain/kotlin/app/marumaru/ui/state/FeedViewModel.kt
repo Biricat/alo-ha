@@ -183,7 +183,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         if (f != draftFeed || draftTab == null) {
             draftFeed = f
             draftRun?.cancel()
-            draftTab?.let { old -> feeds = feeds - old.key; jobsFor.remove(old.key) }
+            draftTab?.let { old -> feeds = feeds - old.key; jobsFor.remove(old.key); stopDraft(old.key) }
             val tab = HomeTab("custom-draft:${draftCount++}", f.name, FeedSource(CustomFeed.CUSTOM, Network.Mastodon, "custom", f.id, f.name, ""))
             draftTab = tab
             draftRun = viewModelScope.launch {
@@ -199,7 +199,14 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         draftRun?.cancel()
         feeds = feeds.filterKeys { !it.startsWith("custom-draft:") }
         jobsFor.keys.removeAll { it.startsWith("custom-draft:") }
+        (refreshing.keys + widening.keys).filter { it.startsWith("custom-draft:") }.forEach(::stopDraft)
         draftTab = null; draftFeed = null
+    }
+
+    /** An old preview's loads stop: their posts would be thrown away (and land back in [feeds] when they finished). */
+    private fun stopDraft(key: String) {
+        refreshing.remove(key)?.cancel()
+        widening.remove(key)?.cancel()
     }
 
     /** What [s] brings into [feed] right now, for the editor (failure: why it brings nothing). */
@@ -578,13 +585,14 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     fun prefetchImages(posts: List<Post>) {
         prefetchLinks(posts)
         prefetchLock.withLock { if (prefetched.size > 50_000) prefetched.clear() }
-        posts.forEach { p ->
+        // Off the main thread: whether pictures were checked can take a database read.
+        viewModelScope.launch(Dispatchers.Default) { posts.forEach { p ->
             // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
             val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
             val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
                 listOfNotNull(p.avatar, p.card?.image) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
             urls.forEach(::fetchAhead)
-        }
+        } }
     }
 
     /** Link work at most this many at once, so it never crowds out the feeds themselves. */
@@ -689,7 +697,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                         if (fresh.isEmpty()) continue
                         added += fresh.size
                         if (tab == ForYouTab) {
-                            val ranked = withContext(Dispatchers.Default) { forYou.rank(fresh, inNetwork = forYouInNetwork) }
+                            val ranked = withContext(backgroundWork) { forYou.rank(fresh, inNetwork = forYouInNetwork) }
                             setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }) }
                         } else appendBelow(tab, version, fresh)
                     }
@@ -751,7 +759,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         val f = filter
         val done = runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
         pretranslate(tagged)
-        return copy(posts = tagged.map { p -> (done[p.id] ?: p).let { if (understandImages && it.media.isNotEmpty() && !f.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it } })
+        // Off the main thread: whether pictures were checked can take a database read.
+        return copy(posts = withContext(Dispatchers.Default) { tagged.map { p -> (done[p.id] ?: p).let { if (understandImages && it.media.isNotEmpty() && !f.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it } } })
     }
 
     /**
@@ -767,15 +776,33 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     private fun checkPictures(tab: HomeTab, posts: List<Post>) = viewModelScope.launch {
         // Every group at once, in order (Classify limits how many pictures load together), each landing as it's done:
         // the whole feed is checked in the background, the top first, not when you scroll to it.
+        // Places looked up once, not by searching the whole feed for each post.
+        val places = HashMap<String, Int>().also { m -> feed(tab).posts.forEachIndexed { i, p -> if (p.id !in m) m[p.id] = i } }
         posts.forEach { post -> launch {
             // Queued by place: the tab you're on first, top down; other tabs after it. Each post lands as soon as it's
             // done, four seconds at most, so one slow picture never holds the ones after it.
-            val place = feed(tab).posts.indexOfFirst { it.id == post.id }.coerceAtLeast(0)
+            val place = places[post.id] ?: 0
             val done = checkOne(post, place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000)
-            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> if (p.id == done.id && p.picturesPending) done else p }) }
+            checkedPictures.getOrPut(tab.key) { tab to mutableMapOf() }.second[done.id] = done
+            if (pictureFlush?.isActive != true) pictureFlush = viewModelScope.launch { kotlinx.coroutines.delay(CHECKED_EVERY_MS); applyChecked() }
             // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
             pictureQueue.remove(tab.key + post.id)
         } }
+    }
+
+    /**
+     * Checked posts land together a few times a second: one feed update for many pictures, not one each (each update
+     * redraws every post on screen, which made every tap lag while a page's pictures were checked).
+     */
+    private val checkedPictures = mutableMapOf<String, Pair<HomeTab, MutableMap<String, Post>>>()
+    private var pictureFlush: kotlinx.coroutines.Job? = null
+
+    private fun applyChecked() {
+        val all = checkedPictures.values.toList()
+        checkedPictures.clear()
+        all.forEach { (tab, done) ->
+            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> done[p.id]?.takeIf { p.picturesPending } ?: p }) }
+        }
     }
 
     /**
@@ -798,7 +825,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             if (label in followingLabels) page.posts.forEach { forYouInNetwork += it.id }
             val known = feed(tab).posts.map { it.id }.toSet()
             val fresh = page.posts.filter { it.id !in known && it.id !in seenIds && it.id !in shownForYou }
-            val ranked = withContext(Dispatchers.Default) { forYou.rank(fresh, shownForYou.toSet(), forYouInNetwork) }
+            val ranked = withContext(backgroundWork) { forYou.rank(fresh, shownForYou.toSet(), forYouInNetwork) }
             setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }, next = page.next?.let { s.next + (label to it) } ?: s.next) }
         }
         val running = jobs.map { (label, job) ->
@@ -824,7 +851,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         shown = true
         val pool = (pages.flatMap { it.second.posts } + previous).distinctBy { it.id }.filter { it.id !in seenIds && it.id !in shownForYou }
         pages.filter { it.first in followingLabels }.forEach { (_, p) -> p.posts.forEach { forYouInNetwork += it.id } }
-        val ranked = withContext(Dispatchers.Default) { forYou.rank(pool, shownForYou.toSet(), forYouInNetwork) }
+        val ranked = withContext(backgroundWork) { forYou.rank(pool, shownForYou.toSet(), forYouInNetwork) }
         val top = topChecked(ranked)
         setFeed(tab) { it.copy(posts = ranked.map { p -> top[p.id] ?: p }, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true) }
         prefetchImages(ranked.take(100))
@@ -848,7 +875,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                         val page = withContext(Dispatchers.IO) { job(cursor) }.tagged().let { pg ->
                             if (tab == ForYouTab) {
                                 if (label in forYouFollowing) pg.posts.forEach { forYouInNetwork += it.id }
-                                pg.copy(posts = withContext(Dispatchers.Default) { forYou.rank(pg.posts.filter { it.id !in seenIds }, inNetwork = forYouInNetwork) })
+                                pg.copy(posts = withContext(backgroundWork) { forYou.rank(pg.posts.filter { it.id !in seenIds }, inNetwork = forYouInNetwork) })
                             } else pg
                         }
                         setFeed(tab) { s ->
@@ -878,6 +905,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         val first = homeTabs.getOrNull(homePage)
         first?.let { tab -> FeedCache.load(tab.key, 30).takeIf { it.isNotEmpty() }?.let { posts -> setFeed(tab) { it.copy(posts = posts) } } }
         viewModelScope.launch(Dispatchers.IO) {
+            // After the first screen, so the other tabs' saved posts don't compete with it.
+            firstScreenReady()
             allTabs.forEach { tab ->
                 val posts = FeedCache.load(tab.key, FeedCache.KEEP.toLong()).takeIf { it.isNotEmpty() } ?: return@forEach
                 // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
@@ -1094,8 +1123,11 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     suspend fun labelled(t: Thread): List<Post> = quickLabels(t.ancestors + t.focus + t.replies.map { it.first })
 
     /** Posts with media that haven't been checked yet, marked so they wait for [checkOne] (see [tagged]). */
-    private fun withPicturesPending(posts: List<Post>) = posts.map {
-        if (understandPosts && understandImages && it.media.isNotEmpty() && !filter.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it
+    private suspend fun withPicturesPending(posts: List<Post>): List<Post> {
+        val f = filter
+        return withContext(Dispatchers.Default) { posts.map {
+            if (understandPosts && understandImages && it.media.isNotEmpty() && !f.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it
+        } }
     }
 
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
@@ -1501,7 +1533,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     }
 
     /** Every post you've scrolled past on any Home tab (kept in the user database; the newest 5,000 here); For you leaves them out. */
-    private val seenIds = SafeSet<String>()
+    private val seenIds = SafeLru<String, Unit>(5_000)
     private val seenWrites = Batched<String> { ids ->
         val q = Databases.user.userQueries
         val now = nowMillis()
@@ -1509,7 +1541,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     }
 
     fun markSeen(p: Post) {
-        if (!seenIds.add(p.id)) return
+        if (p.id in seenIds) return
+        seenIds[p.id] = Unit
         seenWrites.add(p.id)
     }
 
@@ -1640,10 +1673,15 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     suspend fun linkedPost(url: String): Post? {
         if (linked.containsKey(url)) return linked[url]
-        val p = withContext(Dispatchers.IO) { runCatching { Links.post(url) }.getOrNull() }?.let { withContext(Dispatchers.Default) { Lang.tag(listOf(it)).first() } }
-        linked = linked + (url to p)
+        // Prefetch and the card on screen ask at the same moment: one fetch between them.
+        val p = linkAsked.run(url) { runCatching { Links.post(url) }.getOrNull()?.let { withContext(Dispatchers.Default) { Lang.tag(listOf(it)).first() } } }
+        if (!linked.containsKey(url)) linked = linked + (url to p)
         return p
     }
+
+    private val linkAsked = InFlight<String, Post?>()
+    private val previewAsked = InFlight<String, LinkCard?>()
+    private val youtubeAsked = InFlight<String, Web.YoutubeInfo?>()
 
     /** Link previews, fetched once per URL (null when the page had nothing to show). */
     var previews by mutableStateOf(mapOf<String, LinkCard?>())
@@ -1651,8 +1689,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     suspend fun preview(url: String): LinkCard? {
         if (previews.containsKey(url)) return previews[url]
-        val c = withContext(Dispatchers.IO) { runCatching { Web.preview(url) }.getOrNull() }
-        previews = previews + (url to c)
+        val c = previewAsked.run(url) { runCatching { Web.preview(url) }.getOrNull() }
+        if (!previews.containsKey(url)) previews = previews + (url to c)
         return c
     }
 
@@ -1670,8 +1708,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     suspend fun youtubeInfo(id: String): Web.YoutubeInfo? {
         if (youtube.containsKey(id)) return youtube[id]
-        val i = withContext(Dispatchers.IO) { runCatching { Web.youtubeInfo(id) }.getOrNull() }
-        youtube = youtube + (id to i)
+        val i = youtubeAsked.run(id) { runCatching { Web.youtubeInfo(id) }.getOrNull() }
+        if (!youtube.containsKey(id)) youtube = youtube + (id to i)
         return i
     }
 
@@ -1859,9 +1897,11 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     private val checkedLangs = mutableSetOf<String>()
 
     /** Checks [p]'s language from its text once, the first time it's shown (networks often report the wrong one). */
+    /** Posts whose language check has started: a plain set, so starting one doesn't redraw every post on screen. */
+    private val langAsked = HashSet<String>()
+
     fun ensureLang(p: Post) {
-        if (detectedLangs.containsKey(p.id)) return
-        detectedLangs = detectedLangs + (p.id to null)
+        if (detectedLangs.containsKey(p.id) || !langAsked.add(p.id)) return
         viewModelScope.launch(Dispatchers.Default) {
             val code = runCatching { Lang.detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull()
             withContext(Dispatchers.Main) {
@@ -1910,30 +1950,44 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      * swapped later; the model keeps downloading, so the next posts in that language are translated.
      */
     private suspend fun pretranslate(posts: List<Post>) {
-        val todo = withContext(Dispatchers.Main) { posts.filter { wantsTranslation(it) && translations[it.id]?.isSuccess != true } }
+        // Off the main thread: language checks run a large pattern over each post.
+        val todo = withContext(Dispatchers.Default) { posts.filter { wantsTranslation(it) && translations[it.id]?.isSuccess != true } }
         if (todo.isEmpty()) return
         // Every language seen gets its model downloading now, not after the wait below runs out.
         todo.mapNotNull { langOf(it) }.distinct().forEach(Lang::prepare)
+        val done = SafeMap<String, Translated>()
+        kotlinx.coroutines.withTimeoutOrNull(2_000) { todo.map { p -> async { translateNow(p)?.let { done[p.id] = it } } }.awaitAll() }
+        // One state change for the whole page: each one redraws every post on screen.
         withContext(Dispatchers.Main) {
-            kotlinx.coroutines.withTimeoutOrNull(2_000) { todo.map { p -> async { translateNow(p) } }.awaitAll() }
+            val texts = todo.mapNotNull { p -> done[p.id]?.text?.let { p.id to Result.success(it) } }
+            val same = todo.filter { p -> done[p.id]?.let { it.text == null } == true }
+            if (texts.isNotEmpty()) translations = translations + texts
+            if (same.isNotEmpty()) detectedLangs = detectedLangs + same.map { it.id to Lang.target }
             todo.filter { translations[it.id]?.isSuccess != true }.forEach { p -> originals += p.id; langOf(p)?.let(Lang::prepare) }
         }
     }
 
-    private suspend fun translateNow(p: Post) {
+    /**
+     * [p] translated: the text, or null when it was already in the target language; nothing (no entry) when it
+     * couldn't be translated yet. Changes no screen state: [pretranslate] applies a whole page at once.
+     */
+    private class Translated(val text: String?)
+
+    private suspend fun translateNow(p: Post): Translated? {
         val key = "${p.id}|${Lang.target}"
         (savedTranslations[key] ?: withContext(Dispatchers.IO) { runCatching { Databases.user.userQueries.translation(p.id, Lang.target).executeAsOneOrNull() }.getOrNull() })
-            ?.let { savedTranslations[key] = it; translations = translations + (p.id to Result.success(it)); return }
-        val from = langOf(p) ?: return
+            ?.let { savedTranslations[key] = it; return Translated(it) }
+        val from = langOf(p) ?: return null
         val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
-        val text = runCatching { Lang.translate(source, from) }.getOrNull() ?: return
+        val text = runCatching { Lang.translate(source, from) }.getOrNull() ?: return null
         // Nothing changed: it was already in the target language, so it shows as written.
-        if (text.trim().equals(source.trim(), ignoreCase = true)) { originals += p.id; detectedLangs = detectedLangs + (p.id to Lang.target); return }
-        translations = translations + (p.id to Result.success(text))
+        if (text.trim().equals(source.trim(), ignoreCase = true)) return Translated(null)
         savedTranslations[key] = text
         val lang = Lang.target
         viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.putTranslation(p.id, lang, text, nowMillis()) } }
+        return Translated(text)
     }
+
 
     /** Recent translations by "post id|language", for instant reads; all of them are in the user database. */
     private val savedTranslations = SafeLru<String, String>(2_000)
@@ -2285,33 +2339,14 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     /** A post whose ⋯ menu was asked for by right-clicking it (computers); its menu opens and clears this. */
     var contextMenuFor by mutableStateOf<String?>(null)
 
-    // ---------- language models on the device ----------
+    // ---------- the sentence encoder on the device ----------
 
-    /** Open models downloading now, by id, with how far along (0..1). */
-    var modelDownloads by mutableStateOf(emptyMap<String, Float>())
-        private set
-    var openModel by mutableStateOf(OpenModels.chosen)
-        private set
     var modelTest by mutableStateOf<ModelTest.Result?>(null)
         private set
     var modelTesting by mutableStateOf(false)
         private set
 
-    fun downloadModel(e: OpenModels.Entry) {
-        if (e.id in modelDownloads) return
-        modelDownloads = modelDownloads + (e.id to 0f)
-        viewModelScope.launch {
-            io { OpenModels.download(e) { p -> modelDownloads = modelDownloads + (e.id to p) } }
-            modelDownloads = modelDownloads - e.id
-            chooseModel(e)
-        }
-    }
-
-    fun chooseModel(e: OpenModels.Entry) { OpenModels.chosen = e; openModel = e; modelTest = null }
-
-    fun deleteModel(e: OpenModels.Entry) { OpenModels.delete(e); openModel = OpenModels.chosen; modelTest = null }
-
-    /** Measures the model in use: CPU and battery per post, and what it writes. */
+    /** Measures the sentence encoder: time and battery per post, and filters matched. */
     fun testModel() {
         if (modelTesting) return
         modelTesting = true
@@ -2619,6 +2654,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         Classify.warmUp()
         // Each account's blocks, mutes and muted words from its own network: now, whenever accounts change, and every half hour.
         viewModelScope.launch {
+            // After the first screen: the saved blocks already apply, so nothing shows unfiltered meanwhile.
+            firstScreenReady()
             androidx.compose.runtime.snapshotFlow { accounts.map { it.key }.toSet() }.distinctUntilChanged().collectLatest {
                 while (true) {
                     syncAccountBlocks()
@@ -2629,7 +2666,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         viewModelScope.launch(Dispatchers.IO) {
             Migration.done.await()
             val u = Databases.user.userQueries
-            runCatching { u.seenIds(5_000).executeAsList() }.getOrNull()?.let { ids -> seenIds.addAll(ids) }
+            runCatching { u.seenIds(5_000).executeAsList() }.getOrNull()?.let { ids -> ids.forEach { seenIds[it] = Unit } }
             val progress = runCatching { u.recentProgress(300).executeAsList().associate { it.post_id to json.decodeFromString<List<Long>>(it.json) } }.getOrNull().orEmpty()
             val saved = runCatching { u.drafts().executeAsList().map { json.decodeFromString<SavedDraft>(it.json) } }.getOrNull().orEmpty()
             // Inbox draws its saved notifications at once; fresh ones come after Home's first posts.
@@ -2656,3 +2693,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         }
     }
 }
+
+/** How often checked pictures land in the feed. */
+private const val CHECKED_EVERY_MS = 300L

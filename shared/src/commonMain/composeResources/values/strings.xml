@@ -104,9 +104,6 @@
     </string-array>
     <string name="reads_posts">Reads posts</string>
     <string name="reads_posts_hint">A model on this device reads what each post means, so For you and your filters understand it. Nothing leaves the device.</string>
-    <string name="model_in_use">In use: %1$s</string>
-    <string name="none">None</string>
-    <string name="download">Download</string>
     <string name="test">Test</string>
     <string name="testing">Testing</string>
     <string name="model_test_result">%1$s: %2$s ms per post (%3$s ms CPU).</string>
@@ -493,7 +490,6 @@
     <string name="threads">Threads</string>
     <string name="loading">Loading</string>
     <string name="more_2">More</string>
-    <string name="mb">%1$s MB · %2$s</string>
     <string name="name_matrix_org">@name:matrix.org</string>
 
     <string name="search_2">Search…</string>
