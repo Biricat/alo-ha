@@ -580,7 +580,7 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
         val term = q.trim().removePrefix("!").removePrefix("c/").removePrefix("@")
         val results = vm.searchGroups(term)
         // A community typed in full (name@server) can be posted to even when search doesn't know it yet.
-        val typed = term.takeIf { Regex("""[\w.-]+@[\w.-]+\.\w+""").matches(it) && results.none { r -> r.name.equals(it, true) } }
+        val typed = term.takeIf { fullAddress.matches(it) && results.none { r -> r.name.equals(it, true) } }
             ?.let { Showcase(Network.Lemmy, "community", it, it.substringAfter('@'), it, "c/$it", null, it) }
         found = (listOfNotNull(typed) + results).filterNot(vm.filter::hidesShowcase)
     }
@@ -722,3 +722,6 @@ private fun Modifier.threadLine(color: Color, up: Boolean = false, down: Boolean
     if (up) drawLine(color, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, 2.dp.toPx()), w)
     if (down) drawLine(color, androidx.compose.ui.geometry.Offset(x, 54.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), w)
 }
+
+// Compiled once, not on every call.
+private val fullAddress = Regex("""[\w.-]+@[\w.-]+\.\w+""")

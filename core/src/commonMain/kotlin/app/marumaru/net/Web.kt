@@ -15,7 +15,9 @@ object Web {
         return r.url to r.body
     }
 
-    private fun attr(tag: String, name: String) = Regex("""\b$name\s*=\s*("([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE).find(tag)?.let { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+    // One pattern per attribute name (a handful), compiled once: this runs for every tag of every page read.
+    private val attrPatterns = SafeMap<String, Regex>()
+    private fun attr(tag: String, name: String) = attrPatterns.getOrPut(name) { Regex("""\b$name\s*=\s*("([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE) }.find(tag)?.let { it.groupValues[2].ifEmpty { it.groupValues[3] } }
 
     private fun decode(s: String) = html(s).trim()
 
@@ -27,7 +29,7 @@ object Web {
         fun meta(vararg keys: String) = keys.firstNotNullOfOrNull { k ->
             metas.firstOrNull { m -> (attr(m, "property") ?: attr(m, "name"))?.equals(k, true) == true }?.let { attr(it, "content") }
         }?.let(::decode)?.ifBlank { null }
-        val title = meta("og:title", "twitter:title") ?: Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(head)?.groupValues?.get(1)?.let(::decode)
+        val title = meta("og:title", "twitter:title") ?: titleTag.find(head)?.groupValues?.get(1)?.let(::decode)
         val description = meta("og:description", "twitter:description", "description")
         val image = meta("og:image", "twitter:image", "og:image:url")?.let { resolve(finalUrl, it) }
         val feed = Regex("""<link\b[^>]*>""", RegexOption.IGNORE_CASE).findAll(head).map { it.value }
@@ -70,7 +72,7 @@ object Web {
             }
         }.joinToString("\n")
         if (html(html).length < 200) error("Couldn't find the article on this page.")
-        val title = meta("og:title", "twitter:title") ?: Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(head)?.groupValues?.get(1)?.let(::decode).orEmpty()
+        val title = meta("og:title", "twitter:title") ?: titleTag.find(head)?.groupValues?.get(1)?.let(::decode).orEmpty()
         val at = meta("article:published_time", "og:published_time", "date")?.let { date(it) }
         return FeedItem(title, finalUrl, at, html, meta("og:image", "twitter:image")?.let { resolve(finalUrl, it) })
     }
@@ -128,12 +130,14 @@ object Web {
     private val mediaTag = Regex("""<(media:content|media:thumbnail|enclosure)\b([^>]*)>""", RegexOption.IGNORE_CASE)
 
     /** The text of the first <[tag]> in [xml]: CDATA as is, otherwise with XML escapes undone; null when absent. */
+    private val leafPatterns = SafeMap<String, Regex>()
     private fun leaf(xml: String, tag: String): String? =
-        Regex("""<${Regex.escape(tag)}\b[^>]*?(?:/>|>(.*?)</${Regex.escape(tag)}\s*>)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        leafPatterns.getOrPut(tag) { Regex("""<${Regex.escape(tag)}\b[^>]*?(?:/>|>(.*?)</${Regex.escape(tag)}\s*>)""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)) }
             .find(xml)?.groupValues?.get(1)?.let(::xmlText)
 
+    private val cdata = Regex("""<!\[CDATA\[(.*?)]]>""", RegexOption.DOT_MATCHES_ALL)
+
     private fun xmlText(s: String): String {
-        val cdata = Regex("""<!\[CDATA\[(.*?)]]>""", RegexOption.DOT_MATCHES_ALL)
         // CDATA sections stay as written; the rest of the text has its escapes undone.
         return buildString {
             var at = 0
@@ -162,7 +166,7 @@ object Web {
                 link = (pageLink(e) ?: leaf(e, "link")?.ifBlank { null } ?: leaf(e, "guid")).orEmpty().trim(),
                 at = (leaf(e, "pubDate") ?: leaf(e, "published") ?: leaf(e, "updated") ?: leaf(e, "dc:date"))?.let(::date),
                 html = html,
-                image = image ?: Regex("""<img[^>]+src=["']([^"']+)""").find(html)?.groupValues?.get(1),
+                image = image ?: imgSrc.find(html)?.groupValues?.get(1),
             )
         }.toList()
         return WebFeed(leaf(head, "title").orEmpty(), (pageLink(head) ?: leaf(head, "link")).orEmpty().trim(), items)
@@ -181,7 +185,7 @@ object Web {
         val month = months.indexOf(mon.lowercase()).takeIf { it >= 0 }?.plus(1) ?: return null
         val year = y.toInt().let { if (it < 100) 2000 + it else it }
         val offset = zone.trim().let { z ->
-            Regex("""([+-])(\d{2}):?(\d{2})""").matchEntire(z)?.let { o -> (if (o.groupValues[1] == "-") "-" else "+") + o.groupValues[2] + ":" + o.groupValues[3] }
+            zoneOffset.matchEntire(z)?.let { o -> (if (o.groupValues[1] == "-") "-" else "+") + o.groupValues[2] + ":" + o.groupValues[3] }
                 ?: zones[z.uppercase().ifEmpty { "GMT" }]?.let { hrs -> (if (hrs < 0) "-" else "+") + kotlin.math.abs(hrs).toString().padStart(2, '0') + ":00" }
                 ?: return null
         }
@@ -204,3 +208,8 @@ object Web {
                     !(p.host.isNotEmpty() && cleanHost(u) == p.host && ("/tags/" in u || "/@" in u))
             }
 }
+
+// Compiled once, not on every call.
+private val titleTag = Regex("""<title[^>]*>(.*?)</title>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+private val imgSrc = Regex("""<img[^>]+src=["']([^"']+)""")
+private val zoneOffset = Regex("""([+-])(\d{2}):?(\d{2})""")

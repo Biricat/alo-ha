@@ -121,7 +121,7 @@ data class FeedStep(
 
     fun matches(p: Post): Boolean = when (field) {
         Field.Words -> values.any { w -> p.text.contains(w, true) || p.title?.contains(w, true) == true }
-        Field.Tags -> values.any { t -> Regex("(?i)(?<![\\w])#${Regex.escape(t.removePrefix("#"))}(?![\\w])").containsMatchIn(p.text) }
+        Field.Tags -> values.any { t -> tagPattern(t).containsMatchIn(p.text) }
         Field.People -> values.any { personKey(p.network, it) == personKey(p.network, p.handle) || p.handle.removePrefix("@").equals(it.removePrefix("@"), ignoreCase = true) }
         Field.Servers -> domainBlocked(p.authorDomain, values.toSet())
         Field.Links -> linkHosts(p).any { domainBlocked(it, values.toSet()) }
@@ -378,3 +378,7 @@ object CustomFeeds {
         }
     }
 }
+
+/** A feed's tag as a pattern, compiled once per tag rather than once per post checked. */
+private val tagPatterns = SafeMap<String, Regex>()
+private fun tagPattern(t: String) = tagPatterns.getOrPut(t) { Regex("(?i)(?<![\\w])#${Regex.escape(t.removePrefix("#"))}(?![\\w])") }

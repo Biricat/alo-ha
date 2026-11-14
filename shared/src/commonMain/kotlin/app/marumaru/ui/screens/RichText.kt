@@ -150,9 +150,11 @@ private fun AnnotatedString.trimEnd(): AnnotatedString {
 }
 
 /** Mastodon hides the long middle of links in `invisible` spans and marks the cut with `ellipsis`. */
-private fun cleanHtml(html: String) = html
-    .replace(Regex("""<span class="invisible">.*?</span>"""), "")
-    .replace(Regex("""<span class="ellipsis">(.*?)</span>"""), "$1…")
+private fun cleanHtml(html: String) = html.replace(invisibleSpan, "").replace(ellipsisSpan, "$1…")
+
+// Compiled once: this runs for every post as it scrolls in.
+private val invisibleSpan = Regex("""<span class="invisible">.*?</span>""")
+private val ellipsisSpan = Regex("""<span class="ellipsis">(.*?)</span>""")
 
 // ---------------- Markdown (Lemmy, PeerTube) and MFM (Misskey) ----------------
 

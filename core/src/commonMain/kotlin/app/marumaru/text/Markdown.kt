@@ -94,6 +94,7 @@ private val rules = listOf(
     Rule(Regex("""(?<![\w#&/])#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*"""), false) { m -> link("marumaru://raw") { append(m.value) } },
 )
 
+private val imageLink = Regex("""!\[[^\]]*]\((https?://[^)\s]+)[^)]*\)""")
 private val mfmOpen = Regex("""\$\[[\w.,=\-]+\s""")
 
 /** MFM effects, nested or not ($[x2 $[bg.color=fff text]]): keeps the text, drops the effects and their brackets. */
@@ -139,5 +140,5 @@ fun plainMarkdown(src: String): String = PlainSink().apply { markdown(src) }.tex
 
 /** Image links inside a Markdown body, shown as the post's media. */
 fun markdownImages(src: String): List<String> =
-    Regex("""!\[[^\]]*]\((https?://[^)\s]+)[^)]*\)""").findAll(src).map { it.groupValues[1] }.toList()
+    imageLink.findAll(src).map { it.groupValues[1] }.toList()
 

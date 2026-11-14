@@ -54,7 +54,7 @@ object Classify {
 
     /** Topics and emotion for [text], plus what's pictured in [pictured]. Too-short text says nothing. */
     fun text(text: String, pictured: List<String> = emptyList()): Labels {
-        val words = text.split(Regex("\\s+")).count { w -> w.any { it.isLetter() } }
+        val words = text.split(spaces).count { w -> w.any { it.isLetter() } }
         val emotion = if (words >= 3) embed(text)?.let { emotionOf(it) } else null
         val about = (if (words >= 3) text else "") + if (pictured.isEmpty()) "" else "\nA photo of " + pictured.joinToString(", ")
         val topics = if (about.isBlank()) emptySet() else embed(about.take(600))?.let { topicsOf(it) }.orEmpty()
@@ -241,3 +241,6 @@ object Classify {
     private const val TOPIC_MIN = 0.35
     private const val EMOTION_MIN = 0.55
 }
+
+// Compiled once, not on every call.
+private val spaces = Regex("\\s+")

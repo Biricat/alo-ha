@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 fun ProfileScreen(vm: FeedViewModel, ref: ProfileRef, known: Person? = null) {
     var title by remember { mutableStateOf(known) }
     Scaffold(
-        topBar = { AppBar(title = title?.name?.replace(Regex(""":[A-Za-z0-9_+\-]+(@[A-Za-z0-9.\-]+)?:"""), "")?.trim()?.ifBlank { null } ?: stringResource(Res.string.profile), subtitle = title?.handle ?: networkName(ref.network, ref.host), navigateUp = { vm.pop() }) },
+        topBar = { AppBar(title = title?.name?.replace(emojiShortcode, "")?.trim()?.ifBlank { null } ?: stringResource(Res.string.profile), subtitle = title?.handle ?: networkName(ref.network, ref.host), navigateUp = { vm.pop() }) },
     ) { pad -> ProfileContent(vm, ref, pad, known) { title = it } }
 }
 
@@ -230,3 +230,6 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
         )
     }
 }
+
+// Compiled once, not on every call.
+private val emojiShortcode = Regex(""":[A-Za-z0-9_+\-]+(@[A-Za-z0-9.\-]+)?:""")

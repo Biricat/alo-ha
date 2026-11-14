@@ -160,7 +160,7 @@ object NostrClient : NetworkClient, Timeline, Discovery {
             }
             d.quote?.let { add(listOf("q", it.nativeId)); add(listOf("p", it.authorId)) }
             d.cw?.takeIf { it.isNotBlank() }?.let { add(listOf("content-warning", it)) }
-            Regex("""(?:^|\s)#([\p{L}\p{N}_]+)""").findAll(d.text).forEach { add(listOf("t", it.groupValues[1].lowercase())) }
+            hashtag.findAll(d.text).forEach { add(listOf("t", it.groupValues[1].lowercase())) }
         }
         val content = d.text + (d.quote?.let { "\n\nnostr:" + bech32("note", it.nativeId) } ?: "")
         val e = NostrSign.event(key, 1, content, tags)
@@ -386,3 +386,6 @@ object NostrAccount : AccountPart {
 object NostrSignIn : SignInPart {
     override suspend fun signIn(host: String, user: String, password: String, code: String?) = NostrClient.addKey(user)
 }
+
+// Compiled once, not on every call.
+private val hashtag = Regex("""(?:^|\s)#([\p{L}\p{N}_]+)""")

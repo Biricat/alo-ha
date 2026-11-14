@@ -82,8 +82,8 @@ object PrivateNet : NetworkClient, Timeline {
 
     /** The invite code in a link like `https://friends.example/join?code=ABC` or `…/invite/ABC`. */
     fun inviteIn(input: String): String? =
-        Regex("""[?&](?:code|invite)=([^&#\s]+)""").find(input)?.groupValues?.get(1)
-            ?: Regex("""/(?:join|invite)/([^/?#\s]+)""").find(input)?.groupValues?.get(1)
+        inviteParam.find(input)?.groupValues?.get(1)
+            ?: invitePath.find(input)?.groupValues?.get(1)
 
     fun base(m: NetManifest, host: String) = m.api.ifBlank { "/marumaru/v1" }.let { if (it.startsWith("/")) "https://$host$it" else it }.trimEnd('/')
 
@@ -303,3 +303,7 @@ object PrivateAccount : AccountPart {
         avatar?.let { PrivateNet.uploadAvatar(a, it) }
     }
 }
+
+// Compiled once, not on every call.
+private val inviteParam = Regex("""[?&](?:code|invite)=([^&#\s]+)""")
+private val invitePath = Regex("""/(?:join|invite)/([^/?#\s]+)""")

@@ -18,7 +18,7 @@ object FriendicaGroups {
     suspend fun listed(page: Int = 1): List<Showcase> {
         val html = request(Req("https://dir.friendica.social/Group?page=$page")).also { if (!it.ok) throw HttpError(it.code, it.body, "HTTP ${it.code}") }.body
         fun unescape(s: String) = s.replace("&#x3A;", ":").replace("&#x2F;", "/").replace("&amp;", "&").replace("&#x3F;", "?").replace("&#x3D;", "=").trim()
-        return Regex("""<figure id="profile-\d+".*?</figure>""", RegexOption.DOT_MATCHES_ALL).findAll(html).mapNotNull { m ->
+        return profileFigure.findAll(html).mapNotNull { m ->
             val card = m.value
             val url = Regex("""href="([^"]*profile[^"]*)"""").find(card)?.groupValues?.get(1)?.let(::unescape) ?: return@mapNotNull null
             val name = Regex("""<h5 class="name">.*?<a href="[^"]*profile[^"]*">\s*(.*?)\s*</a>""", RegexOption.DOT_MATCHES_ALL).find(card)?.groupValues?.get(1)?.let(::unescape)
@@ -47,3 +47,6 @@ object FriendicaGroups {
         Page((own.await() + shared).distinctBy { it.nativeId }.sortedByDescending { it.createdAt }, null)
     }
 }
+
+// Compiled once, not on every call.
+private val profileFigure = Regex("""<figure id="profile-\d+".*?</figure>""", RegexOption.DOT_MATCHES_ALL)

@@ -144,7 +144,7 @@ fun bskyFacets(text: String, resolve: (String) -> String?): kotlinx.serializatio
         putJsonArray("features") { add(feature) }
     }
     return buildJsonArray {
-        Regex("""https?://[^\s]+""").findAll(text).forEach { m ->
+        urlInText.findAll(text).forEach { m ->
             val url = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':', '"', '\'')
             add(facet(m.range.first, m.range.first + url.length, buildJsonObject { put("\$type", "app.bsky.richtext.facet#link"); put("uri", url) }))
         }
@@ -152,8 +152,12 @@ fun bskyFacets(text: String, resolve: (String) -> String?): kotlinx.serializatio
             val handle = m.groupValues[1].trimEnd('.')
             resolve(handle)?.let { did -> add(facet(m.range.first, m.range.first + 1 + handle.length, buildJsonObject { put("\$type", "app.bsky.richtext.facet#mention"); put("did", did) })) }
         }
-        Regex("""(?<=^|\s)#([\p{L}\p{N}_]+)""").findAll(text).forEach { m ->
+        hashtag.findAll(text).forEach { m ->
             add(facet(m.range.first, m.range.last + 1, buildJsonObject { put("\$type", "app.bsky.richtext.facet#tag"); put("tag", m.groupValues[1]) }))
         }
     }
 }
+
+// Compiled once, not on every call.
+private val urlInText = Regex("""https?://[^\s]+""")
+private val hashtag = Regex("""(?<=^|\s)#([\p{L}\p{N}_]+)""")

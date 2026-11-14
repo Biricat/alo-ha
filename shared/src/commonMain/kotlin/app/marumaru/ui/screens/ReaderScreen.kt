@@ -208,9 +208,12 @@ internal data class WikiBlock(val kind: String, val html: String)
 internal fun wikiBlocks(html: String): List<WikiBlock> {
     val blocks = Regex("""<(h2|h3|h4|p|li)\b[^>]*>(.*?)</\1>""", RegexOption.DOT_MATCHES_ALL).findAll(html)
         .map { WikiBlock(it.groupValues[1], it.groupValues[2].trim()) }
-        .filter { it.html.replace(Regex("<[^>]+>"), "").isNotBlank() }.toList()
+        .filter { it.html.replace(anyTag, "").isNotBlank() }.toList()
     // A heading with nothing under it before the next heading of the same or higher rank goes too.
     return blocks.filterIndexed { i, b ->
         !b.kind.startsWith("h") || blocks.drop(i + 1).firstOrNull()?.let { !it.kind.startsWith("h") || it.kind > b.kind } == true
     }
 }
+
+// Compiled once, not on every call.
+private val anyTag = Regex("<[^>]+>")

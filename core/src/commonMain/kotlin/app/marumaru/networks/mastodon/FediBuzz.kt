@@ -8,7 +8,7 @@ object FediBuzz {
     /** Hashtags trending across the fediverse, most surging first, in [lang] when FediBuzz has that language. */
     suspend fun trendingTags(lang: String): List<String> {
         val page = runCatching { fetchHtml("https://fedi.buzz/in/$lang") }.getOrNull() ?: fetchHtml("https://fedi.buzz/")
-        return Regex("""<h3>([^<]+)</h3>""").findAll(page).map { html(it.groupValues[1]).replace(" ", "") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toList()
+        return heading3.findAll(page).map { html(it.groupValues[1]).replace(" ", "") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toList()
     }
 
     private suspend fun fetchHtml(url: String): String = fetchText(Req(url))
@@ -33,3 +33,6 @@ object FediBuzz {
             } else mastodonPost(Network.Mastodon, "fedi.buzz", s, via)
         }
 }
+
+// Compiled once, not on every call.
+private val heading3 = Regex("""<h3>([^<]+)</h3>""")

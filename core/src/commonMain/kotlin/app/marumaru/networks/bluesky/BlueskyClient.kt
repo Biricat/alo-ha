@@ -329,7 +329,7 @@ object BlueskyClient : NetworkClient, Timeline, Discovery {
             get(a, "app.bsky.unspecced.getTrends?limit=12")["trends"].list.mapNotNull { t ->
                 val name = t["displayName"].str ?: return@mapNotNull null
                 // A trend links to its own feed: /profile/<did>/feed/<rkey>
-                val feed = t["link"].str?.let { Regex("""/profile/([^/]+)/feed/([^/?]+)""").find(it) }?.let { m ->
+                val feed = t["link"].str?.let { feedPath.find(it) }?.let { m ->
                     Showcase(Network.Bluesky, "feed", "at://${m.groupValues[1]}/app.bsky.feed.generator/${m.groupValues[2]}", "bsky.app", name, "Trending on Bluesky", null)
                 }
                 Topic(name, t["postCount"].int?.let { "${compact(it)} posts" }, Network.Bluesky, feed)
@@ -556,3 +556,6 @@ object BlueskyDirectory : DirectoryPart {
     override suspend fun details(host: String) = ServerDetails(main, "Bluesky is one network across many servers. bsky.social is run by Bluesky Social PBC.", TextFormat.Plain, emptyList(), null, null, null)
     override fun signUpPage(host: String) = "https://bsky.app/"
 }
+
+// Compiled once, not on every call.
+private val feedPath = Regex("""/profile/([^/]+)/feed/([^/?]+)""")

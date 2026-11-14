@@ -3,6 +3,9 @@ package app.marumaru
 private val breaks = Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE)
 private val blockEnds = Regex("""</(p|div|li|h[1-6]|blockquote|pre)>""", RegexOption.IGNORE_CASE)
 private val tags = Regex("""<[^>]*>""")
+// Compiled once: these run for every post's text.
+private val blankLines = Regex("\n{3,}")
+private val spaces = Regex("\\s+")
 private val numeric = Regex("""&#(x[0-9a-fA-F]+|\d+);""")
 private val named = mapOf("&amp;" to "&", "&lt;" to "<", "&gt;" to ">", "&quot;" to "\"", "&apos;" to "'", "&#39;" to "'", "&nbsp;" to " ")
 
@@ -18,7 +21,7 @@ fun htmlText(s: String): String {
         code?.let { c -> if (c in 0..0x10FFFF) buildString { appendCodePointCompat(c) } else m.value } ?: m.value
     }
     named.forEach { (k, v) -> t = t.replace(k, v) }
-    return t.replace(Regex("\n{3,}"), "\n\n").trim()
+    return t.replace(blankLines, "\n\n").trim()
 }
 
 private fun StringBuilder.appendCodePointCompat(c: Int) {
@@ -112,7 +115,7 @@ fun RichSink.html(src: String) {
         n.children.forEach { c ->
             if (c is String) {
                 // Spaces collapse, and none at the start of a line.
-                val t = c.replace(Regex("\\s+"), " ").let { if (e.tail.isEmpty() || e.tail.endsWith('\n')) it.trimStart() else it }
+                val t = c.replace(spaces, " ").let { if (e.tail.isEmpty() || e.tail.endsWith('\n')) it.trimStart() else it }
                 e.text(t)
                 return@forEach
             }

@@ -69,7 +69,7 @@ object Ap {
             // In a group's feed each post shows the group it was posted in.
             .let { list -> if (actor(actorUrl)["type"].str != "Group") list else handle(actor(actorUrl), actorUrl).removePrefix("@").let { g -> list.map { it.copy(community = g, groupUrl = actorUrl) } } }
         // Some servers (Friendica) number their pages without saying which comes next.
-        val next = idOf(page["next"]) ?: Regex("""([?&]page=)(\d+)""").find(url)?.takeIf { items.isNotEmpty() }
+        val next = idOf(page["next"]) ?: pageParam.find(url)?.takeIf { items.isNotEmpty() }
             ?.let { m -> url.replaceRange(m.range, m.groupValues[1] + (m.groupValues[2].toInt() + 1)) }
         Page(posts, next?.takeIf { it != cursor })
     }
@@ -155,7 +155,9 @@ object Ap {
 
     private val entry = Regex("""<entry[\s>].*?</entry>""", RegexOption.DOT_MATCHES_ALL)
 
-    private fun tag(e: String, name: String) = Regex("""<$name[^>]*>(.*?)</$name>""", RegexOption.DOT_MATCHES_ALL).find(e)?.groupValues?.get(1)?.trim()
+    // One pattern per tag name (a handful), compiled once: this runs several times per feed entry.
+    private val tagPatterns = SafeMap<String, Regex>()
+    private fun tag(e: String, name: String) = tagPatterns.getOrPut(name) { Regex("""<$name[^>]*>(.*?)</$name>""", RegexOption.DOT_MATCHES_ALL) }.find(e)?.groupValues?.get(1)?.trim()
 
     private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#039;", "'").replace("&apos;", "'").replace("&amp;", "&")
 
@@ -163,14 +165,14 @@ object Ap {
     fun atomEntries(xml: String): List<AtomEntry> = entry.findAll(xml).mapNotNull { m ->
         // Hubzilla puts the author (and the forum's owner) first, each with an <id> of its own.
         val author = tag(m.value, "author")
-        val e = m.value.replace(Regex("""<(author|zot:owner)>.*?</\1>""", RegexOption.DOT_MATCHES_ALL), "")
+        val e = m.value.replace(authorBlock, "")
         AtomEntry(
             id = tag(e, "id")?.removePrefix("X-ZOT:") ?: return@mapNotNull null,
             author = author?.let { tag(it, "uri") },
             name = author?.let { tag(it, "poco:displayName") ?: tag(it, "name") }?.let(::unescape),
             content = unescape(tag(e, "content").orEmpty()),
             published = tag(e, "published"),
-            inReplyTo = Regex("""<thr:in-reply-to[^>]*?\sref="([^"]+)"""").find(e)?.groupValues?.get(1),
+            inReplyTo = inReplyToRef.find(e)?.groupValues?.get(1),
         )
     }.toList()
 
@@ -182,3 +184,8 @@ object Ap {
         return (c["orderedItems"] ?: c["items"]).list.take(40).mapNotNull { runCatching { post(it, n) }.getOrNull() }
     }
 }
+
+// Compiled once, not on every call.
+private val pageParam = Regex("""([?&]page=)(\d+)""")
+private val authorBlock = Regex("""<(author|zot:owner)>.*?</\1>""", RegexOption.DOT_MATCHES_ALL)
+private val inReplyToRef = Regex("""<thr:in-reply-to[^>]*?\sref="([^"]+)"""")

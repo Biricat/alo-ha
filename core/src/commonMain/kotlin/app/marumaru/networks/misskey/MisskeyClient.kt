@@ -380,7 +380,7 @@ object MisskeyModeration : ModerationPart {
         val me = me(a)
         // Each muted word is a list of words that must all appear, or a "/regex/flags" string. Hard mutes too.
         val words = (me["mutedWords"].list + me["hardMutedWords"].list).mapNotNull { w ->
-            w.str?.let { s -> Regex("^/(.+)/([a-z]*)$").find(s)?.groupValues?.get(1)?.let { listOf(it) } }
+            w.str?.let { s -> slashPattern.find(s)?.groupValues?.get(1)?.let { listOf(it) } }
                 ?: w.list.mapNotNull { it.str?.takeIf { s -> s.isNotBlank() }?.let { s -> Regex.escape(s) } }.takeIf { it.isNotEmpty() }
         }
         val servers = me["mutedInstances"].list.mapNotNullTo(HashSet()) { it.str?.lowercase() }
@@ -557,3 +557,6 @@ object MisskeyStream : StreamPart {
         }
     }
 }
+
+// Compiled once, not on every call.
+private val slashPattern = Regex("^/(.+)/([a-z]*)$")
