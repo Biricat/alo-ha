@@ -16,8 +16,8 @@ android {
         applicationId = "app.marumaru"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.4.0"
+        versionCode = 17
+        versionName = "0.4.1"
     }
 
     // Release key from keystore.properties (git-ignored; the .jks lives outside the repo). Without it, falls back to the debug key.

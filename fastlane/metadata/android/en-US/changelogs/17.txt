@@ -1,0 +1,4 @@
+- Much faster: posts are read by a small embedding model (about 0.1 s a post instead of 10), at low priority, so scrolling stays smooth.
+- Filters in your own words match by meaning.
+- New layout: Home, Discover, New post, Messages and Inbox along the bottom; your profile and Settings at the top right of Home.
+- Fixes.
