@@ -220,8 +220,29 @@ fun rememberSteady(all: List<Post>): List<Post> {
  */
 @Composable
 fun rememberFiltered(posts: List<Post>, f: FilterSpec, keepOrder: Boolean = true): List<Post> {
-    val first = remember { posts.filtered(f, keepOrder) }
+    val first = remember { FilteredLists.get(posts, f, keepOrder) ?: posts.filtered(f, keepOrder).also { FilteredLists.put(posts, f, keepOrder, it) } }
     return androidx.compose.runtime.produceState(first, posts, f, keepOrder) {
+        FilteredLists.get(posts, f, keepOrder)?.let { value = it; return@produceState }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { posts.filtered(f, keepOrder) }
+            .also { FilteredLists.put(posts, f, keepOrder, it) }
     }.value
+}
+
+/**
+ * The last few filtered lists, so a tab you come back to (tabs are rebuilt on each switch) shows them at once
+ * instead of filtering its whole list again on the main thread. Used from the main thread only.
+ */
+private object FilteredLists {
+    private class Entry(val posts: List<Post>, val f: FilterSpec, val keepOrder: Boolean, val out: List<Post>)
+    private val entries = ArrayDeque<Entry>()
+    private const val KEEP = 12
+
+    // Lists compare post by post, and the same posts compare by reference, so a match is cheap.
+    fun get(posts: List<Post>, f: FilterSpec, keepOrder: Boolean) =
+        entries.firstOrNull { it.keepOrder == keepOrder && it.posts == posts && it.f == f }?.out
+
+    fun put(posts: List<Post>, f: FilterSpec, keepOrder: Boolean, out: List<Post>) {
+        entries.addFirst(Entry(posts, f, keepOrder, out))
+        while (entries.size > KEEP) entries.removeLast()
+    }
 }

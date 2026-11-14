@@ -301,7 +301,10 @@ data class FilterSpec(
         n.post?.let { p -> p.handle != "" && listOf(p).filtered(copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, showSensitive = true, cw = CwMode.Show), keepOrder = true).isEmpty() } == true
 
     /** Every server blocked here or on one of your accounts. */
-    fun blockedServers() = blockedDomains + accountBlocks.servers
+    fun blockedServers() = allBlockedServers
+
+    // Worked out once per filter, not once for every post it checks.
+    private val allBlockedServers by lazy { blockedDomains + accountBlocks.servers }
 
     /** A community or group blocked here or on an account, or on a blocked server. */
     fun hidesCommunity(c: String?) = c != null && communityKey(c).let { k ->
