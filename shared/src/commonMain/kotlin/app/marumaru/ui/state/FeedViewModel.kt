@@ -499,7 +499,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     init {
         Discover.blockedServers = filter.blockedServers()
         // Before the first feed loads: its posts' languages are detected as they arrive.
-        host.startOffline(); HomeSoftware.load()
+        host.startOffline(); Lang.load(); HomeSoftware.load()
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) host.scheduleInbox(true)
@@ -598,12 +598,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         coil3.SingletonImageLoader.get(ctx).enqueue(
             coil3.request.ImageRequest.Builder(ctx).data(url).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
         )
-    }
-
-    /** Inbox pictures (people's and the posts') start downloading as soon as the notifications are known. */
-    private fun prefetchNotices(found: List<Notice>) {
-        found.forEach { n -> n.who?.avatar?.let(::fetchAhead) }
-        prefetchImages(found.mapNotNull { it.post })
     }
 
     /** [posts] sorted as Home's sort asks. Each batch is sorted on its own and added below, so a feed never reshuffles. */
@@ -1396,7 +1390,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         val top = notices.firstOrNull()?.at
         val (newer, older) = if (top == null) fresh to emptyList() else fresh.partition { it.at > top }
         notices = newer + notices + older
-        prefetchNotices(fresh)
         // Nobody gets a dot for notifications from before this version: the first seen time is the newest one now.
         if (inboxSeenAt < 0) markInboxSeen()
         // Signed in but never asked: the first new notification is the moment to offer phone notifications.

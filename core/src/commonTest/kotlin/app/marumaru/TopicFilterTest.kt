@@ -17,7 +17,7 @@ class TopicFilterTest {
 
     private class Engine(val f: (String) -> FloatArray) : Classify.Engine {
         override fun embed(text: String) = f(text)
-        override suspend fun picture(url: String): Classify.Picture? = null
+        override suspend fun picture(url: String, priority: Int): Classify.Picture? = null
         /** Heads the right size (64) that never name a topic or an emotion. */
         override fun heads(): String {
             val zeros = List(64) { "0.0" }.joinToString(",", "[", "]")

@@ -30,8 +30,11 @@ object Classify {
         /** The sentence vector for [text] (100 numbers, unit length); one model shared with For you. */
         fun embed(text: String): FloatArray?
 
-        /** What's in the picture at [url] (downloaded small, from the picture cache when it's there). */
-        suspend fun picture(url: String): Picture?
+        /**
+         * What's in the picture at [url] (downloaded small, from the picture cache when it's there). The download runs
+         * inside [downloading] with [priority]; the models run after, outside it.
+         */
+        suspend fun picture(url: String, priority: Int): Picture?
 
         /** The topic and emotion heads (classifiers.json). */
         fun heads(): String
@@ -152,7 +155,7 @@ object Classify {
             }
         // Two pictures at most, by thumbnail (GIFs and videos by their still).
         val e = engine ?: return p
-        val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { downloads.run(priority) { e.picture(m.thumb ?: m.url) } } }.awaitAll().filterNotNull() }
+        val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { e.picture(m.thumb ?: m.url, priority) } }.awaitAll().filterNotNull() }
         val labels = seen.flatMap { it.labels }.distinct()
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
@@ -203,6 +206,9 @@ object Classify {
      * further down or in another tab. A plain queue let background work starve what you were about to see.
      */
     private val downloads = Ranked(48)
+
+    /** Runs a picture's download holding one of the 48 places, most urgent [priority] first (as before 0.4). */
+    suspend fun <T> downloading(priority: Int, block: suspend () -> T): T = downloads.run(priority, block)
 
     /** Like a semaphore, but whoever waits with the lowest priority gets in first (first come among equals). */
     internal class Ranked(private var free: Int) {

@@ -84,10 +84,12 @@ class AndroidClassifier(ctx: Context) : Classify.Engine {
     private val labelPool = Pool("efficientnet_lite0.tflite")
 
     /** What's in the picture at [url], from Coil's cache when the feed already loaded it. */
-    override suspend fun picture(url: String): Classify.Picture? {
-        val bmp = withTimeoutOrNull(3_000) {
-            val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
-            r.image?.toBitmap()
+    override suspend fun picture(url: String, priority: Int): Classify.Picture? {
+        val bmp = Classify.downloading(priority) {
+            withTimeoutOrNull(3_000) {
+                val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
+                r.image?.toBitmap()
+            }
         } ?: return null
         return models.withPermit { withContext(Dispatchers.Default) {
             val labels = runCatching { labels(bmp) }.getOrDefault(emptyList())

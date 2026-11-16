@@ -32,11 +32,13 @@ class IosClassifier(private val bridge: ClassifyBridge) : Classify.Engine {
     override fun heads(): String = bridge.heads()
 
     @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-    override suspend fun picture(url: String): Classify.Picture? {
+    override suspend fun picture(url: String, priority: Int): Classify.Picture? {
         // Through the picture cache: what the feed already loaded isn't downloaded again, and what it loads next is there.
         val loader = coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)
-        withTimeoutOrNull(3_000) { loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build()) } ?: return null
-        val bytes = loader.diskCache?.openSnapshot(url)?.use { s -> FileSystem.SYSTEM.read(s.data) { readByteArray() } } ?: return null
+        val bytes = Classify.downloading(priority) {
+            withTimeoutOrNull(3_000) { loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build()) } ?: return@downloading null
+            loader.diskCache?.openSnapshot(url)?.use { s -> FileSystem.SYSTEM.read(s.data) { readByteArray() } }
+        } ?: return null
         val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
         return suspendCancellableCoroutine { c -> bridge.look(data) { labels, nudity -> c.resume(Classify.Picture(labels, nudity)) } }
     }

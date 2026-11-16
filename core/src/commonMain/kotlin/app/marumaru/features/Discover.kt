@@ -83,7 +83,7 @@ object Discover {
         val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { ask(h) }.getOrNull() }
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ask(h) } }.getOrNull() }
                     ?.let { onEach(h, it) }
             }
         }.joinAll()

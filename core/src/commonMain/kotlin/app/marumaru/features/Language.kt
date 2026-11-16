@@ -84,13 +84,19 @@ object Lang {
      * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk across launches; the
      * most recently used 20,000.
      */
-    private val detected: LinkedHashMap<String, String> by lazy {
-        LinkedHashMap(runCatching { json.decodeFromString<Map<String, String>>(readFileText(detectedFile)!!) }.getOrNull().orEmpty())
-    }
+    private val detected = LinkedHashMap<String, String>()
     private val detectedFile get() = joinPath(filesDir(), "languages.json")
     private val detectedLock = Lock()
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     @kotlin.concurrent.Volatile private var saveQueued = false
+
+    /** Loads what was detected before, in the background (lookups before it finishes just miss). */
+    fun load() {
+        saving.launch {
+            val saved = runCatching { json.decodeFromString<Map<String, String>>(readFileText(detectedFile)!!) }.getOrNull() ?: return@launch
+            detectedLock.withLock { saved.forEach { (k, v) -> if (k !in detected) detected[k] = v } }
+        }
+    }
 
     private fun keep(id: String, lang: String) {
         detectedLock.withLock {

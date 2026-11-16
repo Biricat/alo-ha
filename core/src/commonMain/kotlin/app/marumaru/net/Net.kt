@@ -1,6 +1,8 @@
 package app.marumaru
 
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -78,10 +80,10 @@ class Resp(val code: Int, val body: String, val headers: Map<String, List<String
 expect suspend fun request(r: Req, token: String? = null): Resp
 
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
-suspend fun call(r: Req, token: String?): JsonElement = request(r, token).json()
+suspend fun call(r: Req, token: String?): JsonElement = withContext(Dispatchers.IO) { request(r, token).json() }
 
 /** [request] for JSON: the ported clients' one way to call a server. */
-suspend fun Req.fetch(token: String? = null): JsonElement = request(this, token).json()
+suspend fun Req.fetch(token: String? = null): JsonElement = withContext(Dispatchers.IO) { request(this@fetch, token).json() }
 
 /** This answer as JSON; a failure becomes an [HttpError] carrying the server's own message. */
 fun Resp.json(): JsonElement {
@@ -113,10 +115,10 @@ suspend fun postMultipart(url: String, fields: List<Pair<String, String>>, file:
     call(Req(url).post(Body.Multipart(fields, listOf(FilePart(fileField, fileName, file)))), token)
 
 /** GET that also returns the next page's URL from a Link header (Mastodon paginates follower lists this way). */
-suspend fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> = request(Req(url), token).linkPaged()
+suspend fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> = withContext(Dispatchers.IO) { request(Req(url), token).linkPaged() }
 
 /** [fetch] for lists paged through the Link header: the page and the next page's URL. */
-suspend fun Req.fetchPage(token: String? = null): Pair<JsonElement, String?> = request(this, token).linkPaged()
+suspend fun Req.fetchPage(token: String? = null): Pair<JsonElement, String?> = withContext(Dispatchers.IO) { request(this@fetchPage, token).linkPaged() }
 
 private fun Resp.linkPaged(): Pair<JsonElement, String?> {
     if (!ok) throw HttpError(code, body, "HTTP $code")
