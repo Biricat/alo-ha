@@ -4,7 +4,6 @@ import android.content.Context
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
@@ -183,15 +182,6 @@ object Bergamot {
     private val models = LinkedHashMap<String, Long>(8, 0.75f, true)
     private const val LOADED = 3
 
-    /** Frees every loaded model (nothing translated for a minute, or the system wants memory back); each loads again when next used. */
-    fun release() {
-        if (!engine.tryLock()) return
-        try { models.values.forEach(::free); models.clear() } finally { engine.unlock() }
-    }
-
-    private var idle: kotlinx.coroutines.Job? = null
-    private val idleScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
-
     /** [pair]'s loaded model; call with [engine] held. Makes room by freeing the least used ones not in [needed]. */
     private fun loaded(pair: String, f: Files, needed: List<String>): Long = models[pair] ?: run {
         models.keys.filter { it !in needed }.take((models.size + 1 - LOADED).coerceAtLeast(0)).forEach { k -> models.remove(k)?.let(::free) }
@@ -224,18 +214,14 @@ object Bergamot {
         withContext(Dispatchers.IO) { background.withPermit { pairs(from, to).forEach { filesOf(it) } } }
     }
 
-    suspend fun translate(texts: List<String>, from: String, to: String): List<String> = withContext(backgroundWork) {
+    suspend fun translate(texts: List<String>, from: String, to: String): List<String> = withContext(Dispatchers.IO) {
         if (texts.isEmpty()) return@withContext texts
         val ps = pairs(from, to)
         val fs = ps.map { filesOf(it) }
         engine.withLock {
             val handles = ps.zip(fs).map { (p, f) -> loaded(p, f, ps) }
             translate(handles[0], handles.getOrElse(1) { 0L }, texts.toTypedArray()).toList()
-        }.also {
-            idle?.cancel()
-            idle = idleScope.launch { kotlinx.coroutines.delay(IDLE_MS); release() }
         }
     }
 
-    private const val IDLE_MS = 60_000L
 }

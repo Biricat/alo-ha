@@ -35,18 +35,8 @@ object Groups {
     }
 
     /** Public posts on Hubzilla, which has no public timeline: the newest from its busiest public forums. */
-    suspend fun hubzillaPublic(cursor: String?): Page {
+    suspend fun hubzillaPublic(cursor: String?): Page = kotlinx.coroutines.coroutineScope {
         val page = cursor?.toIntOrNull() ?: 1
-        hubzillaSeen[page]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
-        // All, For you, custom feeds and Discover ask for the same pages: one crawl between them.
-        // Only a page that brought posts is kept: offline, or with every forum failing, the next ask tries again.
-        return hubzillaAsked.run(page) { hubzillaCrawl(page).also { if (it.posts.isNotEmpty()) hubzillaSeen[page] = nowMillis() to it } }
-    }
-
-    private val hubzillaSeen = SafeMap<Int, Pair<Long, Page>>()
-    private val hubzillaAsked = InFlight<Int, Page>()
-
-    private suspend fun hubzillaCrawl(page: Int): Page = kotlinx.coroutines.coroutineScope {
         val forums = hubzilla(null, page).take(12)
         val posts: List<Post> = forums.map { f ->
             async(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.withTimeoutOrNull(8_000) { runCatching { Ap.hubzillaForum(f.param, null).posts.take(8) }.getOrNull() }.orEmpty() }

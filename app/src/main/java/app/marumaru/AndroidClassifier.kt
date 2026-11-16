@@ -12,6 +12,7 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -88,7 +89,7 @@ class AndroidClassifier(ctx: Context) : Classify.Engine {
             val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
             r.image?.toBitmap()
         } ?: return null
-        return models.withPermit { withContext(backgroundWork) {
+        return models.withPermit { withContext(Dispatchers.Default) {
             val labels = runCatching { labels(bmp) }.getOrDefault(emptyList())
             Classify.Picture(labels, runCatching { nudity(bmp) }.getOrDefault(false))
         } }

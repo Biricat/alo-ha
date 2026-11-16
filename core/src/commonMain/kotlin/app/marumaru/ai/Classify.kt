@@ -154,10 +154,10 @@ object Classify {
         val e = engine ?: return p
         val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { downloads.run(priority) { e.picture(m.thumb ?: m.url) } } }.awaitAll().filterNotNull() }
         val labels = seen.flatMap { it.labels }.distinct()
-        val l = withContext(backgroundWork) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
+        val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
         keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity))
-        if (filters.isNotEmpty()) withContext(backgroundWork) { vector(filterText(p)) }
+        if (filters.isNotEmpty()) withContext(Dispatchers.Default) { vector(filterText(p)) }
         return out
     }
 

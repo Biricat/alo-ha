@@ -119,11 +119,7 @@ class ForYou {
 
     private val file = joinPath(filesDir(), "foryou.json")
     private val codec = Json { ignoreUnknownKeys = true }
-    // Read on first use (ranking and learning run in the background), not while the app opens.
-    private var loaded: State? = null
-    private var state: State
-        get() = loaded ?: (runCatching { codec.decodeFromString<State>(readFileText(file)!!) }.getOrNull() ?: State()).let(::aligned).also { loaded = it }
-        set(v) { loaded = v }
+    private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)!!) }.getOrNull() ?: State()).let(::aligned)
     private val lock = Mutex()
     private val random = kotlin.random.Random.Default
     private val vectors = HashMap<String, FloatArray?>()

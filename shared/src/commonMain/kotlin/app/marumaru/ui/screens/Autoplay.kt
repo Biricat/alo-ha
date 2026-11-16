@@ -39,18 +39,6 @@ class AutoplayFocus {
 /** True under a screen pushed over the tabs, where nothing should play. */
 val LocalCovered = compositionLocalOf { false }
 
-/**
- * [value] as it was when this screen was last uncovered: a screen hidden under another keeps showing that instead of
- * redrawing for every change it can't be seen making, and catches up the moment it's uncovered.
- */
-@androidx.compose.runtime.Composable
-fun <T> frozenWhileCovered(value: T): T {
-    val last = androidx.compose.runtime.remember { arrayOfNulls<Any?>(1).also { it[0] = value } }
-    if (!LocalCovered.current) last[0] = value
-    @Suppress("UNCHECKED_CAST")
-    return last[0] as T
-}
-
 /** Provided by lists of posts; without one, videos only show their thumbnail. */
 val LocalAutoplay = compositionLocalOf<AutoplayFocus?> { null }
 

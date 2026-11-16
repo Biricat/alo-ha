@@ -126,17 +126,13 @@ object Discover {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
         trendingSeen[key]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
-        // All and For you walk the same servers at the same moment: one request between them.
-        return trendingAsked.run(key) {
-            n.client.discovery?.trending(host, mine).orEmpty().also {
-                val now = nowMillis()
-                trendingSeen.entries.filter { e -> now - e.value.first > AppConfig.TRENDING_CACHE_MS }.forEach { e -> trendingSeen.remove(e.key) }
-                trendingSeen[key] = now to it
-            }
+        return n.client.discovery?.trending(host, mine).orEmpty().also {
+            val now = nowMillis()
+            if (trendingSeen.size > 600) trendingSeen.entries.filter { e -> now - e.value.first > AppConfig.TRENDING_CACHE_MS }.forEach { e -> trendingSeen.remove(e.key) }
+            trendingSeen[key] = now to it
         }
     }
 
-    private val trendingAsked = InFlight<String, List<Post>>()
 
     /** One copy of each post (the same post trends on many servers), most engaged first. */
     internal fun mergeTrending(posts: List<Post>): List<Post> =
