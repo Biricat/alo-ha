@@ -243,125 +243,45 @@ object NostrModeration : ModerationPart {
     }
 }
 
-/**
- * Direct messages: NIP-17 gift wraps (kind 1059, from the DM relays people list in kind 10050) and old NIP-04 (kind 4)
- * merged into one history. Sending uses NIP-17 when everyone in the chat lists DM relays, otherwise NIP-04; never both.
- */
+/** Direct messages: NIP-04 (kind 4), the newest 200 received and 200 sent, as in the Android app before 0.4. */
 object NostrMessages : MessagesPart {
-    /** Only the encrypted events are kept on disk ([stored]); they're opened on read, and remembered in memory. */
-    override val cachePlain get() = false
+    private const val LIMIT = 200
 
-    /** One message either way: who's in the chat besides me ([peers]), and whether I wrote it. */
-    private class Dm(val id: String, val peers: List<String>, val mine: Boolean, val text: String?, val at: Long, val wrapped: Boolean)
-
-    private const val EVENTS = "nostr-dm-events"
-    private const val PEOPLE = "nostr-dm-people"
-    private const val KEEP = 2000
-    private val opened = SafeMap<String, Dm?>()
-
-    private suspend fun myRelays(me: String) = Nip17.dmRelays(me).ifEmpty { nostrRelays }
-
-    private fun stored(a: Account): List<JsonElement> = runCatching {
-        Databases.cache.cacheQueries.cached(a.key, EVENTS).executeAsOneOrNull()?.let { json.parseToJsonElement(it.json).list }
-    }.getOrNull().orEmpty()
-
-    private const val WRAPS = 500
-    private const val OLD = 200
-
-    private fun at(e: JsonElement) = e["created_at"].str?.toLongOrNull() ?: 0
-
-    /**
-     * Gift wraps and NIP-04 events from the relays: the newest, added to the ones kept on disk, or (with [until], a
-     * time in seconds) the page before it. The cursor is the oldest time a full answer reached.
-     */
-    private suspend fun fetched(a: Account, until: Long? = null): Chunk<JsonElement> = coroutineScope {
-        val me = a.token
-        val before = until?.let { ""","until":$it""" }.orEmpty()
-        val wraps = async { runCatching { nostrQueryAll("""{"kinds":[1059],"#p":["$me"],"limit":$WRAPS$before}""", myRelays(me), Nip17.auth(a.nostrSecret())) }.getOrDefault(emptyList()) }
-        val received = async { nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":$OLD$before}""") }
-        val sent = nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":$OLD$before}""")
-        val w = wraps.await(); val r = received.await()
-        // Each full answer may have more before its oldest event; going on from the latest of those misses nothing.
-        val next = listOf(w to WRAPS, r to OLD, sent to OLD).filter { (l, n) -> l.size >= n }.maxOfOrNull { (l, _) -> l.minOf(::at) - 1 }
-        val fresh = (w + r + sent).distinctBy { it["id"].str }
-        if (until != null) return@coroutineScope Chunk(fresh, next?.toString())
-        Chunk((fresh + stored(a)).distinctBy { it["id"].str }.sortedByDescending(::at).take(KEEP).also { all ->
-            runCatching { Databases.cache.cacheQueries.putCached(a.key, EVENTS, JsonArray(all).toString(), nowMillis()) }
-        }, next?.toString())
+    private suspend fun dms(me: String): List<JsonElement> = coroutineScope {
+        val received = async { nostrQuery("""{"kinds":[4],"#p":["$me"],"limit":$LIMIT}""") }
+        val sent = nostrQuery("""{"kinds":[4],"authors":["$me"],"limit":$LIMIT}""")
+        (received.await() + sent).distinctBy { it["id"].str }
     }
 
-    /** Keeps an event just sent, so it shows before relays serve it back. */
-    private fun keep(a: Account, e: JsonElement) {
-        runCatching { Databases.cache.cacheQueries.putCached(a.key, EVENTS, JsonArray(listOf(e) + stored(a)).toString(), nowMillis()) }
-    }
+    private fun peerOf(e: JsonElement, me: String) =
+        if (e["pubkey"].str == me) e["tags"].list.firstOrNull { it[0].str == "p" }?.get(1).str.orEmpty() else e["pubkey"].str.orEmpty()
 
-    private fun open(a: Account, e: JsonElement): Dm? = opened.getOrPut(a.key + e["id"].str) {
-        val me = a.token
-        val key = a.nostrSecret()
-        if (e["kind"].str == "1059") Nip17.unwrap(key, e)?.let { r ->
-            Dm(r.id, (r.to + r.author).distinct().filter { it != me }.sorted().ifEmpty { listOf(me) }, r.author == me, r.text, r.at, wrapped = true)
-        } else {
-            val mine = e["pubkey"].str == me
-            val peer = if (mine) e["tags"].list.firstOrNull { it[0].str == "p" }?.get(1).str.orEmpty() else e["pubkey"].str.orEmpty()
-            Dm(e["id"].str.orEmpty(), listOf(peer), mine, runCatching { NostrSign.decrypt(key, peer, e["content"].str.orEmpty()) }.getOrNull(), e["created_at"].str?.toLongOrNull() ?: 0, wrapped = false)
-        }
-    }
+    private fun text(a: Account, peer: String, e: JsonElement) = runCatching { NostrSign.decrypt(a.nostrSecret(), peer, e["content"].str.orEmpty()) }.getOrNull()
 
-    // A message can come in several wraps (one per relay set); the rumor id is the same.
-    private fun dms(a: Account, events: List<JsonElement>) = events.mapNotNull { open(a, it) }.distinctBy { it.id }
-
-    private fun ref(peers: List<String>) = peers.joinToString(",")
-
-    private suspend fun chats(a: Account, dms: List<Dm>, people: Map<String, Person>): List<Conversation> =
-        dms.groupBy { ref(it.peers) }.map { (ref, list) ->
-            val newest = list.maxBy { it.at }
-            Conversation(a.key, Network.Nostr, ref, newest.peers.map { people[it] ?: nostrPerson(it, null) },
-                newest.text ?: UserText.Str(Msg.EncryptedMessage).resolve(), Instant.fromEpochSeconds(newest.at), false,
-                if (list.any { it.wrapped }) Privacy.Encrypted else Privacy.ContactsVisible)
-        }.sortedByDescending { it.at }
-
-    private fun storedPeople(a: Account): Map<String, Person> = runCatching {
-        Databases.cache.cacheQueries.cached(a.key, PEOPLE).executeAsOneOrNull()?.let { json.decodeFromString<Map<String, Person>>(it.json) }
-    }.getOrNull().orEmpty()
-
-    override suspend fun cached(a: Account) = chats(a, dms(a, stored(a)), storedPeople(a))
+    private fun at(e: JsonElement) = Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0)
 
     override suspend fun conversations(a: Account, cursor: String?): Chunk<Conversation> {
-        val events = fetched(a, cursor?.toLongOrNull())
-        val dms = dms(a, events.items)
-        val keys = dms.flatMap { it.peers }.toSet()
-        val people = runCatching { nostrProfiles(keys) }.getOrNull()?.mapValues { (pk, p) -> nostrPerson(pk, p) }?.also { people ->
-            runCatching { Databases.cache.cacheQueries.putCached(a.key, PEOPLE, json.encodeToString(people), nowMillis()) }
-        } ?: storedPeople(a)
-        return Chunk(chats(a, dms, people), events.next)
+        val peers = dms(a.token).groupBy { peerOf(it, a.token) }.filterKeys { it.isNotEmpty() }
+        val profiles = runCatching { nostrProfiles(peers.keys) }.getOrDefault(emptyMap())
+        return Chunk(peers.map { (peer, list) ->
+            val newest = list.maxBy { it["created_at"].str?.toLongOrNull() ?: 0 }
+            Conversation(a.key, Network.Nostr, peer, listOf(nostrPerson(peer, profiles[peer])),
+                text(a, peer, newest) ?: UserText.Str(Msg.EncryptedMessage).resolve(), at(newest), false, Privacy.ContactsVisible)
+        }.sortedByDescending { it.at }, null)
     }
 
-    private fun messagesOf(dms: List<Dm>, c: Conversation) = dms.filter { ref(it.peers) == c.ref }
+    override suspend fun messages(a: Account, c: Conversation, cursor: String?): Chunk<Message> =
+        Chunk(dms(a.token).filter { peerOf(it, a.token) == c.ref }.map { e ->
+            Message(e["id"].str.orEmpty(), e["pubkey"].str == a.token, text(a, c.ref, e) ?: UserText.Str(Msg.CouldntDecrypt).resolve(), at(e))
+        }.sortedBy { it.at }, null)
 
-    private suspend fun toMessages(dms: List<Dm>) = dms.map { Message(it.id, it.mine, it.text ?: UserText.Str(Msg.CouldntDecrypt).resolve(), Instant.fromEpochSeconds(it.at)) }.sortedBy { it.at }
-
-    override suspend fun cachedMessages(a: Account, c: Conversation) = toMessages(messagesOf(dms(a, stored(a)), c))
-
-    override suspend fun messages(a: Account, c: Conversation, cursor: String?) =
-        fetched(a, cursor?.toLongOrNull()).let { events -> Chunk(toMessages(messagesOf(dms(a, events.items), c)), events.next) }
-
-    override suspend fun send(a: Account, c: Conversation, text: String) = coroutineScope {
+    override suspend fun send(a: Account, c: Conversation, text: String) {
         val key = a.nostrSecret()
-        val peers = c.ref.split(",").filter { it.isNotBlank() }
-        val relays = peers.map { p -> async { p to Nip17.dmRelays(p) } }.map { it.await() }
-        if (relays.all { it.second.isNotEmpty() }) {
-            val sends = relays.map { (p, r) -> async { NostrSign.publish(Nip17.wrap(key, peers, p, text), r) } } +
-                // A copy wrapped for me, so what I sent stays in my history on every device.
-                async { Nip17.wrap(key, peers, a.token, text).let { mine -> keep(a, mine); NostrSign.publish(mine, myRelays(a.token)) } }
-            sends.forEach { it.await() }
-        } else {
-            require(peers.size == 1) { UserText.Str(Msg.GroupNeedsDmRelays).resolve() }
-            NostrSign.event(key, 4, NostrSign.encrypt(key, peers[0], text), listOf(listOf("p", peers[0]))).let { e -> keep(a, e); NostrSign.publish(e) }
-        }
+        NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, c.ref, text), listOf(listOf("p", c.ref))))
     }
 
-    override suspend fun start(a: Account, person: Person) = Conversation(a.key, Network.Nostr, person.id, listOf(person), "", kotlin.time.Clock.System.now(), false,
-        if (Nip17.dmRelays(person.id).isNotEmpty()) Privacy.Encrypted else Privacy.ContactsVisible)
+    override suspend fun start(a: Account, person: Person) =
+        Conversation(a.key, Network.Nostr, person.id, listOf(person), "", kotlin.time.Clock.System.now(), false, Privacy.ContactsVisible)
 }
 
 /** Your profile is a kind-0 event; pictures are links, not uploads. */

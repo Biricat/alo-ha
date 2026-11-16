@@ -103,7 +103,6 @@ import kotlinx.coroutines.launch
 enum class Tab(val icon: DrawableResource, val selectedIcon: DrawableResource, val longPress: String) {
     Home(Ix.Home, Ix.HomeBold, "Filters"),
     Discover(Ix.Search, Ix.SearchBold, "Search"),
-    Messages(Ix.Messages, Ix.MessagesBold, "New chat"),
     Inbox(Ix.Notification, Ix.NotificationBold, "Filter notifications"),
 }
 
@@ -191,8 +190,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 }
                 cmd && e.key == Key.N -> { newPost(); true }
                 e.key == Key.Escape && top != null -> { vm.pop(); true }
-                cmd && e.key in listOf(Key.One, Key.Two, Key.Three, Key.Four) -> {
-                    nav.tab = Tab.entries[listOf(Key.One, Key.Two, Key.Three, Key.Four).indexOf(e.key)]
+                cmd && e.key in listOf(Key.One, Key.Two, Key.Three) -> {
+                    nav.tab = Tab.entries[listOf(Key.One, Key.Two, Key.Three).indexOf(e.key)]
                     true
                 }
                 else -> false
@@ -214,7 +213,6 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                                     Tab.Home -> HomeScreen(vm, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
                                     Tab.Discover -> DiscoverScreen(vm, pad)
                                     Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
-                                    Tab.Messages -> MessagesScreen(vm, pad)
                                 }
                             }
                         }
@@ -304,7 +302,6 @@ private fun RouteScreen(vm: FeedViewModel, top: Route) {
             Route.Messages -> MessagesScreen(vm)
             Route.You -> YouScreen(vm, PaddingValues(0.dp), navigateUp = { vm.pop() })
             is Route.ChatOf -> ChatScreen(vm, top.conversation)
-            is Route.Trust -> TrustScreen(vm, top.account)
             Route.Bookmarks -> BookmarksScreen(vm)
             is Route.ListsOf -> ListsScreen(vm, top.account)
             is Route.FollowRequests -> FollowRequestsScreen(vm, top.account)
@@ -323,7 +320,7 @@ private fun NavRail(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Un
         windowInsets = WindowInsets.statusBars,
     ) {
         Tab.entries.forEach { t ->
-            if (t == Tab.Messages) androidx.compose.material3.NavigationRailItem(
+            if (t == Tab.Inbox) androidx.compose.material3.NavigationRailItem(
                 selected = false,
                 onClick = onNewPost,
                 icon = { Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post), Modifier.size(24.dp)) },
@@ -356,7 +353,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit, onNew
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp)) {
             Tab.entries.forEach { t ->
                 // New post sits in the middle of the bar; it opens the composer rather than a tab.
-                if (t == Tab.Messages) Box(
+                if (t == Tab.Inbox) Box(
                     Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = stringResource(Res.string.new_post), onClick = onNewPost),
                     contentAlignment = Alignment.Center,
                 ) { Icon(Ix.AddSquare.vec(), stringResource(Res.string.new_post), Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSurface) }

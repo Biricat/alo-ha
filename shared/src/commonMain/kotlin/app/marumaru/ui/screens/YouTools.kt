@@ -101,14 +101,10 @@ private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, 
 
 @Composable
 fun MessagesScreen(vm: FeedViewModel, bottom: androidx.compose.foundation.layout.PaddingValues? = null) {
-    var newChat by remember { mutableStateOf(false) }
     // A tab (with the bottom bar's padding) or an opened screen (with a way back).
     Scaffold(modifier = if (bottom != null) Modifier.padding(bottom) else Modifier, topBar = {
-        AppBar(title = stringResource(Res.string.messages), navigateUp = if (bottom == null) ({ vm.pop() }) else null, actions = {
-            if (vm.addressAccounts.isNotEmpty()) TextButton({ newChat = true }) { Text(stringResource(Res.string.new_chat)) }
-        })
+        AppBar(title = stringResource(Res.string.messages), navigateUp = if (bottom == null) ({ vm.pop() }) else null)
     }) { pad ->
-        if (newChat) NewChatDialog(vm) { newChat = false }
         if (vm.accounts.none { Messages.supported(it.network) }) {
             Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.sign_in_to_mastodon_bluesky_misskey_lemm)) }
             return@Scaffold
@@ -118,19 +114,10 @@ fun MessagesScreen(vm: FeedViewModel, bottom: androidx.compose.foundation.layout
         var errors by remember { mutableStateOf(emptyList<String>()) }
         var done by remember { mutableStateOf(false) }
         val next = remember { mutableStateMapOf<String, String?>() }
-        val covered by androidx.compose.runtime.rememberUpdatedState(LocalCovered.current)
         LaunchedEffect(attempt) {
             done = false
             errors = runCatching { vm.conversations({ convs = it }, next) }.getOrElse { listOf(it.friendly) }
             done = true
-            // While the inbox is open, new conversations and messages come in on their own (quietly; errors aren't repeated).
-            val every = vm.accounts.mapNotNull { it.network.client.messages?.liveEveryMs }.minOrNull() ?: return@LaunchedEffect
-            while (true) {
-                kotlinx.coroutines.delay(every)
-                // Not while another screen covers the inbox: nothing here can be seen.
-                if (covered) continue
-                runCatching { vm.conversations({ fresh -> convs = (fresh + convs).distinctBy { it.account + it.ref } }, mutableMapOf()) }
-            }
         }
         if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Scaffold }
         PullToRefreshBox(isRefreshing = false, onRefresh = { attempt++ }, modifier = Modifier.fillMaxSize().padding(pad)) {
@@ -179,20 +166,6 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
     var accepted by remember(c.ref) { mutableStateOf(!c.request) }
     var older by remember(c.ref) { mutableStateOf<String?>(null) }
     var error by remember(c.ref) { mutableStateOf<String?>(null) }
-    // While the chat is open, new messages come in on their own.
-    val covered by androidx.compose.runtime.rememberUpdatedState(LocalCovered.current)
-    LaunchedEffect(c.ref) {
-        val every = c.network.client.messages?.liveEveryMs ?: return@LaunchedEffect
-        while (c.ref != "new") {
-            kotlinx.coroutines.delay(every)
-            // Not while another screen covers the chat: it catches up when it's on top again.
-            if (covered) continue
-            runCatching { vm.messages(c) }.onSuccess { page ->
-                val known = msgs.orEmpty().mapTo(HashSet()) { it.id }
-                if (page.items.any { it.id !in known }) msgs = (msgs.orEmpty() + page.items).distinctBy { it.id }.sortedBy { it.at }
-            }
-        }
-    }
     LaunchedEffect(c.ref, reload) {
         if (c.ref == "new") { msgs = emptyList(); return@LaunchedEffect }
         error = null
@@ -519,31 +492,3 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
     }
 }
 
-/** New chat by address (Matrix IDs): one ID opens the direct chat; several, or a name, make a room. */
-@Composable
-private fun NewChatDialog(vm: FeedViewModel, onDismiss: () -> Unit) {
-    val accounts = vm.addressAccounts
-    var account by remember { mutableStateOf(accounts.first()) }
-    var people by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.new_chat)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (accounts.size > 1) accounts.forEach { a ->
-                    Row(Modifier.fillMaxWidth().clickable { account = a }, verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.RadioButton(account.key == a.key, { account = a })
-                        Text(a.handle)
-                    }
-                }
-                OutlinedTextField(people, { people = it }, label = { Text(stringResource(Res.string.matrix_ids)) }, placeholder = { Text(stringResource(Res.string.name_matrix_org)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(Res.string.room_name)) }, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {
-            TextButton({ vm.startChat(account, people.split(',', ' ', '\n').filter { it.isNotBlank() }, name); onDismiss() }, enabled = people.isNotBlank()) { Text(stringResource(Res.string.start)) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(Res.string.cancel)) } },
-    )
-}

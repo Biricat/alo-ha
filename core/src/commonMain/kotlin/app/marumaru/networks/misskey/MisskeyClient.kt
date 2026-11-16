@@ -27,8 +27,6 @@ object MisskeyClient : NetworkClient, Timeline, Discovery {
     override val moderation get() = MisskeyModeration
     override val lists get() = MisskeyLists
     override val messages get() = MisskeyMessages
-    override val push get() = MisskeyPush
-    override val stream get() = MisskeyStream
     override val groups get() = MisskeyGroups
     override val account get() = MisskeyAccount
     override val signIn get() = MisskeySignIn
@@ -533,30 +531,6 @@ object MisskeyDirectory : DirectoryPart {
     override fun signUpPage(host: String) = "https://$host/"
 }
 
-/** Misskey's own push registration (sw/register), the one its web app uses. */
-object MisskeyPush : PushPart {
-    override suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys) {
-        MisskeyClient.api(a.host, "sw/register", a.token) { put("endpoint", endpoint); put("auth", keys.auth); put("publickey", keys.p256dh); put("sendReadMessage", false) }
-    }
-
-    override suspend fun unsubscribe(a: Account, endpoint: String) {
-        MisskeyClient.api(a.host, "sw/unregister", a.token) { put("endpoint", endpoint) }
-    }
-}
-
-/** Misskey's streaming: the main channel sends "notification" events. */
-object MisskeyStream : StreamPart {
-    override suspend fun notices(a: Account, onNotice: suspend () -> Unit) {
-        httpClient.webSocket("wss://${a.host}/streaming?i=${enc(a.token)}") {
-            send(io.ktor.websocket.Frame.Text("""{"type":"connect","body":{"channel":"main","id":"main"}}"""))
-            for (f in incoming) {
-                if (f !is io.ktor.websocket.Frame.Text) continue
-                val e = runCatching { json.parseToJsonElement(f.readText()) }.getOrNull() ?: continue
-                if (e["type"].str == "channel" && e["body"]["type"].str == "notification") onNotice()
-            }
-        }
-    }
-}
 
 // Compiled once, not on every call.
 private val slashPattern = Regex("^/(.+)/([a-z]*)$")

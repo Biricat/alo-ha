@@ -29,8 +29,6 @@ class MastodonApi(private val n: Network) : NetworkClient, Timeline, Discovery {
     override val lists = if (n == Network.Pixelfed) null else MastodonLists(n)
     override val messages = MastodonMessages(n)
     /** Mastodon's push API; Pixelfed only where a server answers it (otherwise the timed check stays). */
-    override val push = MastodonPush
-    override val stream = MastodonStream
     override val groups = MastodonGroups(n)
     override val account = MastodonAccount(n)
     override val signIn = MastodonSignIn(n)
@@ -655,29 +653,3 @@ class MastodonDirectory(private val n: Network) : DirectoryPart {
     override fun signUpPage(host: String) = if (n == Network.Mastodon) "https://$host/auth/sign_up" else "https://$host/register"
 }
 
-/** Mastodon's push subscription: every kind of notification, from anyone (blocks and mutes are applied by the check). */
-object MastodonPush : PushPart {
-    private val alerts = listOf("mention", "status", "reblog", "follow", "follow_request", "favourite", "poll", "update", "quote")
-
-    override suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys) {
-        Session.withToken(a) { t ->
-            Req("https://${a.host}/api/v1/push/subscription").post(Body.Form(
-                listOf("subscription[endpoint]" to endpoint, "subscription[keys][p256dh]" to keys.p256dh, "subscription[keys][auth]" to keys.auth, "data[policy]" to "all") +
-                    alerts.map { "data[alerts][$it]" to "true" },
-            )).fetch(t)
-        }
-    }
-
-    override suspend fun unsubscribe(a: Account, endpoint: String) {
-        Session.withToken(a) { t -> delete("https://${a.host}/api/v1/push/subscription", t) }
-    }
-}
-
-/** Mastodon's streaming API, the user's notification stream. */
-object MastodonStream : StreamPart {
-    override suspend fun notices(a: Account, onNotice: suspend () -> Unit) {
-        httpClient.webSocket("wss://${a.host}/api/v1/streaming?stream=user:notification", request = { header("Authorization", "Bearer ${a.token}") }) {
-            for (f in incoming) if (f is io.ktor.websocket.Frame.Text && "\"notification\"" in f.readText()) onNotice()
-        }
-    }
-}

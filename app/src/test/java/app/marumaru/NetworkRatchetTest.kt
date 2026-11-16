@@ -10,7 +10,7 @@ import org.junit.Test
  */
 class NetworkRatchetTest {
     // 215: Matrix added one logo and one frozen-name reference, which have no home under networks/.
-    private val MAX = 215
+    private val MAX = 214
 
     @Test fun networkReferencesOnlyFall() {
         val root = File("..").canonicalFile

@@ -26,7 +26,7 @@ data class Chunk<T>(val items: List<T>, val next: String?)
 @Serializable
 data class Message(
     val id: String, val mine: Boolean, val text: String, @Serializable(with = InstantSerializer::class) val at: Instant,
-    /** Who wrote it, where a conversation has several people (Matrix rooms), so blocked people's messages can be hidden. */
+    /** Who wrote it, where a conversation has several people (group chats), so blocked people's messages can be hidden. */
     val from: String? = null,
 )
 
@@ -72,5 +72,4 @@ object Messages {
 
     suspend fun answerRequest(a: Account, c: Conversation, accept: Boolean) = of(a).answerRequest(a, c, accept)
     suspend fun leave(a: Account, c: Conversation) = of(a).leave(a, c)
-    suspend fun startWith(a: Account, people: List<String>, name: String?) = of(a).startWith(a, people, name)
 }

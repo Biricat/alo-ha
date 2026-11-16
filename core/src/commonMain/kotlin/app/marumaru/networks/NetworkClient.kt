@@ -75,12 +75,6 @@ interface NetworkClient {
     /** Joining groups and communities from this network's accounts; null where it can't. */
     val groups: GroupsPart? get() = null
 
-    /** Streaming: the server tells a running app at once when a notification arrives (the computer, while open). */
-    val stream: StreamPart? get() = null
-
-    /** Push: the server wakes the app when something happens (the app then checks, as it does on a timer); null where it can't. */
-    val push: PushPart? get() = null
-
     /** Editing your own profile and answering follow requests; null where apps can't. */
     val account: AccountPart? get() = null
 
@@ -101,15 +95,6 @@ interface NetworkClient {
 
     /** [a] with a fresh token from its refresh token. */
     suspend fun renew(a: Account): Account = error("${a.network.label} tokens don't expire.")
-
-    /** This device has to be trusted (verified) on the account before older encrypted messages decrypt (Matrix). */
-    val verifiesDevices: Boolean get() = false
-
-    /** Verifying this device on [a]; null where [verifiesDevices] is false. */
-    suspend fun trust(a: Account, scope: kotlinx.coroutines.CoroutineScope): MatrixTrust? = null
-
-    /** Removing [a] from the app: whatever the network keeps on the device for it goes (Matrix's store and keys). */
-    suspend fun forget(a: Account) {}
 
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when the network can't page back). */
     suspend fun notifications(a: Account, older: Notice?): List<Notice>
@@ -195,9 +180,6 @@ interface MessagesPart {
     /** The conversation with [person], ready for [send]. */
     suspend fun start(a: Account, person: Person): Conversation
 
-    /** How often an open chat or inbox looks for new messages: often where they come from a local store kept in sync (Matrix). */
-    val liveEveryMs: Long get() = 15_000
-
     /** Message requests (invites from people you don't follow back) can be accepted or declined. */
     val requests: Boolean get() = false
     suspend fun answerRequest(a: Account, c: Conversation, accept: Boolean): Unit = error("${networkName(a.network, a.host)} has no message requests.")
@@ -205,10 +187,6 @@ interface MessagesPart {
     /** Leaving a group conversation (or room). */
     val canLeave: Boolean get() = false
     suspend fun leave(a: Account, c: Conversation): Unit = error("${networkName(a.network, a.host)} can't leave conversations.")
-
-    /** Starting a chat with people by their address ([people]); with a [name], a named group. Where people have no profiles to start from (Matrix). */
-    val startsByAddress: Boolean get() = false
-    suspend fun startWith(a: Account, people: List<String>, name: String?): Conversation = error("${networkName(a.network, a.host)} starts chats from profiles.")
 }
 
 interface GroupsPart {
@@ -342,20 +320,3 @@ interface Timeline {
     suspend fun edit(a: Account, p: Post, d: Draft)
 }
 
-/** The Web Push public key and auth secret a push endpoint gets (base64url); generated with it, never used to decrypt. */
-data class PushKeys(val p256dh: String, val auth: String)
-
-/**
- * A server sending wake-ups to a push endpoint (UnifiedPush on Android, the relay on iOS). A wake-up only starts the
- * account's usual check, so blocks, mutes and comment rules apply as always; nothing is read from the push itself.
- */
-interface PushPart {
-    /** Has [a]'s server send wake-ups to [endpoint]; throws when it won't (an older sign-in without push permission). */
-    suspend fun subscribe(a: Account, endpoint: String, keys: PushKeys)
-    suspend fun unsubscribe(a: Account, endpoint: String)
-}
-
-interface StreamPart {
-    /** Listens for [a]'s notifications until the connection ends, calling [onNotice] for each. */
-    suspend fun notices(a: Account, onNotice: suspend () -> Unit)
-}

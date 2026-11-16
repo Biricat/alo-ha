@@ -14,7 +14,7 @@ import platform.UserNotifications.UNUserNotificationCenter
 
 /**
  * The timed check on iPhone (BGAppRefreshTask, as often as iOS allows): each account's [InboxCheck], shown as local
- * notifications. It's the fallback where push isn't set up and for networks without push.
+ * notifications.
  */
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 object IosBackground {

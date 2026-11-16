@@ -92,8 +92,6 @@ sealed interface Route {
     /** Your profile on each account (top right of Home). */
     data object You : Route
     data class ChatOf(val conversation: Conversation) : Route
-    /** Verifying this device on an account (Matrix), so older encrypted messages decrypt. */
-    data class Trust(val account: String) : Route
     data object Bookmarks : Route
     data class ListsOf(val account: String) : Route
     data class FollowRequests(val account: String) : Route
@@ -2422,14 +2420,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     suspend fun leaveConversation(c: Conversation) = io { Messages.leave(account(c.account)!!, c) } != null
 
-    /** Accounts whose network starts chats by address (Matrix IDs), for New chat. */
-    val addressAccounts get() = accounts.filter { it.network.client.messages?.startsByAddress == true }
-
-    /** Opens a new chat (or the existing direct one) with [people] from [a]; a [name] makes it a named group. */
-    fun startChat(a: Account, people: List<String>, name: String?) {
-        viewModelScope.launch { io { Messages.startWith(a, people, name) }?.let { push(Route.ChatOf(it)) } }
-    }
-
     /** Opens a chat with [person] from your account on their network. */
     fun messagePerson(person: Person) {
         val a = accountOn(person.network, person.host)?.takeIf { Messages.supported(it.network) }
@@ -2611,21 +2601,17 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     fun remove(a: Account) {
         accounts = accounts.filterNot { it.key == a.key }
-        viewModelScope.launch(Dispatchers.IO) { FeedCache.forget(a.key); runCatching { a.network.client.forget(a) } }
+        viewModelScope.launch(Dispatchers.IO) { FeedCache.forget(a.key) }
         PrivateNet.useAccounts(accounts)
         pinned = pinned.filterNot { it.account == a.key }
         save()
         store.save(accounts)
-        // Its push registration goes with it (after saving: the registration reads the saved accounts).
-        if (notificationsOn) host.scheduleInbox(true)
         refresh(FollowingTab)
         forgetDiscover(a.network)
     }
 
     private fun addAccount(a: Account) {
         accounts = accounts.filterNot { it.key == a.key } + a
-        // Shown once after sign-in: without it, messages from before sign-in can't be decrypted.
-        if (a.network.client.verifiesDevices) push(Route.Trust(a.key))
         // An account added now (not during onboarding) is the moment to offer phone notifications.
         if (!onboarding && !notificationsAsked && !notificationsOn) askNotifications = true
         PrivateNet.useAccounts(accounts)

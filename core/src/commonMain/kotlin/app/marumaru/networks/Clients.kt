@@ -17,5 +17,4 @@ val Network.client: NetworkClient get() = when (this) {
     Network.Hubzilla -> HubzillaClient
     Network.Nostr -> NostrClient
     Network.Private -> PrivateNet
-    Network.Matrix -> MatrixNetwork
 }

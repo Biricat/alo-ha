@@ -17,20 +17,17 @@ targets:
         buildPhase: resources
       - path: ../app/src/main/assets/classifiers.json
         buildPhase: resources
-    dependencies:
-      - target: NotificationService
-        embed: true
     # Keys Xcode can't set from build settings; merged with the generated ones.
     info:
       path: MaruMaru/Info.plist
       properties:
         CADisableMinimumFrameDurationOnPhone: true
-        # Browser sign-ins come back on these: marumaru://auth, and Matrix's reversed-domain scheme (RFC 8252).
+        # Browser sign-ins come back on marumaru://auth.
         CFBundleURLTypes:
           - CFBundleURLName: app.marumaru.auth
-            CFBundleURLSchemes: [marumaru, io.gitlab.2d2cat]
-        # The timed notification check (IosBackground) and push wake-ups.
-        UIBackgroundModes: [fetch, remote-notification]
+            CFBundleURLSchemes: [marumaru]
+        # The timed notification check (IosBackground).
+        UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [app.marumaru.inbox]
     settings:
       base:
@@ -55,34 +52,3 @@ targets:
           export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
           cd "$SRCROOT/.."
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
-
-  # Shows push wake-ups: runs the account's notification check (Core, the shared code without UI) and shows what's new.
-  NotificationService:
-    type: app-extension
-    platform: iOS
-    sources:
-      - NotificationService
-    info:
-      path: NotificationService/Info.plist
-      properties:
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.usernotifications.service
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.marumaru.NotificationService
-        CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Hiroba
-        MARKETING_VERSION: "0.4.1"
-        CURRENT_PROJECT_VERSION: "17"
-        FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../core/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]
-        OTHER_LDFLAGS: ["$(inherited)", -framework, Core, -lsqlite3, -lc++]
-        ENABLE_USER_SCRIPT_SANDBOXING: NO
-    preBuildScripts:
-      - name: Build Core Kotlin
-        basedOnDependencyAnalysis: false
-        script: |
-          export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
-          cd "$SRCROOT/.."
-          ./gradlew :core:embedAndSignAppleFrameworkForXcode

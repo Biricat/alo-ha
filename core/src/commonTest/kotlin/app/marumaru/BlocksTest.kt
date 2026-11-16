@@ -26,18 +26,6 @@ class BlocksTest {
         assertFalse(hidden(f, post("@bob", host = "good.example")))           // a different @bob
     }
 
-    /** Matrix people (@name:server) in conversations: blocked here, on the account (ignore list), or by server. */
-    @Test fun matrixPeople() {
-        val alice = "@alice:bad.example"
-        fun hides(f: FilterSpec) = f.hidesAuthor(Network.Matrix, alice, "bad.example", alice)
-        assertTrue(hides(FilterSpec(hiddenPeople = setOf(personKey(Network.Matrix, alice, "bad.example")))))
-        assertTrue(hides(FilterSpec(blockedDomains = setOf("bad.example"))))
-        assertTrue(hides(FilterSpec(fromAccounts = mapOf("Matrix:m:me" to AccountBlocks(people = setOf(alice))))))
-        assertTrue(hides(FilterSpec(fromAccounts = mapOf("Matrix:m:me" to AccountBlocks(servers = setOf("bad.example"))))))
-        assertFalse(hides(FilterSpec(blockedDomains = setOf("good.example"))))
-        assertEquals("alice@bad.example", authorAddress(Network.Matrix, alice, ""))
-    }
-
     @Test fun oldBareNameBlocksStillHide() {
         assertTrue(hidden(FilterSpec(hiddenPeople = setOf("Mastodon:bob")), post("@bob", host = "bad.example")))
     }

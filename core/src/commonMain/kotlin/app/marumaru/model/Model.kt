@@ -27,9 +27,7 @@ enum class Network(
     /** Short vertical video, TikTok-style, from Pixelfed's maker; federated over ActivityPub. */
     Loops("Loops", "Lo", 0xFFF0285A, Layout.Shorts, "shares", "likes"),
     /** Someone's own network, added by address ([PrivateNet]). */
-    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes"),
-    /** Messages only: direct chats and rooms. */
-    Matrix("Matrix", "Mx", 0xFF0DBD8B, Layout.Timeline, "", "reactions");
+    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes");
 
 }
 
@@ -41,7 +39,6 @@ fun networkName(n: Network, host: String) = if (n == Network.Private) privateNet
 val Post.sourceName get() = networkName(network, host)
 
 /** Networks with public servers: Discover, All, sign-in lists. Private networks are added by address instead. */
-/** Networks with posts (feeds, Discover, every-server passes); messaging-only ones like Matrix are left out. */
 val publicNetworks by lazy { Network.entries.filter { it != Network.Private && it.client.timeline != null } }
 
 /** Networks you can sign in to from the app's lists (posts or messages). */
@@ -172,9 +169,7 @@ fun personKey(n: Network, handle: String, host: String) = personKey(n, authorAdd
  * so [host] (where the post or profile was read) fills it in; other networks keep their handle as it is.
  */
 fun authorAddress(n: Network, handle: String, host: String) =
-    // A Matrix id (@name:server) reads as name@server, so server blocks and addresses work the same as elsewhere.
-    (if (handle.startsWith("@") && ':' in handle && handle.count { it == '@' } == 1) handle.removePrefix("@").replaceFirst(':', '@') else handle.removePrefix("@"))
-        .lowercase().let { if ('@' in it || n !in fediverseNetworks || host.isEmpty()) it else "$it@${host.lowercase()}" }
+    handle.removePrefix("@").lowercase().let { if ('@' in it || n !in fediverseNetworks || host.isEmpty()) it else "$it@${host.lowercase()}" }
 
 /** ActivityPub networks: one person is one address on all of them. */
 val fediverseNetworks: Set<Network> by lazy {

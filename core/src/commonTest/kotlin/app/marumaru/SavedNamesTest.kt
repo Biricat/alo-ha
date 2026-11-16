@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
  */
 class SavedNamesTest {
     private val frozen = listOf(
-        "Bluesky", "Mastodon", "Misskey", "Pixelfed", "Lemmy", "PeerTube", "Nostr", "Friendica", "Hubzilla", "Loops", "Private", "Matrix",
+        "Bluesky", "Mastodon", "Misskey", "Pixelfed", "Lemmy", "PeerTube", "Nostr", "Friendica", "Hubzilla", "Loops", "Private",
     )
 
     @Test fun networkNamesNeverChange() = assertEquals(frozen, Network.entries.map { it.name }.take(frozen.size))
@@ -22,7 +22,7 @@ class SavedNamesTest {
 /** Every network whose client is written must be in the registry, or its calls fall through to nothing. */
 class ClientsTest {
     @Test fun portedNetworksAreRegistered() {
-        listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Lemmy, Network.Bluesky, Network.Misskey, Network.PeerTube, Network.Loops, Network.Hubzilla, Network.Nostr, Network.Private, Network.Matrix).forEach {
+        listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Lemmy, Network.Bluesky, Network.Misskey, Network.PeerTube, Network.Loops, Network.Hubzilla, Network.Nostr, Network.Private).forEach {
             kotlin.test.assertNotNull(it.client, "$it has no client in Clients.kt")
         }
     }

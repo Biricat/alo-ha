@@ -10,8 +10,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * What the view model needs from the desktop. While the app runs (window or tray), notifications come through each
- * account's stream where its server has one (Mastodon, Misskey) and a check every 15 minutes for the rest.
+ * What the view model needs from the desktop. While the app runs (window or tray), each account's notifications are
+ * checked every 15 minutes, as on phones.
  * [notify] shows one in the system's notification list; [inbox] tells the open app to take new ones in.
  */
 class DesktopAppHost(
@@ -29,20 +29,8 @@ class DesktopAppHost(
         running?.cancel()
         if (!on) return
         running = scope.launch {
-            val accounts = Session.store?.accounts?.value.orEmpty()
-            accounts.filter { it.network.client.stream != null }.forEach { a ->
-                launch {
-                    var wait = 5_000L
-                    while (isActive) {
-                        runCatching { a.network.client.stream!!.notices(a) { deliver(a); wait = 5_000L } }
-                        // Dropped (sleep, network change): back again soon, then less often while the server is away.
-                        delay(wait)
-                        wait = (wait * 2).coerceAtMost(5 * 60_000L)
-                    }
-                }
-            }
             while (isActive) {
-                accounts.filter { it.network.client.stream == null }.forEach { a -> runCatching { deliver(a) } }
+                Session.store?.accounts?.value.orEmpty().forEach { a -> runCatching { deliver(a) } }
                 delay(15 * 60_000L)
             }
         }
