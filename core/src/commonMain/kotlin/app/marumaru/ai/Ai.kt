@@ -9,16 +9,15 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** Which API shape a provider speaks; [OnDevice] runs on the phone itself (no key, nothing sent). */
-enum class AiApi { Anthropic, Gemini, OpenAiCompatible, OnDevice }
+/** Which API shape a provider speaks. */
+enum class AiApi { Anthropic, Gemini, OpenAiCompatible }
 
 /**
- * AI providers, in the order they're offered and fallen back to: on the device first, then Gemini, Anthropic, OpenAI,
+ * AI providers, in the order they're offered and fallen back to: Gemini, Anthropic, OpenAI,
  * then the open models. [removed] ones are no longer offered, but saved ones keep working and stay editable (dropping
  * them from the enum would make the saved list fail to load and lose every key). Names are saved: never rename.
  */
 enum class AiProvider(val label: String, val api: AiApi, val baseUrl: String, val defaultModel: String, val keyHint: String, val removed: Boolean = false) {
-    OnDevice("On this phone", AiApi.OnDevice, "", "on-device", ""),
     Gemini("Google Gemini", AiApi.Gemini, "https://generativelanguage.googleapis.com/v1beta", "", "Create one at aistudio.google.com"),
     Anthropic("Anthropic", AiApi.Anthropic, "https://api.anthropic.com/v1", "claude-opus-5-5", "Create one at console.anthropic.com"),
     OpenAI("OpenAI", AiApi.OpenAiCompatible, "https://api.openai.com/v1", "", "Create one at platform.openai.com"),
@@ -29,8 +28,8 @@ enum class AiProvider(val label: String, val api: AiApi, val baseUrl: String, va
     ;
 
     companion object {
-        /** What the picker offers for a new model (on-device is added by itself where the phone has it). */
-        val offered get() = entries.filter { !it.removed && it.api != AiApi.OnDevice }
+        /** What the picker offers for a new model. */
+        val offered get() = entries.filter { !it.removed }
     }
 }
 
@@ -48,16 +47,13 @@ data class AiConfig(
 ) {
     val title get() = name.ifBlank { model.substringAfterLast('/').ifBlank { provider.label } }
     val subtitle get() = listOf(provider.label, model).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-    /** Set up and usable: a key and model, or for on-device, available on this phone. */
-    val ready get() = if (provider.api == AiApi.OnDevice) OnDevice.describesImages else apiKey.isNotBlank() && model.isNotBlank() && endpoint.isNotBlank()
+    /** Set up and usable: a key and a model. */
+    val ready get() = apiKey.isNotBlank() && model.isNotBlank() && endpoint.isNotBlank()
     val endpoint get() = (if (provider == AiProvider.Custom || baseUrl.isNotBlank()) baseUrl else provider.baseUrl).trimEnd('/')
 }
 
-/** Calls the user's chosen model with their own key, or the one on the phone. */
+/** Calls the user's chosen model with their own key. */
 object Ai {
-    /** The phone's own model, with a fixed id; offered (first) only where [OnDevice.describesImages]. */
-    val onDevice = AiConfig(provider = AiProvider.OnDevice, model = AiProvider.OnDevice.defaultModel, id = "on-device", name = AiProvider.OnDevice.label)
-
     private suspend fun send(url: String, body: JsonElement, headers: Map<String, String>): JsonElement {
         // Vision requests can take a while, especially with thinking on.
         val r = request(Req(url).post(jsonBody(body)).apply { headers.forEach { (k, v) -> header(k, v) }; timeoutMillis = AppConfig.AI_TIMEOUT_MS })
@@ -74,11 +70,9 @@ object Ai {
     /** Alt text for a JPEG, written in [language] (an ISO 639 code). */
     suspend fun altText(c: AiConfig, jpeg: ByteArray, language: String): String {
         require(c.ready) { "Set up an AI provider in Settings first." }
-        if (c.provider.api == AiApi.OnDevice) return OnDevice.describeImage(jpeg, language) ?: error("The model didn't return a description.")
         val b64 = kotlin.io.encoding.Base64.Default.encode(jpeg)
         val prompt = "$ALT_PROMPT Write it in ${Lang.name(language)}."
         val out = when (c.provider.api) {
-            AiApi.OnDevice -> error("unreachable: on-device answers above")
             AiApi.Anthropic -> {
                 val r = send(
                     "${c.endpoint}/messages",
@@ -155,7 +149,6 @@ object Ai {
             json.parseToJsonElement(r.body)
         }
         return when (c.provider.api) {
-            AiApi.OnDevice -> listOf(AiProvider.OnDevice.defaultModel)
             AiApi.Anthropic -> get("${c.endpoint}/models?limit=100", mapOf("x-api-key" to c.apiKey, "anthropic-version" to "2026-10-21"))["data"].list.mapNotNull { it["id"].str }
             AiApi.Gemini -> get("${c.endpoint}/models?pageSize=200", mapOf("x-goog-api-key" to c.apiKey))["models"].list
                 .filter { m -> m["supportedGenerationMethods"].list.any { it.str == "generateContent" } }

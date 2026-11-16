@@ -20,13 +20,6 @@
     <string name="set_up">Set up</string>
     <string name="skip">Skip</string>
     <string name="share">Share</string>
-    <string name="reads_posts">Reads posts</string>
-    <string name="reads_posts_hint">A model on this device reads what each post means, so For you and your filters understand it. Nothing leaves the device.</string>
-    <string name="test">Test</string>
-    <string name="testing">Testing</string>
-    <string name="model_test_result">%1$s: %2$s ms per post (%3$s ms CPU).</string>
-    <string name="model_test_filters">Filters matched: %1$s of %2$s.</string>
-    <string name="model_test_battery">%1$s mAh per 100 posts.</string>
     <string name="hide_posts_about">Hide posts about</string>
     <string name="hide_posts_about_hint">In your own words. The model on this device reads each post.</string>
     <string name="hide_posts_about_example">crypto hype</string>
@@ -198,7 +191,6 @@
     <string name="an_nsec_lets_you_post_react_and_message">An nsec lets you post, react and message; it's encrypted with your phone's keystore. An npub signs in read-only.</string>
     <string name="make_one_in_bluesky_settings_privacy_and">Make one in Bluesky › Settings › Privacy and security › App passwords, with messages allowed.</string>
     <string name="ai_models">AI models</string>
-    <string name="nothing_leaves_the_phone">Nothing leaves the phone</string>
     <string name="alt_text">Alt text</string>
     <string name="pick_one_that_can_see_images">Pick one that can see images</string>
     <string name="follow_someone">Follow someone</string>

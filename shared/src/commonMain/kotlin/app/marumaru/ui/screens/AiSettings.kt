@@ -63,10 +63,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
                 stringResource(Res.string.use_your_own_api_keys_add_as_many_models),
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
             )
-            // The phone's own model, where it has one: nothing to set up, nothing leaves the phone.
-            if (vm.onDeviceAi) app.marumaru.mihon.TextPreferenceWidget(title = Ai.onDevice.title, subtitle = stringResource(Res.string.nothing_leaves_the_phone), icon = Ix.Magic.vec())
-            OnDeviceModels(vm)
-            if (vm.aiModels.isEmpty() && !vm.onDeviceAi) Text(stringResource(Res.string.no_models_yet), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+            if (vm.aiModels.isEmpty()) Text(stringResource(Res.string.no_models_yet), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             vm.aiModels.forEach { c ->
                 app.marumaru.mihon.TextPreferenceWidget(
                     title = c.title,
@@ -190,23 +187,4 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
     }
 }
 
-/** The small sentence encoder that reads posts for For you and plain-word filters; Test measures it on this device. */
-@Composable
-private fun OnDeviceModels(vm: FeedViewModel) {
-    PreferenceGroupHeader(stringResource(Res.string.reads_posts))
-    Text(stringResource(Res.string.reads_posts_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
-    TextButton({ vm.testModel() }, enabled = !vm.modelTesting, modifier = Modifier.padding(horizontal = 8.dp)) {
-        Text(stringResource(if (vm.modelTesting) Res.string.testing else Res.string.test))
-    }
-    vm.modelTest?.let { r ->
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(Res.string.model_test_result, r.model, r.msPerPost.roundToLong().toString(), r.cpuMsPerPost.roundToLong().toString()))
-            r.mAhPer100?.let { Text(stringResource(Res.string.model_test_battery, it.tenths())) }
-            Text(stringResource(Res.string.model_test_filters, r.filtersRight.toString(), r.filters.toString()))
-        }
-    }
-}
 
-private fun Double.tenths() = (kotlin.math.round(this * 10) / 10).toString()
-
-private fun Double.roundToLong() = kotlin.math.round(this).toLong()

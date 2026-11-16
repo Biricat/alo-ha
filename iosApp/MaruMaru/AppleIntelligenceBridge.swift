@@ -5,40 +5,9 @@ import UIKit
 import Translation
 #endif
 import Shared
-#if canImport(FoundationModels)
-import FoundationModels
-#endif
 
 /** Apple's on-device models for the shared code (see AppleIntelligence in core). */
 final class AppleIntelligenceBridge: NSObject, AppleIntelligence {
-    func describesImages() -> Bool {
-        #if canImport(FoundationModels)
-        if #available(iOS 27.0, *) {
-            if case .available = SystemLanguageModel.default.availability { return true }
-        }
-        #endif
-        return false
-    }
-
-    func describeImage(jpeg: Data, language: String, done: @escaping (String?) -> Void) {
-        #if canImport(FoundationModels)
-        if #available(iOS 27.0, *), let image = UIImage(data: jpeg)?.cgImage {
-            Task {
-                // A fresh session per picture: a reused one fills its small context window.
-                let session = LanguageModelSession()
-                let name = Locale.current.localizedString(forLanguageCode: language) ?? language
-                let text = try? await session.respond {
-                    "Write alt text for this image, for people using screen readers on a social network. One or two concise sentences: what's in it and what matters about it. If it contains meaningful text, include that text. Don't start with \"Image of\" or \"A picture of\". Write it in \(name). Reply with the alt text only."
-                    Attachment(image)
-                }.content
-                done(text?.trimmingCharacters(in: .whitespacesAndNewlines))
-            }
-            return
-        }
-        #endif
-        done(nil)
-    }
-
     func translationLanguages(done: @escaping ([String]) -> Void) {
         #if canImport(Translation)
         if #available(iOS 18.0, *) {

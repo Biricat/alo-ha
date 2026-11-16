@@ -581,7 +581,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
      */
     fun prefetchImages(posts: List<Post>) {
-        prefetchLinks(posts)
         prefetchLock.withLock { if (prefetched.size > 50_000) prefetched.clear() }
         // Off the main thread: whether pictures were checked can take a database read.
         viewModelScope.launch(Dispatchers.Default) { posts.forEach { p ->
@@ -592,31 +591,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             urls.forEach(::fetchAhead)
         } }
     }
-
-    /** Link work at most this many at once, so it never crowds out the feeds themselves. */
-    private val linkWork = kotlinx.coroutines.sync.Semaphore(8)
-
-    /**
-     * What [posts] link to is fetched as they arrive, not when they're on screen: the post a link points at, a YouTube
-     * video's title, a web page's card and its picture. Their cards are then ready before you scroll to them.
-     */
-    // Finding the links runs patterns over every post's text: off the main thread.
-    private fun prefetchLinks(posts: List<Post>) = viewModelScope.launch(Dispatchers.Default) { posts.forEach { p ->
-        if (p.quoted != null) return@forEach
-        val link = Links.firstPostLink(p)
-        val yt = if (link == null) Web.firstYoutube(p) else null
-        val web = if (link == null && yt == null && p.card == null) Web.firstWebLink(p) else null
-        if (link == null && yt == null && web == null) return@forEach
-        viewModelScope.launch {
-            linkWork.withPermit {
-                when {
-                    link != null -> linkedPost(link)?.let { prefetchImages(listOf(it)) }
-                    yt != null -> { youtubeInfo(yt); fetchAhead("https://i.ytimg.com/vi/$yt/hqdefault.jpg") }
-                    web != null -> preview(web)?.image?.let(::fetchAhead)
-                }
-            }
-        }
-    } }
 
     /** Starts downloading [url] into the picture cache (once), decoded tiny: the screen loads its own size from the cache. */
     private fun fetchAhead(url: String) {
@@ -2045,12 +2019,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     var altTextModel by mutableStateOf(settings.getString("altTextModel", null))
         private set
 
-    /** Whether the phone's own model describes pictures; read once at launch and kept. */
-    var onDeviceAi by mutableStateOf(false)
-        private set
-
-    /** The phone's own model (first, where it has one), then yours. */
-    private val allAi get() = (if (onDeviceAi) listOf(Ai.onDevice) else emptyList()) + aiModels
+    private val allAi get() = aiModels
 
     /** The alt-text model you chose, or the first ready one in the providers' order (on the device first). */
     val ai: AiConfig get() = allAi.firstOrNull { it.id == altTextModel && it.ready } ?: readyAi.firstOrNull() ?: AiConfig()
@@ -2354,20 +2323,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     /** A post whose ⋯ menu was asked for by right-clicking it (computers); its menu opens and clears this. */
     var contextMenuFor by mutableStateOf<String?>(null)
 
-    // ---------- the sentence encoder on the device ----------
-
-    var modelTest by mutableStateOf<ModelTest.Result?>(null)
-        private set
-    var modelTesting by mutableStateOf(false)
-        private set
-
-    /** Measures the sentence encoder: time and battery per post, and filters matched. */
-    fun testModel() {
-        if (modelTesting) return
-        modelTesting = true
-        viewModelScope.launch { modelTest = io { ModelTest.run() }; modelTesting = false }
-    }
-
     // ---------- messages, lists, profile tools ----------
 
     fun account(key: String) = accounts.firstOrNull { it.key == key }
@@ -2669,12 +2624,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         refresh(ForYouTab)
         viewModelScope.launch {
             firstScreenReady()
-            // Right behind Home's first posts: the inbox (saved, so Inbox opens on it with nothing to wait for).
-            if (accounts.isNotEmpty()) refreshInbox()
-            // Then your own profiles, so You opens on them.
-            accounts.forEach { a -> launch { runCatching { ownProfile(a) } } }
-            // The phone answers whether it has a model within moments of launch; asked a few times, then kept.
-            launch { repeat(10) { if (OnDevice.describesImages) { onDeviceAi = true; return@launch }; kotlinx.coroutines.delay(1_000) } }
             loadDiscover()
             loadModerates()
         }
