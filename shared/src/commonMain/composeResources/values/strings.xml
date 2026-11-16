@@ -20,9 +20,7 @@
     <string name="set_up">Set up</string>
     <string name="skip">Skip</string>
     <string name="share">Share</string>
-    <string name="hide_posts_about">Hide posts about</string>
-    <string name="hide_posts_about_hint">In your own words. The model on this device reads each post.</string>
-    <string name="hide_posts_about_example">crypto hype</string>
+    <string name="hide_topics">Hide topics</string>
     <string name="message_request">Message request</string>
     <string name="leave">Leave</string>
     <string name="play">Play</string>

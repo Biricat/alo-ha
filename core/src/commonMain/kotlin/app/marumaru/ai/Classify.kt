@@ -150,7 +150,6 @@ object Classify {
         // A post whose pictures were checked has its text labels too.
         (saved(p.id + images) ?: if (!images) saved(p.id + true) else null)
             ?.let { done ->
-                if (filters.isNotEmpty()) saving.launch { vector(filterText(p)) }
                 return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) })
             }
         // Two pictures at most, by thumbnail (GIFs and videos by their still).
@@ -160,45 +159,7 @@ object Classify {
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
         keep(p.id + images, Saved(out.topics, out.emotion, out.imageLabels, out.nudity))
-        if (filters.isNotEmpty()) withContext(Dispatchers.Default) { vector(filterText(p)) }
         return out
-    }
-
-    /** The person's own topic filters ("crypto hype", "dunking on people"), set by the app as they change. */
-    @Volatile var filters: Set<String> = emptySet()
-        set(v) {
-            field = v
-            saving.launch { v.forEach { vector(it) } }
-        }
-
-    private val vectorsOf = SafeMap<String, FloatArray?>()
-
-    private fun vector(text: String): FloatArray? = vectorsOf.getOrPut(text) { embed(text.take(600)) }.also { if (vectorsOf.size > 5000) vectorsOf.clear() }
-
-    private fun cosine(a: FloatArray, b: FloatArray): Double {
-        var d = 0.0; var na = 0.0; var nb = 0.0
-        for (i in a.indices) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i] }
-        return if (na == 0.0 || nb == 0.0) 0.0 else d / sqrt(na * nb)
-    }
-
-    /** The same from vectors already worked out (in the background, while labelling); null when they aren't yet. */
-    private fun closenessNow(text: String, filter: String): Double? {
-        val a = vectorsOf[text] ?: return null
-        val b = vectorsOf[filter] ?: return null
-        return cosine(a, b)
-    }
-
-    private fun filterText(p: Post) = listOfNotNull(p.title, p.text).joinToString("\n")
-
-    /**
-     * Whether one of [filters] hides [p]: by meaning, comparing the filter's vector with the post's (the small sentence
-     * encoder's). Drawing a list never computes vectors:
-     * they come from labelling, which runs ahead of the feed.
-     */
-    fun hiddenBy(p: Post, filters: Set<String>): Boolean {
-        if (filters.isEmpty()) return false
-        val text = filterText(p)
-        return filters.any { f -> (closenessNow(text, f) ?: 0.0) >= FILTER_ALONE }
     }
 
     /**
@@ -240,7 +201,6 @@ object Classify {
     // Two keys per post (text labels, and labels with pictures) for several thousand posts; each entry is small.
     private const val RECENT = 20_000
     /** How close in meaning a post must be to a filter to be hidden. */
-    private const val FILTER_ALONE = 0.45
     private const val TOPIC_MIN = 0.35
     private const val EMOTION_MIN = 0.55
 }

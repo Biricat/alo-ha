@@ -1,39 +1,16 @@
 package app.marumaru
 
-import kotlinx.coroutines.test.runTest
-import kotlin.math.sqrt
 import kotlin.test.Test
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.test.assertEquals
 
-/** Filters in plain words, through the sentence encoder: posts close in meaning to a filter are hidden, others not. */
+/** Topic and emotion chips hide posts labelled with them, as in 0.3.2. */
 class TopicFilterTest {
-    /** Words as unit vectors: texts sharing words are close. */
-    private fun words(text: String) = FloatArray(64).also { v ->
-        text.lowercase().split(Regex("\\W+")).filter { it.length > 2 }.forEach { v[(it.hashCode() and 0x7fffffff) % 64] += 1f }
-        val n = sqrt(v.sumOf { (it * it).toDouble() }).toFloat()
-        if (n > 0) for (i in v.indices) v[i] /= n
-    }
+    private fun p(id: String, topics: Set<String> = emptySet(), emotion: String? = null) =
+        Post(id, Network.Mastodon, id, "@$id@x.org", null, Epoch, "hi", host = "x.org", topics = topics, emotion = emotion)
 
-    private class Engine(val f: (String) -> FloatArray) : Classify.Engine {
-        override fun embed(text: String) = f(text)
-        override suspend fun picture(url: String, priority: Int): Classify.Picture? = null
-        /** Heads the right size (64) that never name a topic or an emotion. */
-        override fun heads(): String {
-            val zeros = List(64) { "0.0" }.joinToString(",", "[", "]")
-            return """{"center":$zeros,"topics":{"none":$zeros},"emotion":{"names":["neutral"],"w1":${List(64) { "[0.0]" }.joinToString(",", "[", "]")},"b1":[0.0],"w2":[[0.0]],"b2":[0.0]}}"""
-        }
-    }
-
-    private fun post(id: String, text: String) = Post(id, Network.Mastodon, "A", "@a", null, Epoch, text, host = "x.social")
-
-    @Test fun hidesByMeaning() = runTest {
-        Classify.install(Engine(::words))
-        Classify.filters = setOf("crypto hype bitcoin price")
-        val hype = post("tf1", "Bitcoin price to the moon, crypto hype everywhere")
-        val cat = post("tf2", "my cat knocked coffee onto the keyboard")
-        Classify.tag(listOf(hype, cat), images = false)
-        assertTrue(Classify.hiddenBy(hype, Classify.filters))
-        assertFalse(Classify.hiddenBy(cat, Classify.filters))
+    @Test fun hidesPostsByTopicAndEmotion() {
+        val f = FilterSpec(hiddenTopics = setOf("crypto"), hiddenEmotions = setOf("anger"))
+        val kept = listOf(p("a", topics = setOf("crypto", "tech")), p("b", emotion = "anger"), p("c", topics = setOf("tech"), emotion = "joy")).filtered(f, keepOrder = true)
+        assertEquals(listOf("c"), kept.map { it.id })
     }
 }

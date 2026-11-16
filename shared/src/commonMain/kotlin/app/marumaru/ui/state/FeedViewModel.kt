@@ -122,7 +122,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     var filter by mutableStateOf(prefs.getString("filter", null)?.let { runCatching { json.decodeFromString<FilterSpec>(it) }.getOrNull() } ?: FilterSpec())
         private set
 
-    init { Classify.filters = filter.hiddenTopics }
 
     /** Network feeds pinned as extra Home tabs, in the order they were pinned. */
     var pinned by mutableStateOf(prefs.getString("pinned", null)?.let { runCatching { json.decodeFromString<List<FeedSource>>(it) }.getOrNull() }.orEmpty())
@@ -901,7 +900,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     fun updateFilter(f: FilterSpec) {
         Discover.blockedServers = f.blockedServers()
-        Classify.filters = f.hiddenTopics
         // Choosing a different sort is the one time a feed is re-sorted; otherwise new posts only ever go below.
         if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key || key.startsWith("custom")) st else st.copy(posts = inOrder(st.posts, f.sort)) }
         filter = f
