@@ -28,7 +28,6 @@ val Throwable.userText: UserText get() = when (this) {
         in 500..599 -> UserText.Str(Msg.Server)
         else -> message?.let(::humane)?.takeIf(::readable)?.let(UserText::Raw) ?: UserText.Str(Msg.Refused)
     }
-    is io.ktor.client.plugins.HttpRequestTimeoutException -> UserText.Str(Msg.Timeout)
     else -> platformFriendly(this) ?: when (this) {
         is kotlinx.serialization.SerializationException -> UserText.Str(Msg.Unreadable)
         // shortcut: the clients' own error("…") texts are English; they become string resources as each network is ported.

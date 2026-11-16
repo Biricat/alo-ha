@@ -23,50 +23,11 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import io.ktor.client.HttpClient
-import io.ktor.client.plugins.timeout
-import io.ktor.client.plugins.websocket.webSocket
-import io.ktor.websocket.Frame
-import io.ktor.websocket.readText
-import io.ktor.client.request.forms.MultiPartFormDataContent
-import io.ktor.client.request.forms.FormDataContent
-import io.ktor.client.request.forms.formData
-import io.ktor.client.request.header
-import io.ktor.client.request.request
-import io.ktor.client.request.prepareRequest
-import io.ktor.http.charset
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
-import io.ktor.client.statement.bodyAsChannel
-import io.ktor.utils.io.readRemaining
-import io.ktor.utils.io.readBuffer
-import io.ktor.utils.io.charsets.decode
-import kotlinx.io.readByteArray
-import io.ktor.http.ContentType
-import io.ktor.http.Headers
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpMethod
-import io.ktor.http.Parameters
-import io.ktor.http.content.ByteArrayContent
 
 /** HTTP and relay plumbing shared by every network client. All calls block; run them on Dispatchers.IO. */
 
 class HttpError(val code: Int, val body: String, message: String) : Exception(message)
 
-/** The network engine: OkHttp on Android (many requests at once, many to the same server), Apple's networking on iOS. */
-expect fun httpEngine(): io.ktor.client.engine.HttpClientEngine
-
-/** The one HTTP client: 30 s per request unless a request asks for longer, and WebSockets for Nostr relays. */
-val httpClient: HttpClient = HttpClient(httpEngine()) {
-    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = AppConfig.REQUEST_TIMEOUT_MS }
-    install(io.ktor.client.plugins.websocket.WebSockets)
-}
-
-/** A client that keeps cookies, for web sign-in sessions (Hubzilla). */
-fun newCookieClient(): HttpClient = HttpClient(httpEngine()) {
-    install(io.ktor.client.plugins.HttpTimeout) { requestTimeoutMillis = AppConfig.REQUEST_TIMEOUT_MS }
-    install(io.ktor.client.plugins.cookies.HttpCookies)
-}
 val json = Json { ignoreUnknownKeys = true }
 
 
@@ -99,61 +60,22 @@ class Req(val url: String) {
     var timeoutMillis: Long? = null
     /** Read at most this much of the answer (web pages for previews). */
     var maxBytes: Long? = null
+    /** Sent with the cookies of this named web session, which keeps the ones it gets back (Hubzilla's web pages). */
+    var cookieSession: String? = null
     fun header(name: String, value: String) = apply { headers[name] = value }
     fun post(b: Body) = apply { method = "POST"; body = b }
     fun delete() = apply { method = "DELETE"; body = null }
     fun method(m: String, b: Body?) = apply { method = m; body = b }
 }
 
-/**
- * An answer; [url] is where it came from after redirects. Kept as bytes: JSON is read straight from them ([json]),
- * and [body] is made only when something asks for the text (a whole copy of every answer otherwise).
- */
-class Resp(val code: Int, private val bytes: ByteArray, private val charset: io.ktor.utils.io.charsets.Charset?, val headers: Map<String, List<String>>, val url: String = "") {
-    val body: String by lazy {
-        if (charset == null || charset == io.ktor.utils.io.charsets.Charsets.UTF_8) bytes.decodeToString()
-        else charset.newDecoder().decode(kotlinx.io.Buffer().apply { write(bytes) })
-    }
-    /** The answer as JSON, read from the bytes when they're UTF-8 (JSON's own encoding). */
-    internal fun parseJson(): JsonElement =
-        if (charset == null || charset == io.ktor.utils.io.charsets.Charsets.UTF_8) jsonFromBytes(bytes) else json.parseToJsonElement(body)
-    internal val blank get() = bytes.all { it == ' '.code.toByte() || it == '\n'.code.toByte() || it == '\r'.code.toByte() || it == '\t'.code.toByte() }
+/** An answer; [url] is where it came from after redirects. */
+class Resp(val code: Int, val body: String, val headers: Map<String, List<String>>, val url: String = "") {
     val ok get() = code in 200..299
     fun header(name: String) = headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
 }
 
-/** JSON parsed straight from UTF-8 bytes, without making the whole text first (JVM: a stream; elsewhere: the text). */
-internal expect fun jsonFromBytes(bytes: ByteArray): JsonElement
-
-/** Sends [r]. Cancelling the caller stops the request (a slow server never holds a wave up). */
-suspend fun request(r: Req, token: String? = null): Resp =
-    // Streamed and read once into bytes, then decoded in one pass: reading through the saved call and a text builder
-    // copied every answer several times, and was most of what the app allocated while feeds arrived.
-    httpClient.prepareRequest(r.url) {
-        method = HttpMethod.parse(r.method)
-        r.timeoutMillis?.let { t -> timeout { requestTimeoutMillis = t } }
-        if (r.headers.keys.none { it.equals("User-Agent", true) }) header(HttpHeaders.UserAgent, AppConfig.USER_AGENT)
-        r.headers.forEach { (k, v) -> header(k, v) }
-        token?.let { header(HttpHeaders.Authorization, auth(it)) }
-        when (val b = r.body) {
-            null -> {}
-            is Body.Bytes -> setBody(ByteArrayContent(b.bytes, ContentType.parse(b.type)))
-            is Body.Form -> setBody(FormDataContent(Parameters.build { b.fields.forEach { (k, v) -> append(k, v) } }))
-            is Body.Multipart -> setBody(MultiPartFormDataContent(formData {
-                b.fields.forEach { (k, v) -> append(k, v) }
-                b.files.forEach { f ->
-                    append(f.field, io.ktor.client.request.forms.ChannelProvider(f.file.size, f.file.open), Headers.build {
-                        append(HttpHeaders.ContentType, f.file.type)
-                        append(HttpHeaders.ContentDisposition, "filename=\"${f.name}\"")
-                    })
-                }
-            }))
-        }
-    }.execute { res ->
-        val channel = res.bodyAsChannel()
-        val bytes = (r.maxBytes?.let { channel.readBuffer(it) } ?: channel.readBuffer()).readByteArray()
-        Resp(res.status.value, bytes, res.charset(), res.headers.entries().associate { it.key to it.value }, res.call.request.url.toString())
-    }
+/** Sends [r] (OkHttp on Android and computers, as before 0.4; Ktor on iOS). Cancelling the caller stops the request. */
+expect suspend fun request(r: Req, token: String? = null): Resp
 
 /** The answer to [r] as JSON; a failure becomes an [HttpError] carrying the server's own message. */
 suspend fun call(r: Req, token: String?): JsonElement = request(r, token).json()
@@ -169,7 +91,7 @@ fun Resp.json(): JsonElement {
         val msg = parsed["message"].str ?: parsed["error_description"].str ?: parsed["error"].let { e -> e["message"].str ?: e.str }
         throw HttpError(it.code, it.body, msg ?: "HTTP ${it.code}")
     }
-    return if (it.blank) JsonNull else it.parseJson()
+    return if (it.body.isBlank()) JsonNull else json.parseToJsonElement(it.body)
 }
 
 /** A page's text (HTML, RSS), or an [HttpError]. */
@@ -211,7 +133,7 @@ suspend fun send(url: String, method: String, body: Body?, token: String?) = cal
 
 
 /** A token as its Authorization header: Bearer, except Hubzilla's password sign-in, which is stored as a whole Basic header. */
-private fun auth(token: String) = if (token.startsWith("Basic ")) token else "Bearer $token"
+internal fun auth(token: String) = if (token.startsWith("Basic ")) token else "Bearer $token"
 
 fun query(vararg p: Pair<String, String>) = p.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
 /** Form-encodes [s] the way HTML forms do: letters, digits and .-*_ as they are, spaces as +, everything else %XX of its UTF-8. */
@@ -257,8 +179,8 @@ suspend fun nostrQuery(filter: String, relays: List<String> = nostrRelays): List
 }
 
 /** Every relay's answer to [filter], merged; for reading what you're about to replace. Fails only if no relay answered. */
-suspend fun nostrQueryAll(filter: String, relays: List<String> = nostrRelays, auth: NostrAuth? = null): List<JsonElement> = kotlinx.coroutines.coroutineScope {
-    val answers = relays.map { relay -> async { runCatching { nostrQueryOne(relay, filter, auth) } } }.awaitAll()
+suspend fun nostrQueryAll(filter: String, relays: List<String> = nostrRelays): List<JsonElement> = kotlinx.coroutines.coroutineScope {
+    val answers = relays.map { relay -> async { runCatching { nostrQueryOne(relay, filter) } } }.awaitAll()
     answers.firstOrNull { it.isSuccess } ?: throw answers.firstNotNullOfOrNull { it.exceptionOrNull() } ?: IllegalStateException("No relay answered.")
     answers.flatMap { it.getOrDefault(emptyList()) }
 }
@@ -271,39 +193,8 @@ inline fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: Htt
     if (e.code == 404 || "RecordNotFound" in e.body) null else throw e
 }
 
-/** One REQ against [relay]: the events it sends until EOSE (or what arrived before the timeout). */
-/** Signs a relay's NIP-42 challenge: the kind-22242 event for (relay, challenge). */
-typealias NostrAuth = (relay: String, challenge: String) -> JsonObject
-
-private suspend fun nostrQueryOne(relay: String, filter: String, auth: NostrAuth? = null): List<JsonElement> {
-    val events = mutableListOf<JsonElement>()
-    try {
-        withTimeout(12_000) {
-            httpClient.webSocket(relay) {
-                send(Frame.Text("""["REQ","q",$filter]"""))
-                var authed = false
-                for (frame in incoming) {
-                    val m = (frame as? Frame.Text)?.readText()?.let { runCatching { json.parseToJsonElement(it) as JsonArray }.getOrNull() } ?: continue
-                    when (m[0].str) {
-                        "EVENT" -> m.getOrNull(2)?.let { events += it }
-                        // NIP-42: DM relays serve private messages only to their recipient, signed in.
-                        "AUTH" -> if (auth != null && !authed) {
-                            val challenge = m.getOrNull(1).str ?: continue
-                            send(Frame.Text(buildJsonArray { add(JsonPrimitive("AUTH")); add(auth(relay, challenge)) }.toString()))
-                            authed = true
-                        }
-                        "OK" -> if (authed) send(Frame.Text("""["REQ","q",$filter]"""))
-                        "CLOSED" -> if (!(auth != null && m.getOrNull(2).str.orEmpty().startsWith("auth-required"))) break
-                        "EOSE" -> break
-                    }
-                }
-            }
-        }
-    } catch (e: TimeoutCancellationException) {
-        if (events.isEmpty()) throw e
-    }
-    return events.toList()
-}
+/** One REQ against [relay]: the events it sends until EOSE or CLOSED (or what arrived within 12 s). */
+internal expect suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement>
 
 fun jsonList(values: Collection<String>) = values.joinToString(",", "[", "]") { JsonPrimitive(it).toString() }
 

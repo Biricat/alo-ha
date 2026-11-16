@@ -38,7 +38,9 @@ kotlin {
         commonMain.dependencies {
             // Compose's state (not its UI): server-software badges update as answers come in.
             implementation(compose.runtime)
-            api("io.ktor:ktor-client-core:3.6.1")
+            // URLs and query parameters (ktor-http) and upload streams (ktor-io); requests themselves are per platform.
+            api("io.ktor:ktor-http:3.6.1")
+            api("io.ktor:ktor-io:3.6.1")
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             // Nostr signing (Schnorr over secp256k1), on Android and iOS.
@@ -50,7 +52,6 @@ kotlin {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
         }
         getByName("jvmSharedMain").dependencies {
-            implementation("io.ktor:ktor-client-okhttp:3.6.1")
             api("com.squareup.okhttp3:okhttp:5.5.1")
         }
         getByName("desktopMain").dependencies {
@@ -72,6 +73,8 @@ kotlin {
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.24.0")
         }
         iosMain.dependencies {
+            // Requests and relay WebSockets on iOS; Android and computers use OkHttp directly.
+            api("io.ktor:ktor-client-core:3.6.1")
             implementation("io.ktor:ktor-client-darwin:3.6.1")
             implementation("app.cash.sqldelight:native-driver:2.4.1")
         }

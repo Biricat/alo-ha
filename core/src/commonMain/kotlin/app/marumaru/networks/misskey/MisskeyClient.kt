@@ -1,7 +1,5 @@
 package app.marumaru
 
-import io.ktor.client.plugins.websocket.webSocket
-import io.ktor.websocket.readText
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO

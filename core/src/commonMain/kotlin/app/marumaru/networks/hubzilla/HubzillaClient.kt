@@ -2,9 +2,6 @@ package app.marumaru
 
 import kotlinx.coroutines.IO
 
-import io.ktor.client.request.forms.submitForm
-import io.ktor.client.request.get
-import io.ktor.client.statement.bodyAsText
 
 import kotlinx.serialization.json.JsonElement
 
@@ -39,18 +36,21 @@ object HubzillaClient : NetworkClient, Timeline, Discovery {
 
     // ---------- connecting (joining forums and groups) ----------
 
-    private val sessions = SafeMap<String, io.ktor.client.HttpClient>()
+    /** Accounts signed in on their hub's web pages this run (each a cookie session named after the account). */
+    private val sessions = SafeSet<String>()
 
     /** Hubzilla's API can't connect to anyone; its web pages can, signed in there with the same channel name and password. */
-    private suspend fun web(a: Account): io.ktor.client.HttpClient = sessions[a.key] ?: newCookieClient().also { client ->
+    private suspend fun web(a: Account): String {
+        val session = "hubzilla|${a.key}"
+        if (session in sessions) return session
         val (user, password) = kotlin.io.encoding.Base64.Default.decode(a.token.removePrefix("Basic ")).decodeToString().split(':', limit = 2)
-        client.submitForm("https://${a.host}/login", io.ktor.http.Parameters.build {
-            append("auth-params", "login"); append("main_login_username", user); append("main_login_password", password); append("main_login_remember", "1")
-        })
-        sessions[a.key] = client
+        request(Req("https://${a.host}/login").post(formBody("auth-params" to "login", "main_login_username" to user, "main_login_password" to password, "main_login_remember" to "1"))
+            .apply { cookieSession = session })
+        sessions.add(session)
+        return session
     }
 
-    private suspend fun webGet(a: Account, path: String): String = web(a).get("https://${a.host}$path").bodyAsText()
+    private suspend fun webGet(a: Account, path: String): String = request(Req("https://${a.host}$path").apply { cookieSession = web(a) }).body
 
     /** Your connection to [url] or [addr] (user@host), if you have one: its abook id. */
     internal suspend fun connection(a: Account, url: String, addr: String): String? = Req("https://${a.host}/api/z/1.0/abook").fetch(a.token).list
@@ -59,7 +59,7 @@ object HubzillaClient : NetworkClient, Timeline, Discovery {
     /** Connects to [addr] (a forum, group or person anywhere your hub reaches). */
     internal suspend fun connect(a: Account, addr: String) {
         val r = runCatching { json.parseToJsonElement(webGet(a, "/follow?${query("url" to addr, "interactive" to "0")}")) }.getOrNull()
-        if (r == null) { sessions.remove(a.key); error("${a.host} refused. Try again.") }
+        if (r == null) { sessions.remove("hubzilla|${a.key}"); error("${a.host} refused. Try again.") }
         if (!r["success"].bool) error(r["message"].str?.ifBlank { null } ?: "${a.host} couldn't connect to $addr.")
     }
 
