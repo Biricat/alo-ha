@@ -1,10 +1,9 @@
 package app.marumaru
 
-import kotlinx.coroutines.IO
-
 import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -26,65 +25,41 @@ object HomeSoftware {
     private val asked = SafeSet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lookups = Semaphore(4)
-    /** Loads what's known from the cache database, in the background. */
+    private val file get() = joinPath(filesDir(), "software.json")
+    @kotlin.concurrent.Volatile private var saveQueued = false
+
+    /** Loads what's known from disk. */
     fun load() {
         scope.launch {
-            val saved = runCatching {
-                Databases.cache.cacheQueries.cachedLike("software|%").executeAsList().mapNotNull { r -> runCatching { r.key.removePrefix("software|") to Network.valueOf(r.json) }.getOrNull() }
-            }.getOrNull() ?: return@launch
+            val saved = runCatching { json.decodeFromString<Map<String, Network>>(readFileText(file)!!) }.getOrNull() ?: return@launch
             withContext(Dispatchers.Main) { saved.forEach { (h, n) -> if (h !in known) known[h] = n } }
         }
     }
 
     /** The network to show for someone with [handle] seen through [host] on [network]: their own server's, once known. */
     fun of(network: Network, handle: String, host: String): Network {
-        val home = homeOf(network, handle, host) ?: return network
+        if (network !in fediverse) return network
+        val home = handle.removePrefix("@").substringAfter('@', "").lowercase()
+        if (home.isEmpty() || home == host.lowercase()) return network
         known[home]?.let { return it }
-        // Normally asked already, when the post arrived ([prepare]); this covers people shown without a post.
-        ask(home)
+        if (asked.add(home)) scope.launch {
+            val n = lookups.withPermit { runCatching { CustomFeeds.software(home) }.getOrNull() } ?: return@launch
+            withContext(Dispatchers.Main) { known[home] = n }
+            saveSoon()
+        }
         return network
     }
 
     fun of(p: Post) = of(p.network, p.handle, p.host)
 
-    /** Starts looking up the servers of [posts]' authors as the posts arrive, before they're drawn. */
-    fun prepare(posts: List<Post>) = posts.forEach { p ->
-        homeOf(p.network, p.handle, p.host)?.let(::ask)
-        p.quoted?.let { q -> homeOf(q.network, q.handle, q.host)?.let(::ask) }
-    }
-
-    private fun homeOf(network: Network, handle: String, host: String): String? {
-        if (network !in fediverse) return null
-        val home = handle.removePrefix("@").substringAfter('@', "").lowercase()
-        return home.takeIf { it.isNotEmpty() && it != host.lowercase() }
-    }
-
-    private fun ask(home: String) {
-        if (!asked.add(home)) return
+    private fun saveSoon() {
+        if (saveQueued) return
+        saveQueued = true
         scope.launch {
-            val n = lookups.withPermit { runCatching { CustomFeeds.software(home) }.getOrNull() } ?: return@launch
-            answers[home] = n
-            publishSoon()
-            runCatching { Databases.cache.cacheQueries.putCached("", "software|$home", n.name, nowMillis()) }
+            delay(5_000)
+            saveQueued = false
+            val snapshot = withContext(Dispatchers.Main) { known.toMap() }
+            runCatching { writeFileText(file, json.encodeToString(snapshot)) }
         }
     }
-
-    /**
-     * Answers reach the screen together, once a second: each change to [known] redraws every badge on screen, and
-     * hundreds of servers answer in the first minute.
-     */
-    private val answers = SafeMap<String, Network>()
-    private var publishing: kotlinx.coroutines.Job? = null
-    private val publishLock = Lock()
-
-    private fun publishSoon() {
-        publishLock.withLock { if (publishing?.isActive != true) publishing = startPublishing() }
-    }
-
-    private fun startPublishing(): kotlinx.coroutines.Job =
-        scope.launch {
-            delay(1_000)
-            val batch = answers.keys.mapNotNull { h -> answers.remove(h)?.let { h to it } }
-            if (batch.isNotEmpty()) withContext(Dispatchers.Main) { known.putAll(batch) }
-        }.also { job -> job.invokeOnCompletion { if (answers.isNotEmpty()) publishSoon() } }
 }

@@ -162,13 +162,6 @@ interface ListsPart {
 }
 
 interface MessagesPart {
-    /** Whether [Messages] may keep conversations and messages on disk as they are; false when they are end-to-end encrypted. */
-    val cachePlain: Boolean get() = true
-
-    /** With [cachePlain] off: conversations from this network's own (encrypted) cache, without the network. */
-    suspend fun cached(a: Account): List<Conversation> = emptyList()
-    suspend fun cachedMessages(a: Account, c: Conversation): List<Message> = emptyList()
-
     /** One page of conversations, newest first; [cursor] is the previous page's [Chunk.next]. */
     suspend fun conversations(a: Account, cursor: String?): Chunk<Conversation>
 

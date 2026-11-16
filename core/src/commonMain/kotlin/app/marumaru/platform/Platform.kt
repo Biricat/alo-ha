@@ -67,6 +67,8 @@ class SafeLru<K, V>(private val max: Int) {
     private val l = Lock()
     operator fun get(k: K): V? = l.withLock { m.remove(k)?.also { m[k] = it } }
     operator fun contains(k: K) = l.withLock { k in m }
+    /** A copy, least recently used first (for saving). */
+    fun snapshot(): Map<K, V> = l.withLock { LinkedHashMap(m) }
     operator fun set(k: K, v: V) {
         l.withLock {
             m.remove(k)

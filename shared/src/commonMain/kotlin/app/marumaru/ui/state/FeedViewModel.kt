@@ -754,7 +754,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
      */
     private suspend fun Page.tagged(): Page {
         val tagged = withContext(Dispatchers.Default) { Lang.tag(posts) }
-        HomeSoftware.prepare(tagged)
         if (!understandPosts || tagged.isEmpty()) return copy(posts = tagged)
         val f = filter
         val done = runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
@@ -900,25 +899,18 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     // ---------- saved feeds: Home opens on what you saw last, while the fresh posts load ----------
 
-    /** The tab on screen first (its first 30 posts at once, so the first frame has them), then the rest in the background. */
-    private fun restoreFeeds() {
-        val first = homeTabs.getOrNull(homePage)
-        first?.let { tab -> FeedCache.load(tab.key, 30).takeIf { it.isNotEmpty() }?.let { posts -> setFeed(tab) { it.copy(posts = posts) } } }
-        viewModelScope.launch(Dispatchers.IO) {
-            // After the first screen, so the other tabs' saved posts don't compete with it.
-            firstScreenReady()
-            allTabs.forEach { tab ->
-                val posts = FeedCache.load(tab.key, FeedCache.KEEP.toLong()).takeIf { it.isNotEmpty() } ?: return@forEach
-                // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
-                withContext(Dispatchers.Main) { if (!feed(tab).loaded) setFeed(tab) { it.copy(posts = posts) } }
-            }
-        }
+    private fun feedFile(key: String) = joinPath(cacheDir(), "feed-" + key.hashCode().toUInt().toString() + ".json")
+
+    private fun restoreFeeds() = allTabs.forEach { tab ->
+        val posts = runCatching { json.decodeFromString<List<Post>>(readFileText(feedFile(tab.key))!!) }.getOrNull() ?: return@forEach
+        // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
+        setFeed(tab) { it.copy(posts = posts) }
     }
 
     private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
         if (key.startsWith("custom-draft:")) return@launch
         // Only posts whose pictures were checked, so the next start can show all of them at once.
-        FeedCache.save(key, posts.filter { !it.picturesPending })
+        runCatching { writeFileText(feedFile(key), json.encodeToString(posts.filter { !it.picturesPending }.take(60))) }
     }
 
     // Here, not in the first init: properties initialise top to bottom, and this needs the ones above.
@@ -939,13 +931,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     suspend fun availableFeeds(a: Account) = withContext(Dispatchers.IO) { Feeds.available(a) }
 
-    /** Where each account's own profile is, saved (cache database) so You opens on it with nothing to wait for. */
-    private val ownRefs = mutableMapOf<String, ProfileRef>()
-
-    suspend fun ownProfile(a: Account): ProfileRef = ownRefs[a.key] ?: withContext(Dispatchers.IO) {
-        runCatching { Databases.cache.cacheQueries.cached(a.key, "ownProfile").executeAsOneOrNull()?.let { json.decodeFromString<ProfileRef>(it.json) } }.getOrNull()
-            ?: Feeds.ownProfile(a).also { ref -> runCatching { Databases.cache.cacheQueries.putCached(a.key, "ownProfile", json.encodeToString(ref), nowMillis()) } }
-    }.also { ownRefs[a.key] = it }
+    suspend fun ownProfile(a: Account) = withContext(Dispatchers.IO) { Feeds.ownProfile(a) }
 
     suspend fun playableUrl(p: Post, m: Media) = withContext(Dispatchers.IO) { Feeds.playableUrl(p, m) }
 
@@ -1442,7 +1428,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
                 launch {
                     try {
                         val found = withContext(Dispatchers.IO) { Social.notifications(a) }
-                        withContext(Dispatchers.IO) { NoticeCache.save(a.key, found) }
                         if (gathering) early += found else mergeNotices(found)
                     } catch (e: CancellationException) {
                         throw e
@@ -1541,18 +1526,28 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         markSeen(p)
     }
 
-    /** Every post you've scrolled past on any Home tab (kept in the user database; the newest 5,000 here); For you leaves them out. */
-    private val seenIds = SafeLru<String, Unit>(5_000)
-    private val seenWrites = Batched<String> { ids ->
-        val q = Databases.user.userQueries
-        val now = nowMillis()
-        q.transaction { ids.forEach { q.markSeen(it, now) } }
+    /** Every post you've scrolled past on any Home tab (newest 5,000, kept between launches); For you leaves them out. */
+    private val seenFile = joinPath(filesDir(), "seen.txt")
+    private val seenIds = SafeLru<String, Unit>(5_000).also { ids ->
+        readFileText(seenFile)?.lineSequence()?.filter { it.isNotBlank() }?.forEach { ids[it] = Unit }
     }
+    private var seenDirty = 0
 
     fun markSeen(p: Post) {
         if (p.id in seenIds) return
         seenIds[p.id] = Unit
-        seenWrites.add(p.id)
+        if (++seenDirty >= 25) saveSeen()
+    }
+
+    private fun saveSeen() {
+        seenDirty = 0
+        val snapshot = seenIds.snapshot().keys.toList()
+        viewModelScope.launch(Dispatchers.IO) { runCatching { writeFileText(seenFile, snapshot.joinToString("\n")) } }
+    }
+
+    override fun onCleared() {
+        saveSeen()
+        super.onCleared()
     }
 
     private fun learn(p: Post, a: ForYou.Action) {
@@ -1991,22 +1986,32 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     private suspend fun translateNow(p: Post): Translated? {
         val key = "${p.id}|${Lang.target}"
-        (savedTranslations[key] ?: withContext(Dispatchers.IO) { runCatching { Databases.user.userQueries.translation(p.id, Lang.target).executeAsOneOrNull() }.getOrNull() })
-            ?.let { savedTranslations[key] = it; return Translated(it) }
+        savedTranslations[key]?.let { return Translated(it) }
         val from = langOf(p) ?: return null
         val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
         val text = runCatching { Lang.translate(source, from) }.getOrNull() ?: return null
         // Nothing changed: it was already in the target language, so it shows as written.
         if (text.trim().equals(source.trim(), ignoreCase = true)) return Translated(null)
         savedTranslations[key] = text
-        val lang = Lang.target
-        viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.putTranslation(p.id, lang, text, nowMillis()) } }
+        saveTranslationsSoon()
         return Translated(text)
     }
 
 
-    /** Recent translations by "post id|language", for instant reads; all of them are in the user database. */
-    private val savedTranslations = SafeLru<String, String>(2_000)
+    /** Translations by post id and target language, kept on disk so nothing is translated twice; the newest 10,000. */
+    private val savedTranslations = SafeLru<String, String>(10_000)
+    private val translationsFile get() = joinPath(filesDir(), "translations.json")
+    private var translationsSaveQueued = false
+
+    private fun saveTranslationsSoon() {
+        if (translationsSaveQueued) return
+        translationsSaveQueued = true
+        viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(3_000)
+            translationsSaveQueued = false
+            runCatching { writeFileText(translationsFile, json.encodeToString(savedTranslations.snapshot())) }
+        }
+    }
 
     /** Posts you switched back to the original, so auto-translate leaves them alone. */
     private val originals = mutableSetOf<String>()
@@ -2146,7 +2151,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     }
 
     /** Where you got to in each video (by URL), with its length, kept between launches (newest 300). */
-    var videoProgress by mutableStateOf(emptyMap<String, List<Long>>())
+    var videoProgress by mutableStateOf(settings.getString("videoProgress", null)?.let { runCatching { json.decodeFromString<Map<String, List<Long>>>(it) }.getOrNull() }.orEmpty())
         private set
 
     fun videoPosition(url: String): Long = videoProgress[url]?.getOrNull(0) ?: 0L
@@ -2156,7 +2161,7 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
         // Watched to the end: start over next time.
         val pos = if (position >= duration * 0.95) 0L else position
         videoProgress = (videoProgress - url + (url to listOf(pos, duration))).entries.toList().takeLast(300).associate { it.toPair() }
-        viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.putProgress(url, json.encodeToString(listOf(pos, duration)), nowMillis()) } }
+        settings.edit { putString("videoProgress", json.encodeToString(videoProgress)) }
     }
 
     /** One mute switch for every video; starts muted. */
@@ -2332,24 +2337,18 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     @kotlinx.serialization.Serializable
     data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = nowMillis())
 
-    var drafts by mutableStateOf(emptyList<SavedDraft>())
+    var drafts by mutableStateOf(prefs.getString("drafts", null)?.let { runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull() }.orEmpty())
         private set
 
     fun saveDraft(d: SavedDraft) {
         if (d.text.isBlank() && d.title.isBlank()) return
-        val replaced = drafts.filter { it.text == d.text && it.title == d.title }
-        drafts = (listOf(d) + drafts - replaced.toSet()).take(30)
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val u = Databases.user.userQueries
-                u.transaction { replaced.forEach { u.deleteDraft(it.savedAt.toString()) }; u.putDraft(d.savedAt.toString(), "", json.encodeToString(d), d.savedAt) }
-            }
-        }
+        drafts = (listOf(d) + drafts.filterNot { it.text == d.text && it.title == d.title }).take(30)
+        prefs.edit { putString("drafts", json.encodeToString(drafts)) }
     }
 
     fun deleteDraft(d: SavedDraft) {
         drafts = drafts - d
-        viewModelScope.launch(Dispatchers.IO) { runCatching { Databases.user.userQueries.deleteDraft(d.savedAt.toString()) } }
+        prefs.edit { putString("drafts", json.encodeToString(drafts)) }
     }
 
     /** A post whose ⋯ menu was asked for by right-clicking it (computers); its menu opens and clears this. */
@@ -2373,18 +2372,15 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     fun account(key: String) = accounts.firstOrNull { it.key == key }
 
-    /** Conversations from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
     /**
      * Conversations from every account at once, newest first, kept current through [show]; [next] gets each account's
      * cursor for [moreConversations]. Returns the errors.
      */
     suspend fun conversations(show: (List<Conversation>) -> Unit, next: MutableMap<String, String?>): List<String> = kotlinx.coroutines.coroutineScope {
         val sources = accounts.filter { Messages.supported(it.network) && it.network.client.capabilities(it).canWrite }
-        // What each account last fetched draws at once; each account's fresh list replaces its own as it arrives.
-        val byAccount = sources.associate { a -> a.key to withContext(Dispatchers.IO) { runCatching { Messages.cached(a) }.getOrDefault(emptyList()) } }.toMutableMap()
+        val byAccount = mutableMapOf<String, List<Conversation>>()
         val errors = mutableListOf<String>()
         fun emit() = show(visibleChats(byAccount.values.flatten()))
-        if (byAccount.values.any { it.isNotEmpty() }) emit()
         sources.map { a ->
             launch {
                 runCatching { withContext(Dispatchers.IO) { Messages.conversations(a) } }
@@ -2411,7 +2407,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
     private fun visibleChats(l: List<Conversation>) =
         l.filterNot { c -> c.people.any { filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }.distinctBy { it.account + it.ref }.sortedByDescending { it.at }
 
-    suspend fun cachedMessages(c: Conversation) = withContext(Dispatchers.IO) { runCatching { Messages.cachedMessages(account(c.account)!!, c) }.getOrDefault(emptyList()) }
     suspend fun messages(c: Conversation, cursor: String? = null) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c, cursor) }
     suspend fun sendMessage(c: Conversation, text: String) = io { Messages.send(account(c.account)!!, c, text) } != null
 
@@ -2601,7 +2596,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
 
     fun remove(a: Account) {
         accounts = accounts.filterNot { it.key == a.key }
-        viewModelScope.launch(Dispatchers.IO) { FeedCache.forget(a.key) }
         PrivateNet.useAccounts(accounts)
         pinned = pinned.filterNot { it.account == a.key }
         save()
@@ -2668,18 +2662,8 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            Migration.done.await()
-            val u = Databases.user.userQueries
-            runCatching { u.seenIds(5_000).executeAsList() }.getOrNull()?.let { ids -> ids.forEach { seenIds[it] = Unit } }
-            val progress = runCatching { u.recentProgress(300).executeAsList().associate { it.post_id to json.decodeFromString<List<Long>>(it.json) } }.getOrNull().orEmpty()
-            val saved = runCatching { u.drafts().executeAsList().map { json.decodeFromString<SavedDraft>(it.json) } }.getOrNull().orEmpty()
-            // Inbox draws its saved notifications at once; fresh ones come after Home's first posts.
-            // (A removed account's notifications went with it.)
-            val inbox = NoticeCache.load()
-            withContext(Dispatchers.Main) {
-                if (notices.isEmpty() && accounts.isNotEmpty()) { notices = inbox.sortedByDescending { it.at }; prefetchNotices(notices) }
-                videoProgress = progress + videoProgress
-                drafts = (drafts + saved).distinctBy { it.savedAt }.sortedByDescending { it.savedAt }
+            runCatching { json.decodeFromString<Map<String, String>>(readFileText(translationsFile)!!) }.getOrNull()?.let { saved ->
+                saved.forEach { (k, v) -> if (savedTranslations[k] == null) savedTranslations[k] = v }
             }
         }
         refresh(ForYouTab)
@@ -2689,7 +2673,6 @@ class FeedViewModel(private val host: AppHost, private val store: AccountStore) 
             if (accounts.isNotEmpty()) refreshInbox()
             // Then your own profiles, so You opens on them.
             accounts.forEach { a -> launch { runCatching { ownProfile(a) } } }
-            launch(Dispatchers.IO) { Migration.done.await(); Databases.evict() }
             // The phone answers whether it has a model within moments of launch; asked a few times, then kept.
             launch { repeat(10) { if (OnDevice.describesImages) { onDeviceAi = true; return@launch }; kotlinx.coroutines.delay(1_000) } }
             loadDiscover()

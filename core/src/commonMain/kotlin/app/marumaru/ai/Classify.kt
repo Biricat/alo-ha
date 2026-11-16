@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -92,49 +93,46 @@ object Classify {
     )
 
     /**
-     * Labels by post id (+ whether its pictures were checked), kept in the user database so no post is ever labelled
-     * twice, even across launches. The newest few thousand also stay in memory for instant reads while scrolling.
+     * Labels by post id (+ whether its pictures were checked), kept on disk so no post is ever labelled twice, even
+     * across launches. The most recently used 20,000 are kept.
      */
-    private val recent = LinkedHashMap<String, Saved>()
+    private val results: LinkedHashMap<String, Saved> by lazy {
+        LinkedHashMap(runCatching { json.decodeFromString<Map<String, Saved>>(readFileText(resultsFile)!!) }.getOrNull().orEmpty())
+    }
+    private val resultsFile get() = joinPath(filesDir(), "labels.json")
     private val lock = Lock()
-    private val saving = CoroutineScope(SupervisorJob() + backgroundWork)
+    private val saving = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @kotlin.concurrent.Volatile private var saveQueued = false
 
-    private fun remember(key: String, s: Saved) = lock.withLock {
-        recent.remove(key)
-        recent[key] = s
-        if (recent.size > RECENT) recent.remove(recent.keys.first())
-    }
-
-    /** Remembered "not in the database", so a miss is looked up once, not on every redraw. */
-    private val MISSING = Saved()
-
-    /** From memory only: what drawing a list may read (it must never wait on the database). */
-    private fun known(key: String): Saved? = lock.withLock { recent[key] }?.takeIf { it !== MISSING }
-
-    /** From memory, else the database (once per key; [keep] replaces the marker when labels arrive). */
-    private fun saved(key: String): Saved? {
-        lock.withLock { recent[key] }?.let { return it.takeIf { s -> s !== MISSING } }
-        val s = runCatching { Databases.user.userQueries.label(key).executeAsOneOrNull()?.let { json.decodeFromString<Saved>(it) } }.getOrNull()
-        remember(key, s ?: MISSING)
-        return s
-    }
-
-    private val writes = Batched<Pair<String, Saved>> { batch ->
-        val q = Databases.user.userQueries
-        val now = nowMillis()
-        q.transaction { batch.forEach { (k, s) -> q.putLabel(k, json.encodeToString(s), now) } }
-    }
+    /** [key]'s labels, now the most recently used. */
+    private fun saved(key: String): Saved? = lock.withLock { results.remove(key)?.also { results[key] = it } }
 
     private fun keep(key: String, s: Saved) {
-        remember(key, s)
-        writes.add(key to s)
+        lock.withLock {
+            results.remove(key)
+            results[key] = s
+            while (results.size > RECENT) results.remove(results.keys.first())
+        }
+        saveSoon()
+    }
+
+    /** Writes the labels to disk a few seconds after the latest change, at most once per few seconds. */
+    private fun saveSoon() {
+        if (saveQueued) return
+        saveQueued = true
+        saving.launch {
+            delay(3_000)
+            saveQueued = false
+            val snapshot = lock.withLock { LinkedHashMap(results) }
+            runCatching { writeFileText(resultsFile, json.encodeToString(snapshot)) }
+        }
     }
 
     /** Whether [id]'s pictures were already checked (this run or an earlier one). */
-    fun picturesKnown(id: String) = saved(id + true) != null
+    fun picturesKnown(id: String) = lock.withLock { results.containsKey(id + true) }
 
-    /** Opens the database now, so the first feed doesn't wait for it. */
-    fun warmUp() = saving.launch { runCatching { Databases.user } }
+    /** Starts reading the saved labels from disk now, so the first feed doesn't wait for it. */
+    fun warmUp() = saving.launch { lock.withLock { results.size } }
 
     /**
      * Labels every post (and the post it quotes); pictures only when [images]. Results are remembered by post id.
@@ -142,8 +140,7 @@ object Classify {
      */
     suspend fun tag(posts: List<Post>, images: Boolean, priority: Int = 0): List<Post> {
         if (engine == null) return posts
-        // Labels are read from the database here, so never on the main thread.
-        return withContext(Dispatchers.IO) { posts.mapIndexed { i, p -> async { label(p, images, priority + i) } }.awaitAll() }
+        return coroutineScope { posts.mapIndexed { i, p -> async { label(p, images, priority + i) } }.awaitAll() }
     }
 
     private suspend fun label(p: Post, images: Boolean, priority: Int = 0): Post {

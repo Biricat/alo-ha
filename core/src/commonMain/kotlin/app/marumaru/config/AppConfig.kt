@@ -25,19 +25,6 @@ object AppConfig {
     /** Pages of each block or mute list read from an account (thousands of entries). */
     const val ACCOUNT_SYNC_PAGES = 25
 
-    // ---------- push ----------
-    /**
-     * The iOS push relay (relay/, a Cloudflare Worker); empty until it's deployed, and iPhones keep timed checks.
-     * shortcut: set to the deployed worker's address (https://marumaru-push.<account>.workers.dev) once it's up.
-     */
-    const val PUSH_RELAY = ""
-
     // ---------- kept on the device ----------
-    const val FEED_KEEP = 500
-    const val LOOSE_POST_DAYS = 7
-    const val LABELS_KEEP = 20_000
-    const val TRANSLATIONS_KEEP = 10_000
-    const val SEEN_KEEP = 50_000
-    const val VIDEO_PROGRESS_KEEP = 300
     const val IMAGE_CACHE_BYTES = 512L * 1024 * 1024
 }

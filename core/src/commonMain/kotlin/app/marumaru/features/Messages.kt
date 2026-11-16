@@ -30,39 +30,18 @@ data class Message(
     val from: String? = null,
 )
 
-/**
- * Direct messages on every network that has them. What each account last fetched is kept on disk so the inbox and
- * chats draw at once; networks with end-to-end encryption keep only the encrypted events ([MessagesPart.cachePlain]).
- */
+/** Direct messages on every network that has them. */
 object Messages {
     fun supported(n: Network) = n.client.messages != null
 
     private fun of(a: Account) = a.network.client.messages ?: error("${networkName(a.network, a.host)} has no direct messages.")
 
-    private const val CONVERSATIONS = "conversations"
-    private fun messagesKey(c: Conversation) = "messages|${c.ref}"
-
-    private inline fun <reified T> load(a: Account, key: String): T? =
-        runCatching { Databases.cache.cacheQueries.cached(a.key, key).executeAsOneOrNull()?.let { json.decodeFromString<T>(it.json) } }.getOrNull()
-
-    private inline fun <reified T> save(a: Account, key: String, value: T) {
-        runCatching { Databases.cache.cacheQueries.putCached(a.key, key, json.encodeToString(value), nowMillis()) }
-    }
-
-    /** What [conversations] last returned for [a], from disk. */
-    suspend fun cached(a: Account): List<Conversation> = of(a).let { m -> if (m.cachePlain) load(a, CONVERSATIONS) ?: emptyList() else m.cached(a) }
-
-    /** One page of [a]'s conversations; the first is kept on disk. */
-    suspend fun conversations(a: Account, cursor: String? = null): Chunk<Conversation> =
-        of(a).let { m -> m.conversations(a, cursor).also { if (m.cachePlain && cursor == null) save(a, CONVERSATIONS, it.items) } }
-
-    /** What [messages] last returned for [c], from disk. */
-    suspend fun cachedMessages(a: Account, c: Conversation): List<Message> =
-        of(a).let { m -> if (m.cachePlain) load(a, messagesKey(c)) ?: emptyList() else m.cachedMessages(a, c) }
+    /** One page of [a]'s conversations. */
+    suspend fun conversations(a: Account, cursor: String? = null): Chunk<Conversation> = of(a).conversations(a, cursor)
 
     /** A page of [c]'s messages (the newest first, oldest first within it); opening a conversation marks it read. */
     suspend fun messages(a: Account, c: Conversation, cursor: String? = null): Chunk<Message> = of(a).let { m ->
-        m.messages(a, c, cursor).also { if (cursor == null) { m.markRead(a, c); if (m.cachePlain) save(a, messagesKey(c), it.items) } }
+        m.messages(a, c, cursor).also { if (cursor == null) m.markRead(a, c) }
     }
 
     suspend fun send(a: Account, c: Conversation, text: String) = of(a).send(a, c, text)

@@ -169,7 +169,6 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
     LaunchedEffect(c.ref, reload) {
         if (c.ref == "new") { msgs = emptyList(); return@LaunchedEffect }
         error = null
-        if (msgs == null) vm.cachedMessages(c).takeIf { it.isNotEmpty() }?.let { msgs = it }
         runCatching { vm.messages(c) }
             // The newest page replaces what it covers; anything shown from further back stays.
             .onSuccess { page ->

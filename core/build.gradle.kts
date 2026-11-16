@@ -6,7 +6,6 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
-    id("app.cash.sqldelight")
 }
 
 kotlin {
@@ -45,7 +44,6 @@ kotlin {
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             // Nostr signing (Schnorr over secp256k1), on Android and iOS.
             implementation("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
-            api("app.cash.sqldelight:runtime:2.4.1")
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -55,7 +53,6 @@ kotlin {
             api("com.squareup.okhttp3:okhttp:5.5.1")
         }
         getByName("desktopMain").dependencies {
-            implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
             // The system keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) holds the key to
             // the encrypted accounts file.
             implementation("com.github.javakeyring:java-keyring:1.0.4")
@@ -63,12 +60,10 @@ kotlin {
         }
         androidMain.dependencies {
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
-            implementation("app.cash.sqldelight:android-driver:2.4.1")
             // Picture descriptions by Gemini Nano on phones that have it (AICore), as chosen for on-device AI.
             implementation("com.google.mlkit:genai-image-description:1.0.0-beta1")
         }
         getByName("jvmSharedTest").dependencies {
-            implementation("app.cash.sqldelight:sqlite-driver:2.4.1")
             // Nostr signing in tests on the computer.
             implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.24.0")
         }
@@ -76,23 +71,7 @@ kotlin {
             // Requests and relay WebSockets on iOS; Android and computers use OkHttp directly.
             api("io.ktor:ktor-client-core:3.6.1")
             implementation("io.ktor:ktor-client-darwin:3.6.1")
-            implementation("app.cash.sqldelight:native-driver:2.4.1")
         }
     }
 }
 
-sqldelight {
-    databases {
-        // App data the OS never evicts: drafts, seen posts, translations, labels, languages, video progress.
-        create("UserDb") {
-            packageName.set("app.marumaru.db.user")
-            srcDirs.setFrom("src/commonMain/sqldelight/user")
-        }
-        // Safe to lose (the OS cache folder): posts, feeds, cursors, notifications, cached lookups.
-        create("CacheDb") {
-            packageName.set("app.marumaru.db.cache")
-            srcDirs.setFrom("src/commonMain/sqldelight/cache")
-        }
-    }
-    linkSqlite.set(true)
-}

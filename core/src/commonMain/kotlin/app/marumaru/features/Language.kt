@@ -68,8 +68,7 @@ object Lang {
         // All at once, not one after another, and each post only once per run of the app.
         posts.map { p ->
             async {
-                val known = detectedLock.withLock { detected[p.id] }
-                    ?: runCatching { Databases.user.userQueries.lang(p.id).executeAsOneOrNull() }.getOrNull()?.also { remember(p.id, it) }
+                val known = detectedLock.withLock { detected.remove(p.id)?.also { detected[p.id] = it } }
                 val seen = if (known != null) known.ifEmpty { null }
                     else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { keep(p.id, it.orEmpty()) }
                 when {
@@ -82,25 +81,35 @@ object Lang {
     }
 
     /**
-     * Post id -> detected language ("" for none), so no post is detected twice: kept in the user database, with the
-     * newest few thousand in memory for instant reads while scrolling.
+     * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk across launches; the
+     * most recently used 20,000.
      */
-    private val detected = LinkedHashMap<String, String>()
+    private val detected: LinkedHashMap<String, String> by lazy {
+        LinkedHashMap(runCatching { json.decodeFromString<Map<String, String>>(readFileText(detectedFile)!!) }.getOrNull().orEmpty())
+    }
+    private val detectedFile get() = joinPath(filesDir(), "languages.json")
     private val detectedLock = Lock()
-    private fun remember(id: String, lang: String) = detectedLock.withLock {
-        detected[id] = lang
-        if (detected.size > 5_000) detected.remove(detected.keys.first())
-    }
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-
-    private val writes = Batched<Pair<String, String>> { batch ->
-        val q = Databases.user.userQueries
-        q.transaction { batch.forEach { (id, lang) -> q.putLang(id, lang) } }
-    }
+    @kotlin.concurrent.Volatile private var saveQueued = false
 
     private fun keep(id: String, lang: String) {
-        remember(id, lang)
-        writes.add(id to lang)
+        detectedLock.withLock {
+            detected.remove(id)
+            detected[id] = lang
+            while (detected.size > 20_000) detected.remove(detected.keys.first())
+        }
+        saveSoon()
+    }
+
+    private fun saveSoon() {
+        if (saveQueued) return
+        saveQueued = true
+        saving.launch {
+            kotlinx.coroutines.delay(3_000)
+            saveQueued = false
+            val snapshot = detectedLock.withLock { LinkedHashMap(detected) }
+            runCatching { writeFileText(detectedFile, json.encodeToString(snapshot)) }
+        }
     }
 
     fun base(code: String) = code.substringBefore('-').lowercase()
