@@ -7,4 +7,6 @@ plugins {
     id("com.android.application") version "9.5.0" apply false
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
     id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21" apply false
+    // The logic shared by Android and the desktop JVM (:core).
+    id("com.android.kotlin.multiplatform.library") version "9.5.0" apply false
 }

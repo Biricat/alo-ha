@@ -87,6 +87,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
     implementation("io.coil-kt.coil3:coil-gif:3.6.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation(project(":core"))
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
