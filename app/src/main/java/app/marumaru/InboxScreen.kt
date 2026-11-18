@@ -155,8 +155,8 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice) {
     ListItem(
         modifier = Modifier.clickable {
             when {
-                n.post != null -> vm.push(Route.ThreadOf(n.post))
-                n.who != null -> vm.openProfile(n.who)
+                n.post != null -> vm.push(Route.ThreadOf(n.post!!))
+                n.who != null -> vm.openProfile(n.who!!)
             }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),

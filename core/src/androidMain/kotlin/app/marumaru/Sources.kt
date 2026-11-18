@@ -31,7 +31,7 @@ object Sources {
         if (a == null) block("https://public.api.bsky.app", null) else authed(a, renewed) { t -> block("https://${a.host}", t) }
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
-    internal suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (n) {
+    suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (n) {
         Network.Bluesky -> bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
         // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
@@ -87,7 +87,7 @@ object Sources {
         }
     }
 
-    internal suspend fun nostrFollows(pubkey: String): List<String> =
+    suspend fun nostrFollows(pubkey: String): List<String> =
         nostrQuery("""{"kinds":[3],"authors":["$pubkey"],"limit":1}""")
             .maxByOrNull { it["created_at"].str?.toLongOrNull() ?: 0 }
             ?.let { e -> e["tags"].list.filter { it[0].str == "p" }.mapNotNull { it[1].str }.filter { nostrPubkeyHex(it) != null } }

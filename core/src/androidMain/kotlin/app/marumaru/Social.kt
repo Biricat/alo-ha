@@ -96,7 +96,7 @@ object Social {
         accounts.filter { canActOn(it, p) }.sortedWith(compareBy({ it.network != p.network }, { crossActors.indexOf(it.network).let { i -> if (i < 0) 9 else i } }))
 
     /** [p]'s id as seen from [a]'s server, fetching it through federation if the post lives elsewhere. */
-    internal fun localId(a: Account, p: Post): String {
+    fun localId(a: Account, p: Post): String {
         if (p.host == a.host || p.network == Network.Bluesky) return p.nativeId
         val url = p.url ?: error("This post has no link to look up on ${a.host}.")
         return when (a.network) {
@@ -238,7 +238,7 @@ object Social {
         person.copy(isFollowing = on)
     }
 
-    internal fun bskyCreate(a: Account, t: String, collection: String, record: JsonObject): JsonElement = post(
+    fun bskyCreate(a: Account, t: String, collection: String, record: JsonObject): JsonElement = post(
         "https://${a.host}/xrpc/com.atproto.repo.createRecord",
         buildJsonObject {
             put("repo", a.extra)
@@ -248,7 +248,7 @@ object Social {
         t,
     )
 
-    internal fun bskyDelete(a: Account, t: String, uri: String) = post(
+    fun bskyDelete(a: Account, t: String, uri: String) = post(
         "https://${a.host}/xrpc/com.atproto.repo.deleteRecord",
         buildJsonObject { put("repo", a.extra); put("collection", uri.split('/').dropLast(1).last()); put("rkey", uri.substringAfterLast('/')) },
         t,
@@ -952,7 +952,7 @@ object Social {
  * Bluesky only links what the post marks: URLs, @mentions (resolved to DIDs) and #tags, as UTF-8 byte ranges.
  * [resolve] turns a handle into a DID; mentions it can't resolve stay plain text.
  */
-internal fun bskyFacets(text: String, resolve: (String) -> String?): kotlinx.serialization.json.JsonArray {
+fun bskyFacets(text: String, resolve: (String) -> String?): kotlinx.serialization.json.JsonArray {
     fun bytes(i: Int) = text.substring(0, i).toByteArray(Charsets.UTF_8).size
     fun facet(start: Int, end: Int, feature: JsonObject) = buildJsonObject {
         putJsonObject("index") { put("byteStart", bytes(start)); put("byteEnd", bytes(end)) }

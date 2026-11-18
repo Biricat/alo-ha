@@ -24,7 +24,7 @@ object Lang {
      * Fallback when fastText can't say: languages that have their own script. Kana means Japanese even when
      * mixed with kanji; Han alone is taken as Chinese.
      */
-    internal fun byScript(text: String): String? {
+    fun byScript(text: String): String? {
         val counts = HashMap<Character.UnicodeScript, Int>()
         text.codePoints().forEach { cp -> if (Character.isLetter(cp)) Character.UnicodeScript.of(cp).let { counts[it] = (counts[it] ?: 0) + 1 } }
         val letters = counts.values.sum().takeIf { it > 0 } ?: return null
@@ -164,7 +164,7 @@ object Lang {
     fun hasWords(text: String) = wordsOf(text).count { it.isLetter() } >= 2
 
     /** [text] split into (part, translate?) pieces, in order; joining the parts gives the text back. */
-    internal fun segments(text: String): List<Pair<String, Boolean>> {
+    fun segments(text: String): List<Pair<String, Boolean>> {
         val out = mutableListOf<Pair<String, Boolean>>()
         var at = 0
         for (m in keep.findAll(text)) {

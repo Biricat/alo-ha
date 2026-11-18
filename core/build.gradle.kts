@@ -33,6 +33,24 @@ kotlin {
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
         }
+        // The app's own libraries, the same versions: the logic moved here unchanged and still uses them.
+        androidMain.dependencies {
+            api("com.squareup.okhttp3:okhttp:5.5.1")
+            api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
+            api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+            api(project.dependencies.platform("androidx.compose:compose-bom-beta:2026.10.01"))
+            api("androidx.compose.runtime:runtime")
+            // Markdown is built as styled text (plain text for search and filters comes from it).
+            api("androidx.compose.ui:ui-text")
+            api("androidx.core:core-ktx:1.19.0")
+            api("androidx.work:work-runtime-ktx:2.12.0")
+            api("io.coil-kt.coil3:coil:3.6.3")
+            api("com.google.mediapipe:tasks-text:1.2.2")
+            api("com.google.ai.edge.litert:litert:2.3.2") {
+                exclude(group = "com.google.android.play", module = "ai-delivery")
+            }
+            api("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
         }

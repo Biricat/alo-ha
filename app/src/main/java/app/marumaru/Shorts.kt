@@ -45,7 +45,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Taller than wide: what the Shorts view shows. Videos whose shape the network doesn't give are left out. */
-fun Media.isVertical() = video && aspect != null && aspect < 0.9f
+fun Media.isVertical() = video && aspect != null && aspect!! < 0.9f
 
 /** The vertical video a post would play in Shorts, if it has one. */
 fun Post.shortVideo() = media.firstOrNull { it.isVertical() }

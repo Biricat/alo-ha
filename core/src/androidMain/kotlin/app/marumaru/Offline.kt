@@ -115,7 +115,7 @@ object Bergamot {
      * Whether a Remote Settings filter expression holds for Firefox for Android, release channel. They're plain
      * comparisons joined by || and && (`env.appinfo.OS == 'Android'`, `env.channel != 'release'`); anything else is skipped.
      */
-    internal fun forAndroid(expression: String?): Boolean {
+    fun forAndroid(expression: String?): Boolean {
         if (expression.isNullOrBlank()) return true
         val env = mapOf("env.appinfo.OS" to "Android", "env.channel" to "release")
         val test = Regex("""^\s*([\w.]+)\s*(==|!=)\s*'([^']*)'\s*$""")

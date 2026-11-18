@@ -421,7 +421,7 @@ class ForYou(ctx: Context) {
          * Before anything is learned, each model starts from a sensible guess: a rare base rate (the bias), drawn
          * toward posts like ones you engaged with and from authors you like, away from ones you rejected.
          */
-        internal fun prior(a: Action): List<Double> = DoubleArray(FEATURES).also { w ->
+        fun prior(a: Action): List<Double> = DoubleArray(FEATURES).also { w ->
             w[F_BIAS] = when (a) { Action.Open, Action.Dwell -> -2.0; Action.Skip -> -0.5; Action.NotInterested -> -5.0; else -> -3.5 }
             val sign = if (a.positive) 1.0 else -1.0
             w[F_LIKE_SIM] = 3.0 * sign
@@ -444,7 +444,7 @@ class ForYou(ctx: Context) {
          * Similarity of [v] to the closest of [set] (all L2-normalised): the mean of the three best matches, each
          * scaled by how strong that action was ([weights]) and how recent ([at], halving every two weeks).
          */
-        internal fun similarity(v: FloatArray, set: List<List<Float>>, weights: List<Double>?, at: List<Long>, now: Long): Double {
+        fun similarity(v: FloatArray, set: List<List<Float>>, weights: List<Double>?, at: List<Long>, now: Long): Double {
             if (set.isEmpty()) return 0.0
             return set.mapIndexed { j, s ->
                 var d = 0.0

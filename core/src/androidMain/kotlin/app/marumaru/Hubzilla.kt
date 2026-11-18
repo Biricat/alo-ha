@@ -13,7 +13,7 @@ import okhttp3.Request
  * Hubzilla has no Mastodon API. Signed in, its own API (api/z/1.0) is used with the channel's name and password;
  * signed out, channels and forums are read as public ActivityPub ([Ap]). Blocking; run on Dispatchers.IO.
  */
-internal object Hubzilla {
+object Hubzilla {
     fun signIn(host: String, user: String, password: String): Account {
         val token = "Basic " + Base64.encodeToString("${user.trim()}:$password".toByteArray(), Base64.NO_WRAP)
         val me = try {
@@ -147,7 +147,7 @@ internal object Hubzilla {
     private val share = Regex("""\[share[^\]]*](.*?)\[/share]""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
 
     /** Hubzilla's BBCode as HTML, with its pictures and videos taken out as media. */
-    internal fun bbcode(src: String): Pair<String, List<Media>> {
+    fun bbcode(src: String): Pair<String, List<Media>> {
         val media = mutableListOf<Media>()
         var s = src.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         s = picture.replace(s) { m ->
