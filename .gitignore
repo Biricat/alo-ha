@@ -12,6 +12,3 @@ keystore.properties
 
 # Notes for Claude, kept local.
 CLAUDE.md
-
-# Built APKs handed over in the project folder; never committed.
-/*.apk
