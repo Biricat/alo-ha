@@ -14,6 +14,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MaruMaru"
+rootProject.name = "Hiroba"
 include(":app")
 include(":core")

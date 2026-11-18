@@ -1,4 +1,4 @@
-# MaruMaru
+# Hiroba
 
 An Android app for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr from one place. You can sign in to any of them, or browse without an account.
 
@@ -23,7 +23,7 @@ Translation (Mozilla's Bergamot) and language detection (fastText) are native li
 
 ## Docs
 
-- [Private networks](docs/private-networks.md): run your own network and use it from MaruMaru.
+- [Private networks](docs/private-networks.md): run your own network and use it from Hiroba.
 - [Privacy policy](PRIVACY.md)
 - [Terms](TERMS.md)
 

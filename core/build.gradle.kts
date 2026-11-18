@@ -54,5 +54,10 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+        // The logic's unit tests, moved from the app with it (JUnit 4, on the computer).
+        getByName("androidHostTest").dependencies {
+            implementation("junit:junit:4.13.2")
+            implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.24.0")
+        }
     }
 }

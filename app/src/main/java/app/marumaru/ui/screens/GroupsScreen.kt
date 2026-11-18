@@ -1,0 +1,360 @@
+package app.marumaru
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.PreferenceGroupHeader
+import kotlinx.coroutines.launch
+
+/** "Start a community" in Discover's Lemmy tab. */
+@Composable
+fun StartCommunityRow(vm: FeedViewModel) {
+    var creating by remember { mutableStateOf(false) }
+    ListItem(
+        modifier = Modifier.clickable { creating = true },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = { Icon(Ix.Add.vec(), null) },
+        headlineContent = { Text("Start a community") },
+        supportingContent = { Text("On your Lemmy server, with you as its moderator") },
+    )
+    if (creating) NewCommunityDialog(vm, { creating = false }) { s -> creating = false; vm.push(Route.ShowcaseOf(s)) }
+}
+
+@Composable
+private fun NewCommunityDialog(vm: FeedViewModel, onDismiss: () -> Unit, onCreated: (Showcase) -> Unit) {
+    val lemmy = vm.accounts.filter { it.network == Network.Lemmy }
+    var from by remember { mutableStateOf(lemmy.first()) }
+    var name by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var about by remember { mutableStateOf("") }
+    var nsfw by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Lemmy names are lowercase letters, digits and underscores.
+    val valid = name.isNotBlank() && name.all { it.isLowerCase() || it.isDigit() || it == '_' }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Start a community") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (lemmy.size > 1) AccountChoice(lemmy, from) { from = it }
+                OutlinedTextField(name, { name = it.lowercase().replace(' ', '_') }, label = { Text("Name") }, supportingText = { Text("c/${name.ifBlank { "name" }}@${from.host}") }, singleLine = true, isError = name.isNotEmpty() && !valid)
+                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+                OutlinedTextField(about, { about = it }, label = { Text("What it's about") }, minLines = 2)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Adult content", Modifier.weight(1f))
+                    Switch(nsfw, { nsfw = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = valid && !busy, onClick = {
+                busy = true
+                scope.launch { vm.createCommunity(from, name, title, about, nsfw)?.let(onCreated); busy = false }
+            }) { Text("Start") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun AccountChoice(accounts: List<Account>, chosen: Account, onChoose: (Account) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { open = true }) { Text("As ${chosen.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        DropdownMenu(open, { open = false }) {
+            accounts.forEach { a -> DropdownMenuItem(text = { Text(a.handle) }, leadingIcon = { NetworkLogo(a.network, Modifier.size(18.dp)) }, onClick = { open = false; onChoose(a) }) }
+        }
+    }
+}
+
+/**
+ * The buttons on a group's page: post in it, run it (when you moderate or own it), and join or leave it from one of
+ * your accounts. Joining puts it on Home.
+ */
+@Composable
+fun GroupButtons(vm: FeedViewModel, s: Showcase) {
+    val joiners = Groups.joiners(s, vm.accounts)
+    var from by remember(s.param) { mutableStateOf(joiners.firstOrNull()) }
+    var state by remember(s.param, from) { mutableStateOf<Groups.Joined?>(null) }
+    var choosing by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // Unknown (the check failed): offered as not joined, so the button still works.
+    LaunchedEffect(s.param, from) { from?.let { state = vm.joined(s, it) ?: Groups.Joined.No } }
+    IconButton(onClick = { vm.postIn(s) }) { Icon(Ix.Edit.vec(), "Post in ${s.title}") }
+    if (vm.runs(s)) IconButton(onClick = { vm.push(Route.GroupAdmin(s)) }) { Icon(Ix.Setting.vec(), "Manage ${s.title}") }
+    val a = from
+    val on = state == Groups.Joined.Yes || state == Groups.Joined.Requested
+    Box {
+        Text(
+            when (state) { Groups.Joined.Yes -> "Joined"; Groups.Joined.Requested -> "Requested"; else -> if (s.locked) "Ask to join" else "Join" },
+            style = MaterialTheme.typography.labelLarge,
+            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(10.dp))
+                .then(if (on) Modifier.border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp)) else Modifier.background(MaterialTheme.colorScheme.primary))
+                .clickable(enabled = a == null || state != null) { if (a == null) vm.needAccount = "Join with a ${Groups.joinableFrom(s)} account." else if (on) leaving = true else if (joiners.size > 1) choosing = true else scope.launch { vm.join(s, a, true)?.let { state = it } } }
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+        )
+        DropdownMenu(choosing, { choosing = false }) {
+            joiners.forEach { j ->
+                DropdownMenuItem(
+                    text = { Text("${if (s.locked) "Ask to join" else "Join"} as ${j.handle}") },
+                    leadingIcon = { NetworkLogo(j.network, Modifier.size(18.dp)) },
+                    onClick = { choosing = false; from = j; scope.launch { vm.join(s, j, true)?.let { state = it } } },
+                )
+            }
+        }
+    }
+    if (leaving) AlertDialog(
+        onDismissRequest = { leaving = false },
+        title = { Text("Leave ${s.title}?") },
+        text = { Text("${a?.handle} leaves the group, and its tab comes off Home.") },
+        confirmButton = { TextButton(onClick = { leaving = false; a?.let { scope.launch { vm.join(s, it, false)?.let { r -> state = r } } } }) { Text("Leave") } },
+        dismissButton = { TextButton(onClick = { leaving = false }) { Text("Cancel") } },
+    )
+}
+
+/** Running a group: reports, settings, moderators and bans for a Lemmy community; members and requests for a Friendica group. */
+@Composable
+fun GroupAdminScreen(vm: FeedViewModel, s: Showcase) {
+    val m = vm.moderates.firstOrNull { it.name.equals(s.name.ifBlank { s.param }.removePrefix("c/"), ignoreCase = true) }
+    val lemmy = m?.let { vm.account(it.account) }
+    val own = Groups.ownAccount(s, vm.accounts)
+    Scaffold(topBar = { AppBar(title = "Manage", subtitle = s.title, navigateUp = { vm.pop() }) }) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad)) {
+            when {
+                m != null && lemmy != null -> LemmyAdmin(vm, lemmy, m)
+                own != null && own.network == Network.Hubzilla -> HubzillaAdmin(own)
+                own != null -> FriendicaAdmin(vm, own)
+                else -> EmptyScreen("You don't run this group from any of your accounts.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun LemmyAdmin(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
+    val titles = listOf("Reports", "Settings", "Moderators", "Banned")
+    val pager = rememberPagerState { titles.size }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
+        PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
+            titles.forEachIndexed { i, t -> Tab(pager.currentPage == i, { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) }) }
+        }
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            when (page) {
+                0 -> Reports(vm, a, m)
+                1 -> CommunitySettings(vm, a, m)
+                2 -> People(vm, a, m, banned = false)
+                else -> People(vm, a, m, banned = true)
+            }
+        }
+    }
+}
+
+/** What [loaded] gives: the value (null while loading or after a failure), how to load again, and why it failed. */
+private data class Loaded<T>(val value: T?, val reload: () -> Unit, val error: String?)
+
+/** Loads [load] (off the main thread) when shown and again after reload; a failure is kept to be shown, not spun on. */
+@Composable
+private fun <T> loaded(key: Any, load: () -> T): Loaded<T> {
+    var attempt by remember { mutableIntStateOf(0) }
+    var value by remember(key) { mutableStateOf<T?>(null) }
+    var error by remember(key) { mutableStateOf<String?>(null) }
+    LaunchedEffect(key, attempt) {
+        error = null
+        runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { load() } }
+            .onSuccess { value = it }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error = it.friendly }
+    }
+    return Loaded(value, { attempt++ }, error)
+}
+
+@Composable
+private fun Reports(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
+    val (reports, reload, failed) = loaded(m) { Groups.reports(a, m.id) }
+    val scope = rememberCoroutineScope()
+    var done by remember { mutableStateOf(setOf<Int>()) }
+    val open = reports?.filterNot { it.id in done }
+    when {
+        open == null -> if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading()
+        open.isEmpty() -> EmptyScreen("No open reports.")
+        else -> LazyColumn(Modifier.fillMaxSize()) {
+            items(open, key = { "${it.isComment}:${it.id}" }) { r ->
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${r.by}: ${r.reason.ifBlank { "no reason given" }}", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        (if (r.isComment) r.comment else listOfNotNull(r.post.title, r.post.text).joinToString("\n")).orEmpty(),
+                        maxLines = 4, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.push(Route.ThreadOf(r.post)) }.padding(4.dp),
+                    )
+                    Text("by ${r.post.handle}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        fun act(block: () -> Unit) = scope.launch { if (vm.io { block(); Groups.resolve(a, r) } != null) done = done + r.id }
+                        Button(onClick = { act { Groups.remove(a, r.post, true, r.reason) } }) { Text("Remove") }
+                        OutlinedButton(onClick = { act { Groups.remove(a, r.post, true, r.reason); Groups.ban(a, m.id, r.post.handle, true, reason = r.reason) } }) { Text("Remove and ban") }
+                        TextButton(onClick = { act { } }) { Text("Dismiss") }
+                    }
+                }
+                HorizontalDivider(thickness = 0.5.dp)
+            }
+            item { TextButton(onClick = reload, modifier = Modifier.padding(8.dp)) { Text("Check again") } }
+        }
+    }
+}
+
+@Composable
+private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
+    val (community, retry, failed) = loaded(m) { Groups.community(a, m.id) }
+    val c = community ?: return if (failed != null) NothingHere(vm, "", listOf(failed), retry) else Loading()
+    var title by remember(c) { mutableStateOf(c.settings.title) }
+    var about by remember(c) { mutableStateOf(c.settings.description) }
+    var nsfw by remember(c) { mutableStateOf(c.settings.nsfw) }
+    var modsOnly by remember(c) { mutableStateOf(c.settings.modsOnly) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+        OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 4)
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("Adult content", Modifier.weight(1f)); Switch(nsfw, { nsfw = it }) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Only moderators post")
+                Text("Members can still comment.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Switch(modsOnly, { modsOnly = it })
+        }
+        Button(onClick = { scope.launch { if (vm.io { Groups.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.message = "Saved." } }) { Text("Save") }
+    }
+}
+
+/** Moderators, or banned people, with a field to add one. */
+@Composable
+private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: Boolean) {
+    val (community, reload, failed) = loaded(m to banned) { Groups.community(a, m.id) }
+    var adding by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    fun change(handle: String, on: Boolean) = scope.launch {
+        val done = vm.io { if (banned) Groups.ban(a, m.id, handle, on) else Groups.setModerator(a, m.id, handle, on) }
+        if (done != null) { adding = ""; reload() }
+    }
+    val c = community ?: return if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading()
+    val list = if (banned) c.banned else c.moderators
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(adding, { adding = it.trim() }, Modifier.weight(1f), placeholder = { Text("name@server") }, singleLine = true)
+                Button(enabled = '@' in adding, onClick = { change(adding, true) }) { Text(if (banned) "Ban" else "Add") }
+            }
+        }
+        if (list.isEmpty()) item { Text(if (banned) "No one is banned." else "No moderators.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        items(list, key = { it }) { h ->
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                headlineContent = { Text("@$h", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                trailingContent = { TextButton(onClick = { change(h, false) }) { Text(if (banned) "Unban" else "Remove") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
+    val (members, reload, failed) = loaded(group.key) { Groups.members(group) }
+    val scope = rememberCoroutineScope()
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            ListItem(
+                modifier = Modifier.clickable { vm.push(Route.FollowRequests(group.key)) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = { Icon(Ix.UserAdd.vec(), null) },
+                headlineContent = { Text("Join requests") },
+                supportingContent = { Text("People waiting to join") },
+            )
+            Text(
+                "To take a post out of the group, open its menu in the group's feed and choose Remove from group.",
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            PreferenceGroupHeader("Members")
+        }
+        val list = members
+        if (list == null) item { if (failed != null) NothingHere(vm, "", listOf(failed), reload) else Loading() } else items(list, key = { it.id }) { p ->
+            ListItem(
+                modifier = Modifier.clickable { vm.openProfile(p) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                leadingContent = { PersonPicture(p.avatar, p.name, p.handle, Modifier.size(40.dp)) },
+                headlineContent = { Text(p.name, maxLines = 1) },
+                supportingContent = { Text(p.handle, maxLines = 1) },
+                trailingContent = { TextButton(onClick = { scope.launch { if (vm.banFromGroup(group, p)) reload() } }) { Text("Ban") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HubzillaAdmin(forum: Account) {
+    val uri = LocalUriHandler.current
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Hubzilla doesn't let apps run forums. These open ${forum.host}, signed in as your channel.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/connections") } }) { Text("Members and join requests") }
+        OutlinedButton(onClick = { runCatching { uri.openUri("https://${forum.host}/settings") } }) { Text("Forum settings") }
+    }
+}

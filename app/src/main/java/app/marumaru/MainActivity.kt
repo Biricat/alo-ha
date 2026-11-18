@@ -91,12 +91,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.AppBarActions
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
-import app.marumaru.mihon.TabText
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.AppBarActions
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
+import app.marumaru.ui.components.TabText
+import app.marumaru.ui.components.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -201,7 +201,7 @@ private fun premiumType(): Typography {
 }
 
 @Composable
-fun MaruMaruTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun HirobaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
@@ -217,7 +217,7 @@ fun MaruMaruTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 
 @Composable
 fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
-    // Every link in the app goes through here: tags, mentions and post links open in MaruMaru, the rest in the browser.
+    // Every link in the app goes through here: tags, mentions and post links open in Hiroba, the rest in the browser.
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
     val handler = remember(vm, browser) {
         object : androidx.compose.ui.platform.UriHandler {
@@ -229,7 +229,7 @@ fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit
 
 @Composable
 private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () -> Unit) {
-    MaruMaruTheme(vm.view.display.theme) {
+    HirobaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
         var sheetPage by rememberSaveable { mutableStateOf(SheetPage.Display) }
@@ -289,7 +289,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
             }
 
-            // Pushed screens cover the tabs, like Mihon's manga and reader screens.
+            // Pushed screens cover the tabs.
             // Screens under the top one stay alive (hidden, nothing plays), so coming back keeps their posts and scroll.
             vm.stack.toList().forEachIndexed { i, top ->
                 val covered = i < vm.stack.lastIndex
@@ -406,7 +406,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     }
 }
 
-/** Home: Mihon's app bar, then Following / All tabs that swipe like Mihon's library categories. */
+/** Home: the app bar, then Following / All tabs that swipe sideways. */
 @Composable
 fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     val tabs = vm.homeTabs
@@ -429,7 +429,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         Icon(Ix.Filter.vec(), "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
-                        "MaruMaru",
+                        "Hiroba",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
