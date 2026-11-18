@@ -1,5 +1,6 @@
 package app.marumaru.ui.state
 
+import app.marumaru.config.AppConfig
 import app.marumaru.CommentGuard
 import app.marumaru.GuardWorker
 import app.marumaru.InboxWorker
@@ -286,7 +287,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             val tab = HomeTab("custom-draft:${draftCount++}", f.name, FeedSource(CustomFeed.CUSTOM, Network.Mastodon, "custom", f.id, f.name, ""))
             draftTab = tab
             draftRun = viewModelScope.launch {
-                kotlinx.coroutines.delay(400)
+                kotlinx.coroutines.delay(Timing.PREVIEW_SETTLE_MS)
                 if (f.sources.isNotEmpty()) refresh(tab)
             }
         }
@@ -607,8 +608,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            kotlinx.coroutines.withTimeoutOrNull(1_000) { running.joinAll() }
-            while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(50)
+            kotlinx.coroutines.withTimeoutOrNull(Timing.GATHER_MS) { running.joinAll() }
+            while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
             shown = true
             if (arrived.isNotEmpty()) {
                 // The old list stays until the top of the new one has its pictures checked, so the swap shows a full screen.
@@ -630,7 +631,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun topChecked(posts: List<Post>): Map<String, Post> {
         val top = posts.take(12).filter { it.picturesPending }
         if (top.isEmpty()) return emptyMap()
-        return kotlinx.coroutines.withTimeoutOrNull(1_500) { picturesChecked(top) }?.associateBy { it.id }.orEmpty()
+        return kotlinx.coroutines.withTimeoutOrNull(Timing.TOP_PICTURES_MS) { picturesChecked(top) }?.associateBy { it.id }.orEmpty()
     }
 
     /** Image URLs already sent to the image cache. */
@@ -680,7 +681,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * the heavy background work (the whole fediverse, Discover) doesn't compete with what you're about to see.
      */
     private suspend fun firstScreenReady() {
-        kotlinx.coroutines.withTimeoutOrNull(4_000) {
+        kotlinx.coroutines.withTimeoutOrNull(Timing.FIRST_SCREEN_MS) {
             androidx.compose.runtime.snapshotFlow {
                 val posts = homeTabs.getOrNull(homePage)?.let { feed(it).posts }.orEmpty()
                 posts.isNotEmpty() && posts.take(30).none { it.picturesPending }
@@ -713,7 +714,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                         // A dead or slow server just adds nothing; hundreds of them shouldn't fill the error list.
                         val found = group.map { h ->
                             async(Dispatchers.IO) {
-                                kotlinx.coroutines.withTimeoutOrNull(5_000) { kotlinx.coroutines.runInterruptible { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() } }.orEmpty()
+                                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { kotlinx.coroutines.runInterruptible { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() } }.orEmpty()
                             }
                         }.awaitAll().flatten()
                         if (feed(tab).version != version || added >= wideMax) return@launch // refreshed since, or plenty already
@@ -753,7 +754,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                     for (group in big.chunked(12) + rest.chunked(12)) {
                         val pages = group.map { h ->
                             async(Dispatchers.IO) {
-                                h to kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, null) }.getOrNull() }
+                                h to kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, null) }.getOrNull() }
                             }
                         }.awaitAll()
                         if (feed(tab).version != version) return@launch // refreshed since
@@ -847,8 +848,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         // Everything, or a second's worth; with nothing yet after a second, the first source to answer.
-        kotlinx.coroutines.withTimeoutOrNull(1_000) { running.joinAll() }
-        while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(50)
+        kotlinx.coroutines.withTimeoutOrNull(Timing.GATHER_MS) { running.joinAll() }
+        while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
         // Fresh posts plus the ones you hadn't reached yet; what you've already scrolled past drops out
         // (as long as enough remains), so every pull brings a different feed.
         // Only posts you haven't seen anywhere: fresh pages plus anything you hadn't reached last time.
@@ -1197,7 +1198,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun start() = kotlinx.coroutines.coroutineScope {
             val early = mutableListOf<SearchResults>()
             var gathering = true
-            val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
+            val window = launch { kotlinx.coroutines.delay(Timing.GATHER_MS); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
             Social.search(q, accounts, renewed, only) { part ->
                 val ready = part.copy(posts = quickLabels(part.posts))
                 withContext(Dispatchers.Main) { if (gathering) early += ready else add(this@coroutineScope, listOf(ready)) }
@@ -1405,7 +1406,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             // What answers within the first second is merged together; later answers merge as they come.
             val early = mutableListOf<Notice>()
             var gathering = true
-            val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; mergeNotices(early.toList()); early.clear() }
+            val window = launch { kotlinx.coroutines.delay(Timing.GATHER_MS); gathering = false; mergeNotices(early.toList()); early.clear() }
             accounts.map { a ->
                 launch {
                     try {
@@ -1717,7 +1718,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         suspend fun start(): List<String> = kotlinx.coroutines.coroutineScope {
             val early = mutableListOf<Post>()
             var gathering = true
-            val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
+            val window = launch { kotlinx.coroutines.delay(Timing.GATHER_MS); gathering = false; if (early.isNotEmpty()) { add(this@coroutineScope, early.toList()); early.clear() } }
             val errors = Links.tag(tag, accounts, renewed, only, allServers = true) { key, page ->
                 page.next?.let { next[key] = it }
                 val ready = quickLabels(page.posts)
@@ -1924,7 +1925,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         // Every language seen gets its model downloading now, not after the wait below runs out.
         todo.mapNotNull { langOf(it) }.distinct().forEach(Lang::prepare)
         withContext(Dispatchers.Main) {
-            kotlinx.coroutines.withTimeoutOrNull(2_000) { todo.map { p -> async { translateNow(p) } }.awaitAll() }
+            kotlinx.coroutines.withTimeoutOrNull(Timing.PRETRANSLATE_MS) { todo.map { p -> async { translateNow(p) } }.awaitAll() }
             todo.filter { translations[it.id]?.isSuccess != true }.forEach { p -> originals += p.id; langOf(p)?.let(Lang::prepare) }
         }
     }
@@ -1953,7 +1954,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (translationsSaveQueued) return
         translationsSaveQueued = true
         viewModelScope.launch(Dispatchers.IO) {
-            kotlinx.coroutines.delay(3_000)
+            kotlinx.coroutines.delay(Timing.SAVE_DELAY_MS)
             translationsSaveQueued = false
             val snapshot = synchronized(savedTranslations) { LinkedHashMap(savedTranslations) }
             runCatching { translationsFile.writeText(json.encodeToString(snapshot)) }
@@ -2153,10 +2154,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     init {
         CommentGuard.schedule(app)
         viewModelScope.launch {
-            kotlinx.coroutines.delay(5_000) // let the app finish starting first
+            kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS) // let the app finish starting first
             while (true) {
                 if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(getApplication(), accounts, renewed) }
-                kotlinx.coroutines.delay(120_000)
+                kotlinx.coroutines.delay(Timing.GUARD_EVERY_MS)
             }
         }
     }
@@ -2256,7 +2257,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             list = list + order(batch.distinctBy(key).filter { key(it) !in known })
             show(list)
         }
-        val window = launch { kotlinx.coroutines.delay(1_000); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
+        val window = launch { kotlinx.coroutines.delay(Timing.GATHER_MS); gathering = false; if (early.isNotEmpty()) { add(early.toList()); early.clear() } }
         sources.map { s ->
             launch {
                 runCatching { withContext(Dispatchers.IO) { load(s) } }
@@ -2537,7 +2538,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             androidx.compose.runtime.snapshotFlow { accounts.map { it.key }.toSet() }.distinctUntilChanged().collectLatest {
                 while (true) {
                     syncAccountBlocks()
-                    kotlinx.coroutines.delay(30 * 60_000L)
+                    kotlinx.coroutines.delay(Timing.BLOCK_SYNC_EVERY_MS)
                 }
             }
         }

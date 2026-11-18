@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.AppConfig
 import app.marumaru.features.CustomFeed
 import app.marumaru.features.Discover
 import app.marumaru.features.Feeds
@@ -192,7 +193,7 @@ class MainActivity : ComponentActivity() {
                 // Many pictures at once, and many from the same server (OkHttp's default is 5 per server, which made
                 // checks and scrolling queue behind each other).
                 add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
-                    okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = 256; maxRequestsPerHost = 32 })
+                    okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = AppConfig.MAX_REQUESTS; maxRequestsPerHost = AppConfig.MAX_REQUESTS_PER_SERVER })
                         .addInterceptor(PrivateNet.imageAuth).build()
                 }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())

@@ -1,5 +1,6 @@
 package app.marumaru.networks.nostr
 
+import app.marumaru.config.AppConfig
 import app.marumaru.model.Account
 import app.marumaru.net.bool
 import app.marumaru.net.friendly
@@ -93,7 +94,7 @@ object NostrSign {
             }
         })
         return try {
-            withTimeoutOrNull(10_000) { done.await() } ?: "timed out"
+            withTimeoutOrNull(AppConfig.RELAY_PUBLISH_TIMEOUT_MS) { done.await() } ?: "timed out"
         } finally {
             ws.close(1000, null)
         }

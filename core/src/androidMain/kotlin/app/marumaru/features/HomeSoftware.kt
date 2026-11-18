@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.AppConfig
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.fediverseNetworks
@@ -31,7 +32,7 @@ object HomeSoftware {
     /** Servers already asked this run (answered or not), so none is asked twice. */
     private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lookups = Semaphore(4)
+    private val lookups = Semaphore(AppConfig.SOFTWARE_LOOKUPS)
     @Volatile private var file: File? = null
     @Volatile private var saveQueued = false
 
@@ -65,7 +66,7 @@ object HomeSoftware {
         if (saveQueued) return
         saveQueued = true
         scope.launch {
-            delay(5_000)
+            delay(AppConfig.SOFTWARE_SAVE_DELAY_MS)
             saveQueued = false
             val snapshot = withContext(Dispatchers.Main) { known.toMap() }
             runCatching { f.writeText(json.encodeToString(snapshot)) }

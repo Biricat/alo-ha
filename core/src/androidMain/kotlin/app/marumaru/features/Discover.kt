@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.AppConfig
 import app.marumaru.model.Account
 import app.marumaru.model.FeedSource
 import app.marumaru.model.Network
@@ -93,13 +94,13 @@ object Discover {
         // Slow (5 s) or failing servers are left out.
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
                 tick()
             }
         }.joinAll()
         group(yours(n, a))
         group(big(n, a))
-        rest.await().chunked(12).forEach { group(it) }
+        rest.await().chunked(AppConfig.SERVER_WAVE).forEach { group(it) }
         tick.flush()
     }
 
@@ -132,13 +133,13 @@ object Discover {
         val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(5_000) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } }.getOrNull() }
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } }.getOrNull() }
                     ?.let { onEach(h, it) }
             }
         }.joinAll()
         group(yours(n, a))
         group(big(n, a))
-        rest.await().chunked(12).forEach { group(it) }
+        rest.await().chunked(AppConfig.SERVER_WAVE).forEach { group(it) }
     }
 
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
@@ -174,7 +175,7 @@ object Discover {
     fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
-        trendingSeen[key]?.takeIf { System.currentTimeMillis() - it.first < 5 * 60_000 }?.let { return it.second }
+        trendingSeen[key]?.takeIf { System.currentTimeMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
         return when (n) {
             Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
@@ -182,7 +183,7 @@ object Discover {
             else -> emptyList()
         }.also {
             val now = System.currentTimeMillis()
-            if (trendingSeen.size > 600) trendingSeen.entries.removeIf { e -> now - e.value.first > 5 * 60_000 }
+            if (trendingSeen.size > AppConfig.TRENDING_KEEP) trendingSeen.entries.removeIf { e -> now - e.value.first > AppConfig.TRENDING_CACHE_MS }
             trendingSeen[key] = now to it
         }
     }
@@ -430,7 +431,7 @@ object FediBuzz {
         return Regex("""<h3>([^<]+)</h3>""").findAll(page).map { html(it.groupValues[1]).replace(" ", "") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toList()
     }
 
-    private fun fetchHtml(url: String): String = http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", "Hiroba/0.1 (Android)").build()).execute().use {
+    private fun fetchHtml(url: String): String = http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()).execute().use {
         if (!it.isSuccessful) error("HTTP ${it.code}")
         it.body.string()
     }

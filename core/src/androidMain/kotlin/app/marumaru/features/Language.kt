@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.AppConfig
 import app.marumaru.model.Post
 import app.marumaru.net.get
 import app.marumaru.net.json
@@ -74,7 +75,7 @@ object Lang {
      * launches; the most recently used 20,000.
      */
     private val detected = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 20_000
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > AppConfig.LANGUAGES_KEEP
     })
     @Volatile private var file: java.io.File? = null
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
@@ -96,7 +97,7 @@ object Lang {
         if (saveQueued) return
         saveQueued = true
         saving.launch {
-            kotlinx.coroutines.delay(3_000)
+            kotlinx.coroutines.delay(AppConfig.SAVE_DELAY_MS)
             saveQueued = false
             val snapshot = synchronized(detected) { LinkedHashMap(detected) }
             runCatching { f.writeText(json.encodeToString(snapshot)) }

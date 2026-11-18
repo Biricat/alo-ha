@@ -1,5 +1,6 @@
 package app.marumaru.networks.private
 
+import app.marumaru.config.AppConfig
 import app.marumaru.features.Profile
 import app.marumaru.features.Thread
 import app.marumaru.model.Account
@@ -93,7 +94,7 @@ object PrivateNet {
     /** Reads `/.well-known/marumaru.json` from [input]: a domain, a URL or an invite link. */
     fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
-        val body = http.newCall(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", "Hiroba/0.1 (Android)").build()).execute().use {
+        val body = http.newCall(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", AppConfig.USER_AGENT).build()).execute().use {
             if (!it.isSuccessful) error("$host isn't set up for Hiroba.")
             it.body.string()
         }
@@ -282,7 +283,7 @@ object PrivateNet {
         }
         val r = http.newCall(
             Request.Builder().url(base(m, host) + if (signUp) "/signup" else "/login").post(body.toString().toRequestBody(jsonType))
-                .header("User-Agent", "Hiroba/0.1 (Android)").build(),
+                .header("User-Agent", AppConfig.USER_AGENT).build(),
         ).execute().use { res ->
             val text = res.body.string()
             val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()

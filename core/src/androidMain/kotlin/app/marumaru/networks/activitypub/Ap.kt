@@ -1,5 +1,6 @@
 package app.marumaru.networks.activitypub
 
+import app.marumaru.config.AppConfig
 import app.marumaru.features.Showcase
 import app.marumaru.model.Media
 import app.marumaru.model.Network
@@ -41,7 +42,7 @@ object Ap {
     /** Actors seen recently (authors in an outbox write many of its posts), so each is asked for once. */
     private val actors = java.util.concurrent.ConcurrentHashMap<String, JsonElement>()
 
-    fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > 500) actors.clear(); actors[url] = it }
+    fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > AppConfig.ACTORS_KEEP) actors.clear(); actors[url] = it }
 
     fun host(url: String) = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
 
@@ -80,7 +81,7 @@ object Ap {
         }
         val items = (page["orderedItems"] ?: page["items"]).list
         val posts = items.map { act ->
-            async(Dispatchers.IO) { withTimeoutOrNull(8_000) { runInterruptible { runCatching { post(act, n) }.getOrNull() } } }
+            async(Dispatchers.IO) { withTimeoutOrNull(AppConfig.FORUM_TIMEOUT_MS) { runInterruptible { runCatching { post(act, n) }.getOrNull() } } }
         }.awaitAll().filterNotNull().filter { !topOnly || !it.isReply }.distinctBy { it.id }
             // In a group's feed each post shows the group it was posted in.
             .let { list -> if (actor(actorUrl)["type"].str != "Group") list else handle(actor(actorUrl), actorUrl).removePrefix("@").let { g -> list.map { it.copy(community = g, groupUrl = actorUrl) } } }
@@ -160,11 +161,11 @@ object Ap {
     private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
 
     private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
-        val xml = runInterruptible(Dispatchers.IO) { http.newCall(Request.Builder().url(feedUrl).header("User-Agent", "Hiroba/0.1 (Android)").build()).execute().use { it.body.string() } }
+        val xml = runInterruptible(Dispatchers.IO) { http.newCall(Request.Builder().url(feedUrl).header("User-Agent", AppConfig.USER_AGENT).build()).execute().use { it.body.string() } }
         atomEntries(xml).map { e ->
             async(Dispatchers.IO) {
                 // Atom has no pictures or handles; the author's ActivityPub profile does (asked once per author).
-                val a = e.author?.let { u -> withTimeoutOrNull(5_000) { runInterruptible { runCatching { actor(u) }.getOrNull() } } }
+                val a = e.author?.let { u -> withTimeoutOrNull(AppConfig.AUTHOR_TIMEOUT_MS) { runInterruptible { runCatching { actor(u) }.getOrNull() } } }
                 val handle = e.author?.let { handle(a, it) } ?: "@$group"
                 Post(
                     id = "${n.name}:${e.id}", network = n,

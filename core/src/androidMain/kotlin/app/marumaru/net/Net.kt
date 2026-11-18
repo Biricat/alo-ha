@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.config.AppConfig
 import app.marumaru.networks.hubzilla.Hubzilla
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,8 +43,8 @@ import okhttp3.WebSocketListener
 class HttpError(val code: Int, val body: String, message: String) : Exception(message)
 
 // Many requests at once, many to the same server (OkHttp's default is 5 per server): feeds ask servers in parallel.
-val http: OkHttpClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS)
-    .dispatcher(okhttp3.Dispatcher().apply { maxRequests = 256; maxRequestsPerHost = 32 }).build()
+val http: OkHttpClient = OkHttpClient.Builder().callTimeout(AppConfig.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    .dispatcher(okhttp3.Dispatcher().apply { maxRequests = AppConfig.MAX_REQUESTS; maxRequestsPerHost = AppConfig.MAX_REQUESTS_PER_SERVER }).build()
 val json = Json { ignoreUnknownKeys = true }
 
 fun get(url: String, token: String? = null) = call(Request.Builder().url(url), token)
@@ -72,7 +73,7 @@ fun postMultipart(url: String, fields: List<Pair<String, String>>, file: Request
 
 /** GET that also returns the next page's URL from a Link header (Mastodon paginates follower lists this way). */
 fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> {
-    val b = Request.Builder().url(url).header("User-Agent", "Hiroba/0.1 (Android)")
+    val b = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT)
     token?.let { b.header("Authorization", auth(it)) }
     return http.newCall(b.build()).execute().use {
         val body = it.body.string()
@@ -88,7 +89,7 @@ fun send(url: String, method: String, body: RequestBody?, token: String?) = call
 
 fun call(b: Request.Builder, token: String?): JsonElement {
     // Callers that need their own (Wikipedia's policy) set it first; everyone else gets the default.
-    if (b.build().header("User-Agent") == null) b.header("User-Agent", "Hiroba/0.1 (Android)")
+    if (b.build().header("User-Agent") == null) b.header("User-Agent", AppConfig.USER_AGENT)
     token?.let { b.header("Authorization", auth(it)) }
     return http.newCall(b.build()).execute().use {
         val body = it.body.string()
@@ -196,7 +197,7 @@ private suspend fun nostrQueryOne(relay: String, filter: String): List<JsonEleme
         }
     })
     try {
-        withTimeout(12_000) { done.await() }
+        withTimeout(AppConfig.RELAY_QUERY_TIMEOUT_MS) { done.await() }
     } catch (e: TimeoutCancellationException) {
         if (events.isEmpty()) throw e
     } finally {

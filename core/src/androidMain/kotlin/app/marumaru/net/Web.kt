@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.config.AppConfig
 import app.marumaru.features.Links
 import app.marumaru.features.updated
 import app.marumaru.model.LinkCard
@@ -19,8 +20,8 @@ data class WebFeed(val title: String, val site: String, val items: List<FeedItem
 /** Link previews from a page's Open Graph tags, and RSS/Atom feeds for reading sites in the app. Blocking; run on Dispatchers.IO. */
 object Web {
 
-    private fun fetch(url: String, limit: Long = 512 * 1024): Pair<String, String> {
-        val req = Request.Builder().url(url).header("User-Agent", "Hiroba/0.1 (Android; link preview)").header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").build()
+    private fun fetch(url: String, limit: Long = AppConfig.PREVIEW_MAX_BYTES): Pair<String, String> {
+        val req = Request.Builder().url(url).header("User-Agent", AppConfig.LINK_PREVIEW_USER_AGENT).header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").build()
         http.newCall(req).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
             val src = r.body.source()
@@ -61,7 +62,7 @@ object Web {
      * shortcut: paragraph heuristics, not a full readability port; good on news and blog layouts, rougher elsewhere.
      */
     fun article(url: String): FeedItem {
-        val (finalUrl, page) = fetch(url, limit = 3 * 1024 * 1024)
+        val (finalUrl, page) = fetch(url, limit = AppConfig.ARTICLE_MAX_BYTES)
         val head = page.substringBefore("</head>", page)
         val metas = Regex("""<meta\b[^>]*>""", RegexOption.IGNORE_CASE).findAll(head).map { it.value }.toList()
         fun meta(vararg keys: String) = keys.firstNotNullOfOrNull { k ->
@@ -113,8 +114,7 @@ object Web {
     data class WikiArticle(val title: String, val description: String, val html: String, val image: String?, val url: String)
 
     /** A Wikipedia article as simple HTML (headings, paragraphs, lists), via the MediaWiki API. */
-    // shortcut: Wikimedia's User-Agent policy wants a contact (site or email) here; add Hiroba's once it has one.
-    private const val WIKI_UA = "Hiroba/0.1 (Android app)"
+    private const val WIKI_UA = AppConfig.WIKI_USER_AGENT
 
     fun wiki(host: String, title: String): WikiArticle {
         // Wikimedia refuses clients that don't name themselves with a contact (User-Agent policy), so this one does.
@@ -135,7 +135,7 @@ object Web {
 
     /** Parses an RSS 2.0 or Atom feed. */
     fun feed(url: String): WebFeed {
-        val (_, xml) = fetch(url, 4 * 1024 * 1024)
+        val (_, xml) = fetch(url, AppConfig.FEED_MAX_BYTES)
         val p = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false); setInput(StringReader(xml)) }
         var feedTitle = ""
         var site = ""

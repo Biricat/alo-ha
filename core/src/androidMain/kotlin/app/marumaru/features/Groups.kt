@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.AppConfig
 import app.marumaru.model.Account
 import app.marumaru.model.FeedSource
 import app.marumaru.model.Network
@@ -57,7 +58,7 @@ object Groups {
 
     /** Friendica groups as the Friendica directory lists them (its group page, newest activity first). */
     fun friendicaListed(page: Int = 1): List<Showcase> {
-        val html = http.newCall(Request.Builder().url("https://dir.friendica.social/Group?page=$page").header("User-Agent", "Hiroba/0.1 (Android)").build()).execute().use { it.body.string() }
+        val html = http.newCall(Request.Builder().url("https://dir.friendica.social/Group?page=$page").header("User-Agent", AppConfig.USER_AGENT).build()).execute().use { it.body.string() }
         fun unescape(s: String) = s.replace("&#x3A;", ":").replace("&#x2F;", "/").replace("&amp;", "&").replace("&#x3F;", "?").replace("&#x3D;", "=").trim()
         return Regex("""<figure id="profile-\d+".*?</figure>""", RegexOption.DOT_MATCHES_ALL).findAll(html).mapNotNull { m ->
             val card = m.value
@@ -91,7 +92,7 @@ object Groups {
         val page = cursor?.toIntOrNull() ?: 1
         val forums = hubzilla(null, page).take(12)
         val posts: List<Post> = forums.map { f ->
-            async(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.withTimeoutOrNull(8_000) { runCatching { Ap.hubzillaForum(f.param, null).posts.take(8) }.getOrNull() }.orEmpty() }
+            async(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.withTimeoutOrNull(AppConfig.FORUM_TIMEOUT_MS) { runCatching { Ap.hubzillaForum(f.param, null).posts.take(8) }.getOrNull() }.orEmpty() }
         }.flatMap { it.await() }
         Page(posts.sortedByDescending { it.createdAt }, (page + 1).toString().takeIf { forums.isNotEmpty() })
     }

@@ -1,5 +1,6 @@
 package app.marumaru.ai
 
+import app.marumaru.config.AppConfig
 import app.marumaru.features.Lang
 import app.marumaru.net.HttpError
 import app.marumaru.net.get
@@ -58,7 +59,7 @@ object Ai {
     private val jsonType = "application/json".toMediaType()
 
     private fun send(url: String, body: JsonElement, headers: Map<String, String>): JsonElement {
-        val b = Request.Builder().url(url).post(body.toString().toRequestBody(jsonType)).header("User-Agent", "Hiroba/0.1 (Android)")
+        val b = Request.Builder().url(url).post(body.toString().toRequestBody(jsonType)).header("User-Agent", AppConfig.USER_AGENT)
         headers.forEach { (k, v) -> b.header(k, v) }
         // Vision requests can take a while, especially with thinking on.
         return http.newBuilder().callTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build().newCall(b.build()).execute().use {
@@ -154,7 +155,7 @@ object Ai {
     /** The models this key can use, for picking one in Settings. */
     fun models(c: AiConfig): List<String> {
         val get = { url: String, headers: Map<String, String> ->
-            val b = Request.Builder().url(url).header("User-Agent", "Hiroba/0.1 (Android)")
+            val b = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT)
             headers.forEach { (k, v) -> b.header(k, v) }
             http.newCall(b.build()).execute().use { r ->
                 val text = r.body.string()

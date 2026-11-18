@@ -1,5 +1,6 @@
 package app.marumaru.ai
 
+import app.marumaru.config.AppConfig
 import app.marumaru.model.Post
 import app.marumaru.model.Topics
 import app.marumaru.net.get
@@ -118,7 +119,7 @@ object Classify {
      * Thumbnails downloading at once, most urgent first: what's on screen or next (a low priority number) before
      * what's further down or in another tab. A plain queue let background work starve what you were about to see.
      */
-    private val downloads = Ranked(48)
+    private val downloads = Ranked(AppConfig.PICTURE_DOWNLOADS)
 
     /** Like a semaphore, but whoever waits with the lowest priority gets in first (first come among equals). */
     private class Ranked(private var free: Int) {
@@ -181,7 +182,7 @@ object Classify {
     /** What's in the picture at [url], from Coil's cache when the feed already loaded it. */
     suspend fun picture(url: String, priority: Int = 0): Picture? {
         val bmp = downloads.run(priority) {
-            withTimeoutOrNull(3_000) {
+            withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
                 val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
                 r.image?.toBitmap()
             }
@@ -247,7 +248,7 @@ object Classify {
     private val results: LinkedHashMap<String, Saved> by lazy {
         val saved = runCatching { json.decodeFromString<Map<String, Saved>>(resultsFile.readText()) }.getOrNull().orEmpty()
         object : LinkedHashMap<String, Saved>(saved.size.coerceAtLeast(256), 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Saved>?) = size > 20_000
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Saved>?) = size > AppConfig.LABELS_KEEP
         }.apply { putAll(saved) }
     }
     private val resultsFile get() = java.io.File(app.filesDir, "labels.json")
@@ -259,7 +260,7 @@ object Classify {
         if (saveQueued) return
         saveQueued = true
         saving.launch {
-            kotlinx.coroutines.delay(3_000)
+            kotlinx.coroutines.delay(AppConfig.SAVE_DELAY_MS)
             saveQueued = false
             val snapshot = synchronized(results) { LinkedHashMap(results) }
             runCatching { resultsFile.writeText(json.encodeToString(snapshot)) }
