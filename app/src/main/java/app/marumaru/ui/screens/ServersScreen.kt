@@ -1,5 +1,25 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.features.Browse
+import app.marumaru.features.Captcha
+import app.marumaru.features.Lang
+import app.marumaru.features.ServerDetails
+import app.marumaru.features.ServerInfo
+import app.marumaru.features.Servers
+import app.marumaru.model.Network
+import app.marumaru.model.cleanHost
+import app.marumaru.net.friendly
+import app.marumaru.net.list
+import app.marumaru.net.query
+import app.marumaru.text.compact
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.text.RichBlock
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.DropdownMenu
+import app.marumaru.ui.components.padding
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background

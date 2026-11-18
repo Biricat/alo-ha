@@ -1,5 +1,9 @@
-package app.marumaru
+package app.marumaru.ui.theme
 
+import app.marumaru.R
+import app.marumaru.features.Feeds
+import app.marumaru.features.Message
+import app.marumaru.features.Messages
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource

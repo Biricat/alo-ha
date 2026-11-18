@@ -1,5 +1,25 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.App
+import app.marumaru.features.Browse
+import app.marumaru.features.Lang
+import app.marumaru.features.ServerInfo
+import app.marumaru.features.Servers
+import app.marumaru.model.Network
+import app.marumaru.model.publicNetworks
+import app.marumaru.net.Page
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.friendly
+import app.marumaru.net.list
+import app.marumaru.networks.private.NetManifest
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.text.compact
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.Pill
+import app.marumaru.ui.components.padding
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn

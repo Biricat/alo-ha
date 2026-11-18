@@ -1,5 +1,15 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.model.Media
+import app.marumaru.model.Post
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.post
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState

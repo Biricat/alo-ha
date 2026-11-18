@@ -1,5 +1,20 @@
-package app.marumaru
+package app.marumaru.ui.text
 
+import app.marumaru.features.Lang
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.TextFormat
+import app.marumaru.net.enc
+import app.marumaru.net.get
+import app.marumaru.net.html
+import app.marumaru.net.http
+import app.marumaru.net.post
+import app.marumaru.net.time
+import app.marumaru.platform.Bergamot
+import app.marumaru.text.RichStyles
+import app.marumaru.text.inline
+import app.marumaru.text.markdown
+import app.marumaru.ui.screens.LocalPostEnv
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material3.LocalTextStyle

@@ -1,5 +1,19 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.R
+import app.marumaru.model.Media
+import app.marumaru.model.Post
+import app.marumaru.net.float
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.ratio
+import app.marumaru.text.inline
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.padding
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities

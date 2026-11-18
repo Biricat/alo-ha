@@ -2,6 +2,7 @@
 // Modified for Hiroba: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import app.marumaru.net.get
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable

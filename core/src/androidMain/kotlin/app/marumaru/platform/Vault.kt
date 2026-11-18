@@ -1,4 +1,4 @@
-package app.marumaru
+package app.marumaru.platform
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties

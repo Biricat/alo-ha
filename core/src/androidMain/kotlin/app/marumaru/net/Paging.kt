@@ -1,5 +1,13 @@
-package app.marumaru
+package app.marumaru.net
 
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.networks.bluesky.blueskyPost
+import app.marumaru.networks.lemmy.lemmyPost
+import app.marumaru.networks.mastodon.mastodonPost
+import app.marumaru.networks.misskey.misskeyPost
+import app.marumaru.networks.nostr.nostrFeed
+import app.marumaru.networks.peertube.peertubePost
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 

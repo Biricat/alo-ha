@@ -1,5 +1,25 @@
-package app.marumaru
+package app.marumaru.networks.mastodon
 
+import app.marumaru.model.Account
+import app.marumaru.model.LinkCard
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Poll
+import app.marumaru.model.PollOption
+import app.marumaru.model.Post
+import app.marumaru.model.TextFormat
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.bool
+import app.marumaru.net.float
+import app.marumaru.net.get
+import app.marumaru.net.html
+import app.marumaru.net.int
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.str
+import app.marumaru.net.time
 import java.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement

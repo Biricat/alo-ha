@@ -1,5 +1,7 @@
-package app.marumaru
+package app.marumaru.text
 
+import app.marumaru.net.get
+import app.marumaru.net.post
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder

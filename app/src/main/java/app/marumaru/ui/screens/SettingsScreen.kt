@@ -1,5 +1,26 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.App
+import app.marumaru.features.Browse
+import app.marumaru.features.Feeds
+import app.marumaru.features.Lang
+import app.marumaru.features.Messages
+import app.marumaru.features.Moderation
+import app.marumaru.features.Servers
+import app.marumaru.model.CommentRules
+import app.marumaru.model.CwMode
+import app.marumaru.model.Emotions
+import app.marumaru.model.Network
+import app.marumaru.model.ThemeMode
+import app.marumaru.model.Topics
+import app.marumaru.model.threadsDomains
+import app.marumaru.net.get
+import app.marumaru.platform.Bergamot
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize

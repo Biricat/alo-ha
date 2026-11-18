@@ -1,4 +1,4 @@
-package app.marumaru
+package app.marumaru.text
 
 fun compact(n: Int): String = when {
     n >= 1_000_000 -> "%.1fM".format(n / 1_000_000f)

@@ -1,5 +1,27 @@
+// Package app.marumaru, not a folder's: WorkManager keeps the worker's class name in its saved schedule, so
+// moving the worker would leave the scheduled check unable to start.
 package app.marumaru
 
+import app.marumaru.ai.Classify
+import app.marumaru.features.PostActions
+import app.marumaru.features.Renewed
+import app.marumaru.features.Social
+import app.marumaru.features.Sources
+import app.marumaru.model.Account
+import app.marumaru.model.AccountStore
+import app.marumaru.model.CommentRules
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Network
+import app.marumaru.model.Notice
+import app.marumaru.model.NoticeKind
+import app.marumaru.model.Post
+import app.marumaru.model.RuleAction
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.time
+import app.marumaru.networks.peertube.peertubePost
 import android.content.Context
 import androidx.core.content.edit
 import androidx.work.Constraints

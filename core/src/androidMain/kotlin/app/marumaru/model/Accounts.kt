@@ -1,5 +1,13 @@
-package app.marumaru
+package app.marumaru.model
 
+import app.marumaru.features.Discover
+import app.marumaru.features.Lists
+import app.marumaru.features.Social
+import app.marumaru.net.get
+import app.marumaru.net.http
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.platform.Vault
 import android.content.Context
 import androidx.core.content.edit
 import java.io.ByteArrayOutputStream

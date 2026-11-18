@@ -1,5 +1,10 @@
-package app.marumaru
+package app.marumaru.ai
 
+import app.marumaru.model.Post
+import app.marumaru.model.Topics
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.post
 import android.content.Context
 import android.graphics.Bitmap
 import coil3.SingletonImageLoader

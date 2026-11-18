@@ -1,5 +1,20 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.features.Links
+import app.marumaru.features.Servers
+import app.marumaru.features.Topic
+import app.marumaru.model.Emotions
+import app.marumaru.model.Network
+import app.marumaru.model.RuleAction
+import app.marumaru.model.Topics
+import app.marumaru.net.post
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.TextPreferenceWidget
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow

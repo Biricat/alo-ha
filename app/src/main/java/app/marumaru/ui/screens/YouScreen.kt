@@ -1,5 +1,19 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.Tab
+import app.marumaru.features.AccountTools
+import app.marumaru.features.Lists
+import app.marumaru.features.ProfileRef
+import app.marumaru.model.Account
+import app.marumaru.model.Person
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column

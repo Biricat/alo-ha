@@ -1,5 +1,14 @@
 package app.marumaru
 
+import app.marumaru.model.CwMode
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.Sort
+import app.marumaru.model.filtered
+import app.marumaru.net.post
+import app.marumaru.net.time
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test

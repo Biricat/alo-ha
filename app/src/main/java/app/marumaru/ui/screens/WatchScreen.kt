@@ -1,5 +1,25 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.features.Thread
+import app.marumaru.features.updated
+import app.marumaru.model.Comments
+import app.marumaru.model.Layout
+import app.marumaru.model.MediaMode
+import app.marumaru.model.Post
+import app.marumaru.model.TimeStyle
+import app.marumaru.model.pickComments
+import app.marumaru.model.sortReplies
+import app.marumaru.net.friendly
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.text.compact
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.text.PostBody
+import app.marumaru.ui.text.RichName
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.padding
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

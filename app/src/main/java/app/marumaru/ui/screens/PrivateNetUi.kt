@@ -1,5 +1,10 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.model.Network
+import app.marumaru.networks.private.NetManifest
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

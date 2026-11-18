@@ -1,5 +1,17 @@
-package app.marumaru
+package app.marumaru.networks.nostr
 
+import app.marumaru.model.Account
+import app.marumaru.net.bool
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.http
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.nostrQueryAll
+import app.marumaru.net.nostrRelays
+import app.marumaru.net.post
+import app.marumaru.net.send
+import app.marumaru.net.str
 import android.util.Base64
 import fr.acinq.secp256k1.Secp256k1
 import java.security.MessageDigest

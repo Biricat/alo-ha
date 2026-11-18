@@ -1,5 +1,20 @@
-package app.marumaru
+package app.marumaru.model
 
+import app.marumaru.ai.Classify
+import app.marumaru.features.AccountSync
+import app.marumaru.features.Discover
+import app.marumaru.features.Links
+import app.marumaru.features.Servers
+import app.marumaru.features.Showcase
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.call
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.time
+import app.marumaru.networks.hubzilla.Hubzilla
+import app.marumaru.networks.loops.Loops
+import app.marumaru.networks.private.PrivateNet
 import java.time.Instant
 import kotlinx.serialization.Serializable
 

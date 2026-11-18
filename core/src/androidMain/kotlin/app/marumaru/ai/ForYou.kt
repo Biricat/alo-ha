@@ -1,5 +1,17 @@
-package app.marumaru
+package app.marumaru.ai
 
+import app.marumaru.features.Profile
+import app.marumaru.features.Servers
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.Topics
+import app.marumaru.model.personKey
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.time
 import android.content.Context
 import java.io.File
 import java.time.Duration

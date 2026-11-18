@@ -1,5 +1,17 @@
-package app.marumaru
+package app.marumaru.networks.nostr
 
+import app.marumaru.model.Account
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.jsonList
+import app.marumaru.net.list
+import app.marumaru.net.nostrQuery
+import app.marumaru.net.str
+import app.marumaru.net.time
 import java.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement

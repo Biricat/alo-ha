@@ -1,5 +1,21 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.model.TextFormat
+import app.marumaru.model.TimeStyle
+import app.marumaru.model.cleanHost
+import app.marumaru.net.FeedItem
+import app.marumaru.net.Web
+import app.marumaru.net.WebFeed
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.html
+import app.marumaru.net.list
+import app.marumaru.text.inline
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.text.RichBlock
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.vec
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

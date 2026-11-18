@@ -2,6 +2,7 @@
 // Modified for Hiroba: package moved, takes the logo as a parameter instead of Mihon's drawable.
 package app.marumaru.ui.components
 
+import app.marumaru.ui.theme.tint
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth

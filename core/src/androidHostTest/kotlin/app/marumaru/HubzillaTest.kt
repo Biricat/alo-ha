@@ -1,5 +1,13 @@
 package app.marumaru
 
+import app.marumaru.net.HttpError
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.html
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.networks.activitypub.Ap
+import app.marumaru.networks.hubzilla.Hubzilla
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

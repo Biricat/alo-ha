@@ -1,5 +1,26 @@
-package app.marumaru
+package app.marumaru.features
 
+import app.marumaru.model.Account
+import app.marumaru.model.FeedSource
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.cleanHost
+import app.marumaru.net.Page
+import app.marumaru.net.Paged
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.enc
+import app.marumaru.net.get
+import app.marumaru.net.int
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.query
+import app.marumaru.net.str
+import app.marumaru.networks.hubzilla.Hubzilla
+import app.marumaru.networks.loops.Loops
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.text.compact
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put

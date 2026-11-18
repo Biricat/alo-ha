@@ -1,5 +1,12 @@
 package app.marumaru
 
+import app.marumaru.model.AccountBlocks
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.filtered
+import app.marumaru.net.post
+import app.marumaru.net.time
 import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Test

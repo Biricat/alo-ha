@@ -1,5 +1,12 @@
-package app.marumaru
+package app.marumaru.features
 
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.fediverseNetworks
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.post
+import app.marumaru.net.time
 import androidx.compose.runtime.mutableStateMapOf
 import java.io.File
 import kotlinx.coroutines.CoroutineScope

@@ -1,5 +1,21 @@
-package app.marumaru
+package app.marumaru.features
 
+import app.marumaru.model.Account
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.networkName
+import app.marumaru.net.delete
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.postForm
+import app.marumaru.net.query
+import app.marumaru.net.send
+import app.marumaru.net.str
+import app.marumaru.networks.bluesky.blueskyPerson
+import app.marumaru.networks.mastodon.mastodonPerson
+import app.marumaru.networks.misskey.misskeyPerson
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put

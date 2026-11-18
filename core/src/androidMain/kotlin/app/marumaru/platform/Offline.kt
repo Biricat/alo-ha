@@ -1,5 +1,12 @@
-package app.marumaru
+package app.marumaru.platform
 
+import app.marumaru.net.HttpError
+import app.marumaru.net.call
+import app.marumaru.net.delete
+import app.marumaru.net.get
+import app.marumaru.net.http
+import app.marumaru.net.json
+import app.marumaru.net.time
 import android.content.Context
 import java.io.File
 import java.security.MessageDigest
