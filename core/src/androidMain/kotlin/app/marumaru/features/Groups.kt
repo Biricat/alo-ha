@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.htmlToText
 import app.marumaru.model.Showcase
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Account
@@ -67,7 +68,7 @@ object Groups {
             val name = Regex("""<h5 class="name">.*?<a href="[^"]*profile[^"]*">\s*(.*?)\s*</a>""", RegexOption.DOT_MATCHES_ALL).find(card)?.groupValues?.get(1)?.let(::unescape)
             val addr = Regex("""<p class="url">\s*<a[^>]*>\s*(.*?)\s*</a>""", RegexOption.DOT_MATCHES_ALL).find(card)?.groupValues?.get(1)?.let(::unescape).orEmpty()
             val photo = Regex("""<img class="mr-3 rounded" src="([^"]+)"""").find(card)?.groupValues?.get(1)?.let { "https://dir.friendica.social/$it" }
-            Showcase(Network.Friendica, "group", url, Ap.host(url), android.text.Html.fromHtml(name ?: addr, 0).toString(), "@$addr", photo, addr)
+            Showcase(Network.Friendica, "group", url, Ap.host(url), htmlToText(name ?: addr, compact = false), "@$addr", photo, addr)
         }.toList()
     }
 

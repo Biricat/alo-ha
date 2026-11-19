@@ -38,3 +38,6 @@ class Url(val host: String?, val encodedPath: String, private val query: (String
 
 /** [s] taken apart, or null when it isn't a link. */
 expect fun parseUrl(s: String): Url?
+
+/** HTML as plain text (Android's Html.fromHtml); [compact] off is its legacy mode, with more blank lines. */
+expect fun htmlToText(s: String, compact: Boolean = true): String

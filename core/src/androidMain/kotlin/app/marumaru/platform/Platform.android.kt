@@ -27,3 +27,6 @@ actual fun urlResolve(base: String, href: String): String? = runCatching { java.
 // Web links as OkHttp reads them (as before); other schemes (the marumaru:// sign-in redirect) as Android does.
 actual fun parseUrl(s: String): Url? = s.toHttpUrlOrNull()?.let { u -> Url(u.host, u.encodedPath) { u.queryParameter(it) } }
     ?: android.net.Uri.parse(s).let { u -> Url(u.host, u.encodedPath.orEmpty()) { u.getQueryParameter(it) } }
+
+actual fun htmlToText(s: String, compact: Boolean): String =
+    android.text.Html.fromHtml(s, if (compact) android.text.Html.FROM_HTML_MODE_COMPACT else android.text.Html.FROM_HTML_MODE_LEGACY).toString()

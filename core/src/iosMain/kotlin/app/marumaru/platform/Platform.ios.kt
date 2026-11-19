@@ -56,3 +56,5 @@ actual fun parseUrl(s: String): Url? = NSURLComponents.componentsWithString(s)?.
         u.queryItems?.firstOrNull { (it as NSURLQueryItem).name == name }?.let { (it as NSURLQueryItem).value }
     }
 }
+
+actual fun htmlToText(s: String, compact: Boolean): String = app.marumaru.text.htmlText(s)
