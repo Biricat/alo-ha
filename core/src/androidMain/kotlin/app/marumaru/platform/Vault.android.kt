@@ -10,7 +10,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** AES-256-GCM with a key held by the Android Keystore; the app can use the key but never read it. */
-object Vault {
+actual object Vault {
     // The key's name from before the app was called Hiroba; renaming it would lose access to saved accounts.
     private const val ALIAS = "MaruMaru-accounts"
 
@@ -29,13 +29,13 @@ object Vault {
         }
     }
 
-    fun seal(plain: String): String {
+    actual fun seal(plain: String): String {
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val ct = c.doFinal(plain.toByteArray())
         return Base64.encodeToString(c.iv + ct, Base64.NO_WRAP)
     }
 
-    fun open(sealed: String): String {
+    actual fun open(sealed: String): String {
         val raw = Base64.decode(sealed, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw, 0, 12)) }
         return String(c.doFinal(raw, 12, raw.size - 12))

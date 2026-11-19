@@ -17,11 +17,9 @@ import app.marumaru.net.str
 import app.marumaru.platform.base64Decode
 import app.marumaru.platform.base64Encode
 import fr.acinq.secp256k1.Secp256k1
-import java.security.MessageDigest
-import java.security.SecureRandom
-import javax.crypto.Cipher
-import javax.crypto.spec.IvParameterSpec
-import javax.crypto.spec.SecretKeySpec
+import app.marumaru.platform.aesCbc
+import app.marumaru.platform.secureRandom
+import app.marumaru.platform.sha256
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -40,14 +38,13 @@ import okhttp3.WebSocketListener
 
 /** Nostr keys, event signing (NIP-01), publishing, and NIP-04 direct messages. The private key never leaves the device. */
 object NostrSign {
-    private val random = SecureRandom()
 
     fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     fun bytes(h: String) = ByteArray(h.length / 2) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
     fun newSecret(): String {
         while (true) {
-            val k = ByteArray(32).also(random::nextBytes)
+            val k = secureRandom(32)
             if (Secp256k1.secKeyVerify(k)) return hex(k)
         }
     }
@@ -63,8 +60,8 @@ object NostrSign {
         val serial = buildJsonArray {
             add(JsonPrimitive(0)); add(JsonPrimitive(pub)); add(JsonPrimitive(createdAt)); add(JsonPrimitive(kind)); add(tagJson); add(JsonPrimitive(content))
         }.toString()
-        val id = MessageDigest.getInstance("SHA-256").digest(serial.encodeToByteArray())
-        val sig = Secp256k1.signSchnorr(id, bytes(secret), ByteArray(32).also(random::nextBytes))
+        val id = sha256(serial.encodeToByteArray())
+        val sig = Secp256k1.signSchnorr(id, bytes(secret), secureRandom(32))
         return buildJsonObject {
             put("id", hex(id)); put("pubkey", pub); put("created_at", createdAt); put("kind", kind)
             put("tags", tagJson); put("content", content); put("sig", hex(sig))
@@ -110,17 +107,13 @@ object NostrSign {
     }
 
     fun encrypt(secret: String, peer: String, text: String): String {
-        val iv = ByteArray(16).also(random::nextBytes)
-        val c = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(shared(secret, peer), "AES"), IvParameterSpec(iv)) }
-        return base64Encode(c.doFinal(text.encodeToByteArray())) + "?iv=" + base64Encode(iv)
+        val iv = secureRandom(16)
+        return base64Encode(aesCbc(true, shared(secret, peer), iv, text.encodeToByteArray())) + "?iv=" + base64Encode(iv)
     }
 
     fun decrypt(secret: String, peer: String, payload: String): String {
         val (ct, iv) = payload.split("?iv=").takeIf { it.size == 2 } ?: error("not a NIP-04 message")
-        val c = Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
-            init(Cipher.DECRYPT_MODE, SecretKeySpec(shared(secret, peer), "AES"), IvParameterSpec(base64Decode(iv)))
-        }
-        return c.doFinal(base64Decode(ct)).decodeToString()
+        return aesCbc(false, shared(secret, peer), base64Decode(iv), base64Decode(ct)).decodeToString()
     }
 
     /** The newest replaceable event of [kind] by [pubkey] (contact list, mute list, ...). */

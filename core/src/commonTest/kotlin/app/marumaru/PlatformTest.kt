@@ -1,10 +1,12 @@
 package app.marumaru
 
+import app.marumaru.platform.aesCbc
 import app.marumaru.platform.base64Decode
 import app.marumaru.platform.base64Encode
 import app.marumaru.platform.oneDecimal
 import app.marumaru.platform.parseUrl
 import app.marumaru.platform.scriptCounts
+import app.marumaru.platform.sha256
 import app.marumaru.platform.urlDecode
 import app.marumaru.platform.urlEncode
 import app.marumaru.platform.urlHost
@@ -41,5 +43,12 @@ class PlatformTest {
         val c = scriptCounts("ねこ猫カ")
         assertEquals(2, c["hiragana"]); assertEquals(1, c["han"]); assertEquals(1, c["katakana"])
         assertEquals(3, scriptCounts("Кот!")["cyrillic"])
+    }
+    @Test fun crypto() {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256("abc".encodeToByteArray()).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') })
+        val key = ByteArray(32) { it.toByte() }; val iv = ByteArray(16) { (it * 3).toByte() }
+        val sealed = aesCbc(true, key, iv, "hello nostr".encodeToByteArray())
+        assertEquals(16, sealed.size)
+        assertEquals("hello nostr", aesCbc(false, key, iv, sealed).decodeToString())
     }
 }

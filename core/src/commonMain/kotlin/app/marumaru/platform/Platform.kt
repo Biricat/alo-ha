@@ -50,3 +50,11 @@ expect fun languageName(code: String): String
 
 /** Letters in [text] by Unicode script, lowercase ("latin", "hiragana", "han"…). */
 expect fun scriptCounts(text: String): Map<String, Int>
+
+/** [n] cryptographically random bytes. */
+expect fun secureRandom(n: Int): ByteArray
+
+expect fun sha256(b: ByteArray): ByteArray
+
+/** AES-CBC with PKCS#5/7 padding (Nostr's NIP-04 messages). */
+expect fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray

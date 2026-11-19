@@ -40,3 +40,14 @@ actual fun scriptCounts(text: String): Map<String, Int> {
     text.codePoints().forEach { cp -> if (Character.isLetter(cp)) Character.UnicodeScript.of(cp).name.lowercase().let { counts[it] = (counts[it] ?: 0) + 1 } }
     return counts
 }
+
+private val random = java.security.SecureRandom()
+
+actual fun secureRandom(n: Int): ByteArray = ByteArray(n).also(random::nextBytes)
+
+actual fun sha256(b: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(b)
+
+actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray =
+    javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
+        init(if (encrypt) javax.crypto.Cipher.ENCRYPT_MODE else javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
+    }.doFinal(data)
