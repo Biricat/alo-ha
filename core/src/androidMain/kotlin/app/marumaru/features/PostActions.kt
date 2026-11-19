@@ -1,5 +1,7 @@
 package app.marumaru.features
 
+import app.marumaru.net.toRequestBody
+import app.marumaru.net.toMediaType
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.PollOption
@@ -32,8 +34,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Things you do to a post beyond like/repost: delete your own, bookmark, vote in a poll. Blocking; run on Dispatchers.IO. */
 object PostActions {

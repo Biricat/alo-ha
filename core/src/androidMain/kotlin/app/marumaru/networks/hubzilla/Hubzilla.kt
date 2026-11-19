@@ -1,5 +1,7 @@
 package app.marumaru.networks.hubzilla
 
+import app.marumaru.net.Request
+import app.marumaru.net.FormBody
 import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.base64Decode
 import app.marumaru.platform.base64Encode
@@ -15,7 +17,6 @@ import app.marumaru.net.Page
 import app.marumaru.net.bool
 import app.marumaru.net.get
 import app.marumaru.net.html
-import app.marumaru.net.http
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.net.post
@@ -26,12 +27,8 @@ import app.marumaru.net.str
 import app.marumaru.net.time
 import app.marumaru.networks.activitypub.Ap
 import kotlinx.serialization.json.JsonElement
-import okhttp3.Cookie
-import okhttp3.CookieJar
-import okhttp3.FormBody
-import okhttp3.HttpUrl
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import app.marumaru.net.HttpSession
+import app.marumaru.net.cookieSession
 
 /**
  * Hubzilla has no Mastodon API. Signed in, its own API (api/z/1.0) is used with the channel's name and password;
@@ -51,24 +48,19 @@ object Hubzilla {
 
     // ---------- connecting (joining forums and groups) ----------
 
-    private val sessions = java.util.concurrent.ConcurrentHashMap<String, OkHttpClient>()
+    private val sessions = ConcurrentHashMap<String, HttpSession>()
 
     /** Hubzilla's API can't connect to anyone; its web pages can, signed in there with the same channel name and password. */
-    private fun web(a: Account): OkHttpClient = sessions.getOrPut(a.key) {
-        val jar = object : CookieJar {
-            val kept = mutableListOf<Cookie>()
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(kept) { kept.removeAll { k -> cookies.any { it.name == k.name } }; kept += cookies; Unit }
-            override fun loadForRequest(url: HttpUrl) = synchronized(kept) { kept.toList() }
-        }
-        val client = http.newBuilder().cookieJar(jar).build()
+    private fun web(a: Account): HttpSession = sessions.getOrPut(a.key) {
+        val client = cookieSession()
         val (user, password) = base64Decode(a.token.removePrefix("Basic ")).decodeToString().split(':', limit = 2)
-        client.newCall(Request.Builder().url("https://${a.host}/login").post(
+        client.execute(Request.Builder().url("https://${a.host}/login").post(
             FormBody.Builder().add("auth-params", "login").add("main_login_username", user).add("main_login_password", password).add("main_login_remember", "1").build()
-        ).build()).execute().close()
+        ).build()).close()
         client
     }
 
-    private fun webGet(a: Account, path: String): String = web(a).newCall(Request.Builder().url("https://${a.host}$path").build()).execute().use { it.body.string() }
+    private fun webGet(a: Account, path: String): String = web(a).execute(Request.Builder().url("https://${a.host}$path").build()).use { it.body.string() }
 
     /** Your connection to [url] or [addr] (user@host), if you have one: its abook id. */
     fun connection(a: Account, url: String, addr: String): String? = get("https://${a.host}/api/z/1.0/abook", a.token).list

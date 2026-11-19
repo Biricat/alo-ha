@@ -18,7 +18,6 @@ import app.marumaru.net.Paged
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.enc
 import app.marumaru.net.get
-import app.marumaru.net.http
 import app.marumaru.net.job
 import app.marumaru.net.json
 import app.marumaru.net.list

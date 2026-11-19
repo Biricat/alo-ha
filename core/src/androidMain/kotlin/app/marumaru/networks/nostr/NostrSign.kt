@@ -6,7 +6,6 @@ import app.marumaru.model.Account
 import app.marumaru.net.bool
 import app.marumaru.net.friendly
 import app.marumaru.net.get
-import app.marumaru.net.http
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.net.nostrQueryAll
@@ -31,10 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
+import app.marumaru.net.relaySocket
 
 /** Nostr keys, event signing (NIP-01), publishing, and NIP-04 direct messages. The private key never leaves the device. */
 object NostrSign {
@@ -78,24 +74,19 @@ object NostrSign {
     private suspend fun publishOne(relay: String, event: JsonObject): String? {
         val done = CompletableDeferred<String?>()
         val id = event["id"].str
-        val ws = http.newWebSocket(Request.Builder().url(relay).build(), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send(buildJsonArray { add(JsonPrimitive("EVENT")); add(event) }.toString())
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                val m = runCatching { json.parseToJsonElement(text) as JsonArray }.getOrNull() ?: return
-                if (m[0].str == "OK" && m[1].str == id) done.complete(if (m[2].bool) null else (m[3].str ?: "rejected"))
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                done.complete(t.message ?: "connection failed")
-            }
-        })
+        val ws = relaySocket(relay,
+            onOpen = { webSocket -> webSocket.send(buildJsonArray { add(JsonPrimitive("EVENT")); add(event) }.toString()) },
+            onMessage = { text ->
+                runCatching { json.parseToJsonElement(text) as JsonArray }.getOrNull()?.let { m ->
+                    if (m[0].str == "OK" && m[1].str == id) done.complete(if (m[2].bool) null else (m[3].str ?: "rejected"))
+                }
+            },
+            onFailure = { t -> done.complete(t.message ?: "connection failed") },
+        )
         return try {
             withTimeoutOrNull(AppConfig.RELAY_PUBLISH_TIMEOUT_MS) { done.await() } ?: "timed out"
         } finally {
-            ws.close(1000, null)
+            ws.close()
         }
     }
 

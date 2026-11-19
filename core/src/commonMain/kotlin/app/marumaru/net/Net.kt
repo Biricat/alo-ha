@@ -5,14 +5,12 @@ import app.marumaru.platform.urlEncode
 import kotlin.concurrent.Volatile
 import app.marumaru.model.Epoch
 import app.marumaru.config.AppConfig
-import app.marumaru.networks.hubzilla.Hubzilla
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlin.time.Instant
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
@@ -26,24 +24,12 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import okhttp3.FormBody
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody
-import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
+import app.marumaru.platform.ConcurrentLinkedQueue
 
 /** HTTP and relay plumbing shared by every network client. All calls block; run them on Dispatchers.IO. */
 
 class HttpError(val code: Int, val body: String, message: String) : Exception(message)
 
-// Many requests at once, many to the same server (OkHttp's default is 5 per server): feeds ask servers in parallel.
-val http: OkHttpClient = OkHttpClient.Builder().callTimeout(AppConfig.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-    .dispatcher(okhttp3.Dispatcher().apply { maxRequests = AppConfig.MAX_REQUESTS; maxRequestsPerHost = AppConfig.MAX_REQUESTS_PER_SERVER }).build()
 val json = Json { ignoreUnknownKeys = true }
 
 fun get(url: String, token: String? = null) = call(Request.Builder().url(url), token)
@@ -74,7 +60,7 @@ fun postMultipart(url: String, fields: List<Pair<String, String>>, file: Request
 fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> {
     val b = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT)
     token?.let { b.header("Authorization", auth(it)) }
-    return http.newCall(b.build()).execute().use {
+    return execute(b.build()).use {
         val body = it.body.string()
         if (!it.isSuccessful) throw HttpError(it.code, body, "HTTP ${it.code}")
         val next = it.header("Link")?.split(',')?.firstOrNull { l -> "rel=\"next\"" in l }?.substringAfter('<')?.substringBefore('>')
@@ -90,7 +76,7 @@ fun call(b: Request.Builder, token: String?): JsonElement {
     // Callers that need their own (Wikipedia's policy) set it first; everyone else gets the default.
     if (b.build().header("User-Agent") == null) b.header("User-Agent", AppConfig.USER_AGENT)
     token?.let { b.header("Authorization", auth(it)) }
-    return http.newCall(b.build()).execute().use {
+    return execute(b.build()).use {
         val body = it.body.string()
         if (!it.isSuccessful) {
             val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
@@ -110,13 +96,11 @@ val Throwable.friendly: String get() = when (this) {
         in 500..599 -> "The server is having trouble right now. Try again later."
         else -> message?.let(::humane)?.takeIf(::readable) ?: "The server turned this down."
     }
-    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Couldn't reach the server. Check your connection."
-    is java.io.InterruptedIOException -> "The server took too long to answer."
-    is javax.net.ssl.SSLException -> "Couldn't connect to the server securely."
-    is kotlinx.serialization.SerializationException -> "The server answered with something Hiroba can't read."
-    is java.io.IOException -> "Couldn't reach the server."
-    is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException -> message?.takeIf(::readable) ?: "Something went wrong."
-    else -> "Something went wrong."
+    else -> networkProblem() ?: when (this) {
+        is kotlinx.serialization.SerializationException -> "The server answered with something Hiroba can't read."
+        is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException -> message?.takeIf(::readable) ?: "Something went wrong."
+        else -> "Something went wrong."
+    }
 }
 
 /** Lemmy answers with codes ("couldnt_find_community"): as words. */
@@ -177,33 +161,28 @@ fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: HttpError)
 }
 
 private suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement> {
-    val events = java.util.Collections.synchronizedList(mutableListOf<JsonElement>()) // filled on OkHttp's socket thread
+    val events = ConcurrentLinkedQueue<JsonElement>() // filled on the socket's thread
     val done = CompletableDeferred<Unit>()
-    val ws = http.newWebSocket(Request.Builder().url(relay).build(), object : WebSocketListener() {
-        override fun onOpen(webSocket: WebSocket, response: Response) {
-            webSocket.send("""["REQ","q",$filter]""")
-        }
-
-        override fun onMessage(webSocket: WebSocket, text: String) {
-            val m = runCatching { json.parseToJsonElement(text) as JsonArray }.getOrNull() ?: return
-            when (m[0].str) {
-                "EVENT" -> m.getOrNull(2)?.let { events += it }
-                "EOSE", "CLOSED" -> done.complete(Unit)
+    val ws = relaySocket(relay,
+        onOpen = { webSocket -> webSocket.send("""["REQ","q",$filter]""") },
+        onMessage = { text ->
+            runCatching { json.parseToJsonElement(text) as JsonArray }.getOrNull()?.let { m ->
+                when (m[0].str) {
+                    "EVENT" -> m.getOrNull(2)?.let { events += it }
+                    "EOSE", "CLOSED" -> done.complete(Unit)
+                }
             }
-        }
-
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            done.completeExceptionally(t)
-        }
-    })
+        },
+        onFailure = { t -> done.completeExceptionally(t) },
+    )
     try {
         withTimeout(AppConfig.RELAY_QUERY_TIMEOUT_MS) { done.await() }
     } catch (e: TimeoutCancellationException) {
         if (events.isEmpty()) throw e
     } finally {
-        ws.close(1000, null)
+        ws.close()
     }
-    return synchronized(events) { events.toList() }
+    return events.toList()
 }
 
 fun jsonList(values: Collection<String>) = values.joinToString(",", "[", "]") { JsonPrimitive(it).toString() }

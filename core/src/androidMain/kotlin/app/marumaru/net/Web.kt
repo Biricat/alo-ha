@@ -9,7 +9,6 @@ import app.marumaru.model.Post
 import app.marumaru.model.cleanHost
 import app.marumaru.platform.parseHttpDate
 import kotlin.time.Instant
-import okhttp3.Request
 import app.marumaru.platform.XmlPull
 import app.marumaru.platform.xmlPull
 
@@ -21,12 +20,9 @@ object Web {
 
     private fun fetch(url: String, limit: Long = AppConfig.PREVIEW_MAX_BYTES): Pair<String, String> {
         val req = Request.Builder().url(url).header("User-Agent", AppConfig.LINK_PREVIEW_USER_AGENT).header("Accept", "text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,*/*;q=0.5").build()
-        http.newCall(req).execute().use { r ->
+        execute(req, limit).use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
-            val src = r.body.source()
-            src.request(limit)
-            val bytes = src.buffer.snapshot().toByteArray().let { if (it.size > limit) it.copyOf(limit.toInt()) else it }
-            return r.request.url.toString() to String(bytes, Charsets.UTF_8)
+            return r.request.url to r.body.string()
         }
     }
 
@@ -117,7 +113,7 @@ object Web {
 
     fun wiki(host: String, title: String): WikiArticle {
         // Wikimedia refuses clients that don't name themselves with a contact (User-Agent policy), so this one does.
-        val r = call(okhttp3.Request.Builder().header("Api-User-Agent", WIKI_UA).header("User-Agent", WIKI_UA).url("https://$host/w/api.php?" + query(
+        val r = call(Request.Builder().header("Api-User-Agent", WIKI_UA).header("User-Agent", WIKI_UA).url("https://$host/w/api.php?" + query(
             "action" to "query", "format" to "json", "formatversion" to "2", "redirects" to "1", "titles" to title.replace('_', ' '),
             "prop" to "extracts|pageimages|description|info", "inprop" to "url", "piprop" to "original",
         )), null)

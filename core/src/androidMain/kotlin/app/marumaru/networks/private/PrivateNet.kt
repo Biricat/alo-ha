@@ -1,5 +1,9 @@
 package app.marumaru.networks.private
 
+import app.marumaru.net.toRequestBody
+import app.marumaru.net.toMediaType
+import app.marumaru.net.execute
+import app.marumaru.net.Request
 import kotlin.concurrent.Volatile
 import app.marumaru.model.Epoch
 import app.marumaru.config.AppConfig
@@ -20,7 +24,6 @@ import app.marumaru.net.delete
 import app.marumaru.net.enc
 import app.marumaru.net.float
 import app.marumaru.net.get
-import app.marumaru.net.http
 import app.marumaru.net.int
 import app.marumaru.net.json
 import app.marumaru.net.list
@@ -37,9 +40,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Private networks: anyone's own social network, added in Hiroba by its address. The server implements
@@ -79,12 +79,6 @@ object PrivateNet {
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
     }
 
-    /** OkHttp interceptor for the image loader: adds the token for private-network hosts only. */
-    val imageAuth = okhttp3.Interceptor { chain ->
-        val req = chain.request()
-        val t = tokens[req.url.host]
-        chain.proceed(if (t != null && req.header("Authorization") == null && req.url.isHttps) req.newBuilder().header("Authorization", "Bearer $t").build() else req)
-    }
     private val jsonType = "application/json".toMediaType()
 
     fun parse(text: String): NetManifest = json.decodeFromString(NetManifest.serializer(), text)
@@ -96,7 +90,7 @@ object PrivateNet {
     /** Reads `/.well-known/marumaru.json` from [input]: a domain, a URL or an invite link. */
     fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
-        val body = http.newCall(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", AppConfig.USER_AGENT).build()).execute().use {
+        val body = execute(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", AppConfig.USER_AGENT).build()).use {
             if (!it.isSuccessful) error("$host isn't set up for Hiroba.")
             it.body.string()
         }
@@ -283,10 +277,10 @@ object PrivateNet {
             put("username", username.removePrefix("@").trim()); put("password", password)
             if (signUp) invite?.takeIf { it.isNotBlank() }?.let { put("invite", it.trim()) }
         }
-        val r = http.newCall(
+        val r = execute(
             Request.Builder().url(base(m, host) + if (signUp) "/signup" else "/login").post(body.toString().toRequestBody(jsonType))
                 .header("User-Agent", AppConfig.USER_AGENT).build(),
-        ).execute().use { res ->
+        ).use { res ->
             val text = res.body.string()
             val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
             if (!res.isSuccessful) throw HttpError(res.code, text, parsed["error"].str ?: parsed["message"].str ?: "HTTP ${res.code}")

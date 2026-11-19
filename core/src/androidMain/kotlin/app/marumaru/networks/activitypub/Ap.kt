@@ -1,5 +1,7 @@
 package app.marumaru.networks.activitypub
 
+import app.marumaru.net.execute
+import app.marumaru.net.Request
 import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.interruptible
 import app.marumaru.platform.urlHost
@@ -14,7 +16,6 @@ import app.marumaru.net.bool
 import app.marumaru.net.call
 import app.marumaru.net.get
 import app.marumaru.net.html
-import app.marumaru.net.http
 import app.marumaru.net.int
 import app.marumaru.net.json
 import app.marumaru.net.list
@@ -32,7 +33,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.Request
 
 /**
  * Public ActivityPub, read without an account: group actors (Friendica groups, Hubzilla forums) and their outboxes,
@@ -163,7 +163,7 @@ object Ap {
     private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
 
     private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
-        val xml = interruptible(Dispatchers.IO) { http.newCall(Request.Builder().url(feedUrl).header("User-Agent", AppConfig.USER_AGENT).build()).execute().use { it.body.string() } }
+        val xml = interruptible(Dispatchers.IO) { execute(Request.Builder().url(feedUrl).header("User-Agent", AppConfig.USER_AGENT).build()).use { it.body.string() } }
         atomEntries(xml).map { e ->
             async(Dispatchers.IO) {
                 // Atom has no pictures or handles; the author's ActivityPub profile does (asked once per author).

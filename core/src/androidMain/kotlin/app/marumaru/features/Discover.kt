@@ -1,5 +1,7 @@
 package app.marumaru.features
 
+import app.marumaru.net.execute
+import app.marumaru.net.Request
 import app.marumaru.platform.synchronized
 import app.marumaru.platform.AtomicReference
 import app.marumaru.platform.ConcurrentLinkedQueue
@@ -24,7 +26,6 @@ import app.marumaru.net.call
 import app.marumaru.net.enc
 import app.marumaru.net.get
 import app.marumaru.net.html
-import app.marumaru.net.http
 import app.marumaru.net.int
 import app.marumaru.net.json
 import app.marumaru.net.list
@@ -425,7 +426,7 @@ object FediBuzz {
         return Regex("""<h3>([^<]+)</h3>""").findAll(page).map { html(it.groupValues[1]).replace(" ", "") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.toList()
     }
 
-    private fun fetchHtml(url: String): String = http.newCall(okhttp3.Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()).execute().use {
+    private fun fetchHtml(url: String): String = execute(Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT).build()).use {
         if (!it.isSuccessful) error("HTTP ${it.code}")
         it.body.string()
     }

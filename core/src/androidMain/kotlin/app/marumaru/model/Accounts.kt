@@ -5,7 +5,6 @@ import app.marumaru.features.Discover
 import app.marumaru.features.Lists
 import app.marumaru.features.Social
 import app.marumaru.net.get
-import app.marumaru.net.http
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.platform.Vault

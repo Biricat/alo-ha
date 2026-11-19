@@ -1,5 +1,9 @@
 package app.marumaru.features
 
+import app.marumaru.net.toRequestBody
+import app.marumaru.net.toMediaType
+import app.marumaru.net.execute
+import app.marumaru.net.Request
 import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.htmlToText
 import app.marumaru.model.Showcase
@@ -18,7 +22,6 @@ import app.marumaru.net.delete
 import app.marumaru.net.enc
 import app.marumaru.net.get
 import app.marumaru.net.html
-import app.marumaru.net.http
 import app.marumaru.net.int
 import app.marumaru.net.json
 import app.marumaru.net.list
@@ -35,9 +38,6 @@ import app.marumaru.networks.mastodon.mastodonPerson
 import kotlinx.coroutines.async
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
  * Groups across the fediverse: Lemmy communities, Friendica groups and Hubzilla forums. Finding them, joining them
@@ -61,7 +61,7 @@ object Groups {
 
     /** Friendica groups as the Friendica directory lists them (its group page, newest activity first). */
     fun friendicaListed(page: Int = 1): List<Showcase> {
-        val html = http.newCall(Request.Builder().url("https://dir.friendica.social/Group?page=$page").header("User-Agent", AppConfig.USER_AGENT).build()).execute().use { it.body.string() }
+        val html = execute(Request.Builder().url("https://dir.friendica.social/Group?page=$page").header("User-Agent", AppConfig.USER_AGENT).build()).use { it.body.string() }
         fun unescape(s: String) = s.replace("&#x3A;", ":").replace("&#x2F;", "/").replace("&amp;", "&").replace("&#x3F;", "?").replace("&#x3D;", "=").trim()
         return Regex("""<figure id="profile-\d+".*?</figure>""", RegexOption.DOT_MATCHES_ALL).findAll(html).mapNotNull { m ->
             val card = m.value

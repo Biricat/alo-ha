@@ -1,5 +1,9 @@
 package app.marumaru.features
 
+import app.marumaru.net.toRequestBody
+import app.marumaru.net.toMediaType
+import app.marumaru.net.MultipartBody
+import app.marumaru.net.FormBody
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Person
@@ -26,8 +30,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Editing your own profile and answering follow requests. Blocking; run on Dispatchers.IO. */
 object AccountTools {
@@ -39,7 +41,7 @@ object AccountTools {
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
                 "$h/api/v1/accounts/update_credentials", "PATCH",
-                okhttp3.FormBody.Builder().add("display_name", name).add("note", bio).build(), t,
+                FormBody.Builder().add("display_name", name).add("note", bio).build(), t,
             )
             Network.Misskey -> post("$h/api/i/update", buildJsonObject { put("i", t); put("name", name); put("description", bio) })
             Network.Bluesky -> {
@@ -85,7 +87,7 @@ object AccountTools {
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> send(
                 "$h/api/v1/accounts/update_credentials", "PATCH",
-                okhttp3.MultipartBody.Builder().setType(okhttp3.MultipartBody.FORM).apply {
+                MultipartBody.Builder().setType(MultipartBody.FORM).apply {
                     avatar?.let { addFormDataPart("avatar", "avatar.jpg", it.toRequestBody(jpeg)) }
                     banner?.let { addFormDataPart("header", "header.jpg", it.toRequestBody(jpeg)) }
                 }.build(), t,

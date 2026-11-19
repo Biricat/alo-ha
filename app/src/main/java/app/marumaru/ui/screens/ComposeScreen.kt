@@ -241,7 +241,7 @@ fun ComposeScreen(
         text = text, cw = cw.takeIf { cwOn }, images = images.map { ImageAttachment(ByteArray(0), it.alt) }, title = title, community = community,
         replyTo = replyTo, quote = quote, editing = editing, lang = lang ?: detected,
         poll = poll?.let { DraftPoll(it.options.toList(), it.hours, it.multiple) },
-        video = video?.let { VideoAttachment(RequestBody.EMPTY, "") },
+        video = video?.let { VideoAttachment(app.marumaru.net.RequestBody.EMPTY, "") },
         audiences = audiences.toMap(),
     )
     val blockers = targets.mapNotNull { a -> Social.blocker(a, draft)?.let { a to it } }
@@ -766,7 +766,7 @@ private fun videoBody(ctx: Context, uri: Uri): VideoAttachment {
             ctx.contentResolver.openInputStream(uri)!!.source().use { sink.writeAll(it) }
         }
     }
-    return VideoAttachment(body, fileName(ctx, uri) ?: "video.mp4")
+    return VideoAttachment(app.marumaru.net.RequestBody(type, native = body), fileName(ctx, uri) ?: "video.mp4")
 }
 
 /**

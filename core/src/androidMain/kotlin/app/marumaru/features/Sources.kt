@@ -1,5 +1,7 @@
 package app.marumaru.features
 
+import app.marumaru.net.RequestBody
+import app.marumaru.net.Request
 import app.marumaru.platform.Url
 import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
@@ -152,7 +154,7 @@ object Sources {
     }
 
     private fun refreshBluesky(a: Account): Account {
-        val r = call(okhttp3.Request.Builder().url("https://${a.host}/xrpc/com.atproto.server.refreshSession").post(okhttp3.RequestBody.EMPTY), a.refresh)
+        val r = call(Request.Builder().url("https://${a.host}/xrpc/com.atproto.server.refreshSession").post(RequestBody.EMPTY), a.refresh)
         return a.copy(token = r["accessJwt"].str ?: error("Bluesky didn't renew the session. Sign in again."), refresh = r["refreshJwt"].str ?: a.refresh)
     }
 

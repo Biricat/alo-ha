@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
                 // checks and scrolling queue behind each other).
                 add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
                     okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = AppConfig.MAX_REQUESTS; maxRequestsPerHost = AppConfig.MAX_REQUESTS_PER_SERVER })
-                        .addInterceptor(PrivateNet.imageAuth).build()
+                        .addInterceptor(app.marumaru.networks.private.imageAuth).build()
                 }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }.build()

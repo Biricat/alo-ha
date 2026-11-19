@@ -1,11 +1,14 @@
 package app.marumaru.ai
 
+import app.marumaru.net.toRequestBody
+import app.marumaru.net.toMediaType
+import app.marumaru.net.execute
+import app.marumaru.net.Request
 import app.marumaru.platform.base64Encode
 import app.marumaru.config.AppConfig
 import app.marumaru.features.Lang
 import app.marumaru.net.HttpError
 import app.marumaru.net.get
-import app.marumaru.net.http
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.net.post
@@ -20,9 +23,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Which API shape a provider speaks. */
 enum class AiApi { Anthropic, Gemini, OpenAiCompatible }
@@ -62,7 +62,7 @@ object Ai {
         val b = Request.Builder().url(url).post(body.toString().toRequestBody(jsonType)).header("User-Agent", AppConfig.USER_AGENT)
         headers.forEach { (k, v) -> b.header(k, v) }
         // Vision requests can take a while, especially with thinking on.
-        return http.newBuilder().callTimeout(120, java.util.concurrent.TimeUnit.SECONDS).build().newCall(b.build()).execute().use {
+        return execute(b.callTimeout(120).build()).use {
             val text = it.body.string()
             val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
             if (!it.isSuccessful) {
@@ -157,7 +157,7 @@ object Ai {
         val get = { url: String, headers: Map<String, String> ->
             val b = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT)
             headers.forEach { (k, v) -> b.header(k, v) }
-            http.newCall(b.build()).execute().use { r ->
+            execute(b.build()).use { r ->
                 val text = r.body.string()
                 if (!r.isSuccessful) throw HttpError(r.code, text, runCatching { json.parseToJsonElement(text)["error"].let { it["message"].str ?: it.str } }.getOrNull() ?: "HTTP ${r.code}")
                 json.parseToJsonElement(text)

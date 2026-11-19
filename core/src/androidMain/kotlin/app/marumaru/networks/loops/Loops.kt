@@ -1,5 +1,6 @@
 package app.marumaru.networks.loops
 
+import app.marumaru.net.RequestBody
 import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.nowMillis
 import app.marumaru.features.Profile
@@ -28,7 +29,6 @@ import app.marumaru.text.compact
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.RequestBody
 
 /**
  * Loops (joinloops.org): short vertical video, federated over ActivityPub. Its own REST API under /api/v1, with

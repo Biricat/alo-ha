@@ -1,5 +1,9 @@
 package app.marumaru.features
 
+import app.marumaru.net.toRequestBody
+import app.marumaru.net.toMediaType
+import app.marumaru.net.RequestBody
+import app.marumaru.net.FormBody
 import app.marumaru.platform.deviceLanguage
 import app.marumaru.model.Showcase
 import app.marumaru.model.Account
@@ -25,7 +29,6 @@ import app.marumaru.net.enc
 import app.marumaru.net.friendly
 import app.marumaru.net.get
 import app.marumaru.net.html
-import app.marumaru.net.http
 import app.marumaru.net.int
 import app.marumaru.net.job
 import app.marumaru.net.json
@@ -72,8 +75,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.RequestBody.Companion.toRequestBody
 
 /** Threads, profiles, search, notifications, actions and publishing for every network. All blocking or suspend; run off the main thread. */
 
@@ -94,7 +95,7 @@ data class SearchResults(val posts: List<Post>, val people: List<Person>, val er
 class ImageAttachment(val bytes: ByteArray, val alt: String)
 
 /** A video to upload (PeerTube), streamed from the picker so it never sits in memory. */
-class VideoAttachment(val body: okhttp3.RequestBody, val name: String)
+class VideoAttachment(val body: RequestBody, val name: String)
 
 data class DraftPoll(val options: List<String>, val hours: Int = 24, val multiple: Boolean = false)
 
@@ -988,7 +989,7 @@ object Social {
         when (a.network) {
             Network.Mastodon -> send(
                 "$h/api/v1/statuses/$id", "PUT",
-                okhttp3.FormBody.Builder().add("status", d.text).add("spoiler_text", d.cw.orEmpty()).apply { d.lang?.let { add("language", it) } }.build(), t,
+                FormBody.Builder().add("status", d.text).add("spoiler_text", d.cw.orEmpty()).apply { d.lang?.let { add("language", it) } }.build(), t,
             )
             Network.Misskey -> post("$h/api/notes/update", buildJsonObject { put("i", t); put("noteId", id); put("text", d.text); d.cw?.let { put("cw", it) } })
             Network.Lemmy -> if (p.id.startsWith("lemmy-c:")) {
