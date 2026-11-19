@@ -74,3 +74,9 @@ expect suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext
 
 /** Characters as people see them (an emoji with a skin tone is one). */
 expect fun graphemeCount(text: String): Int
+
+/** The app's cache folder (the system may clear it). */
+expect fun cacheDir(): String
+
+/** Makes [path] and its parents, if missing. */
+expect fun makeDirs(path: String)

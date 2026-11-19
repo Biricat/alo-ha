@@ -1,10 +1,21 @@
 package app.marumaru.ui.state
 
+import app.marumaru.platform.interruptible
+import app.marumaru.platform.nowMillis
+import kotlinx.coroutines.IO
+import app.marumaru.ui.platform.platformContext
+import app.marumaru.platform.synchronized
+import app.marumaru.platform.Lru
+import app.marumaru.platform.ConcurrentHashMap
+import app.marumaru.platform.writeFileText
+import app.marumaru.platform.readFileText
+import app.marumaru.platform.makeDirs
+import app.marumaru.platform.filesDir
+import app.marumaru.platform.cacheDir
+import app.marumaru.platform.joinPath
+import app.marumaru.platform.keyValues
 import app.marumaru.config.AppConfig
 import app.marumaru.CommentGuard
-import app.marumaru.GuardWorker
-import app.marumaru.schedule
-import app.marumaru.InboxWorker
 import app.marumaru.Tab
 import app.marumaru.ai.Ai
 import app.marumaru.ai.AiConfig
@@ -90,7 +101,6 @@ import app.marumaru.net.defaultRelays
 import app.marumaru.net.delete
 import app.marumaru.net.friendly
 import app.marumaru.net.get
-import app.marumaru.net.http
 import app.marumaru.net.job
 import app.marumaru.net.json
 import app.marumaru.net.list
@@ -106,16 +116,12 @@ import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.platform.Vault
 import app.marumaru.ui.screens.AutoplayMode
-import app.marumaru.ui.screens.comments
-import android.app.Application
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.edit
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -206,12 +212,12 @@ sealed interface Route {
     data class SignUp(val network: Network, val host: String) : Route
 }
 
-class FeedViewModel(app: Application) : AndroidViewModel(app) {
+class FeedViewModel : ViewModel() {
     // Declared first: init code further down already loads tabs.
     /** Each tab's load in progress, so a pull can start it over. */
     private val refreshing = mutableMapOf<String, kotlinx.coroutines.Job>()
 
-    private val prefs = app.getSharedPreferences("home", 0)
+    private val prefs = keyValues("home")
     private val json = Json { ignoreUnknownKeys = true }
     private val store = AccountStore()
 
@@ -323,7 +329,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun addToCustomFeed(feed: CustomFeed?, s: CustomSource, newName: String? = null) {
         val bring = FeedStep(FeedStep.Type.Bring, s)
         val f = feed?.let { if (it.sources.any { o -> o.key == s.key }) it else it.copy(steps = listOf(bring) + it.steps) }
-            ?: CustomFeed(java.util.UUID.randomUUID().toString(), newName?.ifBlank { null } ?: s.title, listOf(bring))
+            ?: CustomFeed(kotlin.uuid.Uuid.random().toString(), newName?.ifBlank { null } ?: s.title, listOf(bring))
         saveCustomFeed(f)
         message = "Added ${s.title} to \"${f.name}\"."
     }
@@ -489,7 +495,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     private val renewed: Renewed = { a -> viewModelScope.launch(Dispatchers.Main) { replaceAccount(a) } }
 
-    private val settings = app.getSharedPreferences("settings", 0)
+    private val settings = keyValues("settings")
 
     /** The on-device ranking model behind For you. */
     val forYou = ForYou()
@@ -565,7 +571,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         Lang.keepIn()
         nostrRelays = relays
         Browse.hosts = browseHosts
-        if (notificationsOn) InboxWorker.schedule(app, true)
+        if (notificationsOn) Background.scheduleInbox(true)
         refresh(AllTab)
         if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
         refreshAvatars()
@@ -643,7 +649,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
      * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
      */
     fun prefetchImages(posts: List<Post>) {
-        val ctx = getApplication<Application>()
+        val ctx = platformContext()
         val loader = coil3.SingletonImageLoader.get(ctx)
         synchronized(prefetched) {
             if (prefetched.size > 50_000) prefetched.clear()
@@ -715,7 +721,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
                         // A dead or slow server just adds nothing; hundreds of them shouldn't fill the error list.
                         val found = group.map { h ->
                             async(Dispatchers.IO) {
-                                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { kotlinx.coroutines.runInterruptible { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() } }.orEmpty()
+                                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { interruptible { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() } }.orEmpty()
                             }
                         }.awaitAll().flatten()
                         if (feed(tab).version != version || added >= wideMax) return@launch // refreshed since, or plenty already
@@ -909,11 +915,11 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- saved feeds: Home opens on what you saw last, while the fresh posts load ----------
 
-    private val feedDir = java.io.File(app.cacheDir, "feeds")
-    private fun feedFile(key: String) = java.io.File(feedDir, key.hashCode().toUInt().toString() + ".json")
+    private val feedDir = joinPath(cacheDir(), "feeds")
+    private fun feedFile(key: String) = joinPath(feedDir, key.hashCode().toUInt().toString() + ".json")
 
     private fun restoreFeeds() = allTabs.forEach { tab ->
-        val posts = runCatching { json.decodeFromString<List<Post>>(feedFile(tab.key).readText()) }.getOrNull() ?: return@forEach
+        val posts = runCatching { json.decodeFromString<List<Post>>(readFileText(feedFile(tab.key))) }.getOrNull() ?: return@forEach
         // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
         setFeed(tab) { it.copy(posts = posts) }
     }
@@ -921,7 +927,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
         if (key.startsWith("custom-draft:")) return@launch
         // Only posts whose pictures were checked, so the next start can show all of them at once.
-        runCatching { feedDir.mkdirs(); feedFile(key).writeText(json.encodeToString(posts.filter { !it.picturesPending }.take(60))) }
+        runCatching { makeDirs(feedDir); writeFileText(feedFile(key), json.encodeToString(posts.filter { !it.picturesPending }.take(60))) }
     }
 
     // Here, not in the first init: properties initialise top to bottom, and this needs the ones above.
@@ -996,7 +1002,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             ?: return defaultViews
         // Views saved before Shorts existed get it once; remove it and it stays gone.
         if (prefs.getBoolean("shortsAdded", false) || saved.any { it.display.layout == Layout.Shorts }) return saved
-        prefs.edit().putBoolean("shortsAdded", true).apply()
+        prefs.edit { putBoolean("shortsAdded", true) }
         return saved + defaultViews.first { it.display.layout == Layout.Shorts }
     }
 
@@ -1506,8 +1512,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Every post you've scrolled past on any Home tab (newest 5,000, kept between launches); For you leaves them out. */
-    private val seenFile = java.io.File(app.filesDir, "seen.txt")
-    private val seenIds: LinkedHashSet<String> = runCatching { LinkedHashSet(seenFile.readLines().filter { it.isNotBlank() }) }.getOrDefault(LinkedHashSet())
+    private val seenFile = joinPath(filesDir(), "seen.txt")
+    private val seenIds: LinkedHashSet<String> = runCatching { LinkedHashSet(readFileText(seenFile).lines().filter { it.isNotBlank() }) }.getOrDefault(LinkedHashSet())
     private var seenDirty = 0
 
     fun markSeen(p: Post) {
@@ -1519,7 +1525,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private fun saveSeen() {
         seenDirty = 0
         val snapshot = seenIds.toList()
-        viewModelScope.launch(Dispatchers.IO) { runCatching { seenFile.writeText(snapshot.joinToString("\n")) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { writeFileText(seenFile, snapshot.joinToString("\n")) } }
     }
 
     override fun onCleared() {
@@ -1702,7 +1708,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     inner class TagLoad(private val tag: String, private val only: Network?, private val show: (List<Post>) -> Unit) {
         private var list = emptyList<Post>()
         /** Each source's cursor for its next page; a source with no more pages drops out. */
-        private val next = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private val next = ConcurrentHashMap<String, String>()
         val hasMore get() = next.isNotEmpty()
 
         private fun add(scope: kotlinx.coroutines.CoroutineScope, batch: List<Post>) {
@@ -1945,10 +1951,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Translations by post id and target language, kept on disk so nothing is translated twice; the newest 10,000. */
-    private val savedTranslations: MutableMap<String, String> = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 10_000
-    })
-    private val translationsFile get() = java.io.File(getApplication<Application>().filesDir, "translations.json")
+    private val savedTranslations = Lru<String, String>(10_000)
+    private val translationsFile get() = joinPath(filesDir(), "translations.json")
     private var translationsSaveQueued = false
 
     private fun saveTranslationsSoon() {
@@ -1957,8 +1961,8 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             kotlinx.coroutines.delay(Timing.SAVE_DELAY_MS)
             translationsSaveQueued = false
-            val snapshot = synchronized(savedTranslations) { LinkedHashMap(savedTranslations) }
-            runCatching { translationsFile.writeText(json.encodeToString(snapshot)) }
+            val snapshot = savedTranslations.snapshot()
+            runCatching { writeFileText(translationsFile, json.encodeToString(snapshot)) }
         }
     }
 
@@ -2137,7 +2141,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun updateCommentRules(r: CommentRules) {
         commentRules = r
         settings.edit(commit = true) { putString("commentRules", json.encodeToString(r)) }
-        CommentGuard.schedule(getApplication())
+        Background.scheduleGuard()
     }
 
     // Private networks can add features after you sign in; re-read each one's description at startup.
@@ -2153,7 +2157,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     // While the app is open, comment rules are checked every 2 minutes; in the background every 15 ([GuardWorker]).
     init {
-        CommentGuard.schedule(app)
+        Background.scheduleGuard()
         viewModelScope.launch {
             kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS) // let the app finish starting first
             while (true) {
@@ -2275,7 +2279,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- drafts ----------
 
     @kotlinx.serialization.Serializable
-    data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = System.currentTimeMillis())
+    data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = nowMillis())
 
     var drafts by mutableStateOf(prefs.getString("drafts", null)?.let { runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull() }.orEmpty())
         private set
@@ -2395,7 +2399,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     fun setNotifications(on: Boolean) {
         notificationsOn = on
         settings.edit { putBoolean("notifications", on) }
-        InboxWorker.schedule(getApplication(), on)
+        Background.scheduleInbox(on)
     }
 
     // ---------- servers and sign-up ----------
@@ -2441,10 +2445,10 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     }?.also { authMessage = "Finish signing in in your browser." }
 
     /** Called when the browser redirects back to marumaru://auth. */
-    fun handleRedirect(uri: Uri) {
+    fun handleRedirect(uri: String) {
         val pending = store.pending ?: return
         viewModelScope.launch {
-            auth("Finishing sign-in…") { Sources.finishRedirect(app.marumaru.platform.parseUrl(uri.toString())!!, pending) }?.let(::addAccount)
+            auth("Finishing sign-in…") { Sources.finishRedirect(app.marumaru.platform.parseUrl(uri)!!, pending) }?.let(::addAccount)
             store.pending = null
         }
     }
@@ -2511,7 +2515,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         if (a.network == Network.Lemmy) loadModerates()
     }
 
-    internal fun replaceAccount(a: Account) {
+    fun replaceAccount(a: Account) {
         accounts = accounts.map { if (it.key == a.key) a else it }
         store.save(accounts)
     }
@@ -2543,7 +2547,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { json.decodeFromString<Map<String, String>>(translationsFile.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
+            runCatching { json.decodeFromString<Map<String, String>>(readFileText(translationsFile)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }
         refresh(ForYouTab)
         viewModelScope.launch { firstScreenReady(); loadDiscover(); loadModerates() }

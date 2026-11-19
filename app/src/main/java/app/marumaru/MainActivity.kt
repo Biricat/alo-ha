@@ -226,20 +226,13 @@ class MainActivity : ComponentActivity() {
 
     private fun handleAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "marumaru" && uri.host == "auth") vm.handleRedirect(uri)
+        if (uri.scheme == "marumaru" && uri.host == "auth") vm.handleRedirect(uri.toString())
         if (uri.scheme == "marumaru" && uri.host == "join") uri.getQueryParameter("network")?.let { n ->
             vm.push(Route.AddNetwork(n + (uri.getQueryParameter("code")?.let { "?code=$it" } ?: "")))
         }
     }
 }
 
-enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val longPress: String) {
-    Home("Home", Ix.Home, Ix.HomeBold, "Filter and display"),
-    Discover("Discover", Ix.Search, Ix.SearchBold, "Search"),
-    Compose("Post", Ix.AddSquare, Ix.AddSquareBold, "New post"),
-    Inbox("Inbox", Ix.Notification, Ix.NotificationBold, "Filter notifications"),
-    You("You", Ix.User, Ix.UserBold, "Accounts"),
-}
 
 private val Ink = Color(0xFFF3F5F7)
 // #8A8A8A on #101010 is 5.7:1, above WCAG AA for small text (the old #777777 was 4.2:1).

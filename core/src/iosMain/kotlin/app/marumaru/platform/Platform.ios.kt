@@ -21,6 +21,7 @@ import platform.Security.SecRandomCopyBytes
 import platform.Security.kSecRandomDefault
 import platform.posix.size_tVar
 import platform.Foundation.NSApplicationSupportDirectory
+import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
@@ -159,3 +160,7 @@ actual fun writeFileText(path: String, text: String) {
 actual suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext, block: () -> T): T = kotlinx.coroutines.withContext(context) { block() }
 
 actual fun graphemeCount(text: String): Int = app.marumaru.text.graphemeCountKotlin(text)
+
+actual fun cacheDir(): String = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).first() as String
+
+actual fun makeDirs(path: String) { NSFileManager.defaultManager.createDirectoryAtPath(path, true, null, null) }

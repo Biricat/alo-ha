@@ -51,7 +51,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
-enum class AutoplayMode(val label: String) { Always("Always"), Wifi("On Wi-Fi only"), Never("Never") }
 
 /** Which inline video is the one to play: the most visible, once at least 60% of it is on screen. */
 class AutoplayFocus {

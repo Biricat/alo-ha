@@ -68,3 +68,7 @@ actual fun graphemeCount(text: String): Int {
     while (it.next() != java.text.BreakIterator.DONE) n++
     return n
 }
+
+actual fun cacheDir(): String = AppContext.context.cacheDir.path
+
+actual fun makeDirs(path: String) { java.io.File(path).mkdirs() }
