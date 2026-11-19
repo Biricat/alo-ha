@@ -1,5 +1,5 @@
-// Hiroba's logic, moved out of the app file by file without being rewritten: Android and the desktop JVM compile the
-// same lines (jvmSharedMain); what needs Android stays Android (androidMain). No UI here.
+// Hiroba's logic, moved out of the app file by file without being rewritten: Android and iOS compile the same lines
+// (commonMain); what needs Android stays Android (androidMain). No UI here.
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
@@ -13,25 +13,24 @@ kotlin {
         minSdk = 26
         withHostTest {}
     }
-    // A plain JVM target: proves the shared files need nothing from Android, and runs their tests on the computer.
-    jvm("desktop")
-    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
-    applyDefaultHierarchyTemplate {
-        common {
-            group("jvmShared") {
-                withCompilations { c ->
-                    c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm ||
-                        c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.jvm
-                }
-            }
-        }
-    }
+    iosArm64()
+    iosSimulatorArm64()
 
     sourceSets {
-        getByName("jvmSharedMain").dependencies {
-            api("com.squareup.okhttp3:okhttp:5.5.1")
+        // What the shared logic needs on every platform. Compose runtime/ui-text resolve to the same androidx
+        // artifacts on Android (Markdown builds styled text).
+        commonMain.dependencies {
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            api("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
+            api("org.jetbrains.compose.runtime:runtime:1.12.2")
+            api("org.jetbrains.compose.ui:ui-text:1.12.2")
+        }
+        // iOS networking: Ktor on Apple's URLSession (Android keeps OkHttp).
+        iosMain.dependencies {
+            api("io.ktor:ktor-client-core:3.6.1")
+            api("io.ktor:ktor-client-darwin:3.6.1")
+            api("io.ktor:ktor-client-websockets:3.6.1")
         }
         // The app's own libraries, the same versions: the logic moved here unchanged and still uses them.
         androidMain.dependencies {
