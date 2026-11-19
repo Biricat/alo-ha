@@ -1,6 +1,5 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.App
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Discover
 import app.marumaru.features.Lists

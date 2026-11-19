@@ -1,7 +1,6 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.ui.platform.BackHandler
-import app.marumaru.App
 import app.marumaru.features.Browse
 import app.marumaru.features.Lang
 import app.marumaru.features.ServerInfo

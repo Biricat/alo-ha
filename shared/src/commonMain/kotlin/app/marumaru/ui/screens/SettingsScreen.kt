@@ -2,7 +2,6 @@ package app.marumaru.ui.screens
 
 import app.marumaru.ui.platform.appVersion
 import app.marumaru.ui.platform.rememberNotificationPermission
-import app.marumaru.App
 import app.marumaru.features.Browse
 import app.marumaru.features.Feeds
 import app.marumaru.features.Lang
@@ -17,7 +16,6 @@ import app.marumaru.model.ThemeMode
 import app.marumaru.model.Topics
 import app.marumaru.model.threadsDomains
 import app.marumaru.net.get
-import app.marumaru.Bergamot
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import kotlinx.coroutines.IO
 import app.marumaru.Tab
 import app.marumaru.features.Discover
 import app.marumaru.features.Groups
