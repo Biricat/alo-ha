@@ -37,7 +37,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.io.readByteArray
 
-private fun client(cookies: Boolean) = HttpClient(Darwin.create { configureSession { setHTTPMaximumConnectionsPerHost(AppConfig.MAX_REQUESTS_PER_SERVER.toLong()) } }) {
+/**
+ * The engine's own threads. [execute] blocks a Dispatchers.IO thread per request (as OkHttp does on Android); if the
+ * engine also needed Dispatchers.IO to deliver responses, a burst of requests (the whole-fediverse pass) would hold
+ * every IO thread waiting for answers that can't be delivered, until timeouts.
+ */
+@OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+private val engineThreads = kotlinx.coroutines.newFixedThreadPoolContext(4, "http")
+
+private fun client(cookies: Boolean) = HttpClient(Darwin.create {
+    configureSession { setHTTPMaximumConnectionsPerHost(AppConfig.MAX_REQUESTS_PER_SERVER.toLong()) }
+    dispatcher = engineThreads
+}) {
     install(HttpTimeout) { requestTimeoutMillis = AppConfig.REQUEST_TIMEOUT_SECONDS * 1000 }
     install(WebSockets)
     if (cookies) install(HttpCookies)

@@ -35,8 +35,14 @@ kotlin {
         // The screens' unit tests, on the computer (JUnit 4), moved here from the app with the screens.
         withHostTest {}
     }
-    iosArm64()
-    iosSimulatorArm64()
+    // The iOS app links one static framework, Shared, which also carries core.
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "Shared"
+            isStatic = true
+            export(project(":core"))
+        }
+    }
 
     sourceSets {
         commonMain.dependencies {

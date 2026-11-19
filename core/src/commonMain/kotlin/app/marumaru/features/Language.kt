@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.text.literalCodePoints
 import kotlinx.coroutines.IO
 import app.marumaru.platform.OnDevice
 import app.marumaru.platform.concurrentSet
@@ -167,7 +168,7 @@ object Lang {
             """nostr:[a-z0-9]+""",
             // Emoji and other pictographs, with their joiners, variation selectors and skin tones.
             """(?:[\p{So}\p{Sk}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{1F1E6}-\x{1F1FF}][\x{FE0F}\x{200D}\x{1F3FB}-\x{1F3FF}\x{E0020}-\x{E007F}]*)+""",
-        ).joinToString("|"),
+        ).joinToString("|").let(::literalCodePoints),
     )
 
     /** The translatable words of [text], without tags, mentions, links or emoji. */
