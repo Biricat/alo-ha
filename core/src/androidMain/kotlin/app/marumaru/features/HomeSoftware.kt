@@ -1,5 +1,8 @@
 package app.marumaru.features
 
+import app.marumaru.platform.writeFileText
+import app.marumaru.platform.readFileText
+import app.marumaru.platform.joinPath
 import kotlin.concurrent.Volatile
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Network
@@ -10,7 +13,6 @@ import app.marumaru.net.json
 import app.marumaru.net.post
 import app.marumaru.net.time
 import androidx.compose.runtime.mutableStateMapOf
-import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,14 +36,14 @@ object HomeSoftware {
     private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lookups = Semaphore(AppConfig.SOFTWARE_LOOKUPS)
-    @Volatile private var file: File? = null
+    @Volatile private var file: String? = null
     @Volatile private var saveQueued = false
 
     /** Loads what's known from [dir] and keeps saving there. */
-    fun keepIn(dir: File) {
-        file = File(dir, "software.json")
+    fun keepIn(dir: String) {
+        file = joinPath(dir, "software.json")
         scope.launch {
-            val saved = runCatching { json.decodeFromString<Map<String, Network>>(file!!.readText()) }.getOrNull() ?: return@launch
+            val saved = runCatching { json.decodeFromString<Map<String, Network>>(readFileText(file!!)) }.getOrNull() ?: return@launch
             withContext(Dispatchers.Main) { saved.forEach { (h, n) -> known.putIfAbsent(h, n) } }
         }
     }
@@ -70,7 +72,7 @@ object HomeSoftware {
             delay(AppConfig.SOFTWARE_SAVE_DELAY_MS)
             saveQueued = false
             val snapshot = withContext(Dispatchers.Main) { known.toMap() }
-            runCatching { f.writeText(json.encodeToString(snapshot)) }
+            runCatching { writeFileText(f, json.encodeToString(snapshot)) }
         }
     }
 }

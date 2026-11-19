@@ -51,3 +51,13 @@ actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArr
     javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
         init(if (encrypt) javax.crypto.Cipher.ENCRYPT_MODE else javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
     }.doFinal(data)
+
+actual fun filesDir(): String = AppContext.context.filesDir.path
+
+actual fun joinPath(dir: String, name: String): String = java.io.File(dir, name).path
+
+actual fun readFileText(path: String): String = java.io.File(path).readText()
+
+actual fun writeFileText(path: String, text: String) = java.io.File(path).writeText(text)
+
+actual suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext, block: () -> T): T = kotlinx.coroutines.runInterruptible(context, block)

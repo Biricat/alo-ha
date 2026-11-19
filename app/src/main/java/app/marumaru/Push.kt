@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
  */
 class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val store = AccountStore(applicationContext)
+        val store = AccountStore()
         var accounts = store.load()
         val seen = applicationContext.getSharedPreferences("push", Context.MODE_PRIVATE)
         // Blocks and mutes (yours and your accounts') apply to phone notifications too.

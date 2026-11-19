@@ -1,5 +1,9 @@
 package app.marumaru.features
 
+import app.marumaru.platform.writeFileText
+import app.marumaru.platform.readFileText
+import app.marumaru.platform.filesDir
+import app.marumaru.platform.joinPath
 import app.marumaru.platform.deviceLanguage
 import app.marumaru.platform.languageName
 import app.marumaru.platform.scriptCounts
@@ -79,7 +83,7 @@ object Lang {
     private val detected = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > AppConfig.LANGUAGES_KEEP
     })
-    @Volatile private var file: java.io.File? = null
+    @Volatile private var file: String? = null
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     @Volatile private var saveQueued = false
 
@@ -87,10 +91,10 @@ object Lang {
     fun keepIn(ctx: android.content.Context) {
         FastText.init(ctx)
         Bergamot.init(ctx)
-        HomeSoftware.keepIn(ctx.filesDir)
-        file = java.io.File(ctx.filesDir, "languages.json")
+        HomeSoftware.keepIn(filesDir())
+        file = joinPath(filesDir(), "languages.json")
         saving.launch {
-            runCatching { json.decodeFromString<Map<String, String>>(file!!.readText()) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }
+            runCatching { json.decodeFromString<Map<String, String>>(readFileText(file!!)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }
         }
     }
 
@@ -102,7 +106,7 @@ object Lang {
             kotlinx.coroutines.delay(AppConfig.SAVE_DELAY_MS)
             saveQueued = false
             val snapshot = synchronized(detected) { LinkedHashMap(detected) }
-            runCatching { f.writeText(json.encodeToString(snapshot)) }
+            runCatching { writeFileText(f, json.encodeToString(snapshot)) }
         }
     }
 

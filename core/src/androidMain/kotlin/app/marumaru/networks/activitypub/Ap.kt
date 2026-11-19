@@ -1,5 +1,6 @@
 package app.marumaru.networks.activitypub
 
+import app.marumaru.platform.interruptible
 import app.marumaru.platform.urlHost
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Showcase
@@ -25,7 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -82,7 +82,7 @@ object Ap {
         }
         val items = (page["orderedItems"] ?: page["items"]).list
         val posts = items.map { act ->
-            async(Dispatchers.IO) { withTimeoutOrNull(AppConfig.FORUM_TIMEOUT_MS) { runInterruptible { runCatching { post(act, n) }.getOrNull() } } }
+            async(Dispatchers.IO) { withTimeoutOrNull(AppConfig.FORUM_TIMEOUT_MS) { interruptible { runCatching { post(act, n) }.getOrNull() } } }
         }.awaitAll().filterNotNull().filter { !topOnly || !it.isReply }.distinctBy { it.id }
             // In a group's feed each post shows the group it was posted in.
             .let { list -> if (actor(actorUrl)["type"].str != "Group") list else handle(actor(actorUrl), actorUrl).removePrefix("@").let { g -> list.map { it.copy(community = g, groupUrl = actorUrl) } } }
@@ -162,11 +162,11 @@ object Ap {
     private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
 
     private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
-        val xml = runInterruptible(Dispatchers.IO) { http.newCall(Request.Builder().url(feedUrl).header("User-Agent", AppConfig.USER_AGENT).build()).execute().use { it.body.string() } }
+        val xml = interruptible(Dispatchers.IO) { http.newCall(Request.Builder().url(feedUrl).header("User-Agent", AppConfig.USER_AGENT).build()).execute().use { it.body.string() } }
         atomEntries(xml).map { e ->
             async(Dispatchers.IO) {
                 // Atom has no pictures or handles; the author's ActivityPub profile does (asked once per author).
-                val a = e.author?.let { u -> withTimeoutOrNull(AppConfig.AUTHOR_TIMEOUT_MS) { runInterruptible { runCatching { actor(u) }.getOrNull() } } }
+                val a = e.author?.let { u -> withTimeoutOrNull(AppConfig.AUTHOR_TIMEOUT_MS) { interruptible { runCatching { actor(u) }.getOrNull() } } }
                 val handle = e.author?.let { handle(a, it) } ?: "@$group"
                 Post(
                     id = "${n.name}:${e.id}", network = n,

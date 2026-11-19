@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.interruptible
 import app.marumaru.platform.nowMillis
 import kotlin.concurrent.Volatile
 import app.marumaru.model.Showcase
@@ -83,7 +84,7 @@ object Discover {
         // Slow (5 s) or failing servers are left out.
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { interruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } } }
                 tick()
             }
         }.joinAll()
@@ -122,7 +123,7 @@ object Discover {
         val rest = async(kotlinx.coroutines.Dispatchers.IO) { beyond(n, a).second }
         suspend fun group(hosts: List<String>) = hosts.map { h ->
             launch {
-                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { kotlinx.coroutines.runInterruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } }.getOrNull() }
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { interruptible(kotlinx.coroutines.Dispatchers.IO) { ask(h) } }.getOrNull() }
                     ?.let { onEach(h, it) }
             }
         }.joinAll()

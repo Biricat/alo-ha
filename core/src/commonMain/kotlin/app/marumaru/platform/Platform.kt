@@ -58,3 +58,16 @@ expect fun sha256(b: ByteArray): ByteArray
 
 /** AES-CBC with PKCS#5/7 padding (Nostr's NIP-04 messages). */
 expect fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray
+
+/** The app's private folder for files kept between runs. */
+expect fun filesDir(): String
+
+expect fun joinPath(dir: String, name: String): String
+
+/** The file's text; fails when it's missing, as File.readText does. */
+expect fun readFileText(path: String): String
+
+expect fun writeFileText(path: String, text: String)
+
+/** Runs blocking [block] so cancelling the coroutine interrupts it (runInterruptible), where the platform can. */
+expect suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext, block: () -> T): T

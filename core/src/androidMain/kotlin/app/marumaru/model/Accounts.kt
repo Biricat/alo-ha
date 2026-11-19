@@ -1,5 +1,6 @@
 package app.marumaru.model
 
+import app.marumaru.platform.keyValues
 import app.marumaru.features.Discover
 import app.marumaru.features.Lists
 import app.marumaru.features.Social
@@ -8,7 +9,6 @@ import app.marumaru.net.http
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.platform.Vault
-import android.content.Context
 import androidx.core.content.edit
 import java.io.ByteArrayOutputStream
 import kotlinx.serialization.Serializable
@@ -50,8 +50,8 @@ const val REDIRECT_URI = "marumaru://auth"
  * Tokens and keys live in app-private storage (backup disabled), encrypted with an AES key that never
  * leaves the Android Keystore. Lists saved by older builds in plain text are re-saved encrypted on first load.
  */
-class AccountStore(ctx: Context) {
-    private val prefs = ctx.getSharedPreferences("accounts", Context.MODE_PRIVATE)
+class AccountStore {
+    private val prefs = keyValues("accounts")
     private val json = Json { ignoreUnknownKeys = true }
 
     fun load(): List<Account> {

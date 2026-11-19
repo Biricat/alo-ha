@@ -20,7 +20,15 @@ import platform.CoreCrypto.kCCSuccess
 import platform.Security.SecRandomCopyBytes
 import platform.Security.kSecRandomDefault
 import platform.posix.size_tVar
+import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSDateFormatter
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSSearchPathForDirectoriesInDomains
+import platform.Foundation.NSUTF8StringEncoding
+import platform.Foundation.NSUserDomainMask
+import platform.Foundation.stringByAppendingPathComponent
+import platform.Foundation.stringWithContentsOfFile
+import platform.Foundation.writeToFile
 import platform.Foundation.NSString
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLComponents
@@ -127,3 +135,25 @@ actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArr
     if (status != kCCSuccess) error("Couldn't ${if (encrypt) "encrypt" else "decrypt"} the message.")
     out.copyOf(moved.value.toInt())
 }
+
+/** Application Support, made on first use (iOS doesn't create it). */
+private val files: String by lazy {
+    (NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, true).first() as String)
+        .also { NSFileManager.defaultManager.createDirectoryAtPath(it, true, null, null) }
+}
+
+actual fun filesDir(): String = files
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+actual fun joinPath(dir: String, name: String): String = (dir as NSString).stringByAppendingPathComponent(name)
+
+actual fun readFileText(path: String): String =
+    NSString.stringWithContentsOfFile(path, NSUTF8StringEncoding, null) ?: throw IllegalStateException("Can't read $path")
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+actual fun writeFileText(path: String, text: String) {
+    check((text as NSString).writeToFile(path, true, NSUTF8StringEncoding, null)) { "Can't write $path" }
+}
+
+// shortcut: not interrupted on iOS, the blocking call finishes in the background; fine while calls have timeouts.
+actual suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext, block: () -> T): T = kotlinx.coroutines.withContext(context) { block() }

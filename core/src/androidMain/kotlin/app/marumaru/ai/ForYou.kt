@@ -1,5 +1,10 @@
 package app.marumaru.ai
 
+import app.marumaru.platform.AppContext
+import app.marumaru.platform.writeFileText
+import app.marumaru.platform.readFileText
+import app.marumaru.platform.filesDir
+import app.marumaru.platform.joinPath
 import app.marumaru.platform.nowMillis
 import app.marumaru.features.Profile
 import app.marumaru.features.Servers
@@ -13,8 +18,6 @@ import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.net.post
 import app.marumaru.net.time
-import android.content.Context
-import java.io.File
 import kotlin.time.Instant
 import kotlin.math.exp
 import kotlin.math.ln
@@ -44,7 +47,7 @@ import kotlinx.serialization.json.Json
  * Each model learns online from what you do. An action trains its own model toward yes; scrolling past trains every
  * engagement model a little toward no.
  */
-class ForYou(ctx: Context) {
+class ForYou {
     /** What you can do with a post, each with its own model. [weight] blends its prediction into the score. */
     /**
      * [explicit]: you engaged on purpose (liked, replied, reposted, quoted, bookmarked). Only those count as liking
@@ -131,14 +134,14 @@ class ForYou(ctx: Context) {
         val serverBias: Map<String, Double> = emptyMap(),
     )
 
-    private val file = File(ctx.filesDir, "foryou.json")
+    private val file = joinPath(filesDir(), "foryou.json")
     private val codec = Json { ignoreUnknownKeys = true }
-    private var state = (runCatching { codec.decodeFromString<State>(file.readText()) }.getOrNull() ?: State()).let(::aligned)
+    private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)) }.getOrNull() ?: State()).let(::aligned)
     private val lock = Mutex()
     private val random = java.util.Random()
     private val vectors = HashMap<String, FloatArray?>()
 
-    init { Classify.init(ctx) }
+    init { Classify.init(AppContext.context) }
 
     val trainedOn get() = state.updates
 
@@ -397,7 +400,7 @@ class ForYou(ctx: Context) {
     }
 
     fun save() {
-        runCatching { file.writeText(codec.encodeToString(state)) }
+        runCatching { writeFileText(file, codec.encodeToString(state)) }
     }
 
     companion object {

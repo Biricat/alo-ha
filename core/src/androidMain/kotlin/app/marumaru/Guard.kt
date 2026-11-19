@@ -122,7 +122,7 @@ object CommentGuard {
 
 class GuardWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val store = AccountStore(applicationContext)
+        val store = AccountStore()
         var accounts = store.load()
         CommentGuard.run(applicationContext, accounts) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) }
         return Result.success()

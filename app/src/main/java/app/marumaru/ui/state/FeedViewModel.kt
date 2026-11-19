@@ -212,7 +212,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = app.getSharedPreferences("home", 0)
     private val json = Json { ignoreUnknownKeys = true }
-    private val store = AccountStore(app)
+    private val store = AccountStore()
 
     // ---------- home ----------
 
@@ -491,7 +491,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = app.getSharedPreferences("settings", 0)
 
     /** The on-device ranking model behind For you. */
-    val forYou = ForYou(app)
+    val forYou = ForYou()
 
     var relays by mutableStateOf(settings.getString("relays", null)?.split('\n')?.filter { it.isNotBlank() } ?: defaultRelays)
         private set
