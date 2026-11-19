@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.Epoch
 import app.marumaru.Tab
 import app.marumaru.features.Browse
 import app.marumaru.features.CustomSource
@@ -10,7 +11,7 @@ import app.marumaru.features.Groups
 import app.marumaru.features.HomeSoftware
 import app.marumaru.features.NewsLink
 import app.marumaru.features.SearchResults
-import app.marumaru.features.Showcase
+import app.marumaru.model.Showcase
 import app.marumaru.features.Topic
 import app.marumaru.model.Layout
 import app.marumaru.model.Network
@@ -347,7 +348,7 @@ private fun PersonCard(vm: FeedViewModel, initial: Person) {
             PersonPicture(p.avatar, p.name, p.handle, Modifier.size(64.dp))
             NetworkBadge(HomeSoftware.of(p.network, p.handle, p.host), Modifier.align(Alignment.BottomEnd))
         }
-        RichName(p.name, Post("", p.network, p.name, p.handle, null, java.time.Instant.EPOCH, "", host = p.host), style = MaterialTheme.typography.titleSmall)
+        RichName(p.name, Post("", p.network, p.name, p.handle, null, Epoch, "", host = p.host), style = MaterialTheme.typography.titleSmall)
         Text(p.handle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (canFollow) {
             val following = vm.isFollowing(p)

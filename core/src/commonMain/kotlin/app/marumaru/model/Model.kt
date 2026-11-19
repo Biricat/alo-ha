@@ -1,21 +1,6 @@
 package app.marumaru.model
 
-import app.marumaru.ai.Classify
-import app.marumaru.features.AccountSync
-import app.marumaru.features.Discover
-import app.marumaru.features.Links
-import app.marumaru.features.Servers
-import app.marumaru.features.Showcase
-import app.marumaru.net.Pixelfed
-import app.marumaru.net.call
-import app.marumaru.net.get
-import app.marumaru.net.list
-import app.marumaru.net.post
-import app.marumaru.net.time
-import app.marumaru.networks.hubzilla.Hubzilla
-import app.marumaru.networks.loops.Loops
-import app.marumaru.networks.private.PrivateNet
-import java.time.Instant
+import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
 enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video, Shorts }
@@ -45,9 +30,6 @@ enum class Network(
 
 }
 
-/** What to call where a post or person lives: the network, or for a private network its own name (or address). */
-fun networkName(n: Network, host: String) = if (n == Network.Private) PrivateNet.manifest(host)?.name ?: host else n.label
-val Post.sourceName get() = networkName(network, host)
 
 /** Networks with public servers: Discover, All, sign-in lists. Private networks are added by address instead. */
 val publicNetworks = Network.entries.filter { it != Network.Private }
@@ -163,7 +145,7 @@ data class Poll(
     val voted: Set<Int> = emptySet(),
     val voters: Int? = null,
 ) {
-    val expired get() = expiresAt?.isBefore(Instant.now()) == true
+    val expired get() = expiresAt?.let { it < kotlin.time.Clock.System.now() } == true
 }
 
 /** Key for hiding a person everywhere, whichever server their posts come through. */
@@ -206,7 +188,7 @@ data class Person(
 ) {
     /** The bio shaped as a post, so it renders with the same rich-text code. */
     fun asPost() = Post(
-        "bio:$network:$id", network, name, handle, avatar, Instant.EPOCH, bio,
+        "bio:$network:$id", network, name, handle, avatar, Epoch, bio,
         body = bioBody.ifBlank { bio }, format = if (bioBody.isBlank()) TextFormat.Plain else bioFormat, emojis = emojis, host = host,
     )
 }
@@ -523,11 +505,29 @@ val Post.fromThreads get() = authorDomain in threadsDomains
 @Serializable
 data class Reaction(val emoji: String, val count: Int, val url: String?, val mine: Boolean)
 
+
+/** A browsable feed-like thing: Bluesky custom feed, Misskey channel, Lemmy community, PeerTube channel. */
+data class Showcase(
+    val network: Network,
+    val kind: String, // "feed", "channel", "community" — same kinds Feeds.fetch understands
+    val param: String,
+    val host: String,
+    val title: String,
+    val subtitle: String,
+    val image: String?,
+    val name: String = "", // Lemmy community name@host, used to find it on your own server when pinning
+    /** A group that has to accept you before you're in. */
+    val locked: Boolean = false,
+)
+
+/** The start of 1970: the time of things that have none. */
+val Epoch: Instant = Instant.fromEpochMilliseconds(0)
+
 /** Instants as epoch milliseconds, for the saved feeds. */
 object InstantSerializer : kotlinx.serialization.KSerializer<Instant> {
     override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("Instant", kotlinx.serialization.descriptors.PrimitiveKind.LONG)
-    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Instant) = encoder.encodeLong(value.toEpochMilli())
-    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = Instant.ofEpochMilli(decoder.decodeLong())
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Instant) = encoder.encodeLong(value.toEpochMilliseconds())
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = kotlin.time.Instant.fromEpochMilliseconds(decoder.decodeLong())
 }
 
 /**

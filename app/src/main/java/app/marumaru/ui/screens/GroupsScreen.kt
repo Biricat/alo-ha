@@ -3,7 +3,7 @@ package app.marumaru.ui.screens
 import app.marumaru.Tab
 import app.marumaru.features.Discover
 import app.marumaru.features.Groups
-import app.marumaru.features.Showcase
+import app.marumaru.model.Showcase
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Post

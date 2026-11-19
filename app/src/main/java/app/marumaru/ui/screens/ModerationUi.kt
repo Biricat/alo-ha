@@ -9,7 +9,7 @@ import app.marumaru.features.Social
 import app.marumaru.features.Target
 import app.marumaru.model.Account
 import app.marumaru.model.Network
-import app.marumaru.model.networkName
+import app.marumaru.networks.private.networkName
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.defaultRelays
 import app.marumaru.net.friendly

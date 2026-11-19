@@ -37,7 +37,7 @@ import okhttp3.Request
  */
 object Hubzilla {
     fun signIn(host: String, user: String, password: String): Account {
-        val token = "Basic " + Base64.encodeToString("${user.trim()}:$password".toByteArray(), Base64.NO_WRAP)
+        val token = "Basic " + Base64.encodeToString("${user.trim()}:$password".encodeToByteArray(), Base64.NO_WRAP)
         val me = try {
             get("https://$host/api/z/1.0/verify", token)
         } catch (e: HttpError) {

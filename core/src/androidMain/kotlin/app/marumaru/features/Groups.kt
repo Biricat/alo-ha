@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.model.Showcase
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Account
 import app.marumaru.model.FeedSource

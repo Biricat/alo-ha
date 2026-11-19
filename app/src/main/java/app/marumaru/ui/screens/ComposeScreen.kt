@@ -6,7 +6,7 @@ import app.marumaru.features.DraftPoll
 import app.marumaru.features.Groups
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.Lang
-import app.marumaru.features.Showcase
+import app.marumaru.model.Showcase
 import app.marumaru.features.Social
 import app.marumaru.features.Thread
 import app.marumaru.features.VideoAttachment
@@ -16,8 +16,8 @@ import app.marumaru.model.Layout
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.TimeStyle
-import app.marumaru.model.networkName
-import app.marumaru.model.sourceName
+import app.marumaru.networks.private.networkName
+import app.marumaru.networks.private.sourceName
 import app.marumaru.net.friendly
 import app.marumaru.net.get
 import app.marumaru.net.list
@@ -610,7 +610,7 @@ fun ComposeScreen(
                             Column(Modifier.weight(1f)) {
                                 if (d.title.isNotBlank()) Text(d.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(d.text.ifBlank { "(no text)" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(timeLabel(java.time.Instant.ofEpochMilli(d.savedAt), TimeStyle.Relative), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(timeLabel(kotlin.time.Instant.fromEpochMilliseconds(d.savedAt), TimeStyle.Relative), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             IconButton(onClick = { vm.deleteDraft(d) }) { Icon(Ix.Trash.vec(), "Delete draft") }
                         }

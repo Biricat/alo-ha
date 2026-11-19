@@ -1,5 +1,7 @@
 package app.marumaru.net
 
+import kotlin.concurrent.Volatile
+import app.marumaru.model.Epoch
 import app.marumaru.config.AppConfig
 import app.marumaru.networks.hubzilla.Hubzilla
 import kotlinx.coroutines.async
@@ -9,10 +11,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import android.text.Html
 import java.net.URLEncoder
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.OffsetDateTime
-import java.time.ZoneOffset
+import kotlin.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.TimeoutCancellationException
@@ -136,11 +135,12 @@ fun ratio(e: JsonElement?): Float? {
     val h = e["height"].float
     return if (w != null && h != null && h > 0) w / h else null
 }
+/** An ISO 8601 time from a server; one without an offset ("2026-11-09T10:00:00", Lemmy) is taken as UTC. */
 fun time(s: String?): Instant = s?.let { raw ->
-    runCatching { OffsetDateTime.parse(raw).toInstant() }
-        .recoverCatching { LocalDateTime.parse(raw).toInstant(ZoneOffset.UTC) }
+    runCatching { Instant.parse(raw) }
+        .recoverCatching { Instant.parse(raw + "Z") }
         .getOrNull()
-} ?: Instant.EPOCH
+} ?: Epoch
 
 // ---------------- Nostr relays ----------------
 

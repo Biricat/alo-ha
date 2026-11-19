@@ -68,7 +68,7 @@ object Paged {
     suspend fun nostr(filter: String, via: String?, skipBots: Boolean, cursor: String?): Page {
         val f = if (cursor == null) filter else filter.trimEnd().dropLast(1) + ""","until":$cursor}"""
         val posts = nostrFeed(f, via, skipBots)
-        return Page(posts, posts.minOfOrNull { it.createdAt.epochSecond }?.let { (it - 1).toString() })
+        return Page(posts, posts.minOfOrNull { it.createdAt.epochSeconds }?.let { (it - 1).toString() })
     }
 }
 

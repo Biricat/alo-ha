@@ -6,7 +6,7 @@ import app.marumaru.model.Network
 import app.marumaru.model.PendingAuth
 import app.marumaru.model.REDIRECT_URI
 import app.marumaru.model.cleanHost
-import app.marumaru.model.networkName
+import app.marumaru.networks.private.networkName
 import app.marumaru.model.newState
 import app.marumaru.model.nostrPubkeyHex
 import app.marumaru.model.nostrSecretHex

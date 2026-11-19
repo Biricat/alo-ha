@@ -1,5 +1,7 @@
 package app.marumaru.networks.private
 
+import kotlin.concurrent.Volatile
+import app.marumaru.model.Epoch
 import app.marumaru.config.AppConfig
 import app.marumaru.features.Profile
 import app.marumaru.features.Thread
@@ -27,7 +29,7 @@ import app.marumaru.net.postMultipart
 import app.marumaru.net.send
 import app.marumaru.net.str
 import app.marumaru.net.time
-import java.time.Instant
+import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -125,7 +127,7 @@ object PrivateNet {
             author = author["name"].str?.ifBlank { null } ?: handle.removePrefix("@"),
             handle = handle,
             avatar = author["avatar"].str?.let { absolute(it, host) },
-            createdAt = runCatching { time(e["created"].str) }.getOrDefault(Instant.EPOCH),
+            createdAt = runCatching { time(e["created"].str) }.getOrDefault(Epoch),
             text = e["text"].str.orEmpty(),
             cw = e["cw"].str?.ifBlank { null },
             media = e["media"].list.mapNotNull { x ->
@@ -201,7 +203,7 @@ object PrivateNet {
             }
             val p = e["post"]?.takeIf { it is JsonObject }?.let { post(a.host, a.key, it) }
             Notice("${a.key}:${e["id"].str}", Network.Private, kind, e["who"]?.takeIf { it is JsonObject }?.let { person(a.host, a.key, it) },
-                e["text"].str ?: p?.text.orEmpty(), runCatching { time(e["created"].str) }.getOrDefault(Instant.EPOCH), p)
+                e["text"].str ?: p?.text.orEmpty(), runCatching { time(e["created"].str) }.getOrDefault(Epoch), p)
         }
     }
 
@@ -296,3 +298,6 @@ object PrivateNet {
     }
 }
 
+/** What to call where a post or person lives: the network, or for a private network its own name (or address). */
+fun networkName(n: Network, host: String) = if (n == Network.Private) PrivateNet.manifest(host)?.name ?: host else n.label
+val Post.sourceName get() = networkName(network, host)

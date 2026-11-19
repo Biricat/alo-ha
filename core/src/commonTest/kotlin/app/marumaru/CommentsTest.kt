@@ -1,18 +1,17 @@
 package app.marumaru
 
+import app.marumaru.model.Epoch
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.pickComments
-import app.marumaru.net.list
-import app.marumaru.net.time
-import java.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class CommentsTest {
     private fun reply(id: String, text: String = "hi", pending: Boolean = false) =
-        Post(id, Network.Mastodon, id, "@$id@x.org", null, Instant.EPOCH, text, picturesPending = pending)
+        Post(id, Network.Mastodon, id, "@$id@x.org", null, Epoch, text, picturesPending = pending)
 
     private fun shown(vararg r: Pair<Post, Int>, filter: FilterSpec = FilterSpec()) =
         pickComments(r.toList(), filter, emptyMap(), showRuled = false, picked = emptySet()).list.map { it.first.id to it.second }

@@ -17,7 +17,7 @@ import app.marumaru.model.Person
 import app.marumaru.model.Sort
 import app.marumaru.model.bech32
 import app.marumaru.model.filtered
-import app.marumaru.model.networkName
+import app.marumaru.networks.private.networkName
 import app.marumaru.model.personKey
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.friendly

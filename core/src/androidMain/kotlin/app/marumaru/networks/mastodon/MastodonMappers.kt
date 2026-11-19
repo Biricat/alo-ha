@@ -20,7 +20,7 @@ import app.marumaru.net.list
 import app.marumaru.net.post
 import app.marumaru.net.str
 import app.marumaru.net.time
-import java.time.Instant
+import kotlin.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement
 

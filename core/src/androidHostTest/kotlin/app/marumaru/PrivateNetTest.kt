@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.model.Epoch
 import app.marumaru.features.Social
 import app.marumaru.model.Account
 import app.marumaru.model.Network
@@ -111,7 +112,7 @@ class PrivateNetTest {
     }
 
     @Test fun privatePostsOnlyReachTheirOwnNetwork() {
-        val p = Post("pn:$host:p1", Network.Private, "A", "@a", null, java.time.Instant.EPOCH, "", host = host)
+        val p = Post("pn:$host:p1", Network.Private, "A", "@a", null, Epoch, "", host = host)
         val mine = Account(Network.Private, host, "@me", "t")
         val other = Account(Network.Private, "other.test", "@me", "t")
         val masto = Account(Network.Mastodon, "mastodon.social", "@me", "t")

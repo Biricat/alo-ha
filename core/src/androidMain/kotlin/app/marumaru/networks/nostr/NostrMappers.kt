@@ -12,7 +12,7 @@ import app.marumaru.net.list
 import app.marumaru.net.nostrQuery
 import app.marumaru.net.str
 import app.marumaru.net.time
-import java.time.Instant
+import kotlin.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement
 
@@ -37,7 +37,7 @@ fun nostrPost(e: JsonElement, profile: JsonElement?, via: String?): Post {
         author = profile["display_name"].str?.ifBlank { null } ?: profile["name"].str ?: pk.take(8),
         handle = profile["nip05"].str ?: "${pk.take(12)}…",
         avatar = profile["picture"].str,
-        createdAt = Instant.ofEpochSecond(e["created_at"].str?.toLongOrNull() ?: 0),
+        createdAt = kotlin.time.Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0),
         text = imageUrl.replace(content, "").trim(),
         cw = tags.firstOrNull { it[0].str == "content-warning" }?.let { it[1].str ?: "Content warning" },
         // NIP-36: the author marked it sensitive.

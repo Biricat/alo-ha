@@ -3,7 +3,7 @@ package app.marumaru.features
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Person
-import app.marumaru.model.networkName
+import app.marumaru.networks.private.networkName
 import app.marumaru.net.delete
 import app.marumaru.net.get
 import app.marumaru.net.json

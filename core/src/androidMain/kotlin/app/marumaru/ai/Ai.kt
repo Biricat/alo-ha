@@ -44,7 +44,7 @@ data class AiConfig(
     val model: String = AiProvider.Anthropic.defaultModel,
     val baseUrl: String = "",
     /** Several models (and keys) of one provider can be saved side by side. */
-    val id: String = java.util.UUID.randomUUID().toString(),
+    val id: String = kotlin.uuid.Uuid.random().toString(),
     /** Optional, to tell accounts apart ("Work key"). */
     val name: String = "",
 ) {

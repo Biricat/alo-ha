@@ -1,7 +1,5 @@
 package app.marumaru.model
 
-import app.marumaru.net.get
-import app.marumaru.net.post
 
 
 /** How a post's [Post.body] is written on its home network. */

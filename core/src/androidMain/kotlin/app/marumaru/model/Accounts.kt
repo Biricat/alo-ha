@@ -11,7 +11,6 @@ import app.marumaru.platform.Vault
 import android.content.Context
 import androidx.core.content.edit
 import java.io.ByteArrayOutputStream
-import java.util.UUID
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -74,7 +73,7 @@ class AccountStore(ctx: Context) {
         set(v) = prefs.edit { if (v == null) remove("pending") else putString("pending", json.encodeToString(v)) }
 }
 
-fun newState() = UUID.randomUUID().toString()
+fun newState() = kotlin.uuid.Uuid.random().toString()
 
 /** Normalises what people type as a server: "https://Mastodon.Social/" -> "mastodon.social". */
 fun cleanHost(input: String) = input.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').lowercase()

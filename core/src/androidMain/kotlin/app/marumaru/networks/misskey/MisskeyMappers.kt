@@ -18,7 +18,7 @@ import app.marumaru.net.list
 import app.marumaru.net.str
 import app.marumaru.net.time
 import app.marumaru.text.plainMarkdown
-import java.time.Instant
+import kotlin.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement
 

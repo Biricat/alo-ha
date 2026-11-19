@@ -4,7 +4,7 @@ import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.PollOption
 import app.marumaru.model.Post
-import app.marumaru.model.networkName
+import app.marumaru.networks.private.networkName
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.delete
 import app.marumaru.net.get
@@ -89,7 +89,7 @@ object PostActions {
                     (old ?: emptyMap()) + mapOf(
                         "\$type" to JsonPrimitive("app.bsky.feed.threadgate"),
                         "post" to JsonPrimitive(root.nativeId),
-                        "createdAt" to (old?.get("createdAt") ?: JsonPrimitive(java.time.Instant.now().toString())),
+                        "createdAt" to (old?.get("createdAt") ?: JsonPrimitive(kotlin.time.Clock.System.now().toString())),
                         "hiddenReplies" to kotlinx.serialization.json.JsonArray(hidden.map { JsonPrimitive(it) }),
                     ),
                 )

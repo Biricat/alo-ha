@@ -1,6 +1,7 @@
 package app.marumaru
 
-import app.marumaru.features.Showcase
+import app.marumaru.model.Epoch
+import app.marumaru.model.Showcase
 import app.marumaru.model.AccountBlocks
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Network
@@ -11,20 +12,18 @@ import app.marumaru.model.Post
 import app.marumaru.model.communityKey
 import app.marumaru.model.filtered
 import app.marumaru.model.personKey
-import app.marumaru.net.post
-import app.marumaru.net.time
-import java.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 /** Every way something gets hidden: blocks, mutes, servers, communities and words, set here or on an account. */
 class BlocksTest {
     private fun post(
         handle: String, text: String = "hello", n: Network = Network.Mastodon, host: String = "home.social",
         community: String? = null, repostBy: String? = null, quoted: Post? = null, parent: Post? = null, cw: String? = null,
-    ) = Post("$handle:$text:${repostBy.orEmpty()}", n, "a", handle, null, Instant.EPOCH, text, cw = cw, host = host, community = community,
+    ) = Post("$handle:$text:${repostBy.orEmpty()}", n, "a", handle, null, Epoch, text, cw = cw, host = host, community = community,
         repostBy = repostBy, repostByHandle = repostBy, quoted = quoted, parent = parent)
 
     private fun shown(f: FilterSpec, vararg posts: Post) = posts.toList().filtered(f, keepOrder = true).map { it.id }
@@ -89,9 +88,9 @@ class BlocksTest {
     @Test fun notificationsFromHiddenPeopleOrMutedWords() {
         val f = FilterSpec(hiddenPeople = setOf(personKey(Network.Mastodon, "@bob@bad.example", "")), muted = listOf("spoiler"))
         val bob = Person(Network.Mastodon, "1", "Bob", "@bob", null, "bad.example")
-        assertTrue(f.hidesNotice(Notice("1", Network.Mastodon, NoticeKind.Follow, bob, "", Instant.EPOCH)))
-        assertTrue(f.hidesNotice(Notice("2", Network.Mastodon, NoticeKind.Mention, null, "", Instant.EPOCH, post("@x@y.org", "big spoiler"))))
-        assertFalse(f.hidesNotice(Notice("3", Network.Mastodon, NoticeKind.Follow, bob.copy(handle = "@ann"), "", Instant.EPOCH)))
+        assertTrue(f.hidesNotice(Notice("1", Network.Mastodon, NoticeKind.Follow, bob, "", Epoch)))
+        assertTrue(f.hidesNotice(Notice("2", Network.Mastodon, NoticeKind.Mention, null, "", Epoch, post("@x@y.org", "big spoiler"))))
+        assertFalse(f.hidesNotice(Notice("3", Network.Mastodon, NoticeKind.Follow, bob.copy(handle = "@ann"), "", Epoch)))
     }
 
     @Test fun blockedCommunitiesAreNotSuggested() {

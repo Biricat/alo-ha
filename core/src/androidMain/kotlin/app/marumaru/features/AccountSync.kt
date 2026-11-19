@@ -22,7 +22,7 @@ import app.marumaru.networks.loops.Loops
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.time.Instant
+import kotlin.time.Instant
 
 /**
  * Reads what an account has blocked and muted on its own network (in its own app, or here), so Hiroba hides those
@@ -62,7 +62,7 @@ object AccountSync {
         return out
     }
 
-    private fun expired(at: String?) = at != null && runCatching { Instant.parse(at).isBefore(Instant.now()) }.getOrDefault(false)
+    private fun expired(at: String?) = at != null && runCatching { Instant.parse(at) < kotlin.time.Clock.System.now() }.getOrDefault(false)
 
     private fun mastodon(h: String, host: String, t: String): AccountBlocks {
         val people = (pages("$h/api/v1/blocks?limit=80", t) + pages("$h/api/v1/mutes?limit=80", t)).mapTo(HashSet()) { address(it["acct"].str, host) }

@@ -1,7 +1,7 @@
 package app.marumaru.networks.activitypub
 
 import app.marumaru.config.AppConfig
-import app.marumaru.features.Showcase
+import app.marumaru.model.Showcase
 import app.marumaru.model.Media
 import app.marumaru.model.Network
 import app.marumaru.model.Post

@@ -1,5 +1,6 @@
 package app.marumaru.networks.nostr
 
+import app.marumaru.platform.nowMillis
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Account
 import app.marumaru.net.bool
@@ -54,14 +55,14 @@ object NostrSign {
     fun pubkey(secret: String): String = hex(Secp256k1.pubkeyCreate(bytes(secret)).copyOfRange(1, 33))
 
     /** A signed event, ready to publish. */
-    fun event(secret: String, kind: Int, content: String, tags: List<List<String>> = emptyList(), createdAt: Long = System.currentTimeMillis() / 1000): JsonObject {
+    fun event(secret: String, kind: Int, content: String, tags: List<List<String>> = emptyList(), createdAt: Long = nowMillis() / 1000): JsonObject {
         val pub = pubkey(secret)
         val tagJson = buildJsonArray { tags.forEach { t -> add(buildJsonArray { t.forEach { add(JsonPrimitive(it)) } }) } }
         // NIP-01: the id is the sha256 of this exact array, serialised without spaces.
         val serial = buildJsonArray {
             add(JsonPrimitive(0)); add(JsonPrimitive(pub)); add(JsonPrimitive(createdAt)); add(JsonPrimitive(kind)); add(tagJson); add(JsonPrimitive(content))
         }.toString()
-        val id = MessageDigest.getInstance("SHA-256").digest(serial.toByteArray())
+        val id = MessageDigest.getInstance("SHA-256").digest(serial.encodeToByteArray())
         val sig = Secp256k1.signSchnorr(id, bytes(secret), ByteArray(32).also(random::nextBytes))
         return buildJsonObject {
             put("id", hex(id)); put("pubkey", pub); put("created_at", createdAt); put("kind", kind)
@@ -110,7 +111,7 @@ object NostrSign {
     fun encrypt(secret: String, peer: String, text: String): String {
         val iv = ByteArray(16).also(random::nextBytes)
         val c = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(shared(secret, peer), "AES"), IvParameterSpec(iv)) }
-        return Base64.encodeToString(c.doFinal(text.toByteArray()), Base64.NO_WRAP) + "?iv=" + Base64.encodeToString(iv, Base64.NO_WRAP)
+        return Base64.encodeToString(c.doFinal(text.encodeToByteArray()), Base64.NO_WRAP) + "?iv=" + Base64.encodeToString(iv, Base64.NO_WRAP)
     }
 
     fun decrypt(secret: String, peer: String, payload: String): String {

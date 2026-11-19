@@ -1,19 +1,18 @@
 package app.marumaru
 
+import app.marumaru.model.Epoch
 import app.marumaru.model.AccountBlocks
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.filtered
-import app.marumaru.net.post
-import app.marumaru.net.time
-import java.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class AccountBlocksTest {
     private fun post(handle: String, text: String = "hello", n: Network = Network.Mastodon, host: String = "home.social", authorId: String = "", community: String? = null) =
-        Post("$handle:$text", n, "a", handle, null, Instant.EPOCH, text, host = host, authorId = authorId, community = community)
+        Post("$handle:$text", n, "a", handle, null, Epoch, text, host = host, authorId = authorId, community = community)
 
     private fun shown(b: AccountBlocks, vararg posts: Post) = posts.toList().filtered(FilterSpec(fromAccounts = mapOf("acct" to b)), keepOrder = true).map { it.handle }
 

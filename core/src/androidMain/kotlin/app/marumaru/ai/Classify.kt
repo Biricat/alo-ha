@@ -1,5 +1,6 @@
 package app.marumaru.ai
 
+import kotlin.concurrent.Volatile
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Post
 import app.marumaru.model.Topics

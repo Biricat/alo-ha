@@ -1,5 +1,6 @@
 package app.marumaru.ui.text
 
+import app.marumaru.model.Epoch
 import app.marumaru.features.Lang
 import app.marumaru.model.Network
 import app.marumaru.model.Post
@@ -194,7 +195,7 @@ private fun TranslatedBody(p: Post, r: Result<String>?, modifier: Modifier, styl
 fun RichBlock(raw: String, format: TextFormat, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current) {
     val s = richStyles()
     val text = remember(raw, format, s) {
-        richBody(Post("about", Network.Mastodon, "", "", null, java.time.Instant.EPOCH, raw, body = raw, format = format), s)
+        richBody(Post("about", Network.Mastodon, "", "", null, Epoch, raw, body = raw, format = format), s)
     }
     Text(text, modifier, style = style)
 }

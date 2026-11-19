@@ -1,5 +1,8 @@
 package app.marumaru.features
 
+import app.marumaru.platform.nowMillis
+import kotlin.concurrent.Volatile
+import app.marumaru.model.Showcase
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Account
 import app.marumaru.model.FeedSource
@@ -45,20 +48,6 @@ import kotlinx.serialization.json.put
 /** A trending topic or hashtag. Tapping it searches, or opens [feed] when the network has a feed for it (Bluesky trends). */
 /** [network] null: trending across the whole fediverse, not one network. */
 data class Topic(val name: String, val detail: String?, val network: Network?, val feed: Showcase? = null)
-
-/** A browsable feed-like thing: Bluesky custom feed, Misskey channel, Lemmy community, PeerTube channel. */
-data class Showcase(
-    val network: Network,
-    val kind: String, // "feed", "channel", "community" — same kinds Feeds.fetch understands
-    val param: String,
-    val host: String,
-    val title: String,
-    val subtitle: String,
-    val image: String?,
-    val name: String = "", // Lemmy community name@host, used to find it on your own server when pinning
-    /** A group that has to accept you before you're in. */
-    val locked: Boolean = false,
-)
 
 data class NewsLink(val url: String, val title: String, val source: String, val image: String?)
 
@@ -112,13 +101,13 @@ object Discover {
 
         suspend operator fun invoke() = lock.withLock {
             dirty = true
-            if (System.currentTimeMillis() - last >= 400) fire()
+            if (nowMillis() - last >= 400) fire()
         }
 
         suspend fun flush() = lock.withLock { if (dirty) fire() }
 
         private suspend fun fire() {
-            last = System.currentTimeMillis()
+            last = nowMillis()
             dirty = false
             block()
         }
@@ -175,14 +164,14 @@ object Discover {
     fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
-        trendingSeen[key]?.takeIf { System.currentTimeMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
+        trendingSeen[key]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
         return when (n) {
             Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Misskey -> post("https://$host/api/notes/featured", buildJsonObject { put("limit", 20); mine?.let { put("i", it.token) } }).list.map { misskeyPost(it, host, mine?.key) }
             else -> emptyList()
         }.also {
-            val now = System.currentTimeMillis()
+            val now = nowMillis()
             if (trendingSeen.size > AppConfig.TRENDING_KEEP) trendingSeen.entries.removeIf { e -> now - e.value.first > AppConfig.TRENDING_CACHE_MS }
             trendingSeen[key] = now to it
         }
@@ -362,7 +351,7 @@ object Discover {
                 // Your server's trending videos show first; Sepia Search, which indexes every PeerTube server (the most
                 // watched of the last few days), takes over when it answers.
                 val local = soon(emptyList()) { get("https://$h/api/v1/videos?sort=-trending&count=25")["data"].list }
-                val since = java.time.Instant.now().minus(java.time.Duration.ofDays(4)).toString()
+                val since = (kotlin.time.Clock.System.now() - kotlin.time.Duration.parse("4d")).toString()
                 val wide = soon(emptyList()) { get("https://sepiasearch.org/api/v1/search/videos?" + query("count" to "30", "sort" to "-views", "startDate" to since, "nsfw" to "false"))["data"].list }
                 now = {
                     val raw = wide.get().ifEmpty { local.get() }

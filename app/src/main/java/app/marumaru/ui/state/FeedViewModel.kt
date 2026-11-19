@@ -39,7 +39,7 @@ import app.marumaru.features.Renewed
 import app.marumaru.features.ReportReason
 import app.marumaru.features.SearchResults
 import app.marumaru.features.Servers
-import app.marumaru.features.Showcase
+import app.marumaru.model.Showcase
 import app.marumaru.features.SignUpResult
 import app.marumaru.features.Social
 import app.marumaru.features.Sources
@@ -74,11 +74,11 @@ import app.marumaru.model.communityKey
 import app.marumaru.model.defaultViews
 import app.marumaru.model.fediverseNetworks
 import app.marumaru.model.filtered
-import app.marumaru.model.networkName
+import app.marumaru.networks.private.networkName
 import app.marumaru.model.nostrSecretHex
 import app.marumaru.model.personKey
 import app.marumaru.model.publicNetworks
-import app.marumaru.model.sourceName
+import app.marumaru.networks.private.sourceName
 import app.marumaru.model.threadsDomains
 import app.marumaru.net.HttpError
 import app.marumaru.net.Job

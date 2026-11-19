@@ -29,7 +29,7 @@ import app.marumaru.networks.nostr.NostrSign
 import app.marumaru.networks.nostr.nostrPerson
 import app.marumaru.networks.nostr.nostrProfiles
 import app.marumaru.networks.nostr.nostrSecret
-import java.time.Instant
+import kotlin.time.Instant
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -88,7 +88,7 @@ object Messages {
                     val newest = list.maxBy { it["created_at"].str?.toLongOrNull() ?: 0 }
                     Conversation(a.key, a.network, peer, listOf(nostrPerson(peer, profiles[peer])),
                         runCatching { NostrSign.decrypt(key, peer, newest["content"].str.orEmpty()) }.getOrDefault("Encrypted message"),
-                        Instant.ofEpochSecond(newest["created_at"].str?.toLongOrNull() ?: 0), false)
+                        kotlin.time.Instant.fromEpochSeconds(newest["created_at"].str?.toLongOrNull() ?: 0), false)
                 }.sortedByDescending { it.at }
             }
             Network.PeerTube, Network.Hubzilla, Network.Loops -> emptyList()
@@ -128,7 +128,7 @@ object Messages {
                 val key = a.nostrSecret()
                 nostrDms(a.token).filter { peerOf(it, a.token) == c.ref }.map { e ->
                     Message(e["id"].str.orEmpty(), e["pubkey"].str == a.token, runCatching { NostrSign.decrypt(key, c.ref, e["content"].str.orEmpty()) }.getOrDefault("Couldn't decrypt"),
-                        Instant.ofEpochSecond(e["created_at"].str?.toLongOrNull() ?: 0))
+                        kotlin.time.Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0))
                 }.sortedBy { it.at }
             }
             Network.PeerTube, Network.Hubzilla, Network.Loops -> emptyList()
@@ -174,7 +174,7 @@ object Messages {
             Network.Nostr -> person.id
             Network.PeerTube, Network.Hubzilla, Network.Loops -> null
         } ?: error("Can't message ${person.handle} from ${a.host}.")
-        Conversation(a.key, a.network, ref, listOf(person), "", Instant.now(), false)
+        Conversation(a.key, a.network, ref, listOf(person), "", kotlin.time.Clock.System.now(), false)
     }
 
     // ---------- helpers ----------

@@ -21,7 +21,7 @@ import app.marumaru.model.labelName
 import app.marumaru.model.personKey
 import app.marumaru.model.pickComments
 import app.marumaru.model.sortReplies
-import app.marumaru.model.sourceName
+import app.marumaru.networks.private.sourceName
 import app.marumaru.net.friendly
 import app.marumaru.net.get
 import app.marumaru.net.list

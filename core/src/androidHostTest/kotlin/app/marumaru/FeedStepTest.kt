@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.model.Epoch
 import app.marumaru.features.CustomFeed
 import app.marumaru.features.CustomSource
 import app.marumaru.features.FeedStep
@@ -15,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FeedStepTest {
-    private fun post(handle: String, text: String = "cat") = Post("$handle:$text", Network.Mastodon, "a", handle, null, java.time.Instant.EPOCH, text)
+    private fun post(handle: String, text: String = "cat") = Post("$handle:$text", Network.Mastodon, "a", handle, null, Epoch, text)
     private val cats = CustomSource(CustomSource.Kind.Keyword, "cat, kitten")
     private val bob = CustomSource(CustomSource.Kind.Person, "@bob@bad.social")
 

@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import kotlin.concurrent.Volatile
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Network
 import app.marumaru.model.Post

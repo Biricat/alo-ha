@@ -19,7 +19,7 @@ import app.marumaru.net.ratio
 import app.marumaru.net.send
 import app.marumaru.net.str
 import app.marumaru.net.time
-import java.time.Instant
+import kotlin.time.Instant
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement
 
@@ -112,8 +112,8 @@ fun blueskyQuote(embed: JsonElement?, via: String?): Post? {
 
 /** Bluesky marks links, mentions and tags as UTF-8 byte ranges; convert them to string indices. */
 fun blueskyFacets(text: String, facets: JsonElement?): List<LinkSpan> {
-    val bytes = text.toByteArray(Charsets.UTF_8)
-    fun index(byte: Int) = String(bytes, 0, byte.coerceIn(0, bytes.size), Charsets.UTF_8).length
+    val bytes = text.encodeToByteArray()
+    fun index(byte: Int) = bytes.decodeToString(0, byte.coerceIn(0, bytes.size)).length
     return facets.list.mapNotNull { f ->
         val start = f["index"]["byteStart"].int ?: return@mapNotNull null
         val end = f["index"]["byteEnd"].int ?: return@mapNotNull null
