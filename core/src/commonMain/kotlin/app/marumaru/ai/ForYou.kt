@@ -1,6 +1,8 @@
 package app.marumaru.ai
 
-import app.marumaru.platform.AppContext
+import kotlin.math.sqrt
+import kotlin.math.cos
+import kotlin.math.PI
 import app.marumaru.platform.writeFileText
 import app.marumaru.platform.readFileText
 import app.marumaru.platform.filesDir
@@ -138,10 +140,10 @@ class ForYou {
     private val codec = Json { ignoreUnknownKeys = true }
     private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)) }.getOrNull() ?: State()).let(::aligned)
     private val lock = Mutex()
-    private val random = java.util.Random()
+    /** A standard normal draw (Box–Muller), as java.util.Random.nextGaussian gives. */
+    private fun gaussian(): Double = sqrt(-2.0 * ln(1.0 - kotlin.random.Random.nextDouble())) * cos(2.0 * PI * kotlin.random.Random.nextDouble())
     private val vectors = HashMap<String, FloatArray?>()
 
-    init { Classify.init(AppContext.context) }
 
     val trainedOn get() = state.updates
 
@@ -226,7 +228,7 @@ class ForYou {
             })
             if (authorKey(p) !in known) s = adjust(s, NEW_AUTHOR_FACTOR)
             // A little randomness explores beyond the favourites and reshuffles each refresh.
-            p to s + random.nextGaussian() * 0.05 - if (p.id in shownBefore) 3.0 else 0.0
+            p to s + gaussian() * 0.05 - if (p.id in shownBefore) 3.0 else 0.0
         }.toMutableList()
         // Author diversity: each further post by an author is worth less (down to a floor), so one prolific
         // account can't fill the screen; networks take turns a little too.
@@ -240,7 +242,7 @@ class ForYou {
                 adjust(scored[i].second, decay) - 0.1 * recent.count { it.network == p.network }
             }
             val p = scored.removeAt(pick).first
-            perAuthor.merge(authorKey(p), 1, Int::plus)
+            authorKey(p).let { k -> perAuthor[k] = (perAuthor[k] ?: 0) + 1 }
             out += p
         }
         out

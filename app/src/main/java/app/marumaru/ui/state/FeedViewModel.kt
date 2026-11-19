@@ -3,6 +3,7 @@ package app.marumaru.ui.state
 import app.marumaru.config.AppConfig
 import app.marumaru.CommentGuard
 import app.marumaru.GuardWorker
+import app.marumaru.schedule
 import app.marumaru.InboxWorker
 import app.marumaru.Tab
 import app.marumaru.ai.Ai
@@ -2156,7 +2157,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS) // let the app finish starting first
             while (true) {
-                if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(getApplication(), accounts, renewed) }
+                if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(accounts, renewed) }
                 kotlinx.coroutines.delay(Timing.GUARD_EVERY_MS)
             }
         }
@@ -2531,7 +2532,6 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     // Last, so every property above is ready. Everything starts as the app opens, before anything is tapped: the saved
     // labels and languages load, every Home tab and Discover fetch, and their pictures get checked and downloaded.
     init {
-        Classify.init(getApplication())
         Classify.warmUp()
         // Each account's blocks, mutes and muted words from its own network: now, whenever accounts change, and every half hour.
         viewModelScope.launch {

@@ -12,16 +12,13 @@ import app.marumaru.model.commentLabels
 import app.marumaru.model.filtered
 import app.marumaru.model.pickComments
 import app.marumaru.model.withoutSubtrees
-import app.marumaru.net.get
-import app.marumaru.net.list
-import app.marumaru.net.time
 import app.marumaru.networks.bluesky.tenorGif
 import app.marumaru.text.unwrapMfm
 import kotlin.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 class ClassifyFiltersTest {
     private fun p(id: String, text: String = "hi", topics: Set<String> = emptySet(), emotion: String? = null, media: Boolean = false) =
