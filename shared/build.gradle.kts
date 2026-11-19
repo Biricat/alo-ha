@@ -39,10 +39,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core"))
-            api(compose.runtime)
-            api(compose.foundation)
-            api(compose.material3)
-            api(compose.ui)
+            // 1.13.0-beta02: the same androidx Compose (1.13.0-beta02) and Material 3 (1.5.0-beta02) the app runs on Android.
+            api("org.jetbrains.compose.runtime:runtime:1.13.0-beta02")
+            api("org.jetbrains.compose.foundation:foundation:1.13.0-beta02")
+            api("org.jetbrains.compose.material3:material3:1.13.0-beta02")
+            api("org.jetbrains.compose.ui:ui:1.13.0-beta02")
             // Pictures (AsyncImage) on every platform; each platform plugs in its own network fetcher.
             api("io.coil-kt.coil3:coil-compose:3.6.3")
             // Material icons for the settings components (the last multiplatform release of the icon set).

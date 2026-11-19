@@ -31,7 +31,6 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
@@ -114,8 +113,8 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                 actions = {
                     AppBarActions(
                         listOfNotNull(
-                            app.marumaru.ui.components.AppBar.Action("Reply", Ix.Message.vec(), onClick = { vm.push(Route.Compose(post)) }),
-                            post.url?.let { u -> app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open.vec(), onClick = { runCatching { uri.openUri(u) } }) },
+                            app.marumaru.ui.components.AppBar.Action("Reply", Ix.Message, onClick = { vm.push(Route.Compose(post)) }),
+                            post.url?.let { u -> app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { runCatching { uri.openUri(u) } }) },
                         ),
                     )
                 },
@@ -127,7 +126,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
             r?.isFailure == true -> Box(Modifier.padding(pad)) {
                 EmptyScreen(
                     r.exceptionOrNull()?.friendly ?: "Couldn't load this thread.",
-                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }),
+                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ }),
                 )
             }
             else -> {
@@ -215,13 +214,13 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
         Box {
             androidx.compose.material3.TextButton(onClick = { open = true }) {
                 Text(sort.label, color = MaterialTheme.colorScheme.onSurface)
-                androidx.compose.material3.Icon(Ix.ChevronDown.vec(), null, Modifier.padding(start = 4.dp).size(16.dp))
+                androidx.compose.material3.Icon(Ix.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp))
             }
             androidx.compose.material3.DropdownMenu(open, { open = false }) {
                 ReplySort.entries.forEach { s ->
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(s.label) },
-                        trailingIcon = { if (s == sort) androidx.compose.material3.Icon(Ix.Tick.vec(), "Selected", Modifier.size(18.dp)) },
+                        trailingIcon = { if (s == sort) androidx.compose.material3.Icon(Ix.Tick, "Selected", Modifier.size(18.dp)) },
                         onClick = { onSort(s); open = false },
                     )
                 }
@@ -322,13 +321,13 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
             )
             if (text.isBlank()) {
                 if (target.replyingTo != null || target.isReply) androidx.compose.material3.IconButton(onClick = onCleared) {
-                    androidx.compose.material3.Icon(Ix.Close.vec(), "Reply to the post instead", Modifier.size(20.dp))
+                    androidx.compose.material3.Icon(Ix.Close, "Reply to the post instead", Modifier.size(20.dp))
                 }
                 androidx.compose.material3.IconButton(onClick = { vm.push(Route.Compose(target)) }) {
-                    androidx.compose.material3.Icon(Ix.Gallery.vec(), "Add a photo", Modifier.size(22.dp))
+                    androidx.compose.material3.Icon(Ix.Gallery, "Add a photo", Modifier.size(22.dp))
                 }
                 androidx.compose.material3.IconButton(onClick = { vm.push(Route.Compose(target)) }) {
-                    androidx.compose.material3.Icon(Ix.Maximize.vec(), "Open the full composer", Modifier.size(22.dp))
+                    androidx.compose.material3.Icon(Ix.Maximize, "Open the full composer", Modifier.size(22.dp))
                 }
             } else {
                 androidx.compose.material3.IconButton(enabled = !sending, onClick = {
@@ -338,7 +337,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         sending = false
                         if (failed.isEmpty()) { text = ""; onCleared(); onSent() } else vm.message = "Couldn't reply: ${failed.values.first()}"
                     }
-                }) { androidx.compose.material3.Icon(Ix.Send.vec(), "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
+                }) { androidx.compose.material3.Icon(Ix.Send, "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
             }
         }
     }

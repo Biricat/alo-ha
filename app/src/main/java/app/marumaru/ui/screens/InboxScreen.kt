@@ -15,7 +15,6 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,12 +68,12 @@ import app.marumaru.ui.components.secondaryItemAlpha
 import coil3.compose.AsyncImage
 
 private val NoticeKind.icon: ImageVector @Composable get() = when (this) {
-    NoticeKind.Mention -> Ix.Mention.vec()
-    NoticeKind.Reply -> Ix.Message.vec()
-    NoticeKind.Reaction -> Ix.HeartBold.vec()
-    NoticeKind.Repost -> Ix.Repeat.vec()
-    NoticeKind.Follow -> Ix.UserAdd.vec()
-    NoticeKind.Other -> Ix.Notification.vec()
+    NoticeKind.Mention -> Ix.Mention
+    NoticeKind.Reply -> Ix.Message
+    NoticeKind.Reaction -> Ix.HeartBold
+    NoticeKind.Repost -> Ix.Repeat
+    NoticeKind.Follow -> Ix.UserAdd
+    NoticeKind.Other -> Ix.Notification
 }
 
 private fun Notice.headline(): String {
@@ -113,9 +112,9 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 actions = {
                     AppBarActions(
                         listOf(
-                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages.vec(), onClick = { vm.push(Route.Messages) }),
-                            app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter.vec(), iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
-                            app.marumaru.ui.components.AppBar.Action("Refresh", Ix.Refresh.vec(), onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
+                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }),
+                            app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
+                            app.marumaru.ui.components.AppBar.Action("Refresh", Ix.Refresh, onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
                         ),
                     )
                 },
@@ -124,7 +123,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when {
-                vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)))
+                vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd, onAddAccount)))
                 else -> {
                     if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
                     if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {

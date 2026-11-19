@@ -31,7 +31,6 @@ import app.marumaru.ui.state.HomeTab
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.Slider
 import app.marumaru.ui.components.SwitchPreferenceWidget
 import app.marumaru.ui.components.header
@@ -111,14 +110,14 @@ fun FeedsScreen(vm: FeedViewModel) {
                     },
                     builtIn = f == null,
                 ) {
-                    IconButton(onClick = { vm.moveTab(t.key, -1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), "Move ${t.title} left", Modifier.size(20.dp)) }
-                    IconButton(onClick = { vm.moveTab(t.key, 1) }, enabled = i < tabs.lastIndex) { Icon(Ix.ChevronDown.vec(), "Move ${t.title} right", Modifier.size(20.dp)) }
+                    IconButton(onClick = { vm.moveTab(t.key, -1) }, enabled = i > 0) { Icon(Ix.ChevronUp, "Move ${t.title} left", Modifier.size(20.dp)) }
+                    IconButton(onClick = { vm.moveTab(t.key, 1) }, enabled = i < tabs.lastIndex) { Icon(Ix.ChevronDown, "Move ${t.title} right", Modifier.size(20.dp)) }
                     when {
                         f == null -> IconButton(onClick = { vm.setTabHidden(t.key, !hidden) }) {
-                            Icon(if (hidden) Ix.EyeSlash.vec() else Ix.Eye.vec(), if (hidden) "Show ${t.title}" else "Hide ${t.title}", Modifier.size(20.dp))
+                            Icon(if (hidden) Ix.EyeSlash else Ix.Eye, if (hidden) "Show ${t.title}" else "Hide ${t.title}", Modifier.size(20.dp))
                         }
-                        custom -> IconButton(onClick = { vm.push(Route.EditCustomFeed(f!!.param)) }) { Icon(Ix.Edit.vec(), "Edit ${t.title}", Modifier.size(20.dp)) }
-                        else -> IconButton(onClick = { vm.setPinned(f!!, false) }) { Icon(Ix.Minus.vec(), "Remove ${t.title} from Home", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) }
+                        custom -> IconButton(onClick = { vm.push(Route.EditCustomFeed(f!!.param)) }) { Icon(Ix.Edit, "Edit ${t.title}", Modifier.size(20.dp)) }
+                        else -> IconButton(onClick = { vm.setPinned(f!!, false) }) { Icon(Ix.Minus, "Remove ${t.title} from Home", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
@@ -136,13 +135,13 @@ fun FeedsScreen(vm: FeedViewModel) {
             vm.customFeeds.forEach { c ->
                 item(key = "custom:${c.id}") {
                     FeedRow(null, c.name, c.sources.joinToString(", ") { it.title }) {
-                        IconButton(onClick = { vm.push(Route.EditCustomFeed(c.id)) }) { Icon(Ix.Edit.vec(), "Edit ${c.name}", Modifier.size(20.dp)) }
+                        IconButton(onClick = { vm.push(Route.EditCustomFeed(c.id)) }) { Icon(Ix.Edit, "Edit ${c.name}", Modifier.size(20.dp)) }
                     }
                 }
             }
             item {
                 TextButton(onClick = { vm.push(Route.EditCustomFeed(null)) }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Icon(Ix.Add.vec(), null, Modifier.size(18.dp).padding(end = 4.dp))
+                    Icon(Ix.Add, null, Modifier.size(18.dp).padding(end = 4.dp))
                     Text("New custom feed")
                 }
             }
@@ -164,7 +163,7 @@ fun FeedsScreen(vm: FeedViewModel) {
                             Text(a.handle, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(a.network.label + if (count > 0) " · $count on Home" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(if (expanded) Ix.ChevronUp.vec() else Ix.ChevronDown.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(if (expanded) Ix.ChevronUp else Ix.ChevronDown, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     AnimatedVisibility(expanded) { AccountFeeds(vm, a) }
                     HorizontalDivider(thickness = 0.5.dp)
@@ -183,8 +182,8 @@ private fun FeedRow(n: Network?, title: String, subtitle: String, builtIn: Boole
     Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
         when {
             n != null -> NetworkLogo(n, Modifier.size(20.dp))
-            builtIn -> Icon(Ix.Home.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> Icon(Ix.Feeds.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+            builtIn -> Icon(Ix.Home, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
         }
     }
     Column(Modifier.weight(1f)) {
@@ -207,7 +206,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
         val on = vm.pinned.any { it.key == f.key }
         FeedRow(f.network, f.title, f.subtitle) {
             IconButton(onClick = { vm.setPinned(f, !on) }) {
-                Icon(if (on) Ix.Tick.vec() else Ix.Add.vec(), if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),
+                Icon(if (on) Ix.Tick else Ix.Add, if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),
                     tint = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
             }
         }
@@ -218,7 +217,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
             OutlinedTextField(
                 query, { query = it }, singleLine = true,
                 placeholder = { Text("Search Bluesky feeds") },
-                leadingIcon = { Icon(Ix.Search.vec(), null) },
+                leadingIcon = { Icon(Ix.Search, null) },
                 shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { scope.launch { found = runCatching { vm.searchBlueskyFeeds(a, query.trim()) } } }),
@@ -296,7 +295,7 @@ private fun Part(title: String, summary: String, onClick: () -> Unit) = Row(
         Text(title, style = MaterialTheme.typography.titleMedium)
         Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    Icon(Ix.ArrowRight.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(Ix.ArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** One part of For you's settings, on its own screen. */
@@ -474,7 +473,7 @@ private fun Removable(text: String, action: String, note: String? = null, networ
         Text(text, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
-    IconButton(onClick = onRemove) { Icon(Ix.Close.vec(), "$action: $text", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    IconButton(onClick = onRemove) { Icon(Ix.Close, "$action: $text", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
 // ---------------- custom feed editor ----------------
@@ -555,7 +554,7 @@ private fun Recipe(vm: FeedViewModel, draft: CustomFeed, onChange: (CustomFeed) 
             Text("Add a step", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
             androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FeedStep.Type.entries.forEach { t ->
-                    androidx.compose.material3.AssistChip(onClick = { add(FeedStep(t)) }, label = { Text(t.label) }, leadingIcon = { Icon(Ix.Add.vec(), null, Modifier.size(16.dp)) })
+                    androidx.compose.material3.AssistChip(onClick = { add(FeedStep(t)) }, label = { Text(t.label) }, leadingIcon = { Icon(Ix.Add, null, Modifier.size(16.dp)) })
                 }
             }
         }
@@ -590,8 +589,8 @@ private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep,
                     )
                 }
             }
-            IconButton(onClick = { onMove(-1) }, enabled = i > 0) { Icon(Ix.ChevronUp.vec(), "Move step ${i + 1} up", Modifier.size(20.dp)) }
-            IconButton(onClick = { onMove(1) }, enabled = i < draft.steps.lastIndex) { Icon(Ix.ChevronDown.vec(), "Move step ${i + 1} down", Modifier.size(20.dp)) }
+            IconButton(onClick = { onMove(-1) }, enabled = i > 0) { Icon(Ix.ChevronUp, "Move step ${i + 1} up", Modifier.size(20.dp)) }
+            IconButton(onClick = { onMove(1) }, enabled = i < draft.steps.lastIndex) { Icon(Ix.ChevronDown, "Move step ${i + 1} down", Modifier.size(20.dp)) }
         }
         if (open) Column(Modifier.padding(bottom = 8.dp)) {
             when (st.type) {
@@ -674,7 +673,7 @@ private fun SourceBody(s: CustomSource, posts: List<Post>, onChange: (CustomSour
         val seen = posts.groupingBy { it.authorDomain }.eachCount().filterKeys { '.' in it && it !in s.servers }.entries.sortedByDescending { it.value }.take(8)
         if (seen.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             seen.forEach { (h, n) ->
-                androidx.compose.material3.AssistChip(onClick = { onChange(s.copy(servers = s.servers + h)) }, label = { Text("$h · $n") }, leadingIcon = { Icon(Ix.Add.vec(), null, Modifier.size(16.dp)) })
+                androidx.compose.material3.AssistChip(onClick = { onChange(s.copy(servers = s.servers + h)) }, label = { Text("$h · $n") }, leadingIcon = { Icon(Ix.Add, null, Modifier.size(16.dp)) })
             }
         }
     }
@@ -697,7 +696,7 @@ private fun SmartAdd(hint: String, readings: (String) -> List<Pair<String, Strin
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(text, i); text = "" }.padding(horizontal = 4.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Ix.Add.vec(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(Ix.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(label, Modifier.padding(start = 12.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(kind, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -772,7 +771,7 @@ fun AddToCustomFeedDialog(vm: FeedViewModel, source: CustomSource, onDismiss: ()
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !has) { vm.addToCustomFeed(f, source); onDismiss() }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Ix.Feeds.vec(), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+                        Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
                         Text(f.name, Modifier.padding(start = 12.dp).weight(1f))
                         if (has) Text("Added", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

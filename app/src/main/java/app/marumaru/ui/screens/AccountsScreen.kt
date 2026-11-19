@@ -20,7 +20,6 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
@@ -151,7 +150,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                 ListItem(
                     headlineContent = { Text("New ${n.label} account") },
                     supportingContent = { Text(if (n == Network.Nostr) "Make a key on this phone" else if (n == Network.Bluesky) "Sign up at bsky.app" else "Choose a server to join") },
-                    leadingContent = { Icon(Ix.UserAdd.vec(), null) },
+                    leadingContent = { Icon(Ix.UserAdd, null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable {
                         when (n) {
@@ -173,7 +172,7 @@ fun AccountsScreen(vm: FeedViewModel) {
         var nsec by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { keyFor = null },
-            icon = { Icon(Ix.Key.vec(), null) },
+            icon = { Icon(Ix.Key, null) },
             title = { Text("Add your private key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -191,7 +190,7 @@ fun AccountsScreen(vm: FeedViewModel) {
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         AlertDialog(
             onDismissRequest = { backup = null },
-            icon = { Icon(Ix.Lock.vec(), null) },
+            icon = { Icon(Ix.Lock, null) },
             title = { Text("Back up your key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -214,7 +213,7 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, onAddKe
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Ix.More.vec(), "Options for ${a.handle}") }
+        IconButton(onClick = { open = true }) { Icon(Ix.More, "Options for ${a.handle}") }
         DropdownMenu(open, { open = false }) {
             if (several && !a.preferred) DropdownMenuItem(text = { Text("Use for Discover and All") }, onClick = { open = false; vm.setPreferred(a) })
             if (a.network == Network.Nostr && a.secret == null) DropdownMenuItem(text = { Text("Add private key to post") }, onClick = { open = false; onAddKey() })
@@ -294,7 +293,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                 },
             ) {
                 if (browser) {
-                    Icon(Ix.Open.vec(), null, Modifier.size(18.dp).padding(end = 4.dp))
+                    Icon(Ix.Open, null, Modifier.size(18.dp).padding(end = 4.dp))
                     Text("Continue in browser")
                 } else {
                     Text(if (n == Network.Nostr) "Add" else "Sign in")

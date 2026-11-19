@@ -12,7 +12,6 @@ import app.marumaru.text.inline
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import android.content.Context
 import android.net.ConnectivityManager
@@ -184,7 +183,7 @@ fun MuteButton(vm: FeedViewModel, modifier: Modifier = Modifier) {
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
         androidx.compose.material3.Icon(
-            (if (vm.videoMuted) Ix.VolumeSlash else Ix.Volume).vec(),
+            (if (vm.videoMuted) Ix.VolumeSlash else Ix.Volume),
             if (vm.videoMuted) "Sound off" else "Sound on",
             Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White,
         )

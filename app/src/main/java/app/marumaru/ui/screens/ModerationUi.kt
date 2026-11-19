@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import app.marumaru.features.BlockEntry
 import app.marumaru.features.BlockKind
 import app.marumaru.features.Lang
@@ -18,10 +19,9 @@ import app.marumaru.net.post
 import app.marumaru.net.query
 import app.marumaru.net.send
 import app.marumaru.net.time
-import app.marumaru.switchColors
+import app.marumaru.ui.theme.switchColors
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.SwitchPreferenceWidget
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
@@ -94,7 +94,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Ix.Flag.vec(), null) },
+        icon = { Icon(Ix.Flag, null) },
         title = { Text(if (x.post != null) "Report post" else "Report ${x.handle}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -204,8 +204,8 @@ fun ModerationScreen(vm: FeedViewModel) {
 }
 
 @Composable
-private fun Entry(title: String, subtitle: String, icon: Int, onUndo: () -> Unit) = TextPreferenceWidget(
-    title = title, subtitle = subtitle, icon = icon.vec(),
+private fun Entry(title: String, subtitle: String, icon: ImageVector, onUndo: () -> Unit) = TextPreferenceWidget(
+    title = title, subtitle = subtitle, icon = icon,
     widget = { TextButton(onClick = onUndo) { Text("Undo") } },
 )
 
@@ -276,9 +276,9 @@ fun RelaysScreen(vm: FeedViewModel) {
             items(vm.relays, key = { it }) { r ->
                 TextPreferenceWidget(
                     title = r.removePrefix("wss://"),
-                    icon = Ix.Server.vec(),
+                    icon = Ix.Server,
                     widget = {
-                        IconButton(onClick = { vm.updateRelays(vm.relays - r) }, enabled = vm.relays.size > 1) { Icon(Ix.Trash.vec(), "Remove $r") }
+                        IconButton(onClick = { vm.updateRelays(vm.relays - r) }, enabled = vm.relays.size > 1) { Icon(Ix.Trash, "Remove $r") }
                     },
                 )
             }
@@ -312,13 +312,13 @@ fun TranslationScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Translation", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                TextPreferenceWidget(title = "Translate into", subtitle = Lang.name(vm.translateTo), icon = Ix.Language.vec(), onPreferenceClick = { picking = true })
+                TextPreferenceWidget(title = "Translate into", subtitle = Lang.name(vm.translateTo), icon = Ix.Language, onPreferenceClick = { picking = true })
             }
             item {
                 app.marumaru.ui.components.SwitchPreferenceWidget(
                     title = "Auto-translate",
                     subtitle = "Translate posts in other languages as they appear",
-                    icon = Ix.Translate.vec(),
+                    icon = Ix.Translate,
                     checked = vm.autoTranslate,
                     onCheckedChanged = vm::changeAutoTranslate,
                 )

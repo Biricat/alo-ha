@@ -15,7 +15,6 @@ import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.border
@@ -90,7 +89,7 @@ fun StartCommunityRow(vm: FeedViewModel) {
     ListItem(
         modifier = Modifier.clickable { creating = true },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        leadingContent = { Icon(Ix.Add.vec(), null) },
+        leadingContent = { Icon(Ix.Add, null) },
         headlineContent = { Text("Start a community") },
         supportingContent = { Text("On your Lemmy server, with you as its moderator") },
     )
@@ -159,8 +158,8 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
     val scope = rememberCoroutineScope()
     // Unknown (the check failed): offered as not joined, so the button still works.
     LaunchedEffect(s.param, from) { from?.let { state = vm.joined(s, it) ?: Groups.Joined.No } }
-    IconButton(onClick = { vm.postIn(s) }) { Icon(Ix.Edit.vec(), "Post in ${s.title}") }
-    if (vm.runs(s)) IconButton(onClick = { vm.push(Route.GroupAdmin(s)) }) { Icon(Ix.Setting.vec(), "Manage ${s.title}") }
+    IconButton(onClick = { vm.postIn(s) }) { Icon(Ix.Edit, "Post in ${s.title}") }
+    if (vm.runs(s)) IconButton(onClick = { vm.push(Route.GroupAdmin(s)) }) { Icon(Ix.Setting, "Manage ${s.title}") }
     val a = from
     val on = state == Groups.Joined.Yes || state == Groups.Joined.Requested
     Box {
@@ -343,7 +342,7 @@ private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
             ListItem(
                 modifier = Modifier.clickable { vm.push(Route.FollowRequests(group.key)) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(Ix.UserAdd.vec(), null) },
+                leadingContent = { Icon(Ix.UserAdd, null) },
                 headlineContent = { Text("Join requests") },
                 supportingContent = { Text("People waiting to join") },
             )

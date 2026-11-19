@@ -12,7 +12,6 @@ import app.marumaru.net.list
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,8 +65,8 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     actions = {
                         AppBarActions(
                             listOf(
-                                app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark.vec(), onClick = { vm.push(Route.Bookmarks) }),
-                                app.marumaru.ui.components.AppBar.Action("Settings", Ix.Setting.vec(), onClick = { vm.push(Route.Settings) }),
+                                app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark, onClick = { vm.push(Route.Bookmarks) }),
+                                app.marumaru.ui.components.AppBar.Action("Settings", Ix.Setting, onClick = { vm.push(Route.Settings) }),
                                 app.marumaru.ui.components.AppBar.OverflowAction("Accounts", onClick = { vm.push(Route.Accounts) }),
                             ) + accounts.getOrNull(pager.currentPage)?.let { a ->
                                 listOfNotNull(
@@ -103,7 +102,7 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
             Box(Modifier.padding(pad)) {
                 EmptyScreen(
                     "Sign in to see your profiles here, one per network.",
-                    actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec()) { vm.push(Route.Accounts) }),
+                    actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd) { vm.push(Route.Accounts) }),
                 )
             }
         } else {

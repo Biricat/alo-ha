@@ -5,7 +5,6 @@ import app.marumaru.net.list
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import androidx.compose.runtime.Composable
 import app.marumaru.ui.components.EmptyScreen
 import app.marumaru.ui.components.EmptyScreenAction
@@ -27,8 +26,8 @@ fun NothingHere(vm: FeedViewModel, empty: String, errors: List<String>, retry: (
             else -> errors.joinToString("\n")
         },
         actions = listOfNotNull(
-            EmptyScreenAction("Sign in", Ix.Add.vec()) { vm.push(Route.Accounts) }.takeIf { signIn },
-            retry?.let { r -> EmptyScreenAction("Retry", Ix.Refresh.vec()) { r() } },
+            EmptyScreenAction("Sign in", Ix.Add) { vm.push(Route.Accounts) }.takeIf { signIn },
+            retry?.let { r -> EmptyScreenAction("Retry", Ix.Refresh) { r() } },
         ),
     )
 }

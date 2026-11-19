@@ -12,7 +12,6 @@ import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.TextPreferenceWidget
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
@@ -56,19 +55,19 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
             item {
                 SwitchPreferenceWidget(
                     title = "Understand posts", subtitle = "Topics and emotions from the text",
-                    icon = Ix.Magic.vec(), checked = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(posts = it) },
+                    icon = Ix.Magic, checked = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(posts = it) },
                 )
             }
             item {
                 SwitchPreferenceWidget(
                     title = "Look at pictures", subtitle = "What's in them counts toward topics, and nudity is treated as sensitive",
-                    icon = Ix.Gallery.vec(), checked = vm.understandImages, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(images = it) },
+                    icon = Ix.Gallery, checked = vm.understandImages, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(images = it) },
                 )
             }
             item {
                 SwitchPreferenceWidget(
                     title = "Comment filters", subtitle = "Topic and emotion chips above every post's comments",
-                    icon = Ix.Filter.vec(), checked = vm.commentFilters, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(comments = it) },
+                    icon = Ix.Filter, checked = vm.commentFilters, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(comments = it) },
                 )
             }
             if (vm.understandPosts) {
@@ -79,7 +78,7 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
                 item {
                     app.marumaru.ui.components.TextPreferenceWidget(
                         title = "Trusted", subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
-                        icon = Ix.Shield.vec(), onPreferenceClick = { vm.push(Route.Trusted) },
+                        icon = Ix.Shield, onPreferenceClick = { vm.push(Route.Trusted) },
                     )
                 }
                 item {
@@ -103,22 +102,22 @@ fun CommentRulesScreen(vm: FeedViewModel) {
             item {
                 SwitchPreferenceWidget(
                     title = "Comment rules", subtitle = "Keep unwelcome replies off your posts",
-                    icon = Ix.Shield.vec(), checked = r.on, onCheckedChanged = { set(r.copy(on = it)) },
+                    icon = Ix.Shield, checked = r.on, onCheckedChanged = { set(r.copy(on = it)) },
                 )
             }
             if (r.on) item {
                 SwitchPreferenceWidget(
                     title = "On everyone's posts", subtitle = "Also hide these comments under other people's posts, just for you",
-                    icon = Ix.EyeSlash.vec(), checked = r.everywhere, onCheckedChanged = { set(r.copy(everywhere = it)) },
+                    icon = Ix.EyeSlash, checked = r.everywhere, onCheckedChanged = { set(r.copy(everywhere = it)) },
                 )
             }
             if (r.on) {
                 item { PreferenceGroupHeader("Not allowed") }
                 item {
-                    SwitchPreferenceWidget(title = "Pictures and videos", icon = Ix.Gallery.vec(), checked = r.noImages, onCheckedChanged = { set(r.copy(noImages = it)) })
+                    SwitchPreferenceWidget(title = "Pictures and videos", icon = Ix.Gallery, checked = r.noImages, onCheckedChanged = { set(r.copy(noImages = it)) })
                 }
                 item {
-                    SwitchPreferenceWidget(title = "Links", icon = Ix.Link.vec(), checked = r.noLinks, onCheckedChanged = { set(r.copy(noLinks = it)) })
+                    SwitchPreferenceWidget(title = "Links", icon = Ix.Link, checked = r.noLinks, onCheckedChanged = { set(r.copy(noLinks = it)) })
                 }
                 item { PreferenceGroupHeader("Emotions") }
                 item { Chips(Emotions, r.emotions, enabled = vm.understandPosts) { set(r.copy(emotions = it)) } }
@@ -184,7 +183,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                 privateHosts.forEach { h ->
                     item(key = "pn:$h") {
                         SwitchPreferenceWidget(
-                            title = PrivateNet.manifest(h)?.name ?: h, subtitle = h, icon = Ix.Lock.vec(),
+                            title = PrivateNet.manifest(h)?.name ?: h, subtitle = h, icon = Ix.Lock,
                             checked = h in f.trustedServers, onCheckedChanged = { vm.setTrustedServer(h, it) },
                         )
                     }
@@ -194,7 +193,7 @@ fun TrustedScreen(vm: FeedViewModel) {
             f.trustedServers.filterNot { it in privateHosts }.sorted().forEach { d ->
                 item(key = "s:$d") {
                     app.marumaru.ui.components.TextPreferenceWidget(
-                        title = d, icon = Ix.Server.vec(),
+                        title = d, icon = Ix.Server,
                         widget = { androidx.compose.material3.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text("Remove") } },
                     )
                 }
@@ -215,7 +214,7 @@ fun TrustedScreen(vm: FeedViewModel) {
             f.trustedPeople.sorted().forEach { k ->
                 item(key = "p:$k") {
                     app.marumaru.ui.components.TextPreferenceWidget(
-                        title = k.substringAfter(':'), subtitle = k.substringBefore(':'), icon = Ix.User.vec(),
+                        title = k.substringAfter(':'), subtitle = k.substringBefore(':'), icon = Ix.User,
                         widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text("Remove") } },
                     )
                 }

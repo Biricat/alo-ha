@@ -41,8 +41,8 @@ import app.marumaru.ui.state.Route
 import app.marumaru.ui.text.PostBody
 import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.NetIcons
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.runtime.setValue
@@ -243,26 +243,26 @@ fun ThreadsBadge(modifier: Modifier = Modifier) {
         modifier.size(16.dp).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape).background(Color.Black, CircleShape)
             .semantics { contentDescription = "Threads" },
         contentAlignment = Alignment.Center,
-    ) { Icon(painterResource(R.drawable.ic_net_threads), null, Modifier.size(10.dp), Color.White) }
+    ) { Icon(NetIcons.Threads, null, Modifier.size(10.dp), Color.White) }
 }
 
 /** The network's logo (Simple Icons, CC0). Nostr has no logo in any open icon set, so it gets the zap bolt. */
 @Composable
 fun NetworkLogo(n: Network, modifier: Modifier = Modifier, tint: Color = n.tint) {
     val res = when (n) {
-        Network.Bluesky -> R.drawable.ic_net_bluesky
-        Network.Mastodon -> R.drawable.ic_net_mastodon
-        Network.Misskey -> R.drawable.ic_net_misskey
-        Network.Pixelfed -> R.drawable.ic_net_pixelfed
-        Network.Lemmy -> R.drawable.ic_net_lemmy
-        Network.PeerTube -> R.drawable.ic_net_peertube
-        Network.Loops -> R.drawable.ic_net_loops
+        Network.Bluesky -> NetIcons.Bluesky
+        Network.Mastodon -> NetIcons.Mastodon
+        Network.Misskey -> NetIcons.Misskey
+        Network.Pixelfed -> NetIcons.Pixelfed
+        Network.Lemmy -> NetIcons.Lemmy
+        Network.PeerTube -> NetIcons.PeerTube
+        Network.Loops -> NetIcons.Loops
         Network.Private -> Ix.Lock
         Network.Nostr -> null
-        Network.Friendica -> R.drawable.ic_net_friendica
-        Network.Hubzilla -> R.drawable.ic_net_hubzilla
+        Network.Friendica -> NetIcons.Friendica
+        Network.Hubzilla -> NetIcons.Hubzilla
     }
-    if (res == null) Icon(Ix.FlashBold.vec(), n.label, modifier, tint) else Icon(painterResource(res), n.label, modifier, tint)
+    if (res == null) Icon(Ix.FlashBold, n.label, modifier, tint) else Icon(res, n.label, modifier, tint)
 }
 
 @Composable
@@ -285,7 +285,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                     )
                 }
                 p.community?.let { c ->
-                    Icon(Ix.ArrowRight.vec(), null, Modifier.size(12.dp), tint = muted)
+                    Icon(Ix.ArrowRight, null, Modifier.size(12.dp), tint = muted)
                     // The full name: community@server, the server part muted. Tapping opens the community.
                     val full = c.removePrefix("c/")
                     Text(
@@ -304,7 +304,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
             if (showHandle) Text(p.handle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             // Replies say who they answer, so they don't read as new posts.
             if (p.replyingTo != null && p.replyingTo != p.handle) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Ix.Message.vec(), null, Modifier.size(12.dp), tint = muted)
+                Icon(Ix.Message, null, Modifier.size(12.dp), tint = muted)
                 Text("Replying to ${p.replyingTo}", color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -324,12 +324,12 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
         modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = "More options for this post") { open = true },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Ix.More.vec(), "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ix.More, "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            fun item(label: String, icon: Int, danger: Boolean = false, action: () -> Unit) = @Composable {
+            fun item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) = @Composable {
                 DropdownMenuItem(
                     text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                    leadingIcon = { Icon(icon.vec(), null, Modifier.size(20.dp), tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
+                    leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
                     onClick = { open = false; action() },
                 )
             }
@@ -526,7 +526,7 @@ private fun YoutubeCard(id: String) {
         else Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             AsyncImage("https://i.ytimg.com/vi/$id/hqdefault.jpg", null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.Center).size(56.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Ix.PlayBold.vec(), "Play", tint = Color.White)
+                Icon(Ix.PlayBold, "Play", tint = Color.White)
             }
         }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -644,7 +644,7 @@ private fun PollBlock(p: Post) {
 private fun RepostLine(p: Post) {
     p.repostBy?.let {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.secondaryItemAlpha()) {
-            Icon(Ix.Repeat.vec(), null, Modifier.size(14.dp))
+            Icon(Ix.Repeat, null, Modifier.size(14.dp))
             Text("$it ${p.network.forwardedVerb}", style = MaterialTheme.typography.labelMedium)
         }
     }
@@ -657,19 +657,19 @@ private val Network.forwardedVerb get() = when (this) {
 }
 
 val Network.appreciatedIcon: ImageVector @Composable get() = when (this) {
-    Network.Mastodon -> Ix.StarBold.vec()
-    Network.Lemmy -> Ix.ArrowUpBold.vec()
-    Network.Nostr -> Ix.FlashBold.vec()
-    Network.Misskey -> Ix.EmojiBold.vec()
-    else -> Ix.HeartBold.vec()
+    Network.Mastodon -> Ix.StarBold
+    Network.Lemmy -> Ix.ArrowUpBold
+    Network.Nostr -> Ix.FlashBold
+    Network.Misskey -> Ix.EmojiBold
+    else -> Ix.HeartBold
 }
 
 val Network.appreciateIcon: ImageVector @Composable get() = when (this) {
-    Network.Mastodon -> Ix.Star.vec()
-    Network.Lemmy -> Ix.ArrowUp.vec()
-    Network.Nostr -> Ix.Flash.vec()
-    Network.Misskey -> Ix.Emoji.vec()
-    else -> Ix.Heart.vec()
+    Network.Mastodon -> Ix.Star
+    Network.Lemmy -> Ix.ArrowUp
+    Network.Nostr -> Ix.Flash
+    Network.Misskey -> Ix.Emoji
+    else -> Ix.Heart
 }
 
 /** Reply / forward / appreciate, each with that network's own icon and words for TalkBack. */
@@ -680,8 +680,8 @@ internal fun Counts(p: Post) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.offset(x = (-8).dp)) {
         if (p.network == Network.Lemmy) {
             // Lemmy: up and down votes, each with its count, and what share of the votes are up.
-            Stat(Ix.ArrowUp.vec(), p.upvotes ?: p.appreciations, "upvotes", p.liked, "Upvote", upvoteColor) { env.like(p) }
-            Stat(Ix.ArrowDown.vec(), p.downvotes, "downvotes", p.disliked, "Downvote", downvoteColor) { env.downvote(p) }
+            Stat(Ix.ArrowUp, p.upvotes ?: p.appreciations, "upvotes", p.liked, "Upvote", upvoteColor) { env.like(p) }
+            Stat(Ix.ArrowDown, p.downvotes, "downvotes", p.disliked, "Downvote", downvoteColor) { env.downvote(p) }
             val up = p.upvotes ?: 0
             val total = up + (p.downvotes ?: 0)
             if (total > 0) Text(
@@ -691,7 +691,7 @@ internal fun Counts(p: Post) {
                     .semantics { contentDescription = "${(up * 100f / total).roundToInt()} percent upvoted" },
             )
         } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
-        Stat(Ix.Message.vec(), p.replies, "replies", false, "Reply") { env.reply(p) }
+        Stat(Ix.Message, p.replies, "replies", false, "Reply") { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
         val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
             (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
@@ -699,22 +699,22 @@ internal fun Counts(p: Post) {
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }
-            Stat(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, p.network.forwards, p.reposted, "$verb or quote") { menu = true }
+            Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, p.network.forwards, p.reposted, "$verb or quote") { menu = true }
             DropdownMenu(menu, { menu = false }) {
                 if (boostable) DropdownMenuItem(
                     text = { Text(if (p.reposted) "Undo ${verb.lowercase()}" else verb) },
-                    leadingIcon = { Icon(Ix.Repeat.vec(), null, Modifier.size(20.dp)) },
+                    leadingIcon = { Icon(Ix.Repeat, null, Modifier.size(20.dp)) },
                     onClick = { menu = false; env.repost(p) },
                 )
                 if (quotable) DropdownMenuItem(
                     text = { Text("Quote") },
-                    leadingIcon = { Icon(Ix.QuoteUp.vec(), null, Modifier.size(20.dp)) },
+                    leadingIcon = { Icon(Ix.QuoteUp, null, Modifier.size(20.dp)) },
                     onClick = { menu = false; env.vm?.push(Route.Compose(null, quote = p)) },
                 )
             }
         }
         // Private posts don't travel: no reposts (not boostable) and no sharing out.
-        if (p.network != Network.Private) Stat(Ix.Send.vec(), null, "", false, "Share") { env.share(p) }
+        if (p.network != Network.Private) Stat(Ix.Send, null, "", false, "Share") { env.share(p) }
     }
 }
 
@@ -820,7 +820,7 @@ private fun AltBadge(alt: String, modifier: Modifier) {
 @Composable
 private fun BoxScope.VideoMarks(m: Media) {
     Box(Modifier.align(Alignment.Center).size(44.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-        Icon(Ix.PlayBold.vec(), "Video", tint = Color.White)
+        Icon(Ix.PlayBold, "Video", tint = Color.White)
     }
     m.durationSec?.let {
         Text(
@@ -989,7 +989,7 @@ fun GridTile(p: Post) {
             }
         } else {
             MediaImage(p, first, Modifier.fillMaxSize(), opensViewer = false)
-            if (p.media.size > 1) Icon(Ix.Gallery.vec(), "${p.media.size} photos", Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = Color.White)
+            if (p.media.size > 1) Icon(Ix.Gallery, "${p.media.size} photos", Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = Color.White)
         }
         if (env.display.marker != Marker.None) NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
@@ -1011,7 +1011,7 @@ fun CardPost(p: Post) {
                     Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (p.liked) "Remove upvote" else "Upvote") { env.like(p) }.padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(if (p.liked) Ix.ArrowUpBold.vec() else Ix.ArrowUp.vec(), "points", tint = tint, modifier = Modifier.size(18.dp))
+                    Icon(if (p.liked) Ix.ArrowUpBold else Ix.ArrowUp, "points", tint = tint, modifier = Modifier.size(18.dp))
                     Text(p.appreciations?.let(::compact) ?: "–", style = MaterialTheme.typography.labelMedium, color = tint)
                 }
             }
@@ -1033,7 +1033,7 @@ fun CardPost(p: Post) {
                     PollBlock(p)
                     Attachments(p)
                 }
-                Stat(Ix.Message.vec(), p.replies.takeIf { env.display.counts }, "comments", false, "Reply") { env.reply(p) }
+                Stat(Ix.Message, p.replies.takeIf { env.display.counts }, "comments", false, "Reply") { env.reply(p) }
             }
             if (env.display.media != MediaMode.Hidden) Thumb(p, 72)
         }

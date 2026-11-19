@@ -17,7 +17,6 @@ import app.marumaru.text.compact
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.Pill
 import app.marumaru.ui.components.padding
 import androidx.activity.compose.BackHandler
@@ -124,7 +123,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
             // Back + progress
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp)) {
-                    if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft.vec(), "Back", tint = Color.White) }
+                    if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft, "Back", tint = Color.White) }
                 }
                 Row(Modifier.weight(1f).padding(end = 56.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(4) { i ->
@@ -271,7 +270,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
                     Text(s.name.ifBlank { s.domain }, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(listOfNotNull(s.domain, s.users?.let { "${compact(it)} people" }, "approval".takeIf { s.approval }).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1)
                 }
-                Icon(Ix.ArrowRight.vec(), null, tint = Muted, modifier = Modifier.size(18.dp))
+                Icon(Ix.ArrowRight, null, tint = Muted, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -391,7 +390,7 @@ private fun NetworkRow(n: Network, label: String, detail: String? = null, onClic
         Text(label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         detail?.let { Text(it, color = Muted, fontSize = 13.sp) }
     }
-    Icon(Ix.ArrowRight.vec(), null, tint = Muted, modifier = Modifier.size(18.dp))
+    Icon(Ix.ArrowRight, null, tint = Muted, modifier = Modifier.size(18.dp))
 }
 
 @Composable

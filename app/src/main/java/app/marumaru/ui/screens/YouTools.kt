@@ -24,7 +24,6 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -111,7 +110,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
     val r = result
     when {
         r == null -> Box(Modifier.padding(pad)) { Loading() }
-        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
+        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ })) }
         else -> content(r.getOrThrow()) { attempt++ }
     }
 }
@@ -197,7 +196,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
                             sending = false
                         }
                     },
-                ) { Icon(Ix.Send.vec(), "Send") }
+                ) { Icon(Ix.Send, "Send") }
             }
         }
     }
@@ -242,9 +241,9 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
                         ListItem(
                             modifier = Modifier.clickable(onClickLabel = if (open == l.id) "Hide members" else "Show members") { open = if (open == l.id) null else l.id },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            leadingContent = { Icon(Ix.People.vec(), null) },
+                            leadingContent = { Icon(Ix.People, null) },
                             headlineContent = { Text(l.title) },
-                            trailingContent = { IconButton(onClick = { scope.launch { if (vm.deleteList(a, l)) version++ } }) { Icon(Ix.Trash.vec(), "Delete ${l.title}") } },
+                            trailingContent = { IconButton(onClick = { scope.launch { if (vm.deleteList(a, l)) version++ } }) { Icon(Ix.Trash, "Delete ${l.title}") } },
                         )
                         if (open == l.id) ListMembers(vm, a, l)
                     }
@@ -268,7 +267,7 @@ private fun ListMembers(vm: FeedViewModel, a: Account, l: UserList) {
                     leadingContent = { PersonAvatar(p, 36) },
                     headlineContent = { Text(p.name, maxLines = 1) },
                     supportingContent = { Text(p.handle, maxLines = 1) },
-                    trailingContent = { IconButton(onClick = { scope.launch { if (vm.removeFromList(a, l, ref)) version++ } }) { Icon(Ix.UserMinus.vec(), "Remove ${p.name}") } },
+                    trailingContent = { IconButton(onClick = { scope.launch { if (vm.removeFromList(a, l, ref)) version++ } }) { Icon(Ix.UserMinus, "Remove ${p.name}") } },
                 )
             }
         }
@@ -380,7 +379,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
 
 @Composable
 private fun Edit(modifier: Modifier) = Box(modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-    Icon(Ix.Edit.vec(), null, Modifier.size(18.dp), tint = Color.White)
+    Icon(Ix.Edit, null, Modifier.size(18.dp), tint = Color.White)
 }
 
 // ---------------- followers, following, mutuals ----------------

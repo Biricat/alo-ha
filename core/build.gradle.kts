@@ -23,8 +23,8 @@ kotlin {
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
             api("fr.acinq.secp256k1:secp256k1-kmp:0.24.0")
-            api("org.jetbrains.compose.runtime:runtime:1.12.2")
-            api("org.jetbrains.compose.ui:ui-text:1.12.2")
+            api("org.jetbrains.compose.runtime:runtime:1.13.0-beta02")
+            api("org.jetbrains.compose.ui:ui-text:1.13.0-beta02")
         }
         // iOS networking: Ktor on Apple's URLSession (Android keeps OkHttp).
         iosMain.dependencies {

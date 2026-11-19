@@ -31,7 +31,6 @@ import app.marumaru.ui.text.PostBody
 import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.header
 import app.marumaru.ui.components.padding
@@ -102,7 +101,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
         r == null && known != null -> PostFeed(vm, emptyList(), vm.view.display, vm.filter.cw, contentPadding = pad, loadingMore = true, header = { ProfileHeader(vm, known) })
         r == null -> Box(Modifier.padding(pad)) { Loading() }
         r.isFailure -> Box(Modifier.padding(pad)) {
-            EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
+            EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ }))
         }
         else -> {
             val profile = r.getOrThrow()
@@ -224,7 +223,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
     var lists by remember { mutableStateOf<List<UserList>?>(null) }
     val domain = person.target().domain
     androidx.compose.foundation.layout.Box {
-        androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More.vec(), "More options for ${person.handle}") }
+        androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More, "More options for ${person.handle}") }
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
             if (Lists.supported(person.network)) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Add to list") }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })

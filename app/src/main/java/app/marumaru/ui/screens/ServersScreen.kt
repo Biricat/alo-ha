@@ -17,7 +17,6 @@ import app.marumaru.ui.state.Route
 import app.marumaru.ui.text.RichBlock
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import android.graphics.BitmapFactory
@@ -91,7 +90,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
                 OutlinedTextField(
                     query, { query = it }, singleLine = true,
                     placeholder = { Text("Search, or type any server address") },
-                    leadingIcon = { Icon(Ix.Search.vec(), null) },
+                    leadingIcon = { Icon(Ix.Search, null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -164,7 +163,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ }))
+                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ }))
             }
             else -> {
                 val d = r.getOrThrow()
@@ -258,7 +257,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                     val bmp = remember(c) { BitmapFactory.decodeByteArray(c.png, 0, c.png.size)?.asImageBitmap() }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
-                        IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh.vec(), "New captcha") }
+                        IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh, "New captcha") }
                     }
                     OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text("Letters in the image") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
@@ -291,7 +290,7 @@ private fun LanguageFilter(picked: String?, languages: List<String>, onPick: (St
             selected = picked != null,
             onClick = { open = true },
             label = { Text(picked?.let { Lang.name(it) } ?: "Any language") },
-            leadingIcon = { Icon(Ix.Language.vec(), null, Modifier.size(18.dp)) },
+            leadingIcon = { Icon(Ix.Language, null, Modifier.size(18.dp)) },
         )
         androidx.compose.material3.DropdownMenu(open, { open = false }, Modifier.height(400.dp)) {
             androidx.compose.material3.DropdownMenuItem(text = { Text("Any language") }, onClick = { onPick(null); open = false })

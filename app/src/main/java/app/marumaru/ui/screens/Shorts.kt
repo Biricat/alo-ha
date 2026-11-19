@@ -13,7 +13,6 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
@@ -133,7 +132,7 @@ private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
         MediaImage(p, m, Modifier.fillMaxSize())
         if (playing && resumed && !covered) ShortVideo(vm, p, m, paused)
         if (!covered) Box(Modifier.fillMaxSize().clickable(onClickLabel = if (paused) "Play" else "Pause") { paused = !paused })
-        if (paused) Icon(Ix.PlayBold.vec(), null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White.copy(alpha = 0.8f))
+        if (paused) Icon(Ix.PlayBold, null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White.copy(alpha = 0.8f))
         // Words over the bottom of the picture stay readable on a dark fade.
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))).padding(top = 120.dp))
         ShortInfo(p, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 88.dp, bottom = 20.dp))
@@ -187,17 +186,17 @@ private fun ShortActions(vm: FeedViewModel, p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         ShortAction(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, "Like", if (p.liked) Color(0xFFFF3040) else Color.White) { env.like(p) }
-        ShortAction(Ix.Message.vec(), p.replies, "Comments", Color.White) { env.open(p) }
+        ShortAction(Ix.Message, p.replies, "Comments", Color.White) { env.open(p) }
         if (p.network != Network.Private) {
             Box {
                 var menu by remember { mutableStateOf(false) }
-                ShortAction(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
+                ShortAction(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(if (p.reposted) "Undo" else "Boost") }, onClick = { menu = false; env.repost(p) })
                     DropdownMenuItem(text = { Text("Quote") }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
                 }
             }
-            ShortAction(Ix.Send.vec(), null, "Share", Color.White) { env.share(p) }
+            ShortAction(Ix.Send, null, "Share", Color.White) { env.share(p) }
         }
         MuteButton(vm)
     }

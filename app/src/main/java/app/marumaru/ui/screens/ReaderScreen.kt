@@ -14,7 +14,6 @@ import app.marumaru.text.inline
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.text.RichBlock
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -96,7 +95,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
                 // Back from another entry returns to the article you opened; from that article, leaves.
                 navigateUp = { val r = reading; if (r != null && !Web.samePage(r.link, url) && r.link != page?.link) reading = page ?: feed?.items?.firstOrNull { Web.samePage(it.link, url) } else vm.pop() },
                 actions = {
-                    AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open.vec(), onClick = { runCatching { browser.openUri(reading?.link ?: url) } })))
+                    AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { runCatching { browser.openUri(reading?.link ?: url) } })))
                 },
             )
         },
@@ -105,7 +104,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't read the site's feed: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Open in browser", Ix.Open.vec()) { runCatching { browser.openUri(url) } }))
+                EmptyScreen("Couldn't read the site's feed: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Open in browser", Ix.Open) { runCatching { browser.openUri(url) } }))
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 val item = reading
@@ -155,14 +154,14 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
             AppBar(
                 title = a?.title ?: title.replace('_', ' '), subtitle = "Wikipedia · " + host.substringBefore('.'),
                 navigateUp = { vm.pop() },
-                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open.vec(), onClick = { openExternally(ctx, a?.url ?: "https://$host/wiki/$title") }))) },
+                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { openExternally(ctx, a?.url ?: "https://$host/wiki/$title") }))) },
             )
         },
     ) { pad ->
         val r = result
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
-            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load the article.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { attempt++ })) }
+            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load the article.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ })) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -205,7 +204,7 @@ fun YoutubeScreen(vm: FeedViewModel, id: String) {
         topBar = {
             AppBar(
                 title = info?.title ?: "YouTube", subtitle = info?.channel ?: "YouTube", navigateUp = { vm.pop() },
-                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in YouTube", Ix.Open.vec(), onClick = { openExternally() }))) },
+                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in YouTube", Ix.Open, onClick = { openExternally() }))) },
             )
         },
     ) { pad ->

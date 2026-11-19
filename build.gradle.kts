@@ -9,5 +9,5 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21" apply false
     // The logic shared by Android and iOS (:core).
     id("com.android.kotlin.multiplatform.library") version "9.5.0" apply false
-    id("org.jetbrains.compose") version "1.12.2" apply false
+    id("org.jetbrains.compose") version "1.13.0-beta02" apply false
 }

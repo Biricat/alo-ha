@@ -19,7 +19,6 @@ import app.marumaru.Bergamot
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,7 +75,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Accounts",
                     subtitle = if (vm.accounts.isEmpty()) "Not signed in" else vm.accounts.joinToString(", ") { it.handle },
-                    icon = Ix.Accounts.vec(),
+                    icon = Ix.Accounts,
                     onPreferenceClick = { vm.push(Route.Accounts) },
                 )
             }
@@ -84,7 +83,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Following on this device",
                     subtitle = if (vm.localFollows.isEmpty()) "Follow anyone on any server, no account needed" else "${vm.localFollows.size} people",
-                    icon = Ix.UserAdd.vec(),
+                    icon = Ix.UserAdd,
                     onPreferenceClick = { vm.push(Route.LocalFollows) },
                 )
             }
@@ -92,7 +91,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Home feeds",
                     subtitle = if (vm.pinned.isEmpty()) "Add and arrange Home tabs" else "${vm.pinned.size} pinned to Home",
-                    icon = Ix.Feeds.vec(),
+                    icon = Ix.Feeds,
                     onPreferenceClick = { vm.push(Route.Feeds) },
                 )
             }
@@ -100,7 +99,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "For you",
                     subtitle = "See and change what it's based on",
-                    icon = Ix.Magic.vec(),
+                    icon = Ix.Magic,
                     onPreferenceClick = { vm.push(Route.ForYouSettings) },
                 )
             }
@@ -108,7 +107,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Browse without an account",
                     subtitle = "Servers and relays for networks you haven't signed in to",
-                    icon = Ix.Server.vec(),
+                    icon = Ix.Server,
                     onPreferenceClick = { vm.push(Route.BrowseServers) },
                 )
             }
@@ -118,7 +117,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Appearance",
                     subtitle = when (t) { ThemeMode.System -> "Match system"; ThemeMode.Light -> "Light"; ThemeMode.Dark -> "Dark"; ThemeMode.AMOLED -> "Black (AMOLED)" } + " · text ${vm.view.display.textSize} sp",
-                    icon = Ix.Brush.vec(),
+                    icon = Ix.Brush,
                     onPreferenceClick = { vm.push(Route.Appearance) },
                 )
             }
@@ -127,7 +126,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Autoplay videos",
                     subtitle = vm.autoplay.label + " · muted, in the feed",
-                    icon = Ix.Video.vec(),
+                    icon = Ix.Video,
                     onPreferenceClick = { open = true },
                 )
                 if (open) androidx.compose.material3.AlertDialog(
@@ -153,7 +152,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 SwitchPreferenceWidget(
                     title = "Show emoji reactions",
                     subtitle = "The emoji people react with on Misskey and its forks",
-                    icon = Ix.Emoji.vec(),
+                    icon = Ix.Emoji,
                     checked = vm.showReactions,
                     onCheckedChanged = vm::changeShowReactions,
                 )
@@ -163,7 +162,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 SwitchPreferenceWidget(
                     title = "Show sensitive content",
                     subtitle = "Posts and media marked NSFW or sensitive",
-                    icon = Ix.Eye.vec(),
+                    icon = Ix.Eye,
                     checked = vm.filter.showSensitive,
                     onCheckedChanged = { vm.updateFilter(vm.filter.copy(showSensitive = it)) },
                 )
@@ -172,7 +171,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 SwitchPreferenceWidget(
                     title = "Blur sensitive media",
                     subtitle = "Cover it until tapped",
-                    icon = Ix.Blur.vec(),
+                    icon = Ix.Blur,
                     checked = vm.views.all { it.display.blurSensitive },
                     enabled = vm.filter.showSensitive,
                     onCheckedChanged = { on -> vm.setBlurEverywhere(on) },
@@ -182,7 +181,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 var open by remember { mutableStateOf(false) }
                 val cw = vm.filter.cw
                 val label = { m: CwMode -> when (m) { CwMode.Collapse -> "Collapse behind a tap"; CwMode.Show -> "Show"; CwMode.Hide -> "Hide those posts" } }
-                TextPreferenceWidget(title = "Content warnings", subtitle = label(cw), icon = Ix.Danger.vec(), onPreferenceClick = { open = true })
+                TextPreferenceWidget(title = "Content warnings", subtitle = label(cw), icon = Ix.Danger, onPreferenceClick = { open = true })
                 if (open) androidx.compose.material3.AlertDialog(
                     onDismissRequest = { open = false },
                     title = { Text("Content warnings") },
@@ -206,7 +205,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Languages",
                     subtitle = if (vm.filter.hiddenLanguages.isEmpty()) "Hide posts by language" else "Hiding " + vm.filter.hiddenLanguages.joinToString(", ") { Lang.name(it) },
-                    icon = Ix.Language.vec(),
+                    icon = Ix.Language,
                     onPreferenceClick = { vm.push(Route.Languages) },
                 )
             }
@@ -219,7 +218,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                         hidden > 0 -> "Hiding " + (vm.filter.hiddenEmotions.map { Emotions[it] } + vm.filter.hiddenTopics.map { Topics[it] }).joinToString(", ").lowercase()
                         else -> "Hide posts and comments by topic, emotion or picture"
                     },
-                    icon = Ix.Magic.vec(),
+                    icon = Ix.Magic,
                     onPreferenceClick = { vm.push(Route.SmartFilters) },
                 )
             }
@@ -231,7 +230,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                         vm.filter.hiddenPeople.size.takeIf { it > 0 }?.let { "$it people" },
                         vm.filter.blockedDomains.size.takeIf { it > 0 }?.let { "$it servers" },
                     ).joinToString(", ").ifEmpty { "Muted words, people and servers" },
-                    icon = Ix.Shield.vec(),
+                    icon = Ix.Shield,
                     onPreferenceClick = { vm.push(Route.Moderation) },
                 )
             }
@@ -240,7 +239,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 SwitchPreferenceWidget(
                     title = "Show Threads accounts",
                     subtitle = "People on Meta's Threads who share their posts with the fediverse",
-                    icon = Ix.Global.vec(),
+                    icon = Ix.Global,
                     checked = shown,
                     onCheckedChanged = { on ->
                         vm.updateFilter(vm.filter.copy(blockedDomains = if (on) vm.filter.blockedDomains - threadsDomains else vm.filter.blockedDomains + threadsDomains))
@@ -251,7 +250,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Comment rules",
                     subtitle = if (vm.commentRules.on) "Rules on · ${vm.commentRules.action.label.lowercase()}" else "No pictures, links, topics or emotions you don't want",
-                    icon = Ix.Messages.vec(),
+                    icon = Ix.Messages,
                     onPreferenceClick = { vm.push(Route.CommentRules) },
                 )
             }
@@ -260,7 +259,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Translation",
                     subtitle = "Into ${Lang.name(vm.translateTo)} · auto-translate " + if (vm.autoTranslate) "on" else "off",
-                    icon = Ix.Translate.vec(),
+                    icon = Ix.Translate,
                     onPreferenceClick = { vm.push(Route.Translation) },
                 )
             }
@@ -272,7 +271,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                         1 -> vm.readyAi[0].title
                         else -> "${vm.readyAi.size} models"
                     },
-                    icon = Ix.Magic.vec(),
+                    icon = Ix.Magic,
                     onPreferenceClick = { vm.push(Route.AiSettings) },
                 )
             }
@@ -280,19 +279,19 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Alt text",
                     subtitle = if (vm.ai.ready) "Photo descriptions by ${vm.ai.title}" else "Add an AI model to write photo descriptions",
-                    icon = Ix.Gallery.vec(),
+                    icon = Ix.Gallery,
                     onPreferenceClick = { vm.push(Route.AltText) },
                 )
             }
             item { PreferenceGroupHeader("Notifications") }
             item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
-            item { TextPreferenceWidget(title = "About", subtitle = "Hiroba $version", icon = Ix.Info.vec()) }
+            item { TextPreferenceWidget(title = "About", subtitle = "Hiroba $version", icon = Ix.Info) }
             item {
                 TextPreferenceWidget(
                     title = "Source code",
                     subtitle = "gitlab.com/2d2cat/marumaru",
-                    icon = Ix.Link.vec(),
+                    icon = Ix.Link,
                     onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru") } },
                 )
             }
@@ -300,7 +299,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Report a bug",
                     subtitle = "Open an issue on GitLab",
-                    icon = Ix.Flag.vec(),
+                    icon = Ix.Flag,
                     onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/issues/new") } },
                 )
             }
@@ -308,14 +307,14 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Privacy policy",
                     subtitle = "No analytics, no ads; what the app sends and where",
-                    icon = Ix.Shield.vec(),
+                    icon = Ix.Shield,
                     onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/blob/main/PRIVACY.md") } },
                 )
             }
             item {
                 TextPreferenceWidget(
                     title = "Terms",
-                    icon = Ix.Note.vec(),
+                    icon = Ix.Note,
                     onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/blob/main/TERMS.md") } },
                 )
             }
@@ -323,7 +322,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Support Hiroba",
                     subtitle = "ko-fi.com/2d2cat",
-                    icon = Ix.Heart.vec(),
+                    icon = Ix.Heart,
                     onPreferenceClick = { runCatching { uri.openUri("https://ko-fi.com/2d2cat") } },
                 )
             }
@@ -331,7 +330,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = "Open source licenses",
                     subtitle = if (showLicenses) "UI components from Mihon (Apache 2.0). Icons from Iconsax (MIT). Network logos from Simple Icons (CC0); trademarks belong to their owners. On-device ML: Bergamot with Firefox Translations models (MPL 2.0), fastText with lid.176 (MIT, CC BY-SA 3.0), EfficientNet-Lite (Apache 2.0), LiteRT and MediaPipe with Universal Sentence Encoder (Apache 2.0), NSFW model by GantMan (MIT). secp256k1-kmp (Apache 2.0)." else null,
-                    icon = Ix.Document.vec(),
+                    icon = Ix.Document,
                     onPreferenceClick = { showLicenses = !showLicenses },
                 )
             }
@@ -348,7 +347,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
     SwitchPreferenceWidget(
         title = "Notifications",
         subtitle = "Checks your accounts every 15 minutes for mentions, replies and follows",
-        icon = Ix.Notification.vec(),
+        icon = Ix.Notification,
         checked = vm.notificationsOn,
         onCheckedChanged = { on ->
             if (on && android.os.Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else vm.setNotifications(on)
@@ -365,12 +364,12 @@ fun BrowseServersScreen(vm: FeedViewModel) {
                 TextPreferenceWidget(
                     title = n.label,
                     subtitle = "From " + Browse.host(n) + if (vm.accounts.any { it.network == n }) " (your account's server is used instead)" else "",
-                    icon = Ix.Server.vec(),
+                    icon = Ix.Server,
                     onPreferenceClick = { vm.push(Route.Servers(n, signUp = false)) },
                 )
             }
             item {
-                TextPreferenceWidget(title = "Nostr relays", subtitle = vm.relays.joinToString(", ") { it.removePrefix("wss://") }, icon = Ix.Server.vec(), onPreferenceClick = { vm.push(Route.Relays) })
+                TextPreferenceWidget(title = "Nostr relays", subtitle = vm.relays.joinToString(", ") { it.removePrefix("wss://") }, icon = Ix.Server, onPreferenceClick = { vm.push(Route.Relays) })
             }
         }
     }

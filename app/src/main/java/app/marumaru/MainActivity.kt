@@ -79,7 +79,6 @@ import app.marumaru.ui.state.HomeTab
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.HorizontalDivider
@@ -234,7 +233,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-enum class Tab(val label: String, val icon: Int, val selectedIcon: Int, val longPress: String) {
+enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val longPress: String) {
     Home("Home", Ix.Home, Ix.HomeBold, "Filter and display"),
     Discover("Discover", Ix.Search, Ix.SearchBold, "Search"),
     Compose("Post", Ix.AddSquare, Ix.AddSquareBold, "New post"),
@@ -476,7 +475,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
                 ) {
                     Icon(
-                        (if (selected) t.selectedIcon else t.icon).vec(),
+                        (if (selected) t.selectedIcon else t.icon),
                         contentDescription = t.label,
                         modifier = Modifier.size(26.dp),
                         tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -507,7 +506,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onOpenSheet) {
-                        Icon(Ix.Filter.vec(), "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+                        Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
                         "Hiroba",
@@ -515,7 +514,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { vm.refresh(tab, force = true) }) { Icon(Ix.Refresh.vec(), "Refresh") }
+                    IconButton(onClick = { vm.refresh(tab, force = true) }) { Icon(Ix.Refresh, "Refresh") }
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
@@ -573,7 +572,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
                     "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
-                    actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd.vec()) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts.vec(), onAddAccount)),
+                    actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading -> Unit // the first posts land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
@@ -583,13 +582,13 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                         tab == ForYouTab -> "You're all caught up. Pull to refresh for more."
                         else -> "Nothing here yet."
                     },
-                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh.vec()) { vm.refresh(tab, force = true) }),
+                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: they appear in a moment.
                 posts.isEmpty() && matching.isNotEmpty() -> Unit
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
-                    actions = listOf(EmptyScreenAction("Filters", Ix.Filter.vec(), onOpenSheet)),
+                    actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),
                 )
                 else -> PostFeed(
                     vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
@@ -600,29 +599,6 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
     }
 }
 
-/**
- * Switch colours with a visible thumb in every state. Material's defaults draw the off thumb in `outline`,
- * which this theme keeps very faint for borders, so it all but vanished on dark backgrounds.
- */
-@Composable
-fun switchColors(): androidx.compose.material3.SwitchColors {
-    val c = MaterialTheme.colorScheme
-    return androidx.compose.material3.SwitchDefaults.colors(
-        checkedThumbColor = c.surface,
-        checkedTrackColor = c.onSurface,
-        checkedBorderColor = c.onSurface,
-        uncheckedThumbColor = c.onSurfaceVariant,
-        uncheckedTrackColor = c.surfaceContainerHighest,
-        uncheckedBorderColor = c.onSurfaceVariant,
-        disabledCheckedThumbColor = c.surface,
-        disabledCheckedTrackColor = c.onSurface.copy(alpha = 0.38f),
-        disabledCheckedBorderColor = c.onSurface.copy(alpha = 0.38f),
-        disabledUncheckedThumbColor = c.onSurfaceVariant.copy(alpha = 0.6f),
-        disabledUncheckedTrackColor = c.surfaceContainerHighest.copy(alpha = 0.6f),
-        disabledUncheckedBorderColor = c.onSurfaceVariant.copy(alpha = 0.4f),
-    )
-}
-
 /** Shown the moment a post or profile link is tapped, while it's looked up; then it becomes that post or profile. */
 @Composable
 private fun OpenLinkScreen(vm: FeedViewModel, route: Route.OpenLink) {
@@ -631,7 +607,7 @@ private fun OpenLinkScreen(vm: FeedViewModel, route: Route.OpenLink) {
     LaunchedEffect(route) { error = vm.resolveLink(route) }
     Scaffold(topBar = { AppBar(title = cleanHost(route.url), navigateUp = { vm.pop() }) }) { pad ->
         Box(Modifier.padding(pad)) {
-            error?.let { EmptyScreen(it, actions = listOf(EmptyScreenAction("Open in browser", Ix.Open.vec()) { vm.pop(); runCatching { uri.openUri(route.url) } })) } ?: Loading()
+            error?.let { EmptyScreen(it, actions = listOf(EmptyScreenAction("Open in browser", Ix.Open) { vm.pop(); runCatching { uri.openUri(route.url) } })) } ?: Loading()
         }
     }
 }

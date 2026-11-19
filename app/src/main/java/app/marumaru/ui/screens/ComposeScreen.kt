@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import app.marumaru.ai.AiConfig
 import app.marumaru.features.Draft
 import app.marumaru.features.DraftPoll
@@ -27,11 +28,10 @@ import app.marumaru.net.send
 import app.marumaru.net.time
 import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.networks.private.PrivateNet
-import app.marumaru.switchColors
+import app.marumaru.ui.theme.switchColors
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import android.content.Context
@@ -329,7 +329,7 @@ fun ComposeScreen(
                     quote != null -> "Add an account to quote this."
                     else -> "Add an account to start posting."
                 },
-                actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd.vec(), onAddAccount)),
+                actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd, onAddAccount)),
             )
             return@Column
         }
@@ -376,12 +376,12 @@ fun ComposeScreen(
                                     .clickable(onClickLabel = "Choose who sees this on ${PrivateNet.of(a).name}") { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Ix.People.vec(), null, Modifier.size(14.dp))
+                                Icon(Ix.People, null, Modifier.size(14.dp))
                                 Text(
                                     (if (audienceTargets.size > 1) PrivateNet.of(a).name + ": " else "") + (options.firstOrNull { it.id == audiences[a.key] }?.label ?: "…"),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
-                                Icon(Ix.ChevronDown.vec(), null, Modifier.size(14.dp))
+                                Icon(Ix.ChevronDown, null, Modifier.size(14.dp))
                             }
                             androidx.compose.material3.DropdownMenu(open, { open = false }) {
                                 options.forEach { o -> androidx.compose.material3.DropdownMenuItem(text = { Text(o.label) }, onClick = { audiences[a.key] = o.id; open = false }) }
@@ -398,14 +398,14 @@ fun ComposeScreen(
                                 .clickable(onClickLabel = "Choose group") { pickingGroup = true }.padding(start = 10.dp, end = if (chosen != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Ix.People.vec(), null, Modifier.size(14.dp))
+                            Icon(Ix.People, null, Modifier.size(14.dp))
                             Text(chosen ?: "Group", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            if (chosen != null) Icon(Ix.Close.vec(), "Leave group", Modifier.size(18.dp).clip(CircleShape).clickable { leaveGroup() })
+                            if (chosen != null) Icon(Ix.Close, "Leave group", Modifier.size(18.dp).clip(CircleShape).clickable { leaveGroup() })
                         }
                     }
                     if (cwOn) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Ix.Danger.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(Ix.Danger, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Plain(cw, { cw = it }, "Content warning", MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -432,7 +432,7 @@ fun ComposeScreen(
                                 Box(Modifier.size(width = 140.dp, height = 180.dp).clip(RoundedCornerShape(12.dp))) {
                                     AsyncImage(img.uri, img.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                                     IconButton(onClick = { images.remove(img) }, modifier = Modifier.align(Alignment.TopEnd)) {
-                                        Icon(Ix.Close.vec(), "Remove photo", tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape))
+                                        Icon(Ix.Close, "Remove photo", tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape))
                                     }
                                 }
                             }
@@ -486,7 +486,7 @@ fun ComposeScreen(
                                             ),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Icon(Ix.Magic.vec(), "Describe with AI", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
+                                            Icon(Ix.Magic, "Describe with AI", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
                                             DropdownMenu(pick, { pick = false }) {
                                                 vm.readyAi.forEach { c -> DropdownMenuItem(text = { Text(c.title) }, onClick = { pick = false; describeWith(c) }) }
                                             }
@@ -501,9 +501,9 @@ fun ComposeScreen(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Ix.Video.vec(), null, Modifier.size(18.dp))
+                            Icon(Ix.Video, null, Modifier.size(18.dp))
                             Text(fileName(ctx, uri) ?: "Video", Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { video = null }) { Icon(Ix.Close.vec(), "Remove video") }
+                            IconButton(onClick = { video = null }) { Icon(Ix.Close, "Remove video") }
                         }
                     }
                     poll?.let { PollEditor(it) { poll = null } }
@@ -536,7 +536,7 @@ fun ComposeScreen(
                                 }
                             },
                         )
-                        IconButton(onClick = { parts.removeAt(i) }) { Icon(Ix.Close.vec(), "Remove post ${i + 2}", Modifier.size(18.dp)) }
+                        IconButton(onClick = { parts.removeAt(i) }) { Icon(Ix.Close, "Remove post ${i + 2}", Modifier.size(18.dp)) }
                     }
                 }
                 LaunchedEffect(parts.size) { if (parts.isNotEmpty()) runCatching { partFocus.requestFocus() } }
@@ -612,7 +612,7 @@ fun ComposeScreen(
                                 Text(d.text.ifBlank { "(no text)" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(timeLabel(kotlin.time.Instant.fromEpochMilliseconds(d.savedAt), TimeStyle.Relative), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { vm.deleteDraft(d) }) { Icon(Ix.Trash.vec(), "Delete draft") }
+                            IconButton(onClick = { vm.deleteDraft(d) }) { Icon(Ix.Trash, "Delete draft") }
                         }
                     }
                 }
@@ -644,7 +644,7 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
         Column(Modifier.fillMaxWidth().imePadding()) {
             OutlinedTextField(
                 q, { q = it }, singleLine = true, placeholder = { Text("Search") },
-                leadingIcon = { Icon(Ix.Search.vec(), null, Modifier.size(20.dp)) },
+                leadingIcon = { Icon(Ix.Search, null, Modifier.size(20.dp)) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             val list = if (q.isBlank()) mine else found
@@ -673,9 +673,9 @@ private fun Plain(value: String, onChange: (String) -> Unit, hint: String, style
 )
 
 @Composable
-private fun Tool(icon: Int, label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) =
+private fun Tool(icon: ImageVector, label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) =
     IconButton(onClick = onClick, enabled = enabled) {
-        Icon(icon.vec(), label, Modifier.size(22.dp), tint = when {
+        Icon(icon, label, Modifier.size(22.dp), tint = when {
             !enabled -> MaterialTheme.colorScheme.outline
             active -> MaterialTheme.colorScheme.tertiary
             else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -694,7 +694,7 @@ private fun LanguageTool(picked: String?, detected: String?, onPick: (String?) -
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Post language: " + (shown?.let(Lang::name) ?: "automatic") },
             ) {
-                Icon(Ix.Language.vec(), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Ix.Language, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 shown?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
@@ -730,7 +730,7 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
                     Plain(o, { poll.options[i] = it }, "Choice ${i + 1}", MaterialTheme.typography.bodyMedium)
                 }
-                if (poll.options.size > 2) IconButton(onClick = { poll.options.removeAt(i) }) { Icon(Ix.Close.vec(), "Remove choice ${i + 1}", Modifier.size(18.dp)) }
+                if (poll.options.size > 2) IconButton(onClick = { poll.options.removeAt(i) }) { Icon(Ix.Close, "Remove choice ${i + 1}", Modifier.size(18.dp)) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

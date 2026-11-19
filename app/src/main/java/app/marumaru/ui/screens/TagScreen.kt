@@ -12,7 +12,6 @@ import app.marumaru.net.get
 import app.marumaru.networks.loops.Loops
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.AppBarActions
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Box
@@ -54,7 +53,7 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
         topBar = {
             AppBar(
                 title = "#$tag", subtitle = only?.label ?: "Across your networks", navigateUp = { vm.pop() },
-                actions = { app.marumaru.ui.components.AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Add to custom feed", Ix.Feeds.vec(), onClick = { adding = true }))) },
+                actions = { app.marumaru.ui.components.AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Add to custom feed", Ix.Feeds, onClick = { adding = true }))) },
             )
         },
     ) { pad ->

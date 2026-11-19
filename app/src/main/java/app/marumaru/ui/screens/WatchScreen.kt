@@ -18,7 +18,6 @@ import app.marumaru.ui.text.PostBody
 import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -127,7 +126,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                         if (Pip.supported(androidx.compose.ui.platform.LocalContext.current)) Box(
                             Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = "Picture in picture") { Pip.enter() },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Ix.PictureFrame.vec(), "Picture in picture", Modifier.size(18.dp), tint = Color.White) }
+                        ) { Icon(Ix.PictureFrame, "Picture in picture", Modifier.size(18.dp), tint = Color.White) }
                         MuteButton(vm)
                     }
                 }
@@ -135,7 +134,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
                         .clickable(onClickLabel = "Close") { vm.pop() },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Ix.ArrowLeft.vec(), "Back", Modifier.size(18.dp), tint = Color.White) }
+                ) { Icon(Ix.ArrowLeft, "Back", Modifier.size(18.dp), tint = Color.White) }
             }
         }
         ScaledText(display) {

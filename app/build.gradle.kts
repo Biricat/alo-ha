@@ -85,6 +85,10 @@ kotlin {
     }
 }
 
+// Compose Multiplatform's Material 3 (shared) asks for graphics-shapes 1.1.0; the androidx Material 3 1.5.0-beta02 that
+// runs on Android was built with 1.0.1, which the app has always shipped.
+configurations.all { resolutionStrategy.force("androidx.graphics:graphics-shapes:1.0.1") }
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom-beta:2026.10.01"))
     implementation("androidx.compose.material3:material3")

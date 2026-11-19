@@ -32,7 +32,6 @@ import app.marumaru.ui.state.Route
 import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -159,7 +158,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(Ix.Search.vec(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ix.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f)) {
             if (value.isEmpty()) Text(scope?.let { "Search ${it.label}" } ?: "Search people, posts, tags, groups", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(
@@ -173,7 +172,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
             )
         }
         if (value.isNotEmpty() || active) {
-            Icon(Ix.Close.vec(), "Clear search", Modifier.size(40.dp).clip(CircleShape).clickable { focus.clearFocus(); onClear() }.padding(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Ix.Close, "Clear search", Modifier.size(40.dp).clip(CircleShape).clickable { focus.clearFocus(); onClear() }.padding(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -323,7 +322,7 @@ private fun TopicChip(t: Topic, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        t.network?.let { NetworkLogo(it, Modifier.size(14.dp)) } ?: Icon(Ix.Global.vec(), null, Modifier.size(14.dp))
+        t.network?.let { NetworkLogo(it, Modifier.size(14.dp)) } ?: Icon(Ix.Global, null, Modifier.size(14.dp))
         Column {
             Text(t.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             t.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -385,11 +384,11 @@ internal fun ShowcaseRow(s: Showcase, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (locked) Icon(Ix.Lock.vec(), "Private", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (locked) Icon(Ix.Lock, "Private", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text((if (locked) "Private · " else "") + s.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Ix.ArrowRight.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ix.ArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -432,14 +431,14 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
     Scaffold(
         topBar = { Column(Modifier.background(MaterialTheme.colorScheme.background)) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.pop() }) { Icon(Ix.ArrowLeft.vec(), "Back") }
+                IconButton(onClick = { vm.pop() }) { Icon(Ix.ArrowLeft, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text((if (shown.locked) "Private · " else "") + shown.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (s.network == Network.Lemmy) s.name.ifBlank { s.param.takeIf { '@' in it } }?.let { name ->
                     var adding by remember { mutableStateOf(false) }
-                    IconButton(onClick = { adding = true }) { Icon(Ix.Feeds.vec(), "Add to a custom feed") }
+                    IconButton(onClick = { adding = true }) { Icon(Ix.Feeds, "Add to a custom feed") }
                     if (adding) AddToCustomFeedDialog(vm, CustomSource(CustomSource.Kind.Community, name)) { adding = false }
                 }
                 val group = s.kind == "group" || s.kind == "community"

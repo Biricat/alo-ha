@@ -7,7 +7,6 @@ import app.marumaru.net.list
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.vec
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.TextPreferenceWidget
 import app.marumaru.ui.components.padding
@@ -61,7 +60,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
         topBar = { AppBar(title = "AI models", navigateUp = { vm.pop() }) },
         floatingActionButton = {
             androidx.compose.material3.ExtendedFloatingActionButton(
-                text = { Text("Add model") }, icon = { Icon(Ix.Add.vec(), null) }, onClick = { vm.push(Route.AiModel(null)) },
+                text = { Text("Add model") }, icon = { Icon(Ix.Add, null) }, onClick = { vm.push(Route.AiModel(null)) },
             )
         },
     ) { pad ->
@@ -75,7 +74,7 @@ fun AiSettingsScreen(vm: FeedViewModel) {
                 app.marumaru.ui.components.TextPreferenceWidget(
                     title = c.title,
                     subtitle = c.subtitle + if (c.ready) "" else " · not set up",
-                    icon = Ix.Magic.vec(),
+                    icon = Ix.Magic,
                     onPreferenceClick = { vm.push(Route.AiModel(c.id)) },
                 )
             }
@@ -108,7 +107,7 @@ fun AltTextScreen(vm: FeedViewModel) {
             app.marumaru.ui.components.TextPreferenceWidget(
                 title = if (vm.readyAi.isEmpty()) "Add a model" else "Manage models",
                 subtitle = "Pick one that can see images",
-                icon = Ix.Add.vec(),
+                icon = Ix.Add,
                 onPreferenceClick = { vm.push(Route.AiSettings) },
             )
         }
@@ -134,7 +133,7 @@ fun AiModelScreen(vm: FeedViewModel, id: String?) {
             Box {
                 OutlinedTextField(
                     c.provider.label, {}, readOnly = true, label = { Text("Provider") },
-                    trailingIcon = { Icon(Ix.ChevronDown.vec(), null, Modifier.size(20.dp)) }, modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = { Icon(Ix.ChevronDown, null, Modifier.size(20.dp)) }, modifier = Modifier.fillMaxWidth(),
                 )
                 // The read-only field doesn't take taps itself; this layer opens the menu.
                 Box(Modifier.matchParentSize().clickable(onClickLabel = "Choose provider") { providers = true })
