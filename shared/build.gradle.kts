@@ -1,0 +1,64 @@
+// Hiroba's screens (Compose Multiplatform) for Android and iOS, on top of `core`. Moved from the app file by file.
+plugins {
+    id("org.jetbrains.kotlin.multiplatform")
+    id("com.android.kotlin.multiplatform.library")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+}
+
+// Compose compiler reports with -PcomposeReports, as in the app.
+composeCompiler {
+    if (project.hasProperty("composeReports")) {
+        reportsDestination = layout.buildDirectory.dir("compose_reports")
+        metricsDestination = layout.buildDirectory.dir("compose_reports")
+    }
+}
+
+kotlin {
+    compilerOptions {
+        // The same opt-ins as the app, so moved screens compile unchanged.
+        optIn.addAll(
+            "androidx.compose.material3.ExperimentalMaterial3Api",
+            "androidx.compose.foundation.ExperimentalFoundationApi",
+            "androidx.compose.foundation.layout.ExperimentalLayoutApi",
+            "androidx.compose.animation.ExperimentalAnimationApi",
+        )
+    }
+    android {
+        namespace = "app.marumaru.shared"
+        compileSdk = 37
+        minSdk = 26
+        // Android resources (the player layouts) are packed into the app.
+        androidResources { enable = true }
+    }
+    iosArm64()
+    iosSimulatorArm64()
+
+    sourceSets {
+        commonMain.dependencies {
+            api(project(":core"))
+            api(compose.runtime)
+            api(compose.foundation)
+            api(compose.material3)
+            api(compose.ui)
+            // Pictures (AsyncImage) on every platform; each platform plugs in its own network fetcher.
+            api("io.coil-kt.coil3:coil-compose:3.6.3")
+            // Material icons for the settings components (the last multiplatform release of the icon set).
+            api("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+            api("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+            api("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+        }
+        androidMain.dependencies {
+            // The same androidx versions as the app (the BOM wins over what Compose Multiplatform asks for).
+            api(project.dependencies.platform("androidx.compose:compose-bom-beta:2026.10.01"))
+            implementation("androidx.activity:activity-compose:1.13.0")
+            implementation("androidx.media3:media3-exoplayer:1.10.1")
+            implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
+            implementation("androidx.media3:media3-ui:1.10.1")
+        }
+        iosMain.dependencies {
+            implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
+        }
+    }
+}

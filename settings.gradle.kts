@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "Hiroba"
 include(":app")
 include(":core")
+include(":shared")
