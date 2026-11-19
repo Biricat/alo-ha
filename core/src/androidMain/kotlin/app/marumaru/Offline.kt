@@ -1,4 +1,6 @@
-package app.marumaru.platform
+// Package app.marumaru, not a folder's: the native libraries (native/bergamot) are built against the JNI names
+// Java_app_marumaru_FastText_* and Java_app_marumaru_Bergamot_*, so these objects must keep that package.
+package app.marumaru
 
 import app.marumaru.net.HttpError
 import app.marumaru.net.call

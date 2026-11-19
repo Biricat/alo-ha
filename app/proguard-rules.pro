@@ -10,6 +10,8 @@
 -dontwarn com.google.common.flogger.**
 
 # libmarumaru_bergamot.so and libmarumaru_lid.so bind these by name (Java_app_marumaru_*).
+# R8 9.5 merges ComposeScreen into WorkManager's startup class and drops a parameter wrongly (VerifyError at launch).
+-keepclassmembers,allowobfuscation,allowshrinking class app.marumaru.ui.screens.ComposeScreenKt { void ComposeScreen(...); }
 -keep class app.marumaru.FastText { native <methods>; }
 -keep class app.marumaru.Bergamot { native <methods>; }
 

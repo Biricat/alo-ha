@@ -10,7 +10,7 @@ import app.marumaru.net.html
 import app.marumaru.net.http
 import app.marumaru.net.post
 import app.marumaru.net.time
-import app.marumaru.platform.Bergamot
+import app.marumaru.Bergamot
 import app.marumaru.text.RichStyles
 import app.marumaru.text.inline
 import app.marumaru.text.markdown

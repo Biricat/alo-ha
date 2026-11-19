@@ -1,6 +1,6 @@
 package app.marumaru
 
-import app.marumaru.platform.Bergamot
+import app.marumaru.Bergamot
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

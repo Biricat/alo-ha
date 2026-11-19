@@ -6,8 +6,8 @@ import app.marumaru.net.get
 import app.marumaru.net.json
 import app.marumaru.net.post
 import app.marumaru.net.time
-import app.marumaru.platform.Bergamot
-import app.marumaru.platform.FastText
+import app.marumaru.Bergamot
+import app.marumaru.FastText
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch

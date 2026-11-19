@@ -15,7 +15,7 @@ import app.marumaru.model.ThemeMode
 import app.marumaru.model.Topics
 import app.marumaru.model.threadsDomains
 import app.marumaru.net.get
-import app.marumaru.platform.Bergamot
+import app.marumaru.Bergamot
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
