@@ -27,7 +27,8 @@ kotlin {
     }
     android {
         namespace = "app.marumaru.shared"
-        compileSdk = 37
+        // 37.2, as the app: the androidx Compose libraries require it.
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 26
         // Android resources (the player layouts) are packed into the app.
         androidResources { enable = true }
