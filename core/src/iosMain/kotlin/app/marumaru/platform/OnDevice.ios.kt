@@ -1,0 +1,44 @@
+package app.marumaru.platform
+
+import app.marumaru.features.Lang
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+
+/** A language guess from Apple's NaturalLanguage. */
+class LanguageGuess(val code: String, val confidence: Float)
+
+/** Apple's on-device models, implemented in Swift in `iosApp` and installed with [OnDevice.install] at app start. */
+interface AppleIntelligence {
+    /** The language of [text] (NLLanguageRecognizer), or null when it can't tell. */
+    fun detectLanguage(text: String): LanguageGuess?
+
+    /** The languages Apple's Translation framework supports (base codes like "de"); [done] once known. */
+    fun translationLanguages(done: (List<String>) -> Unit)
+
+    /** [texts] translated on the device when the [from]→[to] pair is installed; [done] gets null otherwise. */
+    fun translate(texts: List<String>, from: String, to: String, done: (List<String>?) -> Unit)
+}
+
+actual object OnDevice {
+    @kotlin.concurrent.Volatile private var apple: AppleIntelligence? = null
+    @kotlin.concurrent.Volatile private var languages: Set<String> = emptySet()
+
+    /** Called once at app start with the Swift implementation. */
+    fun install(bridge: AppleIntelligence) {
+        apple = bridge
+        runCatching { bridge.translationLanguages { languages = it.toSet() } }
+    }
+
+    actual fun init() {}
+    actual fun detectLanguage(text: String): Pair<String, Float>? = apple?.detectLanguage(text)?.let { it.code to it.confidence }
+
+    /** Apple's Translation framework, on the device; pairs are downloaded in the system's settings (Translate). */
+    actual val translationLanguages: Set<String> get() = languages
+    actual fun canTranslate(code: String): Boolean = Lang.base(code) in languages
+    actual suspend fun prepareTranslation(from: String, to: String) {}
+    actual suspend fun translate(texts: List<String>, from: String, to: String): List<String> {
+        val bridge = apple ?: error("Translation isn't available.")
+        return suspendCancellableCoroutine { c -> bridge.translate(texts, Lang.base(from), Lang.base(to)) { c.resume(it) } }
+            ?: error("Download ${languageName(from)} and ${languageName(to)} in Settings, Apps, Translate.")
+    }
+}

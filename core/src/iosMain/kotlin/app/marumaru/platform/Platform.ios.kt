@@ -157,3 +157,5 @@ actual fun writeFileText(path: String, text: String) {
 
 // shortcut: not interrupted on iOS, the blocking call finishes in the background; fine while calls have timeouts.
 actual suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext, block: () -> T): T = kotlinx.coroutines.withContext(context) { block() }
+
+actual fun graphemeCount(text: String): Int = app.marumaru.text.graphemeCountKotlin(text)

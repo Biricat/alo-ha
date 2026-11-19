@@ -71,3 +71,6 @@ expect fun writeFileText(path: String, text: String)
 
 /** Runs blocking [block] so cancelling the coroutine interrupts it (runInterruptible), where the platform can. */
 expect suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext = kotlin.coroutines.EmptyCoroutineContext, block: () -> T): T
+
+/** Characters as people see them (an emoji with a skin tone is one). */
+expect fun graphemeCount(text: String): Int

@@ -61,3 +61,10 @@ actual fun readFileText(path: String): String = java.io.File(path).readText()
 actual fun writeFileText(path: String, text: String) = java.io.File(path).writeText(text)
 
 actual suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext, block: () -> T): T = kotlinx.coroutines.runInterruptible(context, block)
+
+actual fun graphemeCount(text: String): Int {
+    val it = java.text.BreakIterator.getCharacterInstance().apply { setText(text) }
+    var n = 0
+    while (it.next() != java.text.BreakIterator.DONE) n++
+    return n
+}

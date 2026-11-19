@@ -561,7 +561,7 @@ class FeedViewModel(app: Application) : AndroidViewModel(app) {
     init {
         Discover.blockedServers = filter.blockedServers()
         // Before the first feed loads: its posts' languages are detected as they arrive.
-        Lang.keepIn(getApplication())
+        Lang.keepIn()
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) InboxWorker.schedule(app, true)

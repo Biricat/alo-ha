@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import kotlinx.coroutines.IO
 import app.marumaru.platform.htmlToText
 import app.marumaru.platform.urlEncode
 import kotlin.concurrent.Volatile
