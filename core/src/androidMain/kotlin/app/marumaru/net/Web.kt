@@ -7,12 +7,11 @@ import app.marumaru.features.updated
 import app.marumaru.model.LinkCard
 import app.marumaru.model.Post
 import app.marumaru.model.cleanHost
-import android.util.Xml
-import java.io.StringReader
 import app.marumaru.platform.parseHttpDate
 import kotlin.time.Instant
 import okhttp3.Request
-import org.xmlpull.v1.XmlPullParser
+import app.marumaru.platform.XmlPull
+import app.marumaru.platform.xmlPull
 
 data class FeedItem(val title: String, val link: String, val at: Instant?, val html: String, val image: String?)
 data class WebFeed(val title: String, val site: String, val items: List<FeedItem>)
@@ -136,22 +135,22 @@ object Web {
     /** Parses an RSS 2.0 or Atom feed. */
     fun feed(url: String): WebFeed {
         val (_, xml) = fetch(url, AppConfig.FEED_MAX_BYTES)
-        val p = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false); setInput(StringReader(xml)) }
+        val p = xmlPull(xml)
         var feedTitle = ""
         var site = ""
         val items = mutableListOf<FeedItem>()
         var inItem = false
         var cur = mutableMapOf<String, String>()
         var event = p.eventType
-        while (event != XmlPullParser.END_DOCUMENT) {
+        while (event != XmlPull.END_DOCUMENT) {
             val name = p.name?.lowercase()
             when (event) {
-                XmlPullParser.START_TAG -> when {
+                XmlPull.START_TAG -> when {
                     name == "item" || name == "entry" -> { inItem = true; cur = mutableMapOf() }
                     // Atom links are attributes; prefer rel="alternate" (or no rel).
                     name == "link" && p.getAttributeValue(null, "href") != null -> {
                         val rel = p.getAttributeValue(null, "rel")
-                        if (rel == null || rel == "alternate") { if (inItem) cur.putIfAbsent("link", p.getAttributeValue(null, "href")) else if (site.isEmpty()) site = p.getAttributeValue(null, "href") }
+                        if (rel == null || rel == "alternate") { if (inItem) cur.putIfAbsent("link", p.getAttributeValue(null, "href")!!) else if (site.isEmpty()) site = p.getAttributeValue(null, "href")!! }
                     }
                     inItem && (name == "media:content" || name == "media:thumbnail" || name == "enclosure") ->
                         p.getAttributeValue(null, "url")?.takeIf { name != "enclosure" || p.getAttributeValue(null, "type")?.startsWith("image") == true }?.let { cur.putIfAbsent("image", it) }
@@ -165,7 +164,7 @@ object Web {
                         }
                     }
                 }
-                XmlPullParser.END_TAG -> if (name == "item" || name == "entry") {
+                XmlPull.END_TAG -> if (name == "item" || name == "entry") {
                     inItem = false
                     val html = cur["content:encoded"] ?: cur["content"] ?: cur["description"] ?: cur["summary"] ?: ""
                     items += FeedItem(
