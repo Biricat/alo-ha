@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.platform.nowMillis
 import app.marumaru.R
 import app.marumaru.features.Message
 import app.marumaru.model.Comments
@@ -94,8 +95,8 @@ fun ShortsFeed(
     LaunchedEffect(pager, posts) {
         var shown: Pair<Post, Long>? = null
         snapshotFlow { pager.settledPage }.collect { i ->
-            shown?.let { (p, at) -> dwell?.invoke(p, System.currentTimeMillis() - at) }
-            shown = posts.getOrNull(i)?.also { seen?.invoke(it) }?.let { it to System.currentTimeMillis() }
+            shown?.let { (p, at) -> dwell?.invoke(p, nowMillis() - at) }
+            shown = posts.getOrNull(i)?.also { seen?.invoke(it) }?.let { it to nowMillis() }
         }
     }
     if (posts.isEmpty()) {

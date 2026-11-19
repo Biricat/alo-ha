@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.durationLabel
 import app.marumaru.R
 import app.marumaru.model.Media
 import app.marumaru.model.Post
@@ -162,7 +163,7 @@ private fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifie
         Box(Modifier.matchParentSize().clickable(onClickLabel = "Watch", onClick = onOpen))
         left?.let { s ->
             androidx.compose.material3.Text(
-                "%d:%02d".format(s / 60, s % 60),
+                durationLabel(s),
                 color = androidx.compose.ui.graphics.Color.White,
                 style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(8.dp)

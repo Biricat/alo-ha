@@ -1,0 +1,25 @@
+package app.marumaru.ui.platform
+
+import androidx.compose.runtime.Composable
+import app.marumaru.features.VideoAttachment
+
+/** A photo or video the person picked: its address on the device (a content:// link on Android, a file path on iOS). */
+class PickedFile(val ref: String)
+
+enum class PickKind { Image, Images, Video }
+
+/** The system's photo and video picker; [max] above 1 lets [PickKind.Images] pick several. */
+@Composable
+expect fun rememberPicker(kind: PickKind, max: Int = 1, onPicked: (List<PickedFile>) -> Unit): () -> Unit
+
+/**
+ * Re-encodes a picked photo as JPEG under [maxBytes] (Bluesky's blob limit is about 1 MB),
+ * scaling the long edge to at most 2048 px. Also strips EXIF, including location. Blocking.
+ */
+expect fun prepareImage(f: PickedFile, maxBytes: Int = 950_000): ByteArray
+
+/** A picked video for upload (streamed from storage where the platform can). */
+expect fun videoAttachment(f: PickedFile): VideoAttachment
+
+/** The picked file's name, when the system says. */
+expect fun fileName(f: PickedFile): String?

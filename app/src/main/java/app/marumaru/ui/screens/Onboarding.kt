@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.BackHandler
 import app.marumaru.App
 import app.marumaru.features.Browse
 import app.marumaru.features.Lang
@@ -19,7 +20,6 @@ import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
 import app.marumaru.ui.components.Pill
 import app.marumaru.ui.components.padding
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut

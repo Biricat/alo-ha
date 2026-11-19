@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.BackHandler
+import app.marumaru.ui.platform.durationLabel
 import app.marumaru.features.Thread
 import app.marumaru.features.updated
 import app.marumaru.model.Comments
@@ -19,7 +21,6 @@ import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
 import app.marumaru.ui.components.padding
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -147,7 +148,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                                 listOfNotNull(
                                     post.views?.let { "${compact(it)} views" },
                                     timeLabel(post.createdAt, TimeStyle.Relative) + " ago",
-                                    m?.durationSec?.let { "%d:%02d".format(it / 60, it % 60) },
+                                    m?.durationSec?.let { durationLabel(it.toLong()) },
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

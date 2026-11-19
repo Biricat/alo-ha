@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.appVersion
+import app.marumaru.ui.platform.rememberNotificationPermission
 import app.marumaru.App
 import app.marumaru.features.Browse
 import app.marumaru.features.Feeds
@@ -50,7 +52,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import app.marumaru.ui.components.AppBar
@@ -64,8 +65,7 @@ import app.marumaru.ui.components.secondaryItemAlpha
 /** App settings: logo, switches, then destinations, split by dividers. */
 @Composable
 fun SettingsScreen(vm: FeedViewModel) {
-    val ctx = LocalContext.current
-    val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
+    val version = appVersion()
     var showLicenses by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
     Scaffold(topBar = { AppBar(title = "Settings", navigateUp = { vm.pop() }) }) { pad ->
@@ -341,7 +341,7 @@ fun SettingsScreen(vm: FeedViewModel) {
 /** Turns on the background inbox check, asking for Android's notification permission first. */
 @Composable
 private fun NotificationsSwitch(vm: FeedViewModel) {
-    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+    val ask = rememberNotificationPermission { granted ->
         if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for Hiroba in Android settings to turn this on."
     }
     SwitchPreferenceWidget(
@@ -350,7 +350,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
         icon = Ix.Notification,
         checked = vm.notificationsOn,
         onCheckedChanged = { on ->
-            if (on && android.os.Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else vm.setNotifications(on)
+            if (on) ask() else vm.setNotifications(on)
         },
     )
 }

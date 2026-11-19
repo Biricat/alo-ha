@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.decodeImage
 import app.marumaru.features.Browse
 import app.marumaru.features.Captcha
 import app.marumaru.features.Lang
@@ -19,7 +20,6 @@ import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
 import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -254,7 +254,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                     OutlinedTextField(answer, { answer = it }, label = { Text("Why do you want to join?") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 }
                 captcha?.let { c ->
-                    val bmp = remember(c) { BitmapFactory.decodeByteArray(c.png, 0, c.png.size)?.asImageBitmap() }
+                    val bmp = remember(c) { decodeImage(c.png) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
                         IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh, "New captcha") }

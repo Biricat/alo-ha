@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.YoutubePlayer
+import app.marumaru.ui.platform.rememberOpenExternally
 import app.marumaru.model.TextFormat
 import app.marumaru.model.TimeStyle
 import app.marumaru.model.cleanHost
@@ -144,7 +146,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
 /** A Wikipedia article read in the app. */
 @Composable
 fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val openOutside = rememberOpenExternally()
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Web.WikiArticle>?>(null) }
     LaunchedEffect(host, title, attempt) { result = runCatching { vm.wiki(host, title) } }
@@ -154,7 +156,7 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
             AppBar(
                 title = a?.title ?: title.replace('_', ' '), subtitle = "Wikipedia · " + host.substringBefore('.'),
                 navigateUp = { vm.pop() },
-                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { openExternally(ctx, a?.url ?: "https://$host/wiki/$title") }))) },
+                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { openOutside(a?.url ?: "https://$host/wiki/$title") }))) },
             )
         },
     ) { pad ->
@@ -181,7 +183,7 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
                             }
                         }
                         Text("From Wikipedia, under CC BY-SA 4.0.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = { openExternally(ctx, a.url) }, modifier = Modifier.fillMaxWidth()) { Text("Open on Wikipedia") }
+                        OutlinedButton(onClick = { openOutside(a.url) }, modifier = Modifier.fillMaxWidth()) { Text("Open on Wikipedia") }
                     }
                 }
             }
@@ -190,14 +192,11 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
 }
 
 /** A YouTube video played in the app through YouTube's privacy-enhanced embed. */
-@android.annotation.SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun YoutubeScreen(vm: FeedViewModel, id: String) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    // Straight to Android (the YouTube app or a browser); the app's own link handler would bring it back here.
-    val openExternally = {
-        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$id"))) }
-    }
+    // Straight to the system (the YouTube app or a browser); the app's own link handler would bring it back here.
+    val openOutside = rememberOpenExternally()
+    val openExternally = { openOutside("https://www.youtube.com/watch?v=$id") }
     LaunchedEffect(id) { vm.youtubeInfo(id) }
     val info = vm.youtube[id]
     Scaffold(
@@ -218,29 +217,6 @@ fun YoutubeScreen(vm: FeedViewModel, id: String) {
         }
     }
 }
-
-/** Hands a link straight to Android (an app or the browser), bypassing Hiroba's own link handling. */
-fun openExternally(ctx: android.content.Context, url: String) {
-    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
-}
-
-/** YouTube's own player for [id], playing at once. Used inline in posts and on the YouTube screen. */
-@Composable
-fun YoutubePlayer(id: String, modifier: Modifier) = androidx.compose.ui.viewinterop.AndroidView(
-    factory = { ctx ->
-        android.webkit.WebView(ctx).apply {
-            settings.javaScriptEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            settings.domStorageEnabled = true
-            webChromeClient = android.webkit.WebChromeClient()
-            setBackgroundColor(android.graphics.Color.BLACK)
-            // YouTube refuses embeds without a referrer (error 153), so the player is asked for with one.
-            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://marumaru.app/"))
-        }
-    },
-    onRelease = { it.destroy() },
-    modifier = modifier,
-)
 
 /** One block of a Wikipedia extract: a heading (h2–h4), a paragraph (p) or a list item (li), with its inner HTML. */
 internal data class WikiBlock(val kind: String, val html: String)

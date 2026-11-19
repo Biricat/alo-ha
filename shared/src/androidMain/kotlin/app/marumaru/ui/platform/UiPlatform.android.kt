@@ -1,0 +1,69 @@
+package app.marumaru.ui.platform
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlin.time.Instant
+import kotlin.time.toJavaInstant
+
+@Composable
+actual fun rememberShare(): (String) -> Unit {
+    val ctx = LocalContext.current
+    return { text ->
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text)
+        runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
+    }
+}
+
+@Composable
+actual fun rememberOpenExternally(): (String) -> Unit {
+    val ctx = LocalContext.current
+    return { url -> runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) } }
+}
+
+// Android 13+ asks for permission; before that notifications are simply allowed.
+@Composable
+actual fun rememberNotificationPermission(onResult: (Boolean) -> Unit): () -> Unit {
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission(), onResult)
+    return { if (android.os.Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else onResult(true) }
+}
+
+@Composable
+actual fun appVersion(): String {
+    val ctx = LocalContext.current
+    return remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
+}
+
+actual fun durationLabel(seconds: Long): String = "%d:%02d".format(seconds / 60, seconds % 60)
+
+private val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
+private val day = DateTimeFormatter.ofPattern("d MMM").withZone(ZoneId.systemDefault())
+
+actual fun clockLabel(t: Instant): String = clock.format(t.toJavaInstant())
+
+actual fun dayLabel(t: Instant): String = day.format(t.toJavaInstant())
+
+actual fun decodeImage(bytes: ByteArray): ImageBitmap? = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+
+@android.annotation.SuppressLint("SetJavaScriptEnabled")
+@Composable
+actual fun YoutubePlayer(id: String, modifier: Modifier) = androidx.compose.ui.viewinterop.AndroidView(
+    factory = { ctx ->
+        android.webkit.WebView(ctx).apply {
+            settings.javaScriptEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            settings.domStorageEnabled = true
+            webChromeClient = android.webkit.WebChromeClient()
+            setBackgroundColor(android.graphics.Color.BLACK)
+            // YouTube refuses embeds without a referrer (error 153), so the player is asked for with one.
+            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://marumaru.app/"))
+        }
+    },
+    onRelease = { it.destroy() },
+    modifier = modifier,
+)

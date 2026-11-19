@@ -1,5 +1,6 @@
 package app.marumaru.ui.text
 
+import app.marumaru.platform.urlHost
 import app.marumaru.model.Epoch
 import app.marumaru.features.Lang
 import app.marumaru.model.Network
@@ -136,7 +137,7 @@ internal fun appLink(text: String, url: String, p: Post): String = when {
         val name = text.drop(1)
         // "@alice" in Mastodon HTML links to https://server/@alice: the link knows the server.
         val handle = if ('@' in name || p.network == Network.Bluesky) name
-            else java.net.URI(url).host?.takeIf { url.startsWith("http") }?.let { "$name@$it" } ?: name
+            else urlHost(url)?.takeIf { url.startsWith("http") }?.let { "$name@$it" } ?: name
         "marumaru://user/${p.network.name}/${enc(p.host)}/${enc(handle)}"
     }
     else -> url

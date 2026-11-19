@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.rememberNotificationPermission
 import app.marumaru.features.Message
 import app.marumaru.features.Messages
 import app.marumaru.model.Network
@@ -93,13 +94,13 @@ private fun Notice.headline(): String {
 fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, onFilter: (Boolean) -> Unit, onAddAccount: () -> Unit) {
     LaunchedEffect(vm.accounts.size) { if (vm.accounts.isNotEmpty()) vm.refreshInbox() }
     // First visit with an account: offer notifications (Android 13+ asks for permission).
-    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+    val ask = rememberNotificationPermission { granted ->
         if (granted) vm.setNotifications(true)
     }
     LaunchedEffect(Unit) {
         if (!vm.notificationsAsked && vm.accounts.isNotEmpty() && !vm.notificationsOn) {
             vm.markNotificationsAsked()
-            if (android.os.Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else vm.setNotifications(true)
+            ask()
         }
     }
     val filtered = vm.inboxKinds != NoticeKind.entries.toSet()

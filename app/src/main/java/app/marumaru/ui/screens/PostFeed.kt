@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.platform.nowMillis
+import app.marumaru.ui.platform.rememberShare
 import app.marumaru.model.CwMode
 import app.marumaru.model.DisplaySpec
 import app.marumaru.model.Layout
@@ -53,7 +55,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou: Boolean = false, op: Post? = null, onReply: ((Post) -> Unit)? = null): PostEnv {
     var revealed by rememberSaveable { mutableStateOf(setOf<String>()) }
-    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val share = rememberShare()
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     return PostEnv(
         display = display,
@@ -70,10 +72,7 @@ fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou:
         openMedia = { p, i -> vm.push(if (p.media.getOrNull(i)?.video == true) Route.Watch(p, i) else Route.MediaOf(p, i)) },
         share = { p ->
             vm.shared(p)
-            p.url?.let { url ->
-                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, url)
-                runCatching { ctx.startActivity(android.content.Intent.createChooser(send, null)) }
-            }
+            p.url?.let { url -> share(url) }
         },
         openUrl = { runCatching { uri.openUri(it) } },
         vm = vm,
@@ -176,7 +175,7 @@ fun PostFeed(
                         val since = HashMap<Any, Long>()
                         snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.key } }.collect { keys ->
                             seen?.let { f -> keys.forEach { k -> posts.firstOrNull { it.id == k }?.let(f) } }
-                            val now = System.currentTimeMillis()
+                            val now = nowMillis()
                             keys.forEach { since.putIfAbsent(it, now) }
                             (since.keys - keys.toSet()).forEach { k ->
                                 val t = since.remove(k) ?: return@forEach

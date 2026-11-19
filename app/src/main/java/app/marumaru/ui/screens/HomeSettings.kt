@@ -486,7 +486,7 @@ private fun Removable(text: String, action: String, note: String? = null, networ
 @Composable
 fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     val existing = vm.customFeeds.firstOrNull { it.id == id }
-    var draft by remember { mutableStateOf(existing ?: CustomFeed(java.util.UUID.randomUUID().toString(), "", emptyList())) }
+    var draft by remember { mutableStateOf(existing ?: CustomFeed(kotlin.uuid.Uuid.random().toString(), "", emptyList())) }
     var confirmDelete by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf<HomeTab?>(null) }
     // The preview follows the recipe, not the name.
@@ -542,7 +542,7 @@ private fun Recipe(vm: FeedViewModel, draft: CustomFeed, onChange: (CustomFeed) 
                 onMove = { d ->
                     val j = i + d
                     if (j in draft.steps.indices) {
-                        setSteps(draft.steps.toMutableList().also { java.util.Collections.swap(it, i, j) })
+                        setSteps(draft.steps.toMutableList().also { val t = it[i]; it[i] = it[j]; it[j] = t })
                         opened = when (opened) { i -> j; j -> i; else -> opened }
                     }
                 },

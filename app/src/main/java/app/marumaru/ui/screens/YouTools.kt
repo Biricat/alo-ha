@@ -1,5 +1,9 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.prepareImage
+import app.marumaru.ui.platform.rememberPicker
+import app.marumaru.ui.platform.PickKind
+import app.marumaru.ui.platform.PickedFile
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Connection
 import app.marumaru.features.Conversation
@@ -312,35 +316,33 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
 fun EditProfileScreen(vm: FeedViewModel, key: String) {
     val a = vm.account(key) ?: return
     val scope = rememberCoroutineScope()
-    val ctx = androidx.compose.ui.platform.LocalContext.current
     Scaffold(topBar = { AppBar(title = "Edit profile", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key, pad, { vm.person(vm.ownProfile(a)) }) { person, _ ->
             var name by remember { mutableStateOf(person.name) }
             var bio by remember { mutableStateOf(person.bio) }
-            var avatar by remember { mutableStateOf<android.net.Uri?>(null) }
-            var banner by remember { mutableStateOf<android.net.Uri?>(null) }
+            var avatar by remember { mutableStateOf<PickedFile?>(null) }
+            var banner by remember { mutableStateOf<PickedFile?>(null) }
             var pictureUrl by remember { mutableStateOf(person.avatar.orEmpty()) }
             var bannerUrl by remember { mutableStateOf("") }
             var saving by remember { mutableStateOf(false) }
-            val pickAvatar = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { avatar = it ?: avatar }
-            val pickBanner = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { banner = it ?: banner }
-            val imageOnly = androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly)
+            val pickAvatar = rememberPicker(PickKind.Image) { avatar = it.first() }
+            val pickBanner = rememberPicker(PickKind.Image) { banner = it.first() }
             val upload = AccountTools.canUploadImages(a.network)
             Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
                 // Banner with the picture overlapping it, like the profile itself; tap either to change it.
                 Box {
                     Box(
                         Modifier.fillMaxWidth().height(140.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .then(if (upload && AccountTools.hasBanner(a.network)) Modifier.clickable(onClickLabel = "Change banner") { pickBanner.launch(imageOnly) } else Modifier),
+                            .then(if (upload && AccountTools.hasBanner(a.network)) Modifier.clickable(onClickLabel = "Change banner") { pickBanner() } else Modifier),
                     ) {
-                        AsyncImage(banner ?: bannerUrl.ifBlank { null }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        AsyncImage(banner?.ref ?: bannerUrl.ifBlank { null }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         if (upload && AccountTools.hasBanner(a.network)) Edit(Modifier.align(Alignment.Center))
                     }
                     Box(
                         Modifier.padding(start = 16.dp, top = 96.dp).size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).clip(CircleShape)
-                            .then(if (upload) Modifier.clickable(onClickLabel = "Change profile picture") { pickAvatar.launch(imageOnly) } else Modifier),
+                            .then(if (upload) Modifier.clickable(onClickLabel = "Change profile picture") { pickAvatar() } else Modifier),
                     ) {
-                        PersonPicture(avatar ?: person.avatar, person.name, person.handle, Modifier.fillMaxSize())
+                        PersonPicture(avatar?.ref ?: person.avatar, person.name, person.handle, Modifier.fillMaxSize())
                         if (upload) Edit(Modifier.align(Alignment.Center))
                     }
                 }
@@ -358,7 +360,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                             saving = true
                             scope.launch {
                                 val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    runCatching { avatar?.let { prepareImage(ctx, it) } to banner?.let { prepareImage(ctx, it) } }.getOrNull()
+                                    runCatching { avatar?.let { prepareImage(it) } to banner?.let { prepareImage(it) } }.getOrNull()
                                 }
                                 val ok = when {
                                     images == null -> { vm.message = "Couldn't read that image."; false }
