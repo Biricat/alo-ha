@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.urlDecode
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Post
@@ -64,17 +65,17 @@ object Links {
 
     /** What an in-app link points at, or null to let the browser have it. */
     fun parse(url: String): Target? {
-        if (url.startsWith("marumaru://tag/")) return Target.Tag(java.net.URLDecoder.decode(url.removePrefix("marumaru://tag/"), "UTF-8"))
+        if (url.startsWith("marumaru://tag/")) return Target.Tag(urlDecode(url.removePrefix("marumaru://tag/")))
         if (url.startsWith("marumaru://user/")) {
-            val (net, host, handle) = url.removePrefix("marumaru://user/").split('/', limit = 3).map { java.net.URLDecoder.decode(it, "UTF-8") }
+            val (net, host, handle) = url.removePrefix("marumaru://user/").split('/', limit = 3).map { urlDecode(it) }
             return Target.User(runCatching { Network.valueOf(net) }.getOrNull(), host, handle)
         }
         if (url == "marumaru://raw") return null
-        wikipedia.find(url)?.let { m -> return Target.Wiki(m.groupValues[1] + "wikipedia.org", java.net.URLDecoder.decode(m.groupValues[3], "UTF-8").substringBefore('#')) }
-        bskyTag.find(url)?.let { return Target.Tag(java.net.URLDecoder.decode(it.groupValues[1], "UTF-8")) }
+        wikipedia.find(url)?.let { m -> return Target.Wiki(m.groupValues[1] + "wikipedia.org", urlDecode(m.groupValues[3]).substringBefore('#')) }
+        bskyTag.find(url)?.let { return Target.Tag(urlDecode(it.groupValues[1])) }
         if (isPostLink(url)) return Target.PostAt(url)
         bskyProfile.find(url)?.let { return Target.User(Network.Bluesky, "bsky.app", it.groupValues[1]) }
-        fediTag.find(url)?.let { return Target.Tag(java.net.URLDecoder.decode(it.groupValues[1], "UTF-8")) }
+        fediTag.find(url)?.let { return Target.Tag(urlDecode(it.groupValues[1])) }
         fediProfile.find(url)?.let { m -> return Target.User(null, m.groupValues[1], m.groupValues[2] + "@" + m.groupValues[3].ifEmpty { m.groupValues[1] }) }
         lemmyUser.find(url)?.let { m -> return Target.User(Network.Lemmy, m.groupValues[1], m.groupValues[2].let { if ('@' in it) it else "$it@${m.groupValues[1]}" }) }
         return null

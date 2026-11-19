@@ -13,7 +13,6 @@ import app.marumaru.net.nostrQuery
 import app.marumaru.net.str
 import app.marumaru.net.time
 import kotlin.time.Instant
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement
 
 /** JSON -> Post / Person for Nostr. `via` is the Account.key that fetched it, if any. */

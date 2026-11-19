@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.platform.urlResolve
 import app.marumaru.config.AppConfig
 import app.marumaru.features.Links
 import app.marumaru.features.updated
@@ -90,7 +91,7 @@ object Web {
         return FeedItem(title, finalUrl, at, html, meta("og:image", "twitter:image")?.let { resolve(finalUrl, it) })
     }
 
-    private fun resolve(base: String, href: String) = runCatching { java.net.URI(base).resolve(href.trim()).toString() }.getOrDefault(href)
+    private fun resolve(base: String, href: String) = urlResolve(base, href.trim()) ?: href
 
     private val youtube = Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})""")
 

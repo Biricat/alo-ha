@@ -1,5 +1,6 @@
 package app.marumaru.networks.activitypub
 
+import app.marumaru.platform.urlHost
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Showcase
 import app.marumaru.model.Media
@@ -44,7 +45,7 @@ object Ap {
 
     fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > AppConfig.ACTORS_KEEP) actors.clear(); actors[url] = it }
 
-    fun host(url: String) = runCatching { java.net.URI(url).host }.getOrNull().orEmpty()
+    fun host(url: String) = urlHost(url).orEmpty()
 
     /** A link in any of ActivityPub's shapes: a string, a Link or Image object, or a list of them. */
     fun href(e: JsonElement?): String? = when (e) {

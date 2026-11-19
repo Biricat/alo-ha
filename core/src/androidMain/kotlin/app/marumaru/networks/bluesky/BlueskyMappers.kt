@@ -1,5 +1,6 @@
 package app.marumaru.networks.bluesky
 
+import app.marumaru.platform.parseUrl
 import app.marumaru.features.Feeds
 import app.marumaru.model.Account
 import app.marumaru.model.LinkCard
@@ -20,7 +21,6 @@ import app.marumaru.net.send
 import app.marumaru.net.str
 import app.marumaru.net.time
 import kotlin.time.Instant
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement
 
 /** JSON -> Post / Person for Bluesky. `via` is the Account.key that fetched it, if any. */
@@ -83,7 +83,7 @@ fun blueskyPost(item: JsonElement, via: String?): Post {
 
 /** Bluesky's GIF picker posts Tenor links (`…/name.gif?hh=280&ww=498`); they're shown as the GIF itself, not a link card. */
 fun tenorGif(uri: String?): Media? {
-    val u = uri?.toHttpUrlOrNull() ?: return null
+    val u = uri?.let(::parseUrl) ?: return null
     // Bluesky's GIF picker links Tenor or Klipy; both size the picture in ww/hh.
     if (u.host !in setOf("media.tenor.com", "static.klipy.com") || !u.encodedPath.endsWith(".gif")) return null
     val w = u.queryParameter("ww")?.toFloatOrNull()

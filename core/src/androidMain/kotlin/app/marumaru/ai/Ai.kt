@@ -1,5 +1,6 @@
 package app.marumaru.ai
 
+import app.marumaru.platform.base64Encode
 import app.marumaru.config.AppConfig
 import app.marumaru.features.Lang
 import app.marumaru.net.HttpError
@@ -11,7 +12,6 @@ import app.marumaru.net.post
 import app.marumaru.net.send
 import app.marumaru.net.str
 import app.marumaru.platform.Vault
-import android.util.Base64
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -81,7 +81,7 @@ object Ai {
     /** Alt text for a JPEG, written in [language] (an ISO 639 code). */
     fun altText(c: AiConfig, jpeg: ByteArray, language: String): String {
         require(c.ready) { "Set up an AI provider in Settings first." }
-        val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
+        val b64 = base64Encode(jpeg)
         val prompt = "$ALT_PROMPT Write it in ${Lang.name(language)}."
         val out = when (c.provider.api) {
             AiApi.Anthropic -> {

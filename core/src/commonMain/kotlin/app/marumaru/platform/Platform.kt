@@ -12,3 +12,29 @@ expect fun parseHttpDate(s: String): Instant?
 
 /** [x] with one decimal in the phone's number format ("%.1f"). */
 expect fun oneDecimal(x: Float): String
+
+/** Base64 without line breaks. */
+expect fun base64Encode(b: ByteArray): String
+
+/** Base64 to bytes; line breaks and spaces are ignored. */
+expect fun base64Decode(s: String): ByteArray
+
+/** Form encoding as java.net.URLEncoder does it (space is "+"). */
+expect fun urlEncode(s: String): String
+
+/** The reverse of [urlEncode] ("+" is a space). */
+expect fun urlDecode(s: String): String
+
+/** The host of [url], or null. */
+expect fun urlHost(url: String): String?
+
+/** [href] resolved against [base] (a relative link on a page), or null. */
+expect fun urlResolve(base: String, href: String): String?
+
+/** A link taken apart: its host, path as written, and query parameters. */
+class Url(val host: String?, val encodedPath: String, private val query: (String) -> String?) {
+    fun queryParameter(name: String): String? = query(name)
+}
+
+/** [s] taken apart, or null when it isn't a link. */
+expect fun parseUrl(s: String): Url?

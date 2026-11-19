@@ -19,7 +19,6 @@ import app.marumaru.net.str
 import app.marumaru.net.time
 import app.marumaru.text.plainMarkdown
 import kotlin.time.Instant
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlinx.serialization.json.JsonElement
 
 /** JSON -> Post / Person for Misskey and its forks. `via` is the Account.key that fetched it, if any. */

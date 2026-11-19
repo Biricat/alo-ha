@@ -14,7 +14,8 @@ import app.marumaru.net.nostrRelays
 import app.marumaru.net.post
 import app.marumaru.net.send
 import app.marumaru.net.str
-import android.util.Base64
+import app.marumaru.platform.base64Decode
+import app.marumaru.platform.base64Encode
 import fr.acinq.secp256k1.Secp256k1
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -111,15 +112,15 @@ object NostrSign {
     fun encrypt(secret: String, peer: String, text: String): String {
         val iv = ByteArray(16).also(random::nextBytes)
         val c = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(shared(secret, peer), "AES"), IvParameterSpec(iv)) }
-        return Base64.encodeToString(c.doFinal(text.encodeToByteArray()), Base64.NO_WRAP) + "?iv=" + Base64.encodeToString(iv, Base64.NO_WRAP)
+        return base64Encode(c.doFinal(text.encodeToByteArray())) + "?iv=" + base64Encode(iv)
     }
 
     fun decrypt(secret: String, peer: String, payload: String): String {
         val (ct, iv) = payload.split("?iv=").takeIf { it.size == 2 } ?: error("not a NIP-04 message")
         val c = Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
-            init(Cipher.DECRYPT_MODE, SecretKeySpec(shared(secret, peer), "AES"), IvParameterSpec(Base64.decode(iv, Base64.DEFAULT)))
+            init(Cipher.DECRYPT_MODE, SecretKeySpec(shared(secret, peer), "AES"), IvParameterSpec(base64Decode(iv)))
         }
-        return String(c.doFinal(Base64.decode(ct, Base64.DEFAULT)))
+        return c.doFinal(base64Decode(ct)).decodeToString()
     }
 
     /** The newest replaceable event of [kind] by [pubkey] (contact list, mute list, ...). */

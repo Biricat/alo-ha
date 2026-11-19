@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.base64Decode
 import kotlin.concurrent.Volatile
 import app.marumaru.model.Account
 import app.marumaru.model.Network
@@ -17,7 +18,6 @@ import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.networks.loops.Loops
 import app.marumaru.networks.nostr.NostrSign
 import app.marumaru.text.plainMarkdown
-import android.util.Base64
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -244,7 +244,7 @@ object Servers {
     fun nativeSignUp(n: Network) = n in setOf(Network.Lemmy, Network.PeerTube, Network.Nostr)
 
     fun lemmyCaptcha(host: String): Captcha? = get("https://$host/api/v3/user/get_captcha")["ok"]?.let {
-        Captcha(it["uuid"].str.orEmpty(), Base64.decode(it["png"].str.orEmpty(), Base64.DEFAULT))
+        Captcha(it["uuid"].str.orEmpty(), base64Decode(it["png"].str.orEmpty()))
     }
 
     fun signUpLemmy(host: String, user: String, password: String, email: String, answer: String, captcha: Captcha?, captchaAnswer: String): SignUpResult {

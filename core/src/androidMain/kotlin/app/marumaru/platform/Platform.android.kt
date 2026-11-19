@@ -1,6 +1,7 @@
 package app.marumaru.platform
 
 import java.time.ZonedDateTime
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.format.DateTimeFormatter
 import kotlin.time.Instant
 import kotlin.time.toKotlinInstant
@@ -9,3 +10,20 @@ actual fun parseHttpDate(s: String): Instant? =
     runCatching { ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toKotlinInstant() }.getOrNull()
 
 actual fun oneDecimal(x: Float): String = "%.1f".format(x)
+
+actual fun base64Encode(b: ByteArray): String = java.util.Base64.getEncoder().encodeToString(b)
+
+// The MIME decoder skips line breaks and spaces, as android.util.Base64.DEFAULT does.
+actual fun base64Decode(s: String): ByteArray = java.util.Base64.getMimeDecoder().decode(s)
+
+actual fun urlEncode(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
+
+actual fun urlDecode(s: String): String = java.net.URLDecoder.decode(s, "UTF-8")
+
+actual fun urlHost(url: String): String? = runCatching { java.net.URI(url).host }.getOrNull()
+
+actual fun urlResolve(base: String, href: String): String? = runCatching { java.net.URI(base).resolve(href).toString() }.getOrNull()
+
+// Web links as OkHttp reads them (as before); other schemes (the marumaru:// sign-in redirect) as Android does.
+actual fun parseUrl(s: String): Url? = s.toHttpUrlOrNull()?.let { u -> Url(u.host, u.encodedPath) { u.queryParameter(it) } }
+    ?: android.net.Uri.parse(s).let { u -> Url(u.host, u.encodedPath.orEmpty()) { u.getQueryParameter(it) } }

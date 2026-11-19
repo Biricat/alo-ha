@@ -1,5 +1,7 @@
 package app.marumaru.networks.hubzilla
 
+import app.marumaru.platform.base64Decode
+import app.marumaru.platform.base64Encode
 import app.marumaru.features.Draft
 import app.marumaru.features.Thread
 import app.marumaru.model.Account
@@ -22,7 +24,6 @@ import app.marumaru.net.query
 import app.marumaru.net.str
 import app.marumaru.net.time
 import app.marumaru.networks.activitypub.Ap
-import android.util.Base64
 import kotlinx.serialization.json.JsonElement
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -37,7 +38,7 @@ import okhttp3.Request
  */
 object Hubzilla {
     fun signIn(host: String, user: String, password: String): Account {
-        val token = "Basic " + Base64.encodeToString("${user.trim()}:$password".encodeToByteArray(), Base64.NO_WRAP)
+        val token = "Basic " + base64Encode("${user.trim()}:$password".encodeToByteArray())
         val me = try {
             get("https://$host/api/z/1.0/verify", token)
         } catch (e: HttpError) {
@@ -59,7 +60,7 @@ object Hubzilla {
             override fun loadForRequest(url: HttpUrl) = synchronized(kept) { kept.toList() }
         }
         val client = http.newBuilder().cookieJar(jar).build()
-        val (user, password) = String(Base64.decode(a.token.removePrefix("Basic "), Base64.NO_WRAP)).split(':', limit = 2)
+        val (user, password) = base64Decode(a.token.removePrefix("Basic ")).decodeToString().split(':', limit = 2)
         client.newCall(Request.Builder().url("https://${a.host}/login").post(
             FormBody.Builder().add("auth-params", "login").add("main_login_username", user).add("main_login_password", password).add("main_login_remember", "1").build()
         ).build()).execute().close()

@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.platform.urlEncode
 import kotlin.concurrent.Volatile
 import app.marumaru.model.Epoch
 import app.marumaru.config.AppConfig
@@ -10,7 +11,6 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import android.text.Html
-import java.net.URLEncoder
 import kotlin.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -128,7 +128,7 @@ private fun readable(m: String) = m.isNotBlank() && m.length < 160 && m.none { i
 private fun auth(token: String) = if (token.startsWith("Basic ")) token else "Bearer $token"
 
 fun query(vararg p: Pair<String, String>) = p.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
-fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+fun enc(s: String): String = urlEncode(s)
 fun html(s: String?) = s?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_COMPACT).toString().trim() }.orEmpty()
 fun ratio(e: JsonElement?): Float? {
     val w = e["width"].float
