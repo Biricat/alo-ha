@@ -10,6 +10,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.time.Instant
 import kotlin.time.toJavaInstant
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.fromHtml
 
 @Composable
 actual fun rememberShare(): (String) -> Unit {
@@ -67,3 +69,6 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = androidx.compose.ui.v
     onRelease = { it.destroy() },
     modifier = modifier,
 )
+
+actual fun htmlAnnotated(html: String, linkStyles: androidx.compose.ui.text.TextLinkStyles?): androidx.compose.ui.text.AnnotatedString =
+    AnnotatedString.fromHtml(html, linkStyles = linkStyles)

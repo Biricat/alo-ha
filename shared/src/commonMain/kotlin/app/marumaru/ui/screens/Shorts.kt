@@ -1,7 +1,6 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.platform.nowMillis
-import app.marumaru.R
 import app.marumaru.features.Message
 import app.marumaru.model.Comments
 import app.marumaru.model.Media
@@ -54,9 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.Player
-import androidx.media3.ui.PlayerView
 import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -141,25 +137,9 @@ private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
     }
 }
 
+/** The short's video, filling the page, playing unless [paused]. */
 @Composable
-private fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boolean) {
-    val (player, url, failed) = rememberVideoPlayer(vm, p, m, loop = true)
-    var firstFrame by remember(m.url) { mutableStateOf(false) }
-    DisposableEffect(player) {
-        val l = object : Player.Listener { override fun onRenderedFirstFrame() { firstFrame = true } }
-        player.addListener(l)
-        onDispose { player.removeListener(l) }
-    }
-    LaunchedEffect(paused, url) { if (url != null) player.playWhenReady = !paused }
-    Box(Modifier.fillMaxSize()) {
-        if (url != null) AndroidView(
-            factory = { c -> (android.view.LayoutInflater.from(c).inflate(R.layout.inline_player, null) as PlayerView).apply { this.player = player } },
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (!firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        failed?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.Center).padding(32.dp)) }
-    }
-}
+internal expect fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boolean)
 
 @Composable
 private fun ShortInfo(p: Post, modifier: Modifier) {

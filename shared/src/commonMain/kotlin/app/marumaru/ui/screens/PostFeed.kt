@@ -176,7 +176,7 @@ fun PostFeed(
                         snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.key } }.collect { keys ->
                             seen?.let { f -> keys.forEach { k -> posts.firstOrNull { it.id == k }?.let(f) } }
                             val now = nowMillis()
-                            keys.forEach { since.putIfAbsent(it, now) }
+                            keys.forEach { if (it !in since) since[it] = now }
                             (since.keys - keys.toSet()).forEach { k ->
                                 val t = since.remove(k) ?: return@forEach
                                 dwell?.let { d -> posts.firstOrNull { it.id == k }?.let { d(it, now - t) } }

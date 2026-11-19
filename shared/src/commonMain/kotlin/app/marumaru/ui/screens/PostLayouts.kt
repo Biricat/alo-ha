@@ -671,7 +671,7 @@ val Network.appreciateIcon: ImageVector @Composable get() = when (this) {
 
 /** Reply / forward / appreciate, each with that network's own icon and words for TalkBack. */
 @Composable
-internal fun Counts(p: Post) {
+fun Counts(p: Post) {
     if (!LocalPostEnv.current.display.counts) return
     val env = LocalPostEnv.current
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.offset(x = (-8).dp)) {

@@ -1,7 +1,9 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.platform.AppContext
+import app.marumaru.shared.R
+
 import app.marumaru.ui.platform.durationLabel
-import app.marumaru.R
 import app.marumaru.model.Media
 import app.marumaru.model.Post
 import app.marumaru.net.float
@@ -52,54 +54,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
-
-/** Which inline video is the one to play: the most visible, once at least 60% of it is on screen. */
-class AutoplayFocus {
-    val visible = mutableStateMapOf<String, Float>()
-    val active by derivedStateOf { visible.entries.filter { it.value >= 0.6f }.maxByOrNull { it.value }?.key }
-}
-
-/** True under a screen pushed over the tabs, where nothing should play. */
-val LocalCovered = compositionLocalOf { false }
-
-/** Provided by lists of posts; without one, videos only show their thumbnail. */
-val LocalAutoplay = compositionLocalOf<AutoplayFocus?> { null }
-
 /** Whether videos may play on their own right now: the setting, the connection, and Android's "remove animations". */
-fun autoplayAllowed(ctx: Context, mode: AutoplayMode): Boolean {
+actual fun autoplayAllowed(mode: AutoplayMode): Boolean {
+    val ctx = AppContext.context
     if (mode == AutoplayMode.Never) return false
     if (Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return false
     if (mode == AutoplayMode.Always) return true
     val cm = ctx.getSystemService(ConnectivityManager::class.java)
     return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
-}
-
-/**
- * A video in a feed: its thumbnail, and when it's the most visible video on screen, the video itself playing
- * muted and looping in place. Tapping opens the full player with sound.
- */
-@Composable
-fun InlineVideo(p: Post, m: Media, modifier: Modifier) {
-    val env = LocalPostEnv.current
-    val focus = LocalAutoplay.current
-    val ctx = LocalContext.current
-    val key = p.id + "|" + m.url
-    val vm = env.vm
-    val covered = m.sensitive && env.display.blurSensitive && "media:${p.id}" !in env.revealed
-    // Not while another screen is on top, nor while the app is in the background.
-    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    val play = vm != null && focus != null && !covered && !LocalCovered.current && resumed && focus.active == key && autoplayAllowed(ctx, vm.autoplay)
-    if (focus != null) DisposableEffect(key) { onDispose { focus.visible.remove(key) } }
-    // Clipped: in "zoom" mode the player enlarges its picture to crop it, and unclipped that spills past the thumbnail.
-    Box(
-        modifier.clipToBounds().onGloballyPositioned { c ->
-            if (focus != null && c.size.height > 0) focus.visible[key] = (c.boundsInWindow().height / c.size.height).coerceIn(0f, 1f)
-        },
-    ) {
-        // The thumbnail sets the size; the playing video only fills it, so starting playback never changes the layout.
-        MediaImage(p, m, Modifier.fillMaxSize())
-        if (play) PlayingVideo(vm!!, p, m, Modifier.matchParentSize()) { env.openMedia(p, p.media.indexOf(m).coerceAtLeast(0)) }
-    }
 }
 
 /** An ExoPlayer for [m], following the app-wide mute setting, resuming where you left off and remembering where you stop. */
@@ -134,7 +96,7 @@ fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): Tr
 }
 
 @Composable
-private fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifier, onOpen: () -> Unit) {
+internal actual fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifier, onOpen: () -> Unit) {
     val (player, url) = rememberVideoPlayer(vm, p, m, loop = true)
     if (url == null) return
     var left by remember { mutableStateOf<Long?>(null) }
@@ -171,22 +133,6 @@ private fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifie
             )
         }
         MuteButton(vm, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(6.dp))
-    }
-}
-
-/** One switch for every video in the app: unmute here and the next video plays with sound too. */
-@Composable
-fun MuteButton(vm: FeedViewModel, modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(34.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f))
-            .clickable(onClickLabel = if (vm.videoMuted) "Turn sound on" else "Mute") { vm.toggleVideoMuted() },
-        contentAlignment = androidx.compose.ui.Alignment.Center,
-    ) {
-        androidx.compose.material3.Icon(
-            (if (vm.videoMuted) Ix.VolumeSlash else Ix.Volume),
-            if (vm.videoMuted) "Sound off" else "Sound on",
-            Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White,
-        )
     }
 }
 

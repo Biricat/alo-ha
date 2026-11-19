@@ -1,5 +1,6 @@
 package app.marumaru.ui.text
 
+import app.marumaru.ui.platform.htmlAnnotated
 import app.marumaru.platform.urlHost
 import app.marumaru.model.Epoch
 import app.marumaru.features.Lang
@@ -9,10 +10,8 @@ import app.marumaru.model.TextFormat
 import app.marumaru.net.enc
 import app.marumaru.net.get
 import app.marumaru.net.html
-import app.marumaru.net.http
 import app.marumaru.net.post
 import app.marumaru.net.time
-import app.marumaru.Bergamot
 import app.marumaru.text.RichStyles
 import app.marumaru.text.inline
 import app.marumaru.text.markdown
@@ -37,7 +36,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
@@ -146,7 +144,7 @@ internal fun appLink(text: String, url: String, p: Post): String = when {
 private fun richBodyRaw(p: Post, s: RichStyles): AnnotatedString {
     val raw = p.body.ifEmpty { p.text }
     return when (p.format) {
-        TextFormat.Html -> AnnotatedString.fromHtml(cleanHtml(raw), linkStyles = s.link).trimEnd()
+        TextFormat.Html -> htmlAnnotated(cleanHtml(raw), linkStyles = s.link).trimEnd()
         TextFormat.Markdown -> buildAnnotatedString { markdown(raw, s) }.trimEnd()
         TextFormat.Plain -> if (p.links.isNotEmpty()) {
             buildAnnotatedString {
