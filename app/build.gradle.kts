@@ -65,6 +65,14 @@ android {
     }
 }
 
+// Compose compiler reports (skippable/restartable composables) with -PcomposeReports, to compare before and after moves.
+composeCompiler {
+    if (project.hasProperty("composeReports")) {
+        reportsDestination = layout.buildDirectory.dir("compose_reports")
+        metricsDestination = layout.buildDirectory.dir("compose_reports")
+    }
+}
+
 kotlin {
     compilerOptions {
         // Same opt-ins Mihon builds with, so its copied UI compiles unchanged.
