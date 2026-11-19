@@ -167,3 +167,51 @@ internal actual fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boo
         v.failed?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.Center).padding(32.dp)) }
     }
 }
+
+actual class WatchVideo internal constructor(internal val v: Any) {
+    private val av get() = v as AvVideo
+    actual val url: String? get() = av.url
+    actual val failed: String? get() = av.failed
+    actual fun pause() { av.player.pause() }
+}
+
+@Composable
+actual fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media): WatchVideo {
+    val v = rememberAvVideo(vm, p, m, loop = false)
+    return remember(v) { WatchVideo(v) }
+}
+
+@Composable
+actual fun WatchVideoSurface(v: WatchVideo, modifier: Modifier, controls: Boolean) {
+    val av = v.v as AvVideo
+    val player = av.player
+    if (controls) {
+        // The system's own player, with its play bar, AirPlay and picture in picture.
+        val controller = remember(player) { platform.AVKit.AVPlayerViewController().apply { this.player = player } }
+        UIKitView(factory = { controller.view }, modifier = modifier)
+    } else FillingVideo(av, modifier)
+}
+
+actual object Pip {
+    actual var aspect: Float? = null
+    actual var active: Boolean = false
+    // AVKit's own player offers picture in picture from its controls.
+    actual fun supported() = false
+    actual fun enter() = false
+}
+
+@Composable
+internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean) {
+    val v = rememberAvVideo(vm, post, m, loop = false)
+    LaunchedEffect(playing, v.url) { if (v.url != null) { if (playing) v.player.play() else v.player.pause() } }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        when {
+            v.failed != null -> Text(v.failed!!, color = Color.White)
+            v.url == null -> androidx.compose.material3.CircularProgressIndicator()
+            else -> {
+                val controller = remember(v.player) { platform.AVKit.AVPlayerViewController().apply { this.player = v.player } }
+                UIKitView(factory = { controller.view }, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+}

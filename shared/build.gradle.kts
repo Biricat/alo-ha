@@ -32,6 +32,8 @@ kotlin {
         minSdk = 26
         // Android resources (the player layouts) are packed into the app.
         androidResources { enable = true }
+        // The screens' unit tests, on the computer (JUnit 4), moved here from the app with the screens.
+        withHostTest {}
     }
     iosArm64()
     iosSimulatorArm64()
@@ -61,6 +63,9 @@ kotlin {
         }
         iosMain.dependencies {
             implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
+        }
+        getByName("androidHostTest").dependencies {
+            implementation("junit:junit:4.13.2")
         }
     }
 }

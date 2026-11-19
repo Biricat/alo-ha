@@ -49,13 +49,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import coil3.compose.AsyncImage
 
 /** Full-screen photos (pinch or double-tap to zoom, swipe between them) and video playback. */
@@ -136,33 +131,4 @@ private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
             }
             .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
     )
-}
-
-@Composable
-private fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean) {
-    val ctx = LocalContext.current
-    var url by remember { mutableStateOf<Result<String>?>(null) }
-    LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(post, m) } }
-    val player = remember { ExoPlayer.Builder(ctx).build() }
-    DisposableEffect(Unit) { onDispose { player.release() } }
-    LaunchedEffect(url) {
-        url?.getOrNull()?.let {
-            player.setMediaItem(MediaItem.fromUri(it))
-            player.prepare()
-        }
-    }
-    LaunchedEffect(playing, url) { player.playWhenReady = playing && url?.isSuccess == true }
-
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        when {
-            url == null -> CircularProgressIndicator()
-            url!!.isFailure -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(url!!.exceptionOrNull()?.friendly ?: "Couldn't play this video.", color = Color.White)
-            }
-            else -> AndroidView(
-                factory = { PlayerView(it).apply { this.player = player; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
 }

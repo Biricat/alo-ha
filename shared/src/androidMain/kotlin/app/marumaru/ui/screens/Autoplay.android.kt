@@ -136,17 +136,16 @@ internal actual fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier:
     }
 }
 
-/** Picture in picture for the watch page: it says when a video can float, the activity enters and reports back. */
-object Pip {
+actual object Pip {
     /** The open video's shape while the watch page is showing; null when there's nothing to float. */
-    var aspect: Float? = null
-    var active by mutableStateOf(false)
+    actual var aspect: Float? = null
+    actual var active by mutableStateOf(false)
     var activity: java.lang.ref.WeakReference<android.app.Activity>? = null
 
-    fun supported(ctx: Context) = ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    actual fun supported() = AppContext.context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
     /** Floats the watch page's video; true when it did. */
-    fun enter(): Boolean {
+    actual fun enter(): Boolean {
         val a = activity?.get() ?: return false
         val ratio = aspect ?: return false
         return runCatching {
@@ -156,3 +155,19 @@ object Pip {
         }.getOrDefault(false)
     }
 }
+
+actual class WatchVideo(val player: ExoPlayer, actual val url: String?, actual val failed: String?) {
+    actual fun pause() = player.pause()
+    // Compared by value like the Triple it replaces, so effects keyed on it restart only when something changed.
+    override fun equals(other: Any?) = other is WatchVideo && other.player === player && other.url == url && other.failed == failed
+    override fun hashCode() = (player.hashCode() * 31 + url.hashCode()) * 31 + failed.hashCode()
+}
+
+@Composable
+actual fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media): WatchVideo =
+    rememberVideoPlayer(vm, p, m, loop = false).let { (player, url, failed) -> WatchVideo(player, url, failed) }
+
+@Composable
+actual fun WatchVideoSurface(v: WatchVideo, modifier: Modifier, controls: Boolean) =
+    if (controls) AndroidView(factory = { PlayerView(it).apply { this.player = v.player; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } }, modifier = modifier)
+    else AndroidView(factory = { PlayerView(it).apply { player = v.player; useController = false } }, modifier = modifier)
