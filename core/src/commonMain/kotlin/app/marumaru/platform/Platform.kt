@@ -41,3 +41,12 @@ expect fun parseUrl(s: String): Url?
 
 /** HTML as plain text (Android's Html.fromHtml); [compact] off is its legacy mode, with more blank lines. */
 expect fun htmlToText(s: String, compact: Boolean = true): String
+
+/** The phone's language ("en"). */
+expect fun deviceLanguage(): String
+
+/** A language's name in the phone's language ("German"), or "" when unknown. */
+expect fun languageName(code: String): String
+
+/** Letters in [text] by Unicode script, lowercase ("latin", "hiragana", "han"…). */
+expect fun scriptCounts(text: String): Map<String, Int>

@@ -1,5 +1,8 @@
 package app.marumaru.features
 
+import app.marumaru.platform.deviceLanguage
+import app.marumaru.platform.languageName
+import app.marumaru.platform.scriptCounts
 import kotlin.concurrent.Volatile
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Post
@@ -12,7 +15,6 @@ import app.marumaru.FastText
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 /** Language identification (fastText) and translation (Bergamot), entirely on the device. */
 object Lang {
@@ -34,20 +36,19 @@ object Lang {
      * mixed with kanji; Han alone is taken as Chinese.
      */
     fun byScript(text: String): String? {
-        val counts = HashMap<Character.UnicodeScript, Int>()
-        text.codePoints().forEach { cp -> if (Character.isLetter(cp)) Character.UnicodeScript.of(cp).let { counts[it] = (counts[it] ?: 0) + 1 } }
+        val counts = scriptCounts(text)
         val letters = counts.values.sum().takeIf { it > 0 } ?: return null
-        fun share(vararg s: Character.UnicodeScript) = s.sumOf { counts[it] ?: 0 }.toDouble() / letters
+        fun share(vararg s: String) = s.sumOf { counts[it] ?: 0 }.toDouble() / letters
         return when {
-            share(Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA) > 0.1 -> "ja"
-            share(Character.UnicodeScript.HANGUL) > 0.3 -> "ko"
-            share(Character.UnicodeScript.HAN) > 0.5 -> "zh"
-            share(Character.UnicodeScript.THAI) > 0.5 -> "th"
-            share(Character.UnicodeScript.ARABIC) > 0.5 -> "ar"
-            share(Character.UnicodeScript.HEBREW) > 0.5 -> "he"
-            share(Character.UnicodeScript.GREEK) > 0.5 -> "el"
-            share(Character.UnicodeScript.DEVANAGARI) > 0.5 -> "hi"
-            share(Character.UnicodeScript.CYRILLIC) > 0.5 -> "ru"
+            share("hiragana", "katakana") > 0.1 -> "ja"
+            share("hangul") > 0.3 -> "ko"
+            share("han") > 0.5 -> "zh"
+            share("thai") > 0.5 -> "th"
+            share("arabic") > 0.5 -> "ar"
+            share("hebrew") > 0.5 -> "he"
+            share("greek") > 0.5 -> "el"
+            share("devanagari") > 0.5 -> "hi"
+            share("cyrillic") > 0.5 -> "ru"
             else -> null
         }
     }
@@ -107,12 +108,12 @@ object Lang {
 
     fun base(code: String) = code.substringBefore('-').lowercase()
 
-    fun name(code: String): String = Locale.forLanguageTag(code).let { it.getDisplayLanguage(Locale.getDefault()).ifBlank { code } }
+    fun name(code: String): String = languageName(code).ifBlank { code }
 
-    val device: String get() = Locale.getDefault().language
+    val device: String get() = deviceLanguage()
 
     /** The language translations are written in; set from Settings (defaults to the phone's). */
-    @Volatile var target: String = Locale.getDefault().language
+    @Volatile var target: String = deviceLanguage()
 
     /** Languages offered for filtering and posting. */
     val all: List<String> by lazy {

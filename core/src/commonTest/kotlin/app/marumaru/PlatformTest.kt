@@ -4,6 +4,7 @@ import app.marumaru.platform.base64Decode
 import app.marumaru.platform.base64Encode
 import app.marumaru.platform.oneDecimal
 import app.marumaru.platform.parseUrl
+import app.marumaru.platform.scriptCounts
 import app.marumaru.platform.urlDecode
 import app.marumaru.platform.urlEncode
 import app.marumaru.platform.urlHost
@@ -35,5 +36,10 @@ class PlatformTest {
     }
     @Test fun numbers() {
         assertEquals(true, oneDecimal(1.25f).let { it == "1.2" || it == "1.3" || it == "1,2" || it == "1,3" })
+    }
+    @Test fun scripts() {
+        val c = scriptCounts("ねこ猫カ")
+        assertEquals(2, c["hiragana"]); assertEquals(1, c["han"]); assertEquals(1, c["katakana"])
+        assertEquals(3, scriptCounts("Кот!")["cyrillic"])
     }
 }

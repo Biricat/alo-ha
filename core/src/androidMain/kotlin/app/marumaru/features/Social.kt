@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.deviceLanguage
 import app.marumaru.model.Showcase
 import app.marumaru.model.Account
 import app.marumaru.model.Network
@@ -869,7 +870,7 @@ object Social {
                 val record = buildJsonObject {
                     put("text", text)
                     if (facets.isNotEmpty()) put("facets", facets)
-                    put("langs", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(d.lang ?: java.util.Locale.getDefault().language)) })
+                    put("langs", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(d.lang ?: deviceLanguage())) })
                     when {
                         quoted != null && images != null -> putJsonObject("embed") { put("\$type", "app.bsky.embed.recordWithMedia"); putJsonObject("record") { put("record", quoted) }; put("media", images) }
                         quoted != null -> putJsonObject("embed") { put("\$type", "app.bsky.embed.record"); put("record", quoted) }

@@ -30,3 +30,13 @@ actual fun parseUrl(s: String): Url? = s.toHttpUrlOrNull()?.let { u -> Url(u.hos
 
 actual fun htmlToText(s: String, compact: Boolean): String =
     android.text.Html.fromHtml(s, if (compact) android.text.Html.FROM_HTML_MODE_COMPACT else android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+
+actual fun deviceLanguage(): String = java.util.Locale.getDefault().language
+
+actual fun languageName(code: String): String = java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault())
+
+actual fun scriptCounts(text: String): Map<String, Int> {
+    val counts = HashMap<String, Int>()
+    text.codePoints().forEach { cp -> if (Character.isLetter(cp)) Character.UnicodeScript.of(cp).name.lowercase().let { counts[it] = (counts[it] ?: 0) + 1 } }
+    return counts
+}

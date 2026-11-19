@@ -8,6 +8,9 @@ import platform.Foundation.NSURLComponents
 import platform.Foundation.NSURLQueryItem
 import platform.Foundation.stringByRemovingPercentEncoding
 import platform.Foundation.NSLocale
+import platform.Foundation.currentLocale
+import platform.Foundation.languageCode
+import platform.Foundation.localizedStringForLanguageCode
 import platform.Foundation.NSNumber
 import platform.Foundation.NSNumberFormatter
 import platform.Foundation.timeIntervalSince1970
@@ -58,3 +61,29 @@ actual fun parseUrl(s: String): Url? = NSURLComponents.componentsWithString(s)?.
 }
 
 actual fun htmlToText(s: String, compact: Boolean): String = app.marumaru.text.htmlText(s)
+
+actual fun deviceLanguage(): String = NSLocale.currentLocale.languageCode
+
+actual fun languageName(code: String): String = NSLocale.currentLocale.localizedStringForLanguageCode(code).orEmpty()
+
+actual fun scriptCounts(text: String): Map<String, Int> {
+    val counts = HashMap<String, Int>()
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        val cp = if (c.isHighSurrogate() && i + 1 < text.length) ((c.code - 0xD800) shl 10) + (text[i + 1].code - 0xDC00) + 0x10000 else c.code
+        i += if (cp > 0xFFFF) 2 else 1
+        if (cp <= 0xFFFF && !cp.toChar().isLetter() && cp !in 0x3040..0x30FF) continue
+        val script = when (cp) {
+            in 0x3040..0x309F -> "hiragana"; in 0x30A0..0x30FF, in 0x31F0..0x31FF -> "katakana"
+            in 0xAC00..0xD7AF, in 0x1100..0x11FF, in 0x3130..0x318F -> "hangul"
+            in 0x4E00..0x9FFF, in 0x3400..0x4DBF, in 0x20000..0x2FA1F, in 0xF900..0xFAFF -> "han"
+            in 0x0E00..0x0E7F -> "thai"; in 0x0600..0x06FF, in 0x0750..0x077F, in 0xFB50..0xFDFF, in 0xFE70..0xFEFF -> "arabic"
+            in 0x0590..0x05FF -> "hebrew"; in 0x0370..0x03FF, in 0x1F00..0x1FFF -> "greek"
+            in 0x0900..0x097F -> "devanagari"; in 0x0400..0x04FF, in 0x0500..0x052F -> "cyrillic"
+            else -> "other"
+        }
+        counts[script] = (counts[script] ?: 0) + 1
+    }
+    return counts
+}
