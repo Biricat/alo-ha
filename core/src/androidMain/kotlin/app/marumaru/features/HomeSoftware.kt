@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.concurrentSet
 import app.marumaru.platform.writeFileText
 import app.marumaru.platform.readFileText
 import app.marumaru.platform.joinPath
@@ -33,7 +34,7 @@ object HomeSoftware {
     /** Server → software. Compose state, so badges update as answers come in. */
     private val known = mutableStateMapOf<String, Network>()
     /** Servers already asked this run (answered or not), so none is asked twice. */
-    private val asked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val asked = concurrentSet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lookups = Semaphore(AppConfig.SOFTWARE_LOOKUPS)
     @Volatile private var file: String? = null

@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.model.Account
 import app.marumaru.model.FeedSource
 import app.marumaru.model.Network
@@ -378,7 +379,7 @@ object CustomFeeds {
                 Links.tagPage(key, s.value, accounts, renewed, null)
             }
             else -> {
-                val next = java.util.concurrent.ConcurrentHashMap<String, String>()
+                val next = ConcurrentHashMap<String, String>()
                 val (posts, errors) = Links.tag(s.value, accounts, renewed, only(s)) { key, page -> page.next?.let { next[key] = it } }
                 if (posts.isEmpty() && errors.isNotEmpty()) error(errors.first())
                 Page(posts, joinCursors(next))

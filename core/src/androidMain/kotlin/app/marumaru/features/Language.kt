@@ -1,5 +1,7 @@
 package app.marumaru.features
 
+import app.marumaru.platform.concurrentSet
+import app.marumaru.platform.Lru
 import app.marumaru.platform.writeFileText
 import app.marumaru.platform.readFileText
 import app.marumaru.platform.filesDir
@@ -80,9 +82,7 @@ object Lang {
      * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk ([keepIn]) across
      * launches; the most recently used 20,000.
      */
-    private val detected = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, String>(512, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > AppConfig.LANGUAGES_KEEP
-    })
+    private val detected = Lru<String, String>(AppConfig.LANGUAGES_KEEP)
     @Volatile private var file: String? = null
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     @Volatile private var saveQueued = false
@@ -105,7 +105,7 @@ object Lang {
         saving.launch {
             kotlinx.coroutines.delay(AppConfig.SAVE_DELAY_MS)
             saveQueued = false
-            val snapshot = synchronized(detected) { LinkedHashMap(detected) }
+            val snapshot = detected.snapshot()
             runCatching { writeFileText(f, json.encodeToString(snapshot)) }
         }
     }
@@ -127,7 +127,7 @@ object Lang {
     fun canTranslate(from: String?) = from != null && base(from) != base(target) && Bergamot.supports(from) && Bergamot.supports(target)
 
     /** Language pairs whose models are downloaded (or downloading) into the target language. */
-    private val preparing = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val preparing = concurrentSet<String>()
 
     /**
      * Downloads the models for translating [from] into the target language, in the background, the first time a post

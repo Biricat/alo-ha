@@ -1,5 +1,6 @@
 package app.marumaru.networks.hubzilla
 
+import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.base64Decode
 import app.marumaru.platform.base64Encode
 import app.marumaru.features.Draft
@@ -104,7 +105,7 @@ object Hubzilla {
     }
 
     /** Which post each reply answers, from the last items read (Post has no field for a reply's direct parent). */
-    private val parentOf = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val parentOf = ConcurrentHashMap<String, String>()
 
     fun publish(a: Account, d: Draft, replyTo: Post?) {
         val fields = buildList {

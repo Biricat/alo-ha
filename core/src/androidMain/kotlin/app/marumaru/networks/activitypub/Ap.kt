@@ -1,5 +1,6 @@
 package app.marumaru.networks.activitypub
 
+import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.interruptible
 import app.marumaru.platform.urlHost
 import app.marumaru.config.AppConfig
@@ -41,7 +42,7 @@ object Ap {
     fun fetch(url: String): JsonElement = call(Request.Builder().url(url).header("Accept", "application/activity+json"), null)
 
     /** Actors seen recently (authors in an outbox write many of its posts), so each is asked for once. */
-    private val actors = java.util.concurrent.ConcurrentHashMap<String, JsonElement>()
+    private val actors = ConcurrentHashMap<String, JsonElement>()
 
     fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > AppConfig.ACTORS_KEEP) actors.clear(); actors[url] = it }
 

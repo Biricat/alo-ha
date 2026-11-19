@@ -1,5 +1,9 @@
 package app.marumaru.features
 
+import app.marumaru.platform.synchronized
+import app.marumaru.platform.AtomicReference
+import app.marumaru.platform.ConcurrentLinkedQueue
+import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.interruptible
 import app.marumaru.platform.nowMillis
 import kotlin.concurrent.Volatile
@@ -145,7 +149,7 @@ object Discover {
     private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && it !in own && allowed(it) } }
 
     /** Each network's server directory, fetched once per run of the app. */
-    private val directories = java.util.concurrent.ConcurrentHashMap<Network, List<String>>()
+    private val directories = ConcurrentHashMap<Network, List<String>>()
 
     /**
      * [n]'s servers past yours: the big ones, then every other server in its directory (biggest first). Blocking;
@@ -159,7 +163,7 @@ object Discover {
     }
 
     /** Recent answers of [trendingOn], so All and For you asking the same servers moments apart costs one request. */
-    private val trendingSeen = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Post>>>()
+    private val trendingSeen = ConcurrentHashMap<String, Pair<Long, List<Post>>>()
 
     /** One page of what's trending on server [host] of [n] (Mastodon, Misskey, Pixelfed); [a]'s token is used when it's [a]'s server. */
     fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
@@ -173,7 +177,7 @@ object Discover {
             else -> emptyList()
         }.also {
             val now = nowMillis()
-            if (trendingSeen.size > AppConfig.TRENDING_KEEP) trendingSeen.entries.removeIf { e -> now - e.value.first > AppConfig.TRENDING_CACHE_MS }
+            if (trendingSeen.size > AppConfig.TRENDING_KEEP) trendingSeen.entries.filter { e -> now - e.value.first > AppConfig.TRENDING_CACHE_MS }.forEach { trendingSeen.remove(it.key) }
             trendingSeen[key] = now to it
         }
     }
@@ -242,8 +246,8 @@ object Discover {
     private const val MAX_POSTS = 150
 
     /** Adds one server's trending tags to [into], summing how many people use each across servers. */
-    private fun countTags(into: java.util.concurrent.ConcurrentHashMap<String, Int>, list: List<kotlinx.serialization.json.JsonElement>, name: String, count: (kotlinx.serialization.json.JsonElement) -> Int) =
-        list.forEach { t -> t[name].str?.let { into.merge(it.lowercase(), count(t), Int::plus) } }
+    private fun countTags(into: ConcurrentHashMap<String, Int>, list: List<kotlinx.serialization.json.JsonElement>, name: String, count: (kotlinx.serialization.json.JsonElement) -> Int) =
+        list.forEach { t -> t[name].str?.let { it.lowercase().let { k -> synchronized(into) { into[k] = (into[k] ?: 0) + count(t) } } } }
 
     private fun topTags(tags: Map<String, Int>, n: Network, unit: String) =
         tags.entries.sortedByDescending { it.value }.take(15).map { (tag, c) -> Topic("#$tag", "$c $unit", n) }
@@ -255,14 +259,14 @@ object Discover {
     suspend fun page(n: Network, a: Account?, renewed: Renewed = {}, emit: suspend (DiscoverPage) -> Unit = {}): DiscoverPage = kotlinx.coroutines.coroutineScope {
         var now: () -> DiscoverPage = { DiscoverPage() }
         val tick = Ticker { emit(now()) }
-        val failures = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        val failures = ConcurrentLinkedQueue<Throwable>()
         val pending = mutableListOf<kotlinx.coroutines.Job>()
         // A section that shows up in the page the moment it answers.
-        fun <T> soon(empty: T, load: suspend () -> T) = java.util.concurrent.atomic.AtomicReference(empty).also { ref ->
+        fun <T> soon(empty: T, load: suspend () -> T) = AtomicReference(empty).also { ref ->
             pending += launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { load() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) failures += it }.getOrNull()?.let { ref.set(it); tick() } }
         }
-        fun posts() = java.util.concurrent.ConcurrentLinkedQueue<Post>()
-        fun tags() = java.util.concurrent.ConcurrentHashMap<String, Int>()
+        fun posts() = ConcurrentLinkedQueue<Post>()
+        fun tags() = ConcurrentHashMap<String, Int>()
         val noPage = Page(emptyList(), null)
         when (n) {
             Network.Bluesky -> {
@@ -287,7 +291,7 @@ object Discover {
                 // Friendica's groups, from its directory; Mastodon has none to list.
                 val groups = soon(emptyList()) { if (n == Network.Friendica) Groups.friendicaListed() else emptyList() }
                 val tags = tags()
-                val links = java.util.concurrent.ConcurrentLinkedQueue<NewsLink>()
+                val links = ConcurrentLinkedQueue<NewsLink>()
                 val posts = posts()
                 // The directory of everyone your server knows, not only its own members.
                 val people = soon(emptyList()) { get("https://$h/api/v1/directory?local=false&order=active&limit=20", a?.token).list.map { mastodonPerson(n, h, it, a?.key) } }

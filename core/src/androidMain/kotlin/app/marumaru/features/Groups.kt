@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.htmlToText
 import app.marumaru.model.Showcase
 import app.marumaru.config.AppConfig
@@ -113,7 +114,7 @@ object Groups {
 
     // ---------- joining ----------
 
-    private val lockedCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val lockedCache = ConcurrentHashMap<String, Boolean>()
 
     /** Known without asking: whether [s] is private, if it was looked up already. */
     fun lockedKnown(s: Showcase): Boolean = s.locked || lockedCache[s.param] == true
