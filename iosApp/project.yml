@@ -10,6 +10,13 @@ targets:
     platform: iOS
     sources:
       - Hiroba
+      # The same model files the Android app ships (one copy in app/src/main/assets).
+      - path: ../app/src/main/assets/universal_sentence_encoder.tflite
+        buildPhase: resources
+      - path: ../app/src/main/assets/nsfw_mobilenet.tflite
+        buildPhase: resources
+      - path: ../app/src/main/assets/classifiers.json
+        buildPhase: resources
     # Keys Xcode can't set from build settings; xcodegen writes them into the plist.
     info:
       path: Hiroba/Info.plist

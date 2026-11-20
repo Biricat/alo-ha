@@ -1,0 +1,26 @@
+PODS:
+  - MediaPipeTasksCommon (0.10.14)
+  - MediaPipeTasksText (0.10.14):
+    - MediaPipeTasksCommon (= 0.10.14)
+  - TensorFlowLiteC (2.17.0):
+    - TensorFlowLiteC/Core (= 2.17.0)
+  - TensorFlowLiteC/Core (2.17.0)
+
+DEPENDENCIES:
+  - MediaPipeTasksText (= 0.10.14)
+  - TensorFlowLiteC (= 2.17.0)
+
+SPEC REPOS:
+  trunk:
+    - MediaPipeTasksCommon
+    - MediaPipeTasksText
+    - TensorFlowLiteC
+
+SPEC CHECKSUMS:
+  MediaPipeTasksCommon: 5660099c2dd81f7ac4a7a5f51055785ead8e0e64
+  MediaPipeTasksText: 6c251a9d3d127ef7a1efd82aa1d7f84f980a46b2
+  TensorFlowLiteC: eac6d689a8d391d1b202dc59e3d9165ba64aaf73
+
+PODFILE CHECKSUM: 74d1dd3f2fb75954984be2be536cb5d412a7817e
+
+COCOAPODS: 1.17.0

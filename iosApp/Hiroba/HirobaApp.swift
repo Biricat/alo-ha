@@ -4,6 +4,12 @@ import Shared
 /** Hiroba on iOS: the shared Kotlin and Compose code, full screen. */
 @main
 struct HirobaApp: App {
+    // Apple's on-device models and the bundled ones, before anything needs them.
+    init() {
+        OnDevice.shared.install(bridge: AppleIntelligenceBridge())
+        Models.shared.install(e: IosClassifier(bridge: ClassifyBridgeImpl()))
+    }
+
     var body: some Scene {
         WindowGroup {
             ComposeView().ignoresSafeArea()
