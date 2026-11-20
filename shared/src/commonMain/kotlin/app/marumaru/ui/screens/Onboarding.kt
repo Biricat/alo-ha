@@ -6,6 +6,7 @@ import app.marumaru.features.Lang
 import app.marumaru.features.ServerInfo
 import app.marumaru.features.Servers
 import app.marumaru.model.Network
+import app.marumaru.model.Topics
 import app.marumaru.model.publicNetworks
 import app.marumaru.net.Page
 import app.marumaru.net.Pixelfed
@@ -97,13 +98,17 @@ private sealed interface Ob {
     data class Join(val host: String) : Ob
     data class Private(val signUp: Boolean) : Ob
     data object NostrKey : Ob
+    data object Likes : Ob
     data object Hide : Ob
+    data object Feeds : Ob
 }
 
 private fun Ob.progress() = when (this) {
     Ob.Start -> 1
     Ob.SignInPick, Ob.CreatePick -> 2
-    Ob.Hide -> 4
+    Ob.Likes -> 4
+    Ob.Hide -> 5
+    Ob.Feeds -> 6
     else -> 3
 }
 
@@ -113,8 +118,15 @@ fun OnboardingScreen(vm: FeedViewModel) {
     val history = remember { mutableListOf<Ob>() }
     val go = { s: Ob -> history += step; vm.authMessage = null; step = s }
     val back = { step = history.removeLastOrNull() ?: Ob.Start; vm.authMessage = null }
-    // Signed in or up: straight on to what to hide.
-    LaunchedEffect(vm.accounts.size) { if (vm.accounts.isNotEmpty() && step != Ob.Hide) { history.clear(); step = Ob.Hide } }
+    // What you pick in the last three steps, applied together at the end.
+    var more by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var less by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var hide by rememberSaveable { mutableStateOf(setOf<String>()) }
+    var feeds by rememberSaveable { mutableStateOf(setOf<String>()) }
+    // Signed in or up: straight on to what you like.
+    LaunchedEffect(vm.accounts.size) {
+        if (vm.accounts.isNotEmpty() && step != Ob.Likes && step != Ob.Hide && step != Ob.Feeds) { history.clear(); step = Ob.Likes }
+    }
     BackHandler(step != Ob.Start) { back() }
 
     Box(Modifier.fillMaxSize().background(Ink)) {
@@ -125,7 +137,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
                     if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft, "Back", tint = Color.White) }
                 }
                 Row(Modifier.weight(1f).padding(end = 56.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(4) { i ->
+                    repeat(6) { i ->
                         Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (i < step.progress()) Color.White else Line))
                     }
                 }
@@ -137,7 +149,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
                 modifier = Modifier.weight(1f),
             ) { s ->
                 when (s) {
-                    Ob.Start -> Start(onSignIn = { go(Ob.SignInPick) }, onCreate = { go(Ob.CreatePick) }, onLook = { go(Ob.Hide) })
+                    Ob.Start -> Start(onSignIn = { go(Ob.SignInPick) }, onCreate = { go(Ob.CreatePick) }, onLook = { go(Ob.Likes) })
                     Ob.SignInPick -> SignInPick { n -> go(if (n == null) Ob.Private(signUp = false) else Ob.SignIn(n)) }
                     Ob.CreatePick -> CreatePick(
                         onPrivate = { go(Ob.Private(signUp = true)) },
@@ -150,7 +162,11 @@ fun OnboardingScreen(vm: FeedViewModel) {
                     is Ob.Join -> JoinServer(vm, s.host)
                     is Ob.Private -> PrivateForm(vm, s.signUp)
                     Ob.NostrKey -> NostrCreate(vm)
-                    Ob.Hide -> Hide(vm)
+                    Ob.Likes -> Likes(more, less, { more = it }, { less = it }) { go(Ob.Hide) }
+                    Ob.Hide -> Hide(hide, { hide = it }) { go(Ob.Feeds) }
+                    Ob.Feeds -> Feeds(vm, feeds, { feeds = it }) {
+                        vm.finishOnboarding(hide, more, less, vm.starterFeeds.filter { it.name in feeds })
+                    }
                 }
             }
         }
@@ -339,19 +355,38 @@ private fun NostrCreate(vm: FeedViewModel) {
     }
 }
 
+/** What For you starts from: topics you want more or less of. A topic is in one at most. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Hide(vm: FeedViewModel) {
-    var hide by rememberSaveable { mutableStateOf(setOf<String>()) }
-    Page(title = "Hide", actions = { Primary("Done") { vm.finishOnboarding(hide) } }) {
-        val toggle = { id: String -> hide = if (id in hide) hide - id else hide + id }
+private fun Likes(more: Set<String>, less: Set<String>, setMore: (Set<String>) -> Unit, setLess: (Set<String>) -> Unit, next: () -> Unit) =
+    Page(title = "For you", actions = { Primary("Next", onClick = next) }) {
+        Text("Pick what you like and what you don't.", color = Muted, fontSize = 15.sp)
+        // Adult content is always hidden at first (Settings can change that), so not offered here.
+        val topics = Topics.filterKeys { it != "adult" }
+        Text("More of", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            topics.forEach { (id, label) -> Pill(label, id in more) { if (id in more) setMore(more - id) else { setMore(more + id); setLess(less - id) } } }
+        }
+        Text("Less of", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            topics.forEach { (id, label) -> Pill(label, id in less) { if (id in less) setLess(less - id) else { setLess(less + id); setMore(more - id) } } }
+        }
+    }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Hide(hide: Set<String>, set: (Set<String>) -> Unit, next: () -> Unit) {
+    Page(title = "Hide", actions = { Primary("Next", onClick = next) }) {
+        Text("Tap what you don't want to see.", color = Muted, fontSize = 15.sp)
+        val toggle = { id: String -> set(if (id in hide) hide - id else hide + id) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
                 // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
                 "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
             ).forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
         }
-        Text("Languages", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+        Text("Hide languages", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+        Text("Other languages get translated. Turn it off in Settings.", color = Muted, fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // The most common ones on these networks, minus the phone's own.
             listOf("en", "ja", "es", "de", "fr", "pt", "ko", "zh", "ru", "it", "nl", "pl", "tr", "ar", "id", "hi")
@@ -359,6 +394,17 @@ private fun Hide(vm: FeedViewModel) {
         }
     }
 }
+
+/** Feeds to start Home with, each a custom feed of its hashtags from every network; none unless picked. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Feeds(vm: FeedViewModel, picked: Set<String>, set: (Set<String>) -> Unit, done: () -> Unit) =
+    Page(title = "Feeds", actions = { Primary("Done", onClick = done) }) {
+        Text("Pick feeds for Home.", color = Muted, fontSize = 15.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            vm.starterFeeds.forEach { f -> Pill(f.name, f.name in picked, big = true) { set(if (f.name in picked) picked - f.name else picked + f.name) } }
+        }
+    }
 
 // ---------- parts ----------
 

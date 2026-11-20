@@ -2372,7 +2372,34 @@ class FeedViewModel : ViewModel() {
         private set
 
     /** The "Hide" choices from onboarding, written into the filters you can change later in Settings. */
-    fun finishOnboarding(hide: Set<String>) {
+    /**
+     * Feeds offered in setup, each a custom feed bringing in its hashtags from everywhere; picture-led ones keep only
+     * posts with pictures or video.
+     */
+    val starterFeeds = listOf(
+        StarterFeed("Cats", "cats, caturday, catsofmastodon, catsofbluesky", pictures = true),
+        StarterFeed("Dogs", "dogs, dogsofmastodon, dogsofbluesky", pictures = true),
+        StarterFeed("Art", "art, mastoart, illustration, painting", pictures = true),
+        StarterFeed("Photography", "photography, photo, landscapephotography", pictures = true),
+        StarterFeed("Nature", "nature, wildlife, birds", pictures = true),
+        StarterFeed("Space", "space, astronomy, astrophotography"),
+        StarterFeed("Music", "music, nowplaying, newmusic"),
+        StarterFeed("Gaming", "gaming, videogames, indiegames"),
+        StarterFeed("Books", "books, reading, bookstodon"),
+        StarterFeed("Food", "food, cooking, foodphotography"),
+        StarterFeed("Science", "science, physics, biology"),
+        StarterFeed("Tech", "tech, programming, linux"),
+        StarterFeed("Movies", "movies, film, tv"),
+    )
+
+    data class StarterFeed(val name: String, val tags: String, val pictures: Boolean = false)
+
+    /** The end of setup: what to hide, what For you starts from, and the feeds picked for Home. */
+    fun finishOnboarding(hide: Set<String>, more: Set<String> = emptySet(), less: Set<String> = emptySet(), picked: List<StarterFeed> = emptyList()) {
+        if (more.isNotEmpty() || less.isNotEmpty()) viewModelScope.launch { forYou.seed(more, less) }
+        picked.forEach { f ->
+            saveCustomFeed(CustomFeed(kotlin.uuid.Uuid.random().toString(), f.name, listOf(FeedStep(FeedStep.Type.Bring, CustomSource(CustomSource.Kind.Tag, f.tags, mediaOnly = f.pictures)))))
+        }
         // NSFW and adult content start hidden for everyone; Settings can turn them on.
         var f = filter.copy(showSensitive = false, hiddenTopics = filter.hiddenTopics + "adult")
         if ("hostile" in hide) f = f.copy(hiddenEmotions = f.hiddenEmotions + "anger")

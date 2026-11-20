@@ -360,6 +360,15 @@ class ForYou {
         serverBias = state.serverBias,
     )
 
+    /**
+     * What you said in setup: topics you want [more] or [less] of start with the weight of about three likes (or
+     * "not interested"s) each, so the first For you already leans that way; real use reshapes it from there.
+     */
+    suspend fun seed(more: Set<String>, less: Set<String>) = lock.withLock {
+        state = state.copy(topics = state.topics + more.associateWith { SEED } + less.associateWith { -SEED })
+        save()
+    }
+
     suspend fun forgetObject(name: String) = lock.withLock { state = state.copy(objects = state.objects - name); save() }
 
     suspend fun setServerBias(server: String, v: Double) = lock.withLock { state = state.copy(serverBias = state.serverBias + (server to v.coerceIn(-1.0, 1.0))); save() }
@@ -427,6 +436,8 @@ class ForYou {
         const val FEATURES = 18
 
         private const val OON_FACTOR = 0.75
+        /** A topic picked in setup: about three likes' worth. */
+        private const val SEED = 3.0
         private const val IN_NETWORK_REPLY_FACTOR = 0.9
         private const val NEW_AUTHOR_FACTOR = 1.15
         private const val AUTHOR_DECAY = 0.55
