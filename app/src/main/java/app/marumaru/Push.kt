@@ -2,6 +2,7 @@
 // moving the worker would leave the scheduled check unable to start.
 package app.marumaru
 
+import app.marumaru.features.InboxCheck
 import app.marumaru.R
 import app.marumaru.MainActivity
 import app.marumaru.features.Social
@@ -35,32 +36,10 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Notifications without a push server: every 15 minutes (Android's minimum), checks each account's notifications
- * and shows the new ones. shortcut: polling, not real push; UnifiedPush/Web Push would be instant but needs a distributor.
- */
+/** The inbox check ([InboxCheck]) every 15 minutes (Android's minimum), shown as Android notifications. */
 class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val store = AccountStore()
-        var accounts = store.load()
-        val seen = applicationContext.getSharedPreferences("push", Context.MODE_PRIVATE)
-        // Blocks and mutes (yours and your accounts') apply to phone notifications too.
-        val filter = applicationContext.getSharedPreferences("home", Context.MODE_PRIVATE).getString("filter", null)
-            ?.let { runCatching { json.decodeFromString(FilterSpec.serializer(), it) }.getOrNull() } ?: FilterSpec()
-        for (a in accounts) {
-            val notices = runCatching {
-                withContext(Dispatchers.IO) {
-                    Social.notifications(a, renewed = { renewed -> accounts = accounts.map { if (it.key == renewed.key) renewed else it }; store.save(accounts) })
-                }
-            }.getOrNull() ?: continue
-            val since = seen.getLong(a.key, -1)
-            val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: continue
-            // The first run only records where we are, so installing doesn't flood the shade.
-            val fresh = if (since >= 0) notices.filter { it.at.toEpochMilliseconds() > since } else emptyList()
-            val removed = runCatching { CommentGuard.check(a, fresh) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) } }.getOrDefault(emptySet())
-            fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(a, it) }
-            seen.edit { putLong(a.key, maxOf(newest, since)) }
-        }
+        InboxCheck.run(::show)
         return Result.success()
     }
 
@@ -68,7 +47,7 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val ctx = applicationContext
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).putExtra("tab", "inbox"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val title = (n.who?.name ?: a.network.label) + " · " + n.kind.label.lowercase()
+        val title = InboxCheck.title(a, n)
         NotificationManagerCompat.from(ctx).notify(
             n.id.hashCode(),
             NotificationCompat.Builder(ctx, CHANNEL)

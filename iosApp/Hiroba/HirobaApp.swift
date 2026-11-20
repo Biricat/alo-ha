@@ -4,6 +4,7 @@ import Shared
 /** Hiroba on iOS: the shared Kotlin and Compose code, full screen. */
 @main
 struct HirobaApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     // Apple's on-device models and the bundled ones, before anything needs them.
     init() {
         OnDevice.shared.install(bridge: AppleIntelligenceBridge())

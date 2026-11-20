@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.ui.state.Background
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.ComposeUIViewController
@@ -16,6 +17,11 @@ fun openUrl(url: String) { links.tryEmit(url) }
 
 /** What the iOS app shows: the shared Compose UI in a UIKit view controller, as MainActivity hosts it on Android. */
 fun MainViewController() = ComposeUIViewController {
+    // The background checks, as HirobaApp sets them on Android.
+    remember {
+        Background.scheduleInbox = { on -> if (on) IosBackground.schedule() else if (CommentGuard.rules() == null) IosBackground.cancel() }
+        Background.scheduleGuard = { if (CommentGuard.rules() != null) IosBackground.schedule() }
+    }
     // Pictures come through Ktor on URLSession, as the app's own requests do.
     remember {
         coil3.SingletonImageLoader.setSafe { ctx ->
