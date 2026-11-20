@@ -2373,32 +2373,35 @@ class FeedViewModel : ViewModel() {
 
     /** The "Hide" choices from onboarding, written into the filters you can change later in Settings. */
     /**
-     * Feeds offered in setup, each a custom feed bringing in its hashtags from everywhere; picture-led ones keep only
-     * posts with pictures or video.
+     * Feeds offered in setup, each a custom feed bringing in its hashtags and its words from everywhere (most posts,
+     * on Bluesky especially, have no hashtags); picture-led ones keep only posts with pictures or video.
      */
     val starterFeeds = listOf(
-        StarterFeed("Cats", "cats, caturday, catsofmastodon, catsofbluesky", pictures = true),
-        StarterFeed("Dogs", "dogs, dogsofmastodon, dogsofbluesky", pictures = true),
-        StarterFeed("Art", "art, mastoart, illustration, painting", pictures = true),
-        StarterFeed("Photography", "photography, photo, landscapephotography", pictures = true),
-        StarterFeed("Nature", "nature, wildlife, birds", pictures = true),
-        StarterFeed("Space", "space, astronomy, astrophotography"),
-        StarterFeed("Music", "music, nowplaying, newmusic"),
-        StarterFeed("Gaming", "gaming, videogames, indiegames"),
-        StarterFeed("Books", "books, reading, bookstodon"),
-        StarterFeed("Food", "food, cooking, foodphotography"),
-        StarterFeed("Science", "science, physics, biology"),
-        StarterFeed("Tech", "tech, programming, linux"),
-        StarterFeed("Movies", "movies, film, tv"),
+        StarterFeed("Cats", "cats, caturday, catsofmastodon, catsofbluesky", "cat, cats, kitten", pictures = true),
+        StarterFeed("Dogs", "dogs, dogsofmastodon, dogsofbluesky", "dog, dogs, puppy", pictures = true),
+        StarterFeed("Art", "art, mastoart, illustration, painting", "artwork, painting, illustration", pictures = true),
+        StarterFeed("Photography", "photography, photo, landscapephotography", "photography, photo", pictures = true),
+        StarterFeed("Nature", "nature, wildlife, birds", "wildlife, birds, nature", pictures = true),
+        StarterFeed("Space", "space, astronomy, astrophotography", "astronomy, telescope, nebula"),
+        StarterFeed("Music", "music, nowplaying, newmusic", "new album, new song"),
+        StarterFeed("Gaming", "gaming, videogames, indiegames", "video game, gaming"),
+        StarterFeed("Books", "books, reading, bookstodon", "novel, reading, books"),
+        StarterFeed("Food", "food, cooking, foodphotography", "recipe, cooking, baking"),
+        StarterFeed("Science", "science, physics, biology", "science, research paper"),
+        StarterFeed("Tech", "tech, programming, linux", "programming, open source, software"),
+        StarterFeed("Movies", "movies, film, tv", "movie, film, trailer"),
     )
 
-    data class StarterFeed(val name: String, val tags: String, val pictures: Boolean = false)
+    data class StarterFeed(val name: String, val tags: String, val words: String, val pictures: Boolean = false)
 
     /** The end of setup: what to hide, what For you starts from, and the feeds picked for Home. */
     fun finishOnboarding(hide: Set<String>, more: Set<String> = emptySet(), less: Set<String> = emptySet(), picked: List<StarterFeed> = emptyList()) {
         if (more.isNotEmpty() || less.isNotEmpty()) viewModelScope.launch { forYou.seed(more, less) }
         picked.forEach { f ->
-            saveCustomFeed(CustomFeed(kotlin.uuid.Uuid.random().toString(), f.name, listOf(FeedStep(FeedStep.Type.Bring, CustomSource(CustomSource.Kind.Tag, f.tags, mediaOnly = f.pictures)))))
+            saveCustomFeed(CustomFeed(kotlin.uuid.Uuid.random().toString(), f.name, listOf(
+                FeedStep(FeedStep.Type.Bring, CustomSource(CustomSource.Kind.Tag, f.tags, mediaOnly = f.pictures)),
+                FeedStep(FeedStep.Type.Bring, CustomSource(CustomSource.Kind.Keyword, f.words, mediaOnly = f.pictures)),
+            )))
         }
         // NSFW and adult content start hidden for everyone; Settings can turn them on.
         var f = filter.copy(showSensitive = false, hiddenTopics = filter.hiddenTopics + "adult")
