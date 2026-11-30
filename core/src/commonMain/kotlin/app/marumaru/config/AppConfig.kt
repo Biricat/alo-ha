@@ -42,6 +42,8 @@ object AppConfig {
     /** Post labels and detected languages kept (the most recently used). */
     const val LABELS_KEEP = 20_000
     const val LANGUAGES_KEEP = 20_000
+    /** Post texts remembered as having (or not) words to translate. */
+    const val WORDS_KEEP = 2_000
     /** Wait after a change before writing labels or languages to disk, and the server-software list. */
     const val SAVE_DELAY_MS = 3_000L
     const val SOFTWARE_SAVE_DELAY_MS = 5_000L

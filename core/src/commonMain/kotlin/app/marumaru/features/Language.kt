@@ -68,6 +68,8 @@ object Lang {
         // All at once, not one after another, and each post only once per run of the app.
         posts.map { p ->
             async {
+                // Worked out here, off the main thread, so the screen only reads the answer (Kotlin/Native's regex is slow).
+                hasWords(listOfNotNull(p.title, p.text).joinToString(" "))
                 val seen = if (detected.containsKey(p.id)) detected[p.id]?.ifEmpty { null }
                     else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty(); saveSoon() }
                 when {
@@ -142,13 +144,13 @@ object Lang {
         }
     }
 
-    suspend fun translate(text: String, from: String): String {
+    suspend fun translate(text: String, from: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         if (!canTranslate(from)) error("Can't translate from ${name(from)}.")
         // Only the words go through the translator; emoji, tags, mentions, links and custom emoji stay exactly as written.
         val parts = segments(text)
         val todo = parts.filter { (part, translate) -> translate && part.any { it.isLetter() } }.map { it.first.trim() }
         val done = OnDevice.translate(todo, from, target).iterator()
-        return buildString {
+        buildString {
             for ((part, translate) in parts) {
                 if (!translate || part.none { it.isLetter() }) { append(part); continue }
                 append(part.takeWhile { it.isWhitespace() })
@@ -175,7 +177,8 @@ object Lang {
     fun wordsOf(text: String) = segments(text).filter { it.second }.joinToString(" ") { it.first.trim() }.trim()
 
     /** True when there's something to translate beyond tags and emoji. */
-    fun hasWords(text: String) = wordsOf(text).count { it.isLetter() } >= 2
+    fun hasWords(text: String) = worded[text] ?: (wordsOf(text).count { it.isLetter() } >= 2).also { worded[text] = it }
+    private val worded = Lru<String, Boolean>(AppConfig.WORDS_KEEP)
 
     /** [text] split into (part, translate?) pieces, in order; joining the parts gives the text back. */
     fun segments(text: String): List<Pair<String, Boolean>> {
