@@ -2,6 +2,14 @@
 
 An Android app for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr from one place. You can sign in to any of them, or browse without an account.
 
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_welcome.png" width="19%" alt="Welcome screen with the networks Alo-ha supports">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_for_you.png" width="19%" alt="Picking topics for the For you feed">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_hide.png" width="19%" alt="Choosing what to hide">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_topics.png" width="19%" alt="Filters for topics and emotions">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_appearance.png" width="19%" alt="Appearance settings">
+</p>
+
 ## Install
 
 Download the APK for your phone from [Releases](https://github.com/alekoii/alo-ha/releases). Most phones need `arm64-v8a`.
