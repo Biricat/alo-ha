@@ -1,5 +1,8 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.Person
+import app.marumaru.model.authorAddress
+import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.main
 import app.marumaru.ui.theme.mainText
 import app.marumaru.config.Brand
@@ -190,39 +193,16 @@ fun Avatar(p: Post, size: Int = 40) {
     val env = LocalPostEnv.current
     val shape = if (env.display.avatar == AvatarShape.Circle) CircleShape else RoundedCornerShape(28)
     Box(Modifier.size(size.dp).clickable(onClickLabel = "Open profile") { env.openProfile(p) }) {
-        LetterAvatar(p.author, p.handle, Modifier.fillMaxSize().clip(shape))
-        if (p.avatar != null) AsyncImage(
-            model = p.avatar,
-            contentDescription = "${p.author}, ${p.sourceName}",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().clip(shape),
-        )
+        Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), Modifier.fillMaxSize().clip(shape), "${p.author}, ${p.sourceName}")
         if (env.display.marker == Marker.Badge) {
             if (p.fromThreads) ThreadsBadge(Modifier.align(Alignment.BottomEnd)) else NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd))
         }
     }
 }
 
-/** A round profile picture, with the letter stand-in underneath for when there's none (or it hasn't loaded). */
+/** A round profile picture ([Portrait]). */
 @Composable
-fun PersonPicture(url: Any?, name: String, key: String, modifier: Modifier) {
-    Box(modifier.clip(CircleShape)) {
-        LetterAvatar(name, key, Modifier.fillMaxSize())
-        if (url != null) AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-    }
-}
-
-/** Stand-in for a missing (or not yet loaded) profile picture: the name's first letter on a colour picked from the handle. */
-@Composable
-fun LetterAvatar(name: String, key: String, modifier: Modifier = Modifier) {
-    val hue = ((key.hashCode() % 360) + 360) % 360
-    Box(modifier.background(Color.hsl(hue.toFloat(), 0.45f, 0.42f)), contentAlignment = Alignment.Center) {
-        val letter = name.trim().removePrefix("@").firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
-        androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
-            Text(letter, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (maxWidth.value * 0.42f).sp, maxLines = 1)
-        }
-    }
-}
+fun PersonPicture(p: Person, modifier: Modifier) = Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), modifier.clip(CircleShape))
 
 @Composable
 fun NetworkBadge(n: Network, modifier: Modifier = Modifier) {
@@ -568,7 +548,7 @@ private fun QuotedPost(q: Post) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PersonPicture(q.avatar, q.author, q.handle, Modifier.size(20.dp))
+            Portrait(q.avatar, authorAddress(q.network, q.handle, q.host), Modifier.size(20.dp).clip(CircleShape))
             RichName(q.author, q, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
             Text(q.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(timeLabel(q.createdAt, env.display.time), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

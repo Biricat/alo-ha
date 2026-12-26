@@ -87,3 +87,5 @@ actual fun graphemeCount(text: String): Int {
 actual fun cacheDir(): String = AppContext.context.cacheDir.path
 
 actual fun makeDirs(path: String) { java.io.File(path).mkdirs() }
+
+actual fun composed(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFC)

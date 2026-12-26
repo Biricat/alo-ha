@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.authorAddress
+import app.marumaru.ui.components.Portrait
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.prepareImage
 import app.marumaru.ui.platform.rememberPicker
@@ -121,7 +123,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
 }
 
 @Composable
-private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, p?.name ?: "?", p?.handle ?: "", Modifier.size(size.dp))
+private fun PersonAvatar(p: Person?, size: Int = 44) = if (p != null) PersonPicture(p, Modifier.size(size.dp)) else Portrait(null, "", Modifier.size(size.dp).clip(CircleShape))
 
 // ---------------- messages ----------------
 
@@ -343,7 +345,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                         Modifier.padding(start = 16.dp, top = 96.dp).size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).clip(CircleShape)
                             .then(if (upload) Modifier.clickable(onClickLabel = "Change profile picture") { pickAvatar() } else Modifier),
                     ) {
-                        PersonPicture(avatar?.ref ?: person.avatar, person.name, person.handle, Modifier.fillMaxSize())
+                        Portrait(avatar?.ref ?: person.avatar, authorAddress(person.network, person.handle, person.host), Modifier.fillMaxSize().clip(CircleShape))
                         if (upload) Edit(Modifier.align(Alignment.Center))
                     }
                 }

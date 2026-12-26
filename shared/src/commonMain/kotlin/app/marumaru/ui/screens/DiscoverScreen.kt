@@ -345,7 +345,7 @@ private fun PersonCard(vm: FeedViewModel, initial: Person) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box {
-            PersonPicture(p.avatar, p.name, p.handle, Modifier.size(64.dp))
+            PersonPicture(p, Modifier.size(64.dp))
             NetworkBadge(HomeSoftware.of(p.network, p.handle, p.host), Modifier.align(Alignment.BottomEnd))
         }
         RichName(p.name, Post("", p.network, p.name, p.handle, null, Epoch, "", host = p.host), style = MaterialTheme.typography.titleSmall)
@@ -548,7 +548,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box {
-                            PersonPicture(p.avatar, p.name, p.handle, Modifier.size(44.dp))
+                            PersonPicture(p, Modifier.size(44.dp))
                             NetworkBadge(HomeSoftware.of(p.network, p.handle, p.host), Modifier.align(Alignment.BottomEnd))
                         }
                         Column(Modifier.weight(1f)) {

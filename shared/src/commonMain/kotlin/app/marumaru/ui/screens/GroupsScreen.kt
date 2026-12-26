@@ -358,7 +358,7 @@ private fun FriendicaAdmin(vm: FeedViewModel, group: Account) {
             ListItem(
                 modifier = Modifier.clickable { vm.openProfile(p) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { PersonPicture(p.avatar, p.name, p.handle, Modifier.size(40.dp)) },
+                leadingContent = { PersonPicture(p, Modifier.size(40.dp)) },
                 headlineContent = { Text(p.name, maxLines = 1) },
                 supportingContent = { Text(p.handle, maxLines = 1) },
                 trailingContent = { TextButton(onClick = { scope.launch { if (vm.banFromGroup(group, p)) reload() } }) { Text("Ban") } },

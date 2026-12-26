@@ -58,7 +58,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.marumaru.ui.components.AppBar
@@ -69,7 +68,6 @@ import app.marumaru.ui.components.EmptyScreenAction
 import app.marumaru.ui.components.TabbedDialog
 import app.marumaru.ui.components.TabbedDialogPaddings
 import app.marumaru.ui.components.secondaryItemAlpha
-import coil3.compose.AsyncImage
 
 private val NoticeKind.icon: ImageVector @Composable get() = when (this) {
     NoticeKind.Mention -> Ix.Mention
@@ -182,11 +180,8 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice) {
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = {
             Box(Modifier.size(44.dp)) {
-                // A letter stands in until (or unless) the picture loads.
-                Box(Modifier.size(40.dp).clip(CircleShape)) {
-                    LetterAvatar(n.who?.name ?: n.network.label, n.who?.handle ?: n.id, Modifier.fillMaxSize())
-                    n.who?.avatar?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-                }
+                // Some notifications come from the network itself, not from anyone.
+                n.who?.let { PersonPicture(it, Modifier.size(40.dp)) } ?: NetworkMark(n.network, 40)
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(20.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     contentAlignment = Alignment.Center,
