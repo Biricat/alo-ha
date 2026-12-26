@@ -1,9 +1,9 @@
 import SwiftUI
 import Shared
 
-/** Hiroba on iOS: the shared Kotlin and Compose code, full screen. */
+/** Alo-ha on iOS: the shared Kotlin and Compose code, full screen. */
 @main
-struct HirobaApp: App {
+struct AlohaApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     // Apple's on-device models and the bundled ones, before anything needs them.
     init() {
@@ -14,7 +14,7 @@ struct HirobaApp: App {
     var body: some Scene {
         WindowGroup {
             ComposeView().ignoresSafeArea()
-                // Browser sign-ins return here (marumaru://auth).
+                // Browser sign-ins return here (alo-ha://auth).
                 .onOpenURL { url in MainViewControllerKt.openUrl(url: url.absoluteString) }
         }
     }

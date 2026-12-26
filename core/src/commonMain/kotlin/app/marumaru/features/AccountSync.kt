@@ -25,7 +25,7 @@ import kotlinx.serialization.json.put
 import kotlin.time.Instant
 
 /**
- * Reads what an account has blocked and muted on its own network (in its own app, or here), so Hiroba hides those
+ * Reads what an account has blocked and muted on its own network (in its own app, or here), so Alo-ha hides those
  * people, servers and words everywhere, not just in the timelines that server filters itself.
  */
 object AccountSync {

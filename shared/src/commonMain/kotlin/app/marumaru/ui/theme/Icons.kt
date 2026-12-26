@@ -25,7 +25,7 @@ private fun ImageVector.Builder.shape(d: String, fill: Float = 0f, stroke: Float
     )
 }
 
-/** Hiroba's icons (regular, plus Bold for "active" states), generated from SVG and built on first use. Use as `Icon(Ix.Heart, …)`. */
+/** Alo-ha's icons (regular, plus Bold for "active" states), generated from SVG and built on first use. Use as `Icon(Ix.Heart, …)`. */
 object Ix {
     val Home: ImageVector by lazy {
         icon("Home") {
@@ -596,7 +596,7 @@ object Ix {
             group(rotate = 90f, pivotX = 12f, pivotY = 12f) { shape("M20.9 12Q12.3 12.75 3.45 12M10.5 4.35C.5 11.8 .45 12.15 10.8 19.65", stroke = 1f, width = 2.45f) }
         }
     }
-    /** Hiroba's mark, as on the app icon. */
+    /** Alo-ha's mark, as on the app icon. */
     val Mark: ImageVector by lazy {
         icon("Mark", size = 100f) {
             group(translationY = 1f) { group(pivotX = 50f, pivotY = 53f) { shape("M29 23C29 11 38 3 50 3C62 3 71 11 71 23C71 34.5 62 43 50 43C43.5 43 38.6 39.9 32.4 39.45C29.4 39.25 25.7 40.05 23.95 40.05C22 40.05 21.45 38.75 22.85 36.95C26.05 32.8 29 28.7 29 23ZM41.3 23a8.7 8.7 0 1 0 17.4 0a8.7 8.7 0 1 0 -17.4 0Z", fill = 1f) } }

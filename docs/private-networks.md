@@ -1,18 +1,18 @@
-# Private networks in Hiroba
+# Private networks in Alo-ha
 
-Run your own social network for your friends, family or team, and let people use it from Hiroba next to Bluesky,
+Run your own social network for your friends, family or team, and let people use it from Alo-ha next to Bluesky,
 Mastodon and the rest. People add it by typing its address (or opening an invite link) and signing in.
 
-A private network stays private: Hiroba never federates it, lists it in a directory, shares its posts to other
+A private network stays private: Alo-ha never federates it, lists it in a directory, shares its posts to other
 networks, offers reposts or share links for them, or sends them to AI.
 
 ## 1. Describe your network
 
-Serve this file at `https://<your-domain>/.well-known/hiroba.json`:
+Serve this file at `https://<your-domain>/.well-known/alo-ha.json`:
 
 ```json
 {
-  "hiroba": 1,
+  "alo-ha": 1,
   "name": "Friends",
   "icon": "/icon.png",
   "signup": "invite",
@@ -22,16 +22,16 @@ Serve this file at `https://<your-domain>/.well-known/hiroba.json`:
 
 | Field | Meaning |
 |---|---|
-| `hiroba` | Version of this spec. Always `1` for now. |
-| `name` | Shown in Hiroba. |
+| `alo-ha` | Version of this spec. Always `1` for now. |
+| `name` | Shown in Alo-ha. |
 | `icon` | Optional. A URL, or a path on your domain. |
-| `api` | Optional. Where the API below lives. Default: `https://<your-domain>/hiroba/v1`. |
+| `api` | Optional. Where the API below lives. Default: `https://<your-domain>/alo-ha/v1`. |
 | `signup` | `"open"`: anyone can sign up. `"invite"` (default): sign-up needs an invite code. `"closed"`: you create accounts yourself, people only sign in. |
-| `audiences` | Optional. Who a new post can be for, e.g. `[{"id": "following", "label": "People who follow me"}, {"id": "public", "label": "Everyone"}]`. Hiroba shows the choice in the composer, starting on the `audience` from `GET /me`. |
-| `features` | Optional extras: `"media"` (photo and video posts), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; Hiroba's comment rules use it), `"edit"` (people can edit their own posts). |
+| `audiences` | Optional. Who a new post can be for, e.g. `[{"id": "following", "label": "People who follow me"}, {"id": "public", "label": "Everyone"}]`. Alo-ha shows the choice in the composer, starting on the `audience` from `GET /me`. |
+| `features` | Optional extras: `"media"` (photo and video posts), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; Alo-ha's comment rules use it), `"edit"` (people can edit their own posts). |
 
-Networks set up when the app was called MaruMaru keep working: Hiroba also reads `/.well-known/marumaru.json`, and expects
-the API of a network that has only that file at `/marumaru/v1`. To move, serve the new file with `"hiroba": 1` and set `api`
+Networks set up when the app was called MaruMaru keep working: Alo-ha also reads `/.well-known/marumaru.json`, and expects
+the API of a network that has only that file at `/marumaru/v1`. To move, serve the new file with `"alo-ha": 1` and set `api`
 to wherever your API is.
 
 ## 2. Implement the API
@@ -54,8 +54,8 @@ All requests and responses are JSON. Everything except `/login` and `/signup` ne
 
 | Request | Response |
 |---|---|
-| `GET /posts?limit=30&cursor=…` | `{"items": [Post], "next": "cursor or null"}`: every post on the network, newest first. Hiroba shows it as the network's own Home tab. |
-| `GET /feed?limit=30&cursor=…` | Same shape: posts by the people you follow, plus your own, newest first. Hiroba mixes it into Following. |
+| `GET /posts?limit=30&cursor=…` | `{"items": [Post], "next": "cursor or null"}`: every post on the network, newest first. Alo-ha shows it as the network's own Home tab. |
+| `GET /feed?limit=30&cursor=…` | Same shape: posts by the people you follow, plus your own, newest first. Alo-ha mixes it into Following. |
 | `GET /posts/:id/thread` | `{"ancestors": [Post], "post": Post, "replies": [Post]}`: replies at any depth, each with `replyTo` set. |
 | `GET /people/:id` | `Person` |
 | `GET /people/:id/posts?limit=30&cursor=…` | `{"items": [Post], "next"}` |
@@ -80,7 +80,7 @@ All requests and responses are JSON. Everything except `/login` and `/signup` ne
 {
   "id": "p_123",
   "author": { "id": "u_1", "username": "sam", "name": "Sam", "avatar": "/avatars/u_1.jpg" },
-  "text": "Plain text. Links, @mentions and #tags are recognised by Hiroba.",
+  "text": "Plain text. Links, @mentions and #tags are recognised by Alo-ha.",
   "cw": null,                       // content warning, optional
   "media": [{ "url": "/m/1.jpg", "type": "image", "alt": "A dog", "width": 1200, "height": 800, "thumb": null }],
   "replyTo": null,                  // id of the post this answers
@@ -97,16 +97,16 @@ All requests and responses are JSON. Everything except `/login` and `/signup` ne
 { "id": "n_9", "type": "reply", "who": Person, "text": "optional summary", "post": Post, "created": "2026-11-09T10:05:00Z" }
 ```
 
-Image and avatar URLs may be absolute or paths on your domain. Hiroba sends the person's token with image
+Image and avatar URLs may be absolute or paths on your domain. Alo-ha sends the person's token with image
 requests to your domain (and only there), so media can stay behind sign-in.
 
 ## 3. Invite people
 
-Share your address, or a link Hiroba opens directly:
+Share your address, or a link Alo-ha opens directly:
 
 ```
-hiroba://join?network=friends.example&code=ABC123
+alo-ha://join?network=friends.example&code=ABC123
 ```
 
-Typing `https://friends.example/join?code=ABC123` into Hiroba's "Private network" screen works too: the
+Typing `https://friends.example/join?code=ABC123` into Alo-ha's "Private network" screen works too: the
 code is filled in for them.

@@ -43,17 +43,17 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
- * Private networks: anyone's own social network, added in Hiroba by its address. The server implements
- * Hiroba's small open API (docs/private-networks.md) and describes itself at `/.well-known/hiroba.json`.
+ * Private networks: anyone's own social network, added in Alo-ha by its address. The server implements
+ * Alo-ha's small open API (docs/private-networks.md) and describes itself at `/.well-known/alo-ha.json`.
  *
  * Nothing from a private network is federated, listed in a directory, shared to other networks or sent to AI.
  */
 @Serializable
 data class NetManifest(
-    @SerialName("hiroba") val version: Int = 1,
+    @SerialName("alo-ha") val version: Int = 1,
     val name: String,
     val icon: String? = null,
-    /** Where the API lives; defaults to https://<domain>/hiroba/v1. */
+    /** Where the API lives; defaults to https://<domain>/alo-ha/v1. */
     val api: String = "",
     /** "open", "invite" (sign-up needs a code), or "closed" (accounts are made elsewhere). */
     val signup: String = "invite",
@@ -90,15 +90,15 @@ object PrivateNet {
     fun manifest(host: String): NetManifest? = synchronized(manifests) { manifests[host] }
     fun of(a: Account): NetManifest = manifest(a.host) ?: parse(a.extra ?: error("No description for ${a.host}.")).also { remember(a.host, it) }
 
-    /** Reads `/.well-known/hiroba.json` (or marumaru.json, its old name) from [input]: a domain, a URL or an invite link. */
+    /** Reads `/.well-known/alo-ha.json` (or marumaru.json, its old name) from [input]: a domain, a URL or an invite link. */
     fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
-        val m = listOf("hiroba", "marumaru").firstNotNullOfOrNull { name ->
+        val m = listOf("alo-ha", "marumaru").firstNotNullOfOrNull { name ->
             execute(Request.Builder().url("https://$host/.well-known/$name.json").header("User-Agent", AppConfig.USER_AGENT).build()).use {
                 // Some servers answer any address with a web page, so what comes back has to read as a description.
                 if (it.isSuccessful) runCatching { parse(it.body.string(), api = "/$name/v1") }.getOrNull() else null
             }
-        } ?: error("$host isn't set up for Hiroba.")
+        } ?: error("$host isn't set up for Alo-ha.")
         return host to m.also { remember(host, it) }
     }
 

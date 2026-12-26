@@ -241,7 +241,7 @@ fun LanguagesScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Posts in languages you switch off are hidden everywhere. When a network doesn't say a post's language, Hiroba detects it on your device; nothing is sent anywhere.\n\nTo read a post in another language, choose Translate from its ⋯ menu. Translation also runs on your device into ${Lang.name(Lang.device)}; the first time for each language it downloads a model of about 40 MB.",
+                    "Posts in languages you switch off are hidden everywhere. When a network doesn't say a post's language, Alo-ha detects it on your device; nothing is sent anywhere.\n\nTo read a post in another language, choose Translate from its ⋯ menu. Translation also runs on your device into ${Lang.name(Lang.device)}; the first time for each language it downloads a model of about 40 MB.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
@@ -264,7 +264,7 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
     )
 }
 
-/** The Nostr relays Hiroba reads from and publishes to. */
+/** The Nostr relays Alo-ha reads from and publishes to. */
 @Composable
 fun RelaysScreen(vm: FeedViewModel) {
     var adding by remember { mutableStateOf("") }

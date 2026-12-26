@@ -14,8 +14,8 @@ object Updates {
     @Serializable
     data class Release(val version: String, val url: String)
 
-    private const val LATEST = "https://api.github.com/repos/alekoii/hiroba/releases/latest"
-    private const val DOWNLOADS = "https://github.com/alekoii/hiroba/releases/download/"
+    private const val LATEST = "https://api.github.com/repos/alekoii/alo-ha/releases/latest"
+    private const val DOWNLOADS = "https://github.com/alekoii/alo-ha/releases/download/"
 
     val supported get() = deviceAbis().isNotEmpty()
 

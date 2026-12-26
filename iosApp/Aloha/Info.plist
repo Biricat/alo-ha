@@ -4,7 +4,7 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>app.marumaru.inbox</string>
+		<string>com.aloha.app.inbox</string>
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
@@ -26,12 +26,11 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>app.marumaru.auth</string>
+			<string>com.aloha.app.auth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>hiroba</string>
+				<string>alo-ha</string>
 				<string>marumaru</string>
-				<string>io.gitlab.2d2cat</string>
 			</array>
 		</dict>
 	</array>

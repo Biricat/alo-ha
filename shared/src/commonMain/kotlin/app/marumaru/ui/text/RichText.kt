@@ -113,8 +113,8 @@ internal fun withEmojis(src: AnnotatedString, resolve: (String) -> String?): Pai
 internal fun richBody(p: Post, s: RichStyles): AnnotatedString = retarget(richBodyRaw(p, s), p)
 
 /**
- * Points mention and hashtag links (from HTML, Markdown or Bluesky facets) at Hiroba's own screens:
- * `marumaru://tag/<tag>` and `marumaru://user/<network>/<host>/<handle>`. Other links are left alone.
+ * Points mention and hashtag links (from HTML, Markdown or Bluesky facets) at Alo-ha's own screens:
+ * `alo-ha://tag/<tag>` and `alo-ha://user/<network>/<host>/<handle>`. Other links are left alone.
  */
 internal fun retarget(a: AnnotatedString, p: Post): AnnotatedString {
     val links = a.getLinkAnnotations(0, a.length)
@@ -130,13 +130,13 @@ internal fun retarget(a: AnnotatedString, p: Post): AnnotatedString {
 }
 
 internal fun appLink(text: String, url: String, p: Post): String = when {
-    text.startsWith("#") && text.length > 1 -> "marumaru://tag/" + enc(text.drop(1))
+    text.startsWith("#") && text.length > 1 -> "alo-ha://tag/" + enc(text.drop(1))
     text.startsWith("@") && text.length > 1 -> {
         val name = text.drop(1)
         // "@alice" in Mastodon HTML links to https://server/@alice: the link knows the server.
         val handle = if ('@' in name || p.network == Network.Bluesky) name
             else urlHost(url)?.takeIf { url.startsWith("http") }?.let { "$name@$it" } ?: name
-        "marumaru://user/${p.network.name}/${enc(p.host)}/${enc(handle)}"
+        "alo-ha://user/${p.network.name}/${enc(p.host)}/${enc(handle)}"
     }
     else -> url
 }

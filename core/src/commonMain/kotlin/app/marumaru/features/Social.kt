@@ -148,7 +148,7 @@ object Social {
     /** [a] can quote [q] the network's own way (a real quote post). */
     fun quotesNatively(a: Account, q: Post) = a.network in nativeQuote && canActOn(a, q)
 
-    /** [a] can quote [q]: natively, or across networks as a link Hiroba shows as a quote. Private posts never leave. */
+    /** [a] can quote [q]: natively, or across networks as a link Alo-ha shows as a quote. Private posts never leave. */
     fun canQuote(a: Account, q: Post) = q.network != Network.Private &&
         (quotesNatively(a, q) || (a.network in nativeQuote + Network.Private && (a.network != Network.Nostr || a.secret != null) && q.url != null))
 
@@ -828,7 +828,7 @@ object Social {
 
     private fun publishOnce(a: Account, draft: Draft, renewed: Renewed, asLink: Boolean): Post? = Sources.authed(a, renewed) { t ->
         blocker(a, draft)?.let { error(it) }
-        // Across networks a quote is the post's link; Hiroba shows the link as a quote.
+        // Across networks a quote is the post's link; Alo-ha shows the link as a quote.
         val d = draft.quote?.takeIf { asLink || !quotesNatively(a, it) }?.let { q -> draft.copy(text = draft.text.trimEnd() + "\n\n" + q.url, quote = null) } ?: draft
         d.editing?.let { edit(a, t, it, d); return@authed null }
         val h = "https://${a.host}"

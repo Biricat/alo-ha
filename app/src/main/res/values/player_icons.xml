@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The video player's controls drawn with Hiroba's icons (white), replacing Media3's own icons by name. -->
+<!-- The video player's controls drawn with Alo-ha's icons (white), replacing Media3's own icons by name. -->
 <resources>
     <drawable name="exo_styled_controls_play">@drawable/ic_player_play</drawable>
     <drawable name="exo_styled_controls_pause">@drawable/ic_player_pause</drawable>

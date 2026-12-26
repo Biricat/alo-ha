@@ -35,11 +35,11 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
-          xcodebuild -workspace Hiroba.xcworkspace -scheme Hiroba -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+          xcodebuild -workspace Aloha.xcworkspace -scheme Aloha -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -vE '^\s*(cd|export|builtin-|/Applications)' 
       - name: Pack the generated project
         run: |
-          tar czf "$RUNNER_TEMP/iphone.tgz" Hiroba.xcodeproj Hiroba.xcworkspace Pods -C .. shared/build/xcode-frameworks
+          tar czf "$RUNNER_TEMP/iphone.tgz" Aloha.xcodeproj Aloha.xcworkspace Pods -C .. shared/build/xcode-frameworks
       - uses: actions/upload-artifact@v7
         with:
           name: iphone

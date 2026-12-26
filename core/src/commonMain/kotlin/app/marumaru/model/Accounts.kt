@@ -41,7 +41,7 @@ data class PendingAuth(
     val clientSecret: String? = null,
 )
 
-const val REDIRECT_URI = "marumaru://auth"
+const val REDIRECT_URI = "alo-ha://auth"
 
 /**
  * Tokens and keys live in app-private storage (backup disabled), encrypted with an AES key that never

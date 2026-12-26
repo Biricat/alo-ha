@@ -4,6 +4,6 @@
 <dict>
 	<!-- The Vault keeps the accounts key in the Keychain; signed builds need the app's own access group. -->
 	<key>keychain-access-groups</key>
-	<array><string>$(AppIdentifierPrefix)app.marumaru</string></array>
+	<array><string>$(AppIdentifierPrefix)com.aloha.app</string></array>
 </dict>
 </plist>

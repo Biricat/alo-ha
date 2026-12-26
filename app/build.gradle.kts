@@ -13,7 +13,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.hiroba.app"
+        applicationId = "com.aloha.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 15

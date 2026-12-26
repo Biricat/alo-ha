@@ -86,8 +86,8 @@ private val rules = listOf(
     Rule(Regex("""https?://[^\s<>"'()\[\]]+[^\s<>"'()\[\].,;:!?]"""), false) { m, s -> link(m.value, s) { append(m.value) } },
     Rule(Regex("""nostr:(npub|note|nevent|nprofile)1[02-9ac-hj-np-z]+"""), false) { m, s -> link("https://njump.me/${m.value.removePrefix("nostr:")}", s) { append(m.value.removePrefix("nostr:").take(16) + "…") } },
     // Mentions and hashtags become links; [retarget] points them at the in-app profile or tag page.
-    Rule(Regex("""(?<![\w@/])@[\w.\-]*\w(?:@[\w\-]+(?:\.[\w\-]+)+)?"""), false) { m, s -> link("marumaru://raw", s) { append(m.value) } },
-    Rule(Regex("""(?<![\w#&/])#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*"""), false) { m, s -> link("marumaru://raw", s) { append(m.value) } },
+    Rule(Regex("""(?<![\w@/])@[\w.\-]*\w(?:@[\w\-]+(?:\.[\w\-]+)+)?"""), false) { m, s -> link("alo-ha://raw", s) { append(m.value) } },
+    Rule(Regex("""(?<![\w#&/])#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*"""), false) { m, s -> link("alo-ha://raw", s) { append(m.value) } },
 )
 
 private val mfmOpen = Regex("""\$\[[\w.,=\-]+\s""")

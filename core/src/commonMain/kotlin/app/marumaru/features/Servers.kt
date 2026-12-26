@@ -241,7 +241,7 @@ object Servers {
         Network.Nostr -> error("Nostr accounts are created on the device.")
     }
 
-    /** Networks whose sign-up runs inside Hiroba. */
+    /** Networks whose sign-up runs inside Alo-ha. */
     fun nativeSignUp(n: Network) = n in setOf(Network.Lemmy, Network.PeerTube, Network.Nostr)
 
     fun lemmyCaptcha(host: String): Captcha? = get("https://$host/api/v3/user/get_captcha")["ok"]?.let {
@@ -260,7 +260,7 @@ object Servers {
             when {
                 r["registration_created"].bool -> "$host will review your application. Sign in once it's approved."
                 r["verify_email_sent"].bool -> "Check your email to confirm the account, then sign in."
-                else -> "Account created. Sign in to Hiroba."
+                else -> "Account created. Sign in to Alo-ha."
             },
         )
     }

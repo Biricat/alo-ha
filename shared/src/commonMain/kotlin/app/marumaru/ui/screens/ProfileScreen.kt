@@ -185,7 +185,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
         val key = listOf(personKey(person.network, person.handle, person.host), personKey(person.network, person.handle)).firstOrNull { it in vm.filter.hiddenPeople }
         if (key != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Hidden everywhere in Hiroba.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text("Hidden everywhere in Alo-ha.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 TextButton(onClick = { vm.unhide(key) }) { Text("Unhide") }
             }
         }
@@ -243,7 +243,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             vm,
             CustomSource(CustomSource.Kind.Person, when (person.network) { Network.Nostr -> bech32("npub", person.id); else -> person.target().fullHandle }),
         ) { dialog = null }
-        "block" -> ConfirmDialog("Block ${person.handle}?", "You won't see them anywhere in Hiroba, and they're blocked on your ${networkName(person.network, person.host)} account if you have one.", "Block", { dialog = null }) { vm.block(person.target(), mute = false) }
+        "block" -> ConfirmDialog("Block ${person.handle}?", "You won't see them anywhere in Alo-ha, and they're blocked on your ${networkName(person.network, person.host)} account if you have one.", "Block", { dialog = null }) { vm.block(person.target(), mute = false) }
         "server" -> ConfirmDialog("Block $domain?", "Hides everyone on $domain across your feeds and blocks the server on each of your accounts that supports it.", "Block server", { dialog = null }) { vm.blockServer(domain) }
     }
     lists?.let { ls ->

@@ -1,15 +1,15 @@
-# Generates Hiroba.xcodeproj: `cd iosApp && xcodegen`. The project itself isn't committed.
-name: Hiroba
+# Generates Aloha.xcodeproj: `cd iosApp && xcodegen`. The project itself isn't committed.
+name: Aloha
 options:
-  bundleIdPrefix: app.marumaru
+  bundleIdPrefix: com.aloha
   deploymentTarget:
     iOS: "18.5"
 targets:
-  Hiroba:
+  Aloha:
     type: application
     platform: iOS
     sources:
-      - Hiroba
+      - Aloha
       # The same model files the Android app ships (one copy in app/src/main/assets).
       - path: ../app/src/main/assets/universal_sentence_encoder.tflite
         buildPhase: resources
@@ -19,29 +19,29 @@ targets:
         buildPhase: resources
     # Keys Xcode can't set from build settings; xcodegen writes them into the plist.
     info:
-      path: Hiroba/Info.plist
+      path: Aloha/Info.plist
       properties:
         # Compose Multiplatform needs ProMotion frame rates allowed (it checks this at launch).
         CADisableMinimumFrameDurationOnPhone: true
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        # Browser sign-ins come back on marumaru://auth; invites to private networks are hiroba://join.
+        # Browser sign-ins come back on alo-ha://auth; invites to private networks are alo-ha://join.
         CFBundleURLTypes:
-          - CFBundleURLName: app.marumaru.auth
-            CFBundleURLSchemes: [hiroba, marumaru, io.gitlab.2d2cat]
+          - CFBundleURLName: com.aloha.app.auth
+            CFBundleURLSchemes: [alo-ha, marumaru]
         # The timed notification check (stage C4).
         UIBackgroundModes: [fetch]
-        BGTaskSchedulerPermittedIdentifiers: [app.marumaru.inbox]
+        BGTaskSchedulerPermittedIdentifiers: [com.aloha.app.inbox]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.marumaru
-        PRODUCT_NAME: Hiroba
+        PRODUCT_BUNDLE_IDENTIFIER: com.aloha.app
+        PRODUCT_NAME: Aloha
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        CODE_SIGN_ENTITLEMENTS: Hiroba/Hiroba.entitlements
+        CODE_SIGN_ENTITLEMENTS: Aloha/Aloha.entitlements
         MARKETING_VERSION: "0.3.2"
         CURRENT_PROJECT_VERSION: "15"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Hiroba
+        INFOPLIST_KEY_CFBundleDisplayName: Alo-ha
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

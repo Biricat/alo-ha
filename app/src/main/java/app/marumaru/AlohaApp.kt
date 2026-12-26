@@ -5,7 +5,7 @@ import app.marumaru.platform.AppContext
 import app.marumaru.ui.state.Background
 
 /** Hands the application context and the background-check hooks to shared code before anything starts. No disk work here. */
-class HirobaApp : Application() {
+class AlohaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppContext.context = applicationContext

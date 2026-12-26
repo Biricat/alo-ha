@@ -1,4 +1,4 @@
-// Hiroba's logic, moved out of the app file by file without being rewritten: Android and iOS compile the same lines
+// Alo-ha's logic, moved out of the app file by file without being rewritten: Android and iOS compile the same lines
 // (commonMain); what needs Android stays Android (androidMain). No UI here.
 plugins {
     id("org.jetbrains.kotlin.multiplatform")

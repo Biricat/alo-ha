@@ -62,8 +62,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == "marumaru" && uri.host == "auth") vm.handleRedirect(uri.toString())
-        if ((uri.scheme == "hiroba" || uri.scheme == "marumaru") && uri.host == "join") uri.getQueryParameter("network")?.let { n ->
+        if (uri.scheme == "alo-ha" && uri.host == "auth") vm.handleRedirect(uri.toString())
+        if ((uri.scheme == "alo-ha" || uri.scheme == "marumaru") && uri.host == "join") uri.getQueryParameter("network")?.let { n ->
             vm.push(Route.AddNetwork(n + (uri.getQueryParameter("code")?.let { "?code=$it" } ?: "")))
         }
     }

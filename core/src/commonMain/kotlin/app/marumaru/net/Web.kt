@@ -195,7 +195,7 @@ object Web {
     fun firstWebLink(p: Post): String? =
         (p.links.map { it.url } + Regex("""https?://[^\s<>"')\]]+""").findAll(p.body.ifEmpty { p.text }).map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }.toList())
             .firstOrNull { u ->
-                Links.parse(u) == null && !u.startsWith("marumaru://") && u != p.url &&
+                Links.parse(u) == null && !u.startsWith("alo-ha://") && u != p.url &&
                     !Regex("""\.(jpe?g|png|gif|webp|mp4|webm)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(u) &&
                     !(p.host.isNotEmpty() && cleanHost(u) == p.host && ("/tags/" in u || "/@" in u))
             }

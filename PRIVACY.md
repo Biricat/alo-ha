@@ -1,6 +1,6 @@
 # Privacy policy
 
-Hiroba has no servers of its own, no Hiroba account, no analytics and no ads. The developer receives nothing about you or how you use the app.
+Alo-ha has no servers of its own, no Alo-ha account, no analytics and no ads. The developer receives nothing about you or how you use the app.
 
 ## What stays on your phone
 
@@ -28,4 +28,4 @@ Posts from a private network are only exchanged with that network's own server. 
 
 ## Contact
 
-Ask questions or report problems in [Issues](https://github.com/alekoii/hiroba/issues).
+Ask questions or report problems in [Issues](https://github.com/alekoii/alo-ha/issues).

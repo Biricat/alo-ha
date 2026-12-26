@@ -267,7 +267,7 @@ fun SettingsScreen(vm: FeedViewModel) {
             item { PreferenceGroupHeader("Notifications") }
             item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
-            item { TextPreferenceWidget(title = "About", subtitle = "Hiroba $version", icon = Ix.Info) }
+            item { TextPreferenceWidget(title = "About", subtitle = "Alo-ha $version", icon = Ix.Info) }
             if (Updates.supported) {
                 item {
                     val new = vm.update
@@ -295,9 +295,9 @@ fun SettingsScreen(vm: FeedViewModel) {
             item {
                 TextPreferenceWidget(
                     title = "Source code",
-                    subtitle = "github.com/alekoii/hiroba",
+                    subtitle = "github.com/alekoii/alo-ha",
                     icon = Ix.Link,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha") } },
                 )
             }
             item {
@@ -305,7 +305,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                     title = "Report a bug",
                     subtitle = "Open an issue on GitHub",
                     icon = Ix.Flag,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/issues/new") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/issues/new") } },
                 )
             }
             item {
@@ -313,19 +313,19 @@ fun SettingsScreen(vm: FeedViewModel) {
                     title = "Privacy policy",
                     subtitle = "No analytics, no ads; what the app sends and where",
                     icon = Ix.Shield,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/blob/main/PRIVACY.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/blob/main/PRIVACY.md") } },
                 )
             }
             item {
                 TextPreferenceWidget(
                     title = "Terms",
                     icon = Ix.Note,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/blob/main/TERMS.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/blob/main/TERMS.md") } },
                 )
             }
             item {
                 TextPreferenceWidget(
-                    title = "Support Hiroba",
+                    title = "Support Alo-ha",
                     subtitle = "ko-fi.com/2d2cat",
                     icon = Ix.Heart,
                     onPreferenceClick = { runCatching { uri.openUri("https://ko-fi.com/2d2cat") } },
@@ -347,7 +347,7 @@ fun SettingsScreen(vm: FeedViewModel) {
 @Composable
 private fun NotificationsSwitch(vm: FeedViewModel) {
     val ask = rememberNotificationPermission { granted ->
-        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for Hiroba in Android settings to turn this on."
+        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for Alo-ha in Android settings to turn this on."
     }
     SwitchPreferenceWidget(
         title = "Notifications",
@@ -360,7 +360,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
     )
 }
 
-/** Where Hiroba reads networks you haven't signed in to: a server per network, and Nostr's relays. */
+/** Where Alo-ha reads networks you haven't signed in to: a server per network, and Nostr's relays. */
 @Composable
 fun BrowseServersScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Browse without an account", navigateUp = { vm.pop() }) }) { pad ->
