@@ -56,6 +56,12 @@ val LocalAutoplay = compositionLocalOf<AutoplayFocus?> { null }
 /** Whether videos may play on their own right now: the setting, the connection, and the system's "remove animations". */
 expect fun autoplayAllowed(mode: AutoplayMode): Boolean
 
+internal val Post.mediaRevealKey get() = "media:$id"
+
+/** The poster and the player must agree even when the cover came from an on-device check. */
+internal fun Post.hidesMedia(m: Media, blurSensitive: Boolean, revealed: Set<String>): Boolean =
+    (covered || blurSensitive && (m.sensitive || nudity)) && mediaRevealKey !in revealed
+
 /**
  * A video in a feed: its thumbnail, and when it's the most visible video on screen, the video itself playing
  * muted and looping in place. Tapping opens the full player with sound.
@@ -63,14 +69,14 @@ expect fun autoplayAllowed(mode: AutoplayMode): Boolean
 @Composable
 fun InlineVideo(p: Post, m: Media, modifier: Modifier) {
     val env = LocalPostEnv.current
-    val focus = LocalAutoplay.current
+    val covered = p.hidesMedia(m, env.display.blurSensitive, env.revealed)
+    val focus = LocalAutoplay.current.takeUnless { covered }
     val key = p.id + "|" + m.url
     val vm = env.vm
-    val covered = m.sensitive && env.display.blurSensitive && "media:${p.id}" !in env.revealed
     // Not while another screen is on top, nor while the app is in the background.
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    val play = vm != null && focus != null && !covered && !LocalCovered.current && resumed && focus.active == key && autoplayAllowed(vm.autoplay)
-    if (focus != null) DisposableEffect(key) { onDispose { focus.visible.remove(key) } }
+    val play = vm != null && focus != null && !LocalCovered.current && resumed && focus.active == key && autoplayAllowed(vm.autoplay)
+    if (focus != null) DisposableEffect(focus, key) { onDispose { focus.visible.remove(key) } }
     // Clipped: in "zoom" mode the player enlarges its picture to crop it, and unclipped that spills past the thumbnail.
     Box(
         modifier.clipToBounds().onGloballyPositioned { c ->

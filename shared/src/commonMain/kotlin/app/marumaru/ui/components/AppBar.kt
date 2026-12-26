@@ -48,7 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import app.marumaru.ui.platform.iosNavigation
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -152,6 +157,9 @@ fun AppBar(
                 }
             },
             title = titleContent,
+            subtitle = {},
+            titleHorizontalAlignment = if (iosNavigation) Alignment.CenterHorizontally else Alignment.Start,
+            expandedHeight = if (iosNavigation) 52.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
             actions = actions,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
@@ -169,10 +177,11 @@ fun AppBarTitle(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
 ) {
-    Column(modifier = modifier) {
+    Column(modifier = modifier, horizontalAlignment = if (iosNavigation) Alignment.CenterHorizontally else Alignment.Start) {
         title?.let {
             Text(
                 text = it,
+                style = if (iosNavigation) MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold) else androidx.compose.material3.LocalTextStyle.current,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -422,12 +431,17 @@ fun UpIcon(
     modifier: Modifier = Modifier,
     navigationIcon: ImageVector? = null,
 ) {
-    val icon = navigationIcon
-        ?: Ix.ArrowLeft
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val angle = when {
+        navigationIcon != null -> 0f
+        iosNavigation -> if (rtl) -90f else 90f
+        rtl -> 180f
+        else -> 0f
+    }
     Icon(
-        imageVector = icon,
+        imageVector = navigationIcon ?: if (iosNavigation) Ix.ChevronDown else Ix.ArrowLeft,
         contentDescription = "Navigate up",
-        modifier = modifier,
+        modifier = modifier.rotate(angle),
     )
 }
 

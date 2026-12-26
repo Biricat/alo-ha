@@ -1,7 +1,6 @@
 package app.marumaru.features
 
 import kotlinx.coroutines.IO
-import app.marumaru.platform.graphemeCount
 import app.marumaru.net.toRequestBody
 import app.marumaru.net.toMediaType
 import app.marumaru.net.RequestBody
@@ -125,7 +124,8 @@ object Social {
     /** The account that should act on [p]: the one that fetched it, else one on the same server, else any account on that network. */
     fun accountFor(p: Post, accounts: List<Account>): Account? =
         // A private network's posts are reachable only by your account on that network.
-        if (p.network == Network.Private) accounts.firstOrNull { it.network == Network.Private && it.host == p.host } else
+        // With several there, it's the one that brought the post.
+        if (p.network == Network.Private) accounts.filter { it.network == Network.Private && it.host == p.host }.let { l -> l.firstOrNull { it.key == p.via } ?: l.firstOrNull { it.preferred } ?: l.firstOrNull() } else
         accounts.firstOrNull { it.key == p.via }
             ?: accounts.firstOrNull { it.network == p.network && it.preferred }
             ?: accounts.firstOrNull { it.network == p.network && it.host == p.host }
@@ -158,6 +158,9 @@ object Social {
     /** Every account that can interact with [p]: its own network's first, then other fediverse accounts. */
     fun actors(p: Post, accounts: List<Account>): List<Account> =
         accounts.filter { canActOn(it, p) }.sortedWith(compareBy({ it.network != p.network }, { crossActors.indexOf(it.network).let { i -> if (i < 0) 9 else i } }))
+
+    /** Accounts a reply to [p] can come from; the first is the one it comes from unless another is chosen. */
+    fun repliers(p: Post, accounts: List<Account>): List<Account> = (listOfNotNull(accountFor(p, accounts)) + actors(p, accounts)).distinctBy { it.key }
 
     /** [p]'s id as seen from [a]'s server, fetching it through federation if the post lives elsewhere. */
     fun localId(a: Account, p: Post): String {
@@ -230,6 +233,12 @@ object Social {
         } else {
             post("$h/api/notes/reactions/delete", buildJsonObject { put("i", a.token); put("noteId", id) })
         }
+        return withReaction(p, emoji, on)
+    }
+
+    /** Apply one Misskey reaction locally, both for immediate feedback and after the request. */
+    fun withReaction(p: Post, emoji: String, on: Boolean): Post {
+        if (on && p.reactions.any { it.mine && it.emoji == emoji } || !on && !p.liked && p.reactions.none { it.mine }) return p
         val others = p.reactions.map { r ->
             when {
                 r.mine -> r.copy(count = r.count - 1, mine = false)
@@ -238,7 +247,9 @@ object Social {
             }
         }.filter { it.count > 0 }
         val added = if (on && others.none { it.emoji == emoji }) listOf(Reaction(emoji, 1, p.reactions.firstOrNull { it.emoji == emoji }?.url, true)) else emptyList()
-        return p.copy(reactions = (others + added).sortedByDescending { it.count }, liked = on)
+        val change = if (p.liked == on) 0 else if (on) 1 else -1
+        return p.copy(reactions = (others + added).sortedByDescending { it.count }, liked = on,
+            appreciations = p.appreciations?.plus(change)?.coerceAtLeast(0))
     }
 
     fun setReposted(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
@@ -768,17 +779,10 @@ object Social {
 
     // ================= publishing =================
 
-    fun charLimit(n: Network) = when (n) {
-        Network.Bluesky -> 300
-        Network.Mastodon, Network.Pixelfed -> 500
-        Network.Misskey -> 3000
-        else -> 10_000
-    }
+    private fun tooLong(a: Account, d: Draft) = if (Limits.over(a, d.text, d.cw)) "Too long for ${networkName(a.network, a.host)}" else null
 
-    /** Bluesky counts user-perceived characters, not UTF-16 units. */
-    fun length(text: String): Int {
-        return graphemeCount(text)
-    }
+    /** Whether [a] can put photos in a reply: some private networks take them only in posts. */
+    fun takesReplyPhotos(a: Account) = a.network != Network.Private || PrivateNet.manifest(a.host)?.has("reply-media") == true
 
     /** Why [a] can't publish [d] as it stands, or null if it can. */
     fun blocker(a: Account, d: Draft): String? = when {
@@ -787,24 +791,23 @@ object Social {
         d.editing != null -> when (a.network) {
             Network.Bluesky -> "Bluesky posts can't be edited"
             Network.Nostr, Network.PeerTube, Network.Pixelfed, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
-            else -> if (d.text.isBlank()) "Write something first" else null
+            else -> if (d.text.isBlank()) "Write something first" else tooLong(a, d)
         }
         d.poll != null && a.network !in setOf(Network.Mastodon, Network.Misskey) -> "${networkName(a.network, a.host)} doesn't support polls"
         d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
         d.quote != null && !canQuote(a, d.quote) -> "${networkName(a.network, a.host)} can't quote this"
-        d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else null
+        d.replyTo != null && d.images.isNotEmpty() && !takesReplyPhotos(a) -> "${networkName(a.network, a.host)} takes photos in posts, not in replies"
+        d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else tooLong(a, d)
         a.network == Network.PeerTube && d.video == null -> "PeerTube needs a video"
         a.network == Network.PeerTube && d.title.isNullOrBlank() -> "PeerTube needs a title"
         a.network == Network.PeerTube -> null
         a.network == Network.Loops && d.video == null -> "Loops needs a video"
-        a.network == Network.Loops && length(d.text) > 200 -> "Too long for Loops"
-        a.network == Network.Loops -> null
+        a.network == Network.Loops -> tooLong(a, d)
         a.network == Network.Pixelfed && d.images.isEmpty() -> "Pixelfed needs a photo"
         a.network == Network.Hubzilla && d.images.size > 1 -> "Hubzilla takes one picture per post from apps"
         a.network == Network.Lemmy && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "Lemmy needs a title and community"
         d.text.isBlank() && d.images.isEmpty() -> "Write something first"
-        length(d.text) > charLimit(a.network) -> "Too long for ${networkName(a.network, a.host)}"
-        else -> null
+        else -> tooLong(a, d)
     }
 
     /** Networks where a post can be followed by more posts replying to it, as one thread. */

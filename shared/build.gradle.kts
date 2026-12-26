@@ -15,10 +15,20 @@ composeCompiler {
     }
 }
 
-// A fork's own icons (brand/icons) as Kotlin.
+// A fork's own icons (brand/icons) as Kotlin, and its refresh animation: its own (brand/refresh/Refresh.kt), else its logo
+// moving, else Alo-ha's flower.
 val brandIcons = tasks.register<WriteText>("brandIcons") {
     val names = Regex("""val (\w+): ImageVector""").findAll(file("src/commonMain/kotlin/app/marumaru/ui/theme/Icons.kt").readText()).map { it.groupValues[1] }.toSet()
-    texts.put("BrandIcons.kt", SvgIcons.kotlin(rootDir.resolve("brand/icons"), names))
+    val brand = Brand(rootDir).folder
+    val icons = brand.resolve("icons")
+    val custom = brand.resolve("refresh/Refresh.kt")
+    val refresh = when {
+        custom.isFile -> custom
+        icons.resolve("Mark.svg").isFile -> file("src/refresh/Logo.kt")
+        else -> file("src/refresh/Flower.kt")
+    }
+    texts.put("BrandIcons.kt", SvgIcons.kotlin(icons, names))
+    texts.put("Refresh.kt", refresh.readText())
     into = layout.buildDirectory.dir("generated/brand")
 }
 

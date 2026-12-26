@@ -1,6 +1,12 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.model.authorAddress
+import app.marumaru.ui.components.ChoiceChip
+
+import app.marumaru.ui.components.AppField
+
+import app.marumaru.ui.components.RefreshBox
+import app.marumaru.ui.components.PickedPortrait
+import app.marumaru.ui.components.hideKeyboardOnDrag
 import app.marumaru.ui.components.Portrait
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.prepareImage
@@ -61,11 +67,9 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -123,7 +127,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
 }
 
 @Composable
-private fun PersonAvatar(p: Person?, size: Int = 44) = if (p != null) PersonPicture(p, Modifier.size(size.dp)) else Portrait(null, "", Modifier.size(size.dp).clip(CircleShape))
+private fun PersonAvatar(p: Person?, size: Int = 44) = if (p != null) PersonPicture(p, Modifier.size(size.dp)) else Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
 
 // ---------------- messages ----------------
 
@@ -135,8 +139,9 @@ fun MessagesScreen(vm: FeedViewModel) {
             return@Scaffold
         }
         Gradual<Conversation>({ show -> vm.conversations(show) }) { convs, errors, done, retry ->
-            if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Gradual }
-            PullToRefreshBox(isRefreshing = false, onRefresh = retry, modifier = Modifier.fillMaxSize().padding(pad)) {
+            var pulled by remember { mutableStateOf(false) }
+            if (convs.isEmpty() && !done && !pulled) { Box(Modifier.padding(pad)) { Loading() }; return@Gradual }
+            RefreshBox(isRefreshing = pulled && !done, onRefresh = { pulled = true; retry() }, modifier = Modifier.fillMaxSize().padding(pad)) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (errors.isNotEmpty()) item { Text("Couldn't load " + errors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                     if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem("No conversations yet. Start one from someone's profile.") }
@@ -174,7 +179,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
                 Loaded(c.ref + reload, androidx.compose.foundation.layout.PaddingValues(), { if (c.ref == "new") emptyList() else vm.messages(c) }) { msgs, _ ->
                     val state = rememberLazyListState()
                     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) state.scrollToItem(msgs.lastIndex) }
-                    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LazyColumn(Modifier.fillMaxSize().hideKeyboardOnDrag(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (msgs.isEmpty()) item { Text("Say hello. Messages on ${c.network.label} " + if (c.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)) "are private posts that mention only the people in the conversation; their server admins can read them." else if (c.network == Network.Nostr) "are encrypted (NIP-04), but who you talk to and when is public." else "can be read by server admins.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha()) }
                         items(msgs.distinctBy { it.id }, key = { it.id }) { m ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
@@ -193,7 +198,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
             }
             HorizontalDivider(thickness = 0.5.dp)
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(text, { text = it }, placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
+                AppField(text, { text = it }, placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
                 IconButton(
                     enabled = text.isNotBlank() && !sending,
                     onClick = {
@@ -214,10 +219,10 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
 @Composable
 fun BookmarksScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Bookmarks", navigateUp = { vm.pop() }) }) { pad ->
-        Gradual<Post>({ show -> vm.bookmarks(show) }) { posts, errors, done, _ ->
+        Gradual<Post>({ show -> vm.bookmarks(show) }) { posts, errors, done, retry ->
             when {
                 posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
-                posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(if (errors.isEmpty()) "Nothing bookmarked yet. Bookmark posts from their ⋯ menu." else "Couldn't load " + errors.joinToString("; ")) }
+                posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(if (errors.isEmpty()) "Nothing bookmarked yet. Bookmark posts from their ⋯ menu." else "Couldn't load " + errors.joinToString("; "), actions = if (errors.isEmpty()) null else listOf(EmptyScreenAction("Retry", Ix.Refresh, retry))) }
                 else -> PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done)
             }
         }
@@ -233,15 +238,17 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
     var newTitle by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
+    var deleting by remember { mutableStateOf<UserList?>(null) }
+    deleting?.let { l -> ConfirmDialog("Delete \"${l.title}\"?", "The list goes from ${a.handle}'s account too. The people on it stay as they are.", "Delete", { deleting = null }) { scope.launch { if (vm.deleteList(a, l)) version++ } } }
     Scaffold(topBar = { AppBar(title = "Lists", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key to version, pad, { vm.lists(a) }) { lists, _ ->
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text("New list name") }, modifier = Modifier.weight(1f))
+                        AppField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text("New list name") }, modifier = Modifier.weight(1f))
                         TextButton(enabled = newTitle.isNotBlank(), onClick = { scope.launch { if (vm.createList(a, newTitle.trim())) { newTitle = ""; version++ } } }) { Text("Create") }
                     }
-                    Text("Add people to a list from the ⋯ menu on their profile. Pin a list as a Home tab in Settings › Feeds.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+                    Text("Add people to a list from the ⋯ menu on their profile. Pin a list as a Home tab in Settings › Home feeds.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
                 }
                 items(lists.distinctBy { it.id }, key = { it.id }) { l ->
                     Column {
@@ -250,7 +257,7 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = { Icon(Ix.People, null) },
                             headlineContent = { Text(l.title) },
-                            trailingContent = { IconButton(onClick = { scope.launch { if (vm.deleteList(a, l)) version++ } }) { Icon(Ix.Trash, "Delete ${l.title}") } },
+                            trailingContent = { IconButton(onClick = { deleting = l }) { Icon(Ix.Trash, "Delete ${l.title}") } },
                         )
                         if (open == l.id) ListMembers(vm, a, l)
                     }
@@ -319,7 +326,9 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
 fun EditProfileScreen(vm: FeedViewModel, key: String) {
     val a = vm.account(key) ?: return
     val scope = rememberCoroutineScope()
-    Scaffold(topBar = { AppBar(title = "Edit profile", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
+    var changed by remember { mutableStateOf(false) }
+    val leave = rememberLeave(changed) { vm.pop() }
+    Scaffold(topBar = { AppBar(title = "Edit profile", subtitle = a.handle, navigateUp = leave) }) { pad ->
         Loaded(key, pad, { vm.person(vm.ownProfile(a)) }) { person, _ ->
             var name by remember { mutableStateOf(person.name) }
             var bio by remember { mutableStateOf(person.bio) }
@@ -331,6 +340,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
             val pickAvatar = rememberPicker(PickKind.Image) { avatar = it.first() }
             val pickBanner = rememberPicker(PickKind.Image) { banner = it.first() }
             val upload = AccountTools.canUploadImages(a.network)
+            changed = name != person.name || bio != person.bio || avatar != null || banner != null || pictureUrl != person.avatar.orEmpty() || bannerUrl.isNotEmpty()
             Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
                 // Banner with the picture overlapping it, like the profile itself; tap either to change it.
                 Box {
@@ -345,17 +355,17 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                         Modifier.padding(start = 16.dp, top = 96.dp).size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).clip(CircleShape)
                             .then(if (upload) Modifier.clickable(onClickLabel = "Change profile picture") { pickAvatar() } else Modifier),
                     ) {
-                        Portrait(avatar?.ref ?: person.avatar, authorAddress(person.network, person.handle, person.host), Modifier.fillMaxSize().clip(CircleShape))
+                        avatar?.let { PickedPortrait(it.ref, Modifier.fillMaxSize().clip(CircleShape)) } ?: Portrait(person, Modifier.fillMaxSize().clip(CircleShape))
                         if (upload) Edit(Modifier.align(Alignment.Center))
                     }
                 }
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(bio, { bio = it }, label = { Text("Bio") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                    AppField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    AppField(bio, { bio = it }, label = { Text("Bio") }, minLines = 4, modifier = Modifier.fillMaxWidth())
                     if (!upload) {
                         Text("Nostr pictures are links to images hosted elsewhere.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-                        OutlinedTextField(pictureUrl, { pictureUrl = it }, label = { Text("Picture URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(bannerUrl, { bannerUrl = it }, label = { Text("Banner URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        AppField(pictureUrl, { pictureUrl = it }, label = { Text("Picture URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        AppField(bannerUrl, { bannerUrl = it }, label = { Text("Banner URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     Button(
                         enabled = !saving,
@@ -395,7 +405,7 @@ fun ConnectionsScreen(vm: FeedViewModel, ref: ProfileRef, name: String, initial:
     Scaffold(topBar = { AppBar(title = name, subtitle = kind.label, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Connection.entries.forEach { k -> androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
+                Connection.entries.forEach { k -> ChoiceChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
             }
             androidx.compose.runtime.key(kind) { PeopleList(vm, ref, kind) }
         }

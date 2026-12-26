@@ -1,5 +1,12 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.AppField
+
+import androidx.compose.ui.draw.clip
+import app.marumaru.ui.components.PasswordField
+import app.marumaru.ui.components.NameField
+import app.marumaru.ui.components.Portrait
+import app.marumaru.networks.private.networkName
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.config.Has
 import app.marumaru.config.Brand
@@ -22,7 +29,6 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,15 +43,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.ActionDialog
+import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
@@ -110,19 +115,25 @@ fun AccountsScreen(vm: FeedViewModel) {
             }
             items(vm.accounts, key = { it.key }) { a ->
                 val several = vm.accounts.count { it.network == a.network } > 1
+                var menu by remember { mutableStateOf(false) }
                 ListItem(
                     headlineContent = { Text(a.handle) },
                     supportingContent = {
                         Text(listOfNotNull(
-                            a.network.label,
+                            networkName(a.network, a.host),
                             if (a.network == Network.Nostr && a.secret == null) "read-only" else null,
                             if (several && a.preferred) "acts for Discover and All" else null,
                         ).joinToString(" · "))
                     },
-                    leadingContent = { NetworkMark(a.network) },
-                    trailingContent = { AccountMenu(vm, a, several, onAddKey = { keyFor = a }, onBackup = { backup = a }) },
+                    leadingContent = {
+                        Box {
+                            Portrait(a, Modifier.size(40.dp).clip(CircleShape))
+                            NetworkBadge(a.network, Modifier.align(Alignment.BottomEnd))
+                        }
+                    },
+                    trailingContent = { AccountMenu(vm, a, several, menu, { menu = it }, onAddKey = { keyFor = a }, onBackup = { backup = a }) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.padding(horizontal = 8.dp),
+                    modifier = Modifier.clickable(onClickLabel = "Options for ${a.handle}") { menu = true }.padding(horizontal = 8.dp),
                 )
             }
             item { HeadingItem("Sign in") }
@@ -181,14 +192,15 @@ fun AccountsScreen(vm: FeedViewModel) {
     adding?.let { AddAccountDialog(vm, it, if (it == Network.Bluesky) "bsky.social" else "relays", onDismiss = { adding = null }) }
     keyFor?.let { a ->
         var nsec by remember { mutableStateOf("") }
-        AlertDialog(
+        ActionDialog(
             onDismissRequest = { keyFor = null },
+            form = true,
             icon = { Icon(Ix.Key, null) },
             title = { Text("Add your private key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("With your nsec, ${Brand.NAME} can post, react and message as ${a.handle}. The key is encrypted with your phone's keystore and never leaves the device.")
-                    OutlinedTextField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    AppField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = { TextButton(enabled = nsec.isNotBlank(), onClick = { if (vm.addNostrKey(a, nsec)) keyFor = null }) { Text("Add key") } },
@@ -199,7 +211,7 @@ fun AccountsScreen(vm: FeedViewModel) {
         var reveal by remember { mutableStateOf(false) }
         val nsec = remember(a) { a.secret?.let { bech32("nsec", it) } }
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-        AlertDialog(
+        ActionDialog(
             onDismissRequest = { backup = null },
             icon = { Icon(Ix.Lock, null) },
             title = { Text("Back up your key") },
@@ -220,19 +232,18 @@ fun AccountsScreen(vm: FeedViewModel) {
 }
 
 @Composable
-private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, onAddKey: () -> Unit, onBackup: () -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, open: Boolean, onOpen: (Boolean) -> Unit, onAddKey: () -> Unit, onBackup: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Ix.More, "Options for ${a.handle}") }
-        DropdownMenu(open, { open = false }) {
-            if (several && !a.preferred) DropdownMenuItem(text = { Text("Use for Discover and All") }, onClick = { open = false; vm.setPreferred(a) })
-            if (a.network == Network.Nostr && a.secret == null) DropdownMenuItem(text = { Text("Add private key to post") }, onClick = { open = false; onAddKey() })
-            if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text("Back up key") }, onClick = { open = false; onBackup() })
-            DropdownMenuItem(text = { Text("Edit profile") }, onClick = { open = false; vm.push(Route.EditProfile(a.key)) })
-            if (Lists.supported(a.network)) DropdownMenuItem(text = { Text("Lists") }, onClick = { open = false; vm.push(Route.ListsOf(a.key)) })
-            if (AccountTools.hasFollowRequests(a.network)) DropdownMenuItem(text = { Text("Follow requests") }, onClick = { open = false; vm.push(Route.FollowRequests(a.key)) })
-            DropdownMenuItem(text = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; confirm = true })
+        IconButton(onClick = { onOpen(true) }) { Icon(Ix.More, "Options for ${a.handle}") }
+        Menu(open, { onOpen(false) }) {
+            if (several && !a.preferred) DropdownMenuItem(text = { Text("Use for Discover and All") }, onClick = { onOpen(false); vm.setPreferred(a) })
+            if (a.network == Network.Nostr && a.secret == null) DropdownMenuItem(text = { Text("Add private key to post") }, onClick = { onOpen(false); onAddKey() })
+            if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text("Back up key") }, onClick = { onOpen(false); onBackup() })
+            DropdownMenuItem(text = { Text("Edit profile") }, onClick = { onOpen(false); vm.push(Route.EditProfile(a.key)) })
+            if (Lists.supported(a.network)) DropdownMenuItem(text = { Text("Lists") }, onClick = { onOpen(false); vm.push(Route.ListsOf(a.key)) })
+            if (AccountTools.hasFollowRequests(a.network)) DropdownMenuItem(text = { Text("Follow requests") }, onClick = { onOpen(false); vm.push(Route.FollowRequests(a.key)) })
+            DropdownMenuItem(text = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, onClick = { onOpen(false); confirm = true })
         }
     }
     if (confirm) ConfirmDialog(
@@ -264,8 +275,15 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
         else -> user.isNotBlank() && password.isNotBlank() && (!vm.needsCode || code.isNotBlank())
     }
 
-    AlertDialog(
+    val go = {
+        if (!ready || vm.authBusy) Unit
+        else if (browser) { scope.launch { vm.browserSignInUrl(n, host)?.let { runCatching { uri.openUri(it) } } }; Unit }
+        else { vm.signIn(n, host, user, password, code.ifBlank { null }); Unit }
+    }
+
+    ActionDialog(
         onDismissRequest = onDismiss,
+        form = !browser,
         icon = { NetworkMark(n, 32) },
         title = { Text(if (n == Network.Bluesky || n == Network.Nostr) "Sign in to ${n.label}" else "Sign in to $host") },
         text = {
@@ -273,35 +291,25 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                 when {
                     browser -> Hint("You'll sign in on $host's own page. ${Brand.NAME} never sees your password.")
                     n == Network.Nostr -> {
-                        OutlinedTextField(user, { user = it }, label = { Text("nsec, npub or public key") }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
+                        AppField(user, { user = it }, label = { Text("nsec, npub or public key") }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
                         Hint("An nsec lets you post, react and message; it's encrypted with your phone's keystore. An npub signs in read-only.")
                     }
                     else -> {
-                        OutlinedTextField(user, { user = it }, label = { Text(if (n == Network.Bluesky) "Handle or email" else "Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(
-                            password, { password = it },
-                            label = { Text(if (n == Network.Bluesky) "App password" else "Password") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        NameField(user, { user = it }, if (n == Network.Bluesky) "Handle or email" else "Username or email")
+                        PasswordField(password, { password = it }, if (n == Network.Bluesky) "App password" else "Password", onDone = if (vm.needsCode) null else go)
                         if (vm.needsCode) {
-                            OutlinedTextField(code, { code = it }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                            AppField(code, { code = it }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                         }
                         if (n == Network.Bluesky) Hint("Create one in Bluesky under Settings › Privacy and security › App passwords, and turn on direct message access to use Messages. Accounts on other servers (PDSes) work too.")
                     }
                 }
-                vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
+                vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (vm.authFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = ready && !vm.authBusy,
-                onClick = {
-                    if (browser) scope.launch { vm.browserSignInUrl(n, host)?.let { runCatching { uri.openUri(it) } } }
-                    else vm.signIn(n, host, user, password, code.ifBlank { null })
-                },
+                onClick = go,
             ) {
                 if (browser) {
                     Icon(Ix.Open, null, Modifier.size(18.dp).padding(end = 4.dp))

@@ -2,6 +2,11 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import kotlin.math.abs
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.marumaru.net.get
 import app.marumaru.net.time
 import androidx.compose.foundation.combinedClickable
@@ -121,4 +126,18 @@ fun Modifier.clearFocusOnSoftKeyboardHide(
             isFocused = it.isFocused
         }
     }
+}
+
+/** Dragging this list puts the keyboard away, as iPhone apps do; there's no key for it there. */
+@Composable
+fun Modifier.hideKeyboardOnDrag(): Modifier {
+    val focus = LocalFocusManager.current
+    return nestedScroll(remember(focus) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && abs(available.y) > 2f) focus.clearFocus()
+                return Offset.Zero
+            }
+        }
+    })
 }

@@ -1,5 +1,11 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.AppSwitch
+
+import app.marumaru.ui.components.AppField
+
+import app.marumaru.config.Has
+import app.marumaru.ui.platform.BackHandler
 import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -47,9 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
@@ -83,6 +87,23 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
 )
 
+/**
+ * What Back does on a screen with changes to save: leaves when there are none, else asks first. The phone's own way back
+ * (the button, or a swipe from the edge) asks too.
+ */
+@Composable
+fun rememberLeave(changed: Boolean, leave: () -> Unit): () -> Unit {
+    var asking by remember { mutableStateOf(false) }
+    BackHandler(enabled = changed && !LocalCovered.current) { asking = true }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Discard your changes?") },
+        confirmButton = { TextButton(onClick = { asking = false; leave() }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+    )
+    return { if (changed) asking = true else leave() }
+}
+
 /** Report a post or person to their server's moderators, through your account on that network. */
 @Composable
 fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
@@ -91,6 +112,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     var comment by remember { mutableStateOf("") }
     var forward by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val account = x.post?.let { Social.accountFor(it, vm.accounts) } ?: vm.accounts.firstOrNull { it.network == x.network }
     val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)
     AlertDialog(
@@ -101,6 +123,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
                     account == null -> Text("Reports go to ${x.network.label} moderators through your account there. Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
+                    !Moderation.reachable(x.network) -> Text("${networkName(x.network, x.host)} doesn't take reports from apps. Tell the people who run it, or block ${x.handle} to stop seeing them.")
                     x.post == null && !Moderation.canReport(x.network, false) -> Text("Lemmy takes reports on posts and comments. Open one of their posts to report it.")
                     else -> {
                         Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
@@ -113,11 +136,11 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                                 Text(r.label, Modifier.padding(start = 12.dp))
                             }
                         }
-                        OutlinedTextField(comment, { comment = it }, label = { Text("Anything moderators should know (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        AppField(comment, { comment = it }, label = { Text("Anything moderators should know (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (remote) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Also send to ${x.domain}", Modifier.weight(1f))
-                                Switch(forward, { forward = it }, colors = switchColors())
+                                AppSwitch(forward, { forward = it }, colors = switchColors())
                             }
                         }
                         if (sending) Loading()
@@ -137,6 +160,10 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                         }
                     },
                 ) { Text("Report", color = MaterialTheme.colorScheme.error) }
+            }
+            // The app's own network is run by the people behind the app.
+            else if (x.network == Network.Private && x.host == Brand.PRIVATE_SERVER && Brand.CONTACT.isNotEmpty()) {
+                TextButton(onClick = { runCatching { uri.openUri(Brand.CONTACT.let { if ('@' in it && "://" !in it) "mailto:$it" else it }) }; onDismiss() }) { Text("Contact us") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -158,7 +185,7 @@ fun ModerationScreen(vm: FeedViewModel) {
                     word = ""
                 }
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    AppField(
                         word, { word = it }, singleLine = true, placeholder = { Text("Word or phrase") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
@@ -166,7 +193,7 @@ fun ModerationScreen(vm: FeedViewModel) {
                     TextButton(enabled = word.isNotBlank(), onClick = add) { Text("Mute") }
                 }
                 Text(
-                    "Hidden in every feed, and muted on your accounts too.",
+                    "Hidden in every feed" + if (vm.accounts.any { Moderation.canMuteWords(it.network) }) ", and muted on your accounts too." else ".",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
@@ -174,10 +201,10 @@ fun ModerationScreen(vm: FeedViewModel) {
                 Entry(w, "Muted word", Ix.VolumeSlash) { vm.unmuteWord(w) }
             }
 
-            item { PreferenceGroupHeader("Block a server") }
-            item {
+            if (Has.publicNetworks) item { PreferenceGroupHeader("Block a server") }
+            if (Has.publicNetworks) item {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    AppField(
                         domain, { domain = it }, singleLine = true, placeholder = { Text("example.social") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     )
@@ -197,9 +224,10 @@ fun ModerationScreen(vm: FeedViewModel) {
             }
             items(vm.filter.hiddenPeople.sorted(), key = { "p:$it" }) { key ->
                 val (net, handle) = key.split(':', limit = 2)
-                Entry("@$handle", "${Network.valueOf(net).label} person, hidden everywhere", Ix.User) { vm.unhide(key) }
+                Entry("@$handle", (if (net == Network.Private.name) "Person" else "${Network.valueOf(net).label} person") + ", hidden everywhere", Ix.User) { vm.unhide(key) }
             }
-            vm.accounts.forEach { a -> item(key = "a:${a.key}") { ServerBlocks(vm, a) } }
+            // What each account has muted or blocked on its own server, where an app can see that.
+            vm.accounts.filter { Moderation.reachable(it.network) }.forEach { a -> item(key = "a:${a.key}") { ServerBlocks(vm, a) } }
         }
     }
 }
@@ -260,7 +288,8 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
     TextPreferenceWidget(
         title = Lang.name(code),
         subtitle = if (shown) null else "Hidden",
-        widget = { Switch(checked = shown, onCheckedChange = null, colors = switchColors()) },
+        switchState = shown,
+        widget = { AppSwitch(checked = shown, onCheckedChange = null, colors = switchColors()) },
         onPreferenceClick = { vm.setLanguageHidden(code, shown) },
     )
 }
@@ -285,7 +314,7 @@ fun RelaysScreen(vm: FeedViewModel) {
             }
             item {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    AppField(
                         adding, { adding = it }, singleLine = true, placeholder = { Text("wss://relay.example.com") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
@@ -362,7 +391,7 @@ private fun LanguagePicker(title: String, exclude: Set<String>, onDismiss: () ->
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+                AppField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 360.dp)) {
                     items(all.filter { it !in exclude && (query.isBlank() || Lang.name(it).contains(query, true)) }, key = { it }) { code ->
                         Text(Lang.name(code), Modifier.fillMaxWidth().selectable(false, role = Role.Button) { onPick(code) }.padding(vertical = 12.dp))

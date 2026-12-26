@@ -73,7 +73,8 @@ jobs:
         with: { distribution: temurin, java-version: 17, cache: gradle }
       - name: Make a pretend fork
         run: |
-          rm -rf brand && mkdir -p brand/icons
+          rm -rf brand && mkdir -p brand/icons brand/refresh
+          cp shared/src/refresh/Logo.kt brand/refresh/Refresh.kt
           cat > brand/app.properties <<'EOF'
           app.name=Bird & "Café" $5
           app.id=org.example.birds
@@ -108,8 +109,9 @@ jobs:
           cp fastlane/metadata/android/en-US/images/icon.png brand/icon.png
           echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g transform="scale(0.9)" fill="none" stroke="#000" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></g></svg>' > brand/icons/Home.svg
       - run: ./gradlew :app:assembleDebug :core:testAndroidHostTest --tests "app.marumaru.ForkTest"
-      - name: Check its name, ID, links and icon
+      - name: Check its name, ID, links, icon and refresh animation
         run: |
+          cmp brand/refresh/Refresh.kt shared/build/generated/brand/Refresh.kt
           apk=app/build/outputs/apk/debug/app-x86_64-debug.apk
           tools="$ANDROID_HOME/build-tools/37.0.0"
           "$tools/aapt2" dump badging "$apk" | tee badging.txt | grep -E "^package|^application:"
@@ -129,9 +131,11 @@ jobs:
         with: { distribution: temurin, java-version: 17, cache: gradle }
       - name: Make a pretend fork
         run: |
-          rm -rf brand && mkdir brand
+          rm -rf brand && mkdir -p brand/icons
+          echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>' > brand/icons/Mark.svg
           printf '%s\n' app.name=Friends app.id=org.example.friends networks= private.server=friends.example private.name=Friends private.signUp=false feature.privateNetworks=false feature.translation=false > brand/app.properties
       - run: ./gradlew :app:assembleDebug :core:testAndroidHostTest --tests "app.marumaru.ForkTest"
+      - run: cmp shared/src/refresh/Logo.kt shared/build/generated/brand/Refresh.kt
       - name: Wrong settings stop the build and say why
         run: |
           refused() { # setting, then words the error has

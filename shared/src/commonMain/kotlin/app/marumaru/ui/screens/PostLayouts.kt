@@ -1,7 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.model.Person
-import app.marumaru.model.authorAddress
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.main
 import app.marumaru.ui.theme.mainText
@@ -9,6 +9,7 @@ import app.marumaru.config.Brand
 import app.marumaru.ui.components.CheckMark
 import app.marumaru.ui.platform.YoutubePlayer
 import app.marumaru.ui.platform.durationLabel
+import app.marumaru.ui.platform.iosNavigation
 import app.marumaru.ui.platform.dayLabel
 import app.marumaru.ui.platform.clockLabel
 import app.marumaru.features.HomeSoftware
@@ -53,14 +54,13 @@ import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.NetIcons
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.Menu
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
 import app.marumaru.ui.components.secondaryItemAlpha
@@ -98,6 +98,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -132,7 +135,6 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -193,7 +195,7 @@ fun Avatar(p: Post, size: Int = 40) {
     val env = LocalPostEnv.current
     val shape = if (env.display.avatar == AvatarShape.Circle) CircleShape else RoundedCornerShape(28)
     Box(Modifier.size(size.dp).clickable(onClickLabel = "Open profile") { env.openProfile(p) }) {
-        Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), Modifier.fillMaxSize().clip(shape), "${p.author}, ${p.sourceName}")
+        Portrait(p, Modifier.fillMaxSize().clip(shape), "${p.author}, ${p.sourceName}")
         if (env.display.marker == Marker.Badge) {
             if (p.fromThreads) ThreadsBadge(Modifier.align(Alignment.BottomEnd)) else NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd))
         }
@@ -202,7 +204,7 @@ fun Avatar(p: Post, size: Int = 40) {
 
 /** A round profile picture ([Portrait]). */
 @Composable
-fun PersonPicture(p: Person, modifier: Modifier) = Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), modifier.clip(CircleShape))
+fun PersonPicture(p: Person, modifier: Modifier) = Portrait(p, modifier.clip(CircleShape))
 
 @Composable
 fun NetworkBadge(n: Network, modifier: Modifier = Modifier) {
@@ -305,7 +307,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(Ix.More, "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        Menu(expanded = open, onDismissRequest = { open = false }) {
             fun item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) = @Composable {
                 DropdownMenuItem(
                     text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
@@ -323,11 +325,11 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     vm.langOf(p).let { it == null || Lang.canTranslate(it) } && Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" ")) ->
                         item(vm.langOf(p)?.let { "Translate from ${Lang.name(it)}" } ?: "Translate", Ix.Translate) { vm.translate(p) }()
                 }
-                // Always offered: without an account that can, tapping says which one to add.
-                item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
+                // Offered wherever the network has them: without an account that can, tapping says which one to add.
+                if (p.network != Network.Private) item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
                     if (actors.any { it.network in PostActions.canBookmark }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
                 }()
-                item("Quote", Ix.QuoteUp) {
+                if (p.network != Network.Private) item("Quote", Ix.QuoteUp) {
                     if (vm.accounts.any { Social.canQuote(it, p) }) vm.push(Route.Compose(null, quote = p)) else vm.needAccount = "Quote with a ${p.sourceName} account."
                 }()
             }
@@ -344,8 +346,9 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     HorizontalDivider(thickness = 0.5.dp)
                     val trusted = personKey(p.network, p.handle) in vm.filter.trustedPeople
                     item(if (trusted) "Stop trusting ${p.handle}" else "Trust ${p.handle}", Ix.Shield) { vm.setTrusted(p, !trusted) }()
-                    item("Not interested", Ix.EyeSlash) { vm.showLess(p) }()
-                    item("Don't recommend ${p.handle}", Ix.Minus) { vm.dontRecommend(p) }()
+                    // These two steer For you.
+                    if (Has.forYou) item("Not interested", Ix.EyeSlash) { vm.showLess(p) }()
+                    if (Has.forYou) item("Don't recommend ${p.handle}", Ix.Minus) { vm.dontRecommend(p) }()
                     item("Mute ${p.handle}", Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
                     item("Block ${p.handle}", Ix.Forbidden, danger = true) { dialog = "block" }()
                     p.authorDomain.takeIf { '.' in it && p.network != Network.Bluesky && p.network != Network.Nostr }?.let { d ->
@@ -377,7 +380,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             d == "delete" -> ConfirmDialog("Delete this post?", "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
                 "Block ${p.handle}?",
-                "You won't see their posts anywhere in ${Brand.NAME}." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
+                "You won't see their posts anywhere in ${Brand.NAME}." + if (vm.accounts.any { it.network == p.network && vm.canModerate(it, p.target()) }) " They'll also be blocked on your ${p.sourceName} account." else "",
                 "Block", { dialog = null },
             ) { vm.block(p.target(), mute = false) }
             d.startsWith("server:") -> d.removePrefix("server:").let { domain ->
@@ -548,7 +551,7 @@ private fun QuotedPost(q: Post) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Portrait(q.avatar, authorAddress(q.network, q.handle, q.host), Modifier.size(20.dp).clip(CircleShape))
+            Portrait(q, Modifier.size(20.dp).clip(CircleShape))
             RichName(q.author, q, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
             Text(q.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(timeLabel(q.createdAt, env.display.time), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -657,20 +660,28 @@ val Network.appreciateIcon: ImageVector @Composable get() = when (this) {
 fun Counts(p: Post) {
     if (!LocalPostEnv.current.display.counts) return
     val env = LocalPostEnv.current
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.offset(x = (-8).dp)) {
+    // Wrap only when large type or long counts would otherwise push an action off screen.
+    FlowRow(Modifier.offset(x = (-6).dp), horizontalArrangement = Arrangement.spacedBy(if (p.network == Network.Lemmy) 0.dp else 4.dp)) {
         if (p.network == Network.Lemmy) {
-            // Lemmy: up and down votes, each with its count, and what share of the votes are up.
-            Stat(Ix.ArrowUp, p.upvotes ?: p.appreciations, "upvotes", p.liked, "Upvote", upvoteColor) { env.like(p) }
-            Stat(Ix.ArrowDown, p.downvotes, "downvotes", p.disliked, "Downvote", downvoteColor) { env.downvote(p) }
-            val up = p.upvotes ?: 0
-            val total = up + (p.downvotes ?: 0)
-            if (total > 0) Text(
-                "${(up * 100f / total).roundToInt()}%",
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp)
-                    .semantics { contentDescription = "${(up * 100f / total).roundToInt()} percent upvoted" },
-            )
-        } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
+            Stat(if (p.liked) Ix.ArrowUpBold else Ix.ArrowUp, p.upvotes ?: p.appreciations, "upvotes", p.liked, if (p.liked) "Remove upvote" else "Upvote", upvoteColor) { env.like(p) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Stat(Ix.ArrowDown, p.downvotes, "downvotes", p.disliked, if (p.disliked) "Remove downvote" else "Downvote", downvoteColor) { env.downvote(p) }
+                val up = p.upvotes ?: 0
+                val total = up + (p.downvotes ?: 0)
+                // Keep the share of upvotes beside the votes, with room even before the first vote.
+                Box(contentAlignment = Alignment.Center) {
+                    val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+                    Text("100%", Modifier.clearAndSetSemantics {}, style = style, color = Color.Transparent, maxLines = 1)
+                    if (total > 0) {
+                        val percent = (up * 100f / total).roundToInt()
+                        Text("$percent%", style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                            modifier = Modifier.clearAndSetSemantics { contentDescription = "$percent percent upvoted" })
+                    }
+                }
+            }
+        } else {
+            Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, if (p.liked) "Unlike" else "Like", likeColor) { env.like(p) }
+        }
         Stat(Ix.Message, p.replies, "replies", false, "Reply") { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
         val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
@@ -679,8 +690,8 @@ fun Counts(p: Post) {
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }
-            Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, p.network.forwards, p.reposted, "$verb or quote") { menu = true }
-            DropdownMenu(menu, { menu = false }) {
+            Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, p.network.forwards, p.reposted, if (boostable) "$verb or quote" else "Quote") { menu = true }
+            Menu(menu, { menu = false }) {
                 if (boostable) DropdownMenuItem(
                     text = { Text(if (p.reposted) "Undo ${verb.lowercase()}" else verb) },
                     leadingIcon = { Icon(Ix.Repeat, null, Modifier.size(20.dp)) },
@@ -706,18 +717,26 @@ private val downvoteColor = Color(0xFF6C8CFF)
 @Composable
 private fun Stat(icon: ImageVector, n: Int?, noun: String, active: Boolean, action: String, activeColor: Color? = null, onClick: () -> Unit) {
     val tint = if (active) activeColor ?: MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+    val target = if (iosNavigation) 44.dp else 48.dp
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
-            .clickable(onClickLabel = action, onClick = onClick)
-            .heightIn(min = 40.dp)
-            .semantics(mergeDescendants = true) { contentDescription = listOfNotNull(n?.let { "$it $noun" }, if (active) "yours" else null).joinToString(", ").ifEmpty { action } }
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .sizeIn(minWidth = target, minHeight = target)
+            .semantics(mergeDescendants = true) {
+                contentDescription = listOfNotNull(action, n?.let { "$it $noun" }, if (active) "yours" else null).joinToString(", ")
+            }
+            .padding(horizontal = 2.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = tint)
-        if (n != null && n > 0) Text(compact(n), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        // Tabular zero holds exactly one digit. Only the parent announces the full, unabridged count.
+        if (n != null) Text(
+            compact(n), modifier = Modifier.clearAndSetSemantics {}, maxLines = 1,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            color = if (n == 0) Color.Transparent else MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
@@ -744,19 +763,25 @@ val measuredAspect = androidx.compose.runtime.mutableStateMapOf<String, Float>()
 fun mediaAspect(m: Media) = (m.aspect ?: measuredAspect[m.url] ?: 1.5f).coerceIn(0.33f, 2f)
 
 @Composable
-fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, opensViewer: Boolean = true) {
+fun MediaImage(
+    p: Post, m: Media, modifier: Modifier,
+    crop: Boolean = true, opensViewer: Boolean = true, showBadges: Boolean = true,
+) {
     val env = LocalPostEnv.current
-    val key = "media:${p.id}"
-    val hidden = ((m.sensitive || p.nudity) && env.display.blurSensitive || p.covered) && key !in env.revealed
+    val hidden = p.hidesMedia(m, env.display.blurSensitive, env.revealed)
     val index = p.media.indexOf(m).coerceAtLeast(0)
     Box(
         modifier.clip(RoundedCornerShape(0.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
             .then(if (opensViewer && !hidden) Modifier.clickable(onClickLabel = if (m.video) "Play video" else "View image") { env.openMedia(p, index) } else Modifier),
     ) {
         AsyncImage(
-            // A GIF's thumbnail is a still frame; the original animates.
-            model = if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url,
-            contentDescription = m.alt,
+            model = when {
+                // Never fetch a video as a fallback poster, even when the network omitted the thumbnail.
+                m.video -> m.thumb
+                !hidden && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> m.url
+                else -> m.thumb ?: m.url
+            },
+            contentDescription = if (hidden) null else m.alt,
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
             onSuccess = { s ->
                 if (m.aspect == null) s.painter.intrinsicSize.takeIf { it.width > 0 && it.height > 0 }?.let { measuredAspect[m.url] = it.width / it.height }
@@ -766,10 +791,10 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
         if (hidden) {
             // The dark scrim keeps sensitive media covered on Android < 12, where blur() does nothing.
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(key) },
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(p.mediaRevealKey) },
                 contentAlignment = Alignment.Center,
             ) { Text(if (p.unchecked && !m.sensitive) "Not checked · tap to show" else "Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
-        } else if (m.video) {
+        } else if (showBadges && m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.
             env.vm?.videoProgress?.get(m.url)?.let { (pos, dur) ->
@@ -778,7 +803,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
                 }
             }
         }
-        if (!hidden && !m.alt.isNullOrBlank()) AltBadge(m.alt!!, Modifier.align(Alignment.BottomStart))
+        if (showBadges && !hidden && !m.alt.isNullOrBlank()) AltBadge(m.alt!!, Modifier.align(Alignment.BottomStart))
     }
 }
 

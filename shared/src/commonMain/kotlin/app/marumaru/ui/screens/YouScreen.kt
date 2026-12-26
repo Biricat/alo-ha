@@ -1,5 +1,8 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.reduceMotion
+import androidx.compose.runtime.mutableIntStateOf
+import app.marumaru.features.PostActions
 import app.marumaru.Tab
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Lists
@@ -50,9 +53,12 @@ import kotlinx.coroutines.launch
 
 /** Your profile on each network you've signed in to, one tab per account. */
 @Composable
-fun YouScreen(vm: FeedViewModel) {
+fun YouScreen(vm: FeedViewModel, initialAccount: Account?, onSelected: (String) -> Unit) {
     val accounts = vm.accounts
-    val pager = rememberPagerState { vm.accounts.size }
+    val still = reduceMotion()
+    val pager = rememberPagerState(initialPage = accounts.indexOf(initialAccount).coerceAtLeast(0)) { vm.accounts.size }
+    val selected = accounts.getOrNull(pager.settledPage)?.key
+    LaunchedEffect(selected) { selected?.let(onSelected) }
     val scope = rememberCoroutineScope()
 
     Scaffold(
@@ -62,8 +68,8 @@ fun YouScreen(vm: FeedViewModel) {
                     title = "You", navigateUp = { vm.pop() },
                     actions = {
                         AppBarActions(
-                            listOf(
-                                app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark, onClick = { vm.push(Route.Bookmarks) }),
+                            listOfNotNull(
+                                app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark, onClick = { vm.push(Route.Bookmarks) }).takeIf { vm.accounts.any { it.network in PostActions.canBookmark } },
                                 app.marumaru.ui.components.AppBar.OverflowAction("Accounts", onClick = { vm.push(Route.Accounts) }),
                             ) + accounts.getOrNull(pager.currentPage)?.let { a ->
                                 listOfNotNull(
@@ -80,7 +86,7 @@ fun YouScreen(vm: FeedViewModel) {
                         accounts.forEachIndexed { i, a ->
                             Tab(
                                 selected = pager.currentPage == i,
-                                onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                                onClick = { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } },
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         NetworkLogo(a.network, Modifier.size(16.dp))
@@ -112,12 +118,13 @@ fun YouScreen(vm: FeedViewModel) {
 @Composable
 private fun OwnProfile(vm: FeedViewModel, a: Account) {
     var ref by remember(a.key) { mutableStateOf<Result<ProfileRef>?>(null) }
-    LaunchedEffect(a.key) { ref = runCatching { vm.ownProfile(a) } }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(a.key, attempt) { ref = runCatching { vm.ownProfile(a) } }
     val r = ref
     when {
         r == null -> Loading()
-        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.")
+        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { ref = null; attempt++ }))
         // Your handle and saved avatar show at once; the rest of the profile loads underneath.
-        else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, vm.avatars[a.key], me.host, via = a.key)) }
+        else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, app.marumaru.ui.state.Pictures.of(a), me.host, via = a.key)) }
     }
 }

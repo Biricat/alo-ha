@@ -9,11 +9,11 @@ import app.marumaru.model.Post
 import app.marumaru.net.get
 import app.marumaru.net.post
 import app.marumaru.text.compact
+import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,9 +25,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -81,7 +82,12 @@ fun ShortsFeed(
     val loadMore by rememberUpdatedState(onLoadMore)
     val seen by rememberUpdatedState(onSeen)
     val dwell by rememberUpdatedState(onDwell)
-    LaunchedEffect(scrollToTop) { if (scrollToTop > 0) pager.animateScrollToPage(0) }
+    val still = reduceMotion()
+    LaunchedEffect(scrollToTop) {
+        if (scrollToTop > 0) {
+            if (still) pager.scrollToPage(0) else pager.animateScrollToPage(0)
+        }
+    }
     LaunchedEffect(resetKey) { if (resetKey > 0 && pager.currentPage < 2) pager.scrollToPage(0) }
     // The next page well before the end; with no vertical videos yet this keeps asking until some come (or the feed ends).
     LaunchedEffect(pager, posts.size, loadingMore) {
@@ -120,16 +126,29 @@ fun ShortsFeed(
 private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
     val env = LocalPostEnv.current
     val m = p.shortVideo() ?: return
-    val covered = m.sensitive && env.display.blurSensitive && "media:${p.id}" !in env.revealed
+    val covered = p.hidesMedia(m, env.display.blurSensitive, env.revealed)
     // Not while another screen is on top, nor while the app is in the background.
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    var paused by remember(p.id) { mutableStateOf(false) }
+    val active = playing && resumed && !covered
+    // A deliberate play applies only to this viewing. Keep the player mounted on pause to hold its frame.
+    var manual by remember(p.id, m.url, active) { mutableStateOf(false) }
+    var paused by remember(p.id, m.url) { mutableStateOf(false) }
+    val hasPlayer = active && (manual || !paused && autoplayAllowed(vm.autoplay))
+    val showPlay = !hasPlayer || paused
     Box(Modifier.fillMaxSize()) {
         // The picture fills the screen, cropped, like the video over it; it stays until the first frame is drawn.
-        MediaImage(p, m, Modifier.fillMaxSize())
-        if (playing && resumed && !covered) ShortVideo(vm, p, m, paused)
-        if (!covered) Box(Modifier.fillMaxSize().clickable(onClickLabel = if (paused) "Play" else "Pause") { paused = !paused })
-        if (paused) Icon(Ix.PlayBold, null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White.copy(alpha = 0.8f))
+        MediaImage(p, m, Modifier.fillMaxSize(), opensViewer = false, showBadges = false)
+        if (hasPlayer) ShortVideo(vm, p, m, paused)
+        if (active) {
+            Box(Modifier.fillMaxSize().clickable(onClickLabel = if (showPlay) "Play" else "Pause") {
+                manual = true
+                paused = !showPlay
+            })
+            if (showPlay) Box(
+                Modifier.align(Alignment.Center).size(60.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Ix.PlayBold, null, Modifier.size(32.dp), tint = Color.White) }
+        }
         // Words over the bottom of the picture stay readable on a dark fade.
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))).padding(top = 120.dp))
         ShortInfo(p, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 88.dp, bottom = 20.dp))
@@ -172,7 +191,7 @@ private fun ShortActions(vm: FeedViewModel, p: Post, modifier: Modifier) {
             Box {
                 var menu by remember { mutableStateOf(false) }
                 ShortAction(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                Menu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(if (p.reposted) "Undo" else "Boost") }, onClick = { menu = false; env.repost(p) })
                     DropdownMenuItem(text = { Text("Quote") }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
                 }

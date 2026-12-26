@@ -1,5 +1,33 @@
 package app.marumaru
 
+import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.platform.iosNavigation
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import app.marumaru.model.Account
+import app.marumaru.ui.components.Portrait
+import app.marumaru.ui.components.RouteStack
+import app.marumaru.ui.components.LogoName
+import app.marumaru.ui.components.HeaderRefresh
+import app.marumaru.ui.components.RefreshBox
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.marumaru.ui.theme.main
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
 import app.marumaru.config.Has
 import app.marumaru.ui.platform.SystemBars
 import app.marumaru.ui.theme.mainText
@@ -87,34 +115,27 @@ import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Typography
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.rounded.Refresh
@@ -129,10 +150,8 @@ import app.marumaru.ui.components.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,7 +171,6 @@ import app.marumaru.ui.components.AppBar
 import app.marumaru.ui.components.EmptyScreen
 import app.marumaru.ui.components.EmptyScreenAction
 import app.marumaru.ui.components.TabText
-import app.marumaru.ui.components.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
 // The app's frame: theme, tabs, Home and the pushed screens. The Android activity (MainActivity) and the iOS
@@ -247,12 +265,16 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
     SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+        // Keep the header and You on the same profile, independent of posting preferences.
+        var profileKey by rememberSaveable { mutableStateOf<String?>(null) }
+        val profile = vm.accounts.firstOrNull { it.key == profileKey } ?: vm.accounts.firstOrNull()
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
         var sheetPage by rememberSaveable { mutableStateOf(SheetPage.Display) }
         var inboxFilterOpen by rememberSaveable { mutableStateOf(false) }
         var scrollToTop by remember { mutableIntStateOf(0) }
         val snackbar = remember { SnackbarHostState() }
         val top = vm.stack.lastOrNull()
+        val scope = rememberCoroutineScope()
         LaunchedEffect(openInbox) { if (openInbox) { tab = Tab.Inbox; vm.stack.clear(); onInboxOpened() } }
 
         val version = appVersion()
@@ -260,10 +282,16 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
 
         LaunchedEffect(vm.message) {
             vm.message?.let {
-                snackbar.showSnackbar(it)
+                val undo = vm.undo?.takeIf { u -> u.first == it }?.second
+                val tapped = snackbar.showSnackbar(it, "Undo".takeIf { undo != null }, duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
                 vm.message = null
+                if (tapped == SnackbarResult.ActionPerformed) undo?.invoke()
             }
         }
+        // Writing covers the tabs like any other screen, so it closes like one.
+        val open: (Tab) -> Unit = { t -> if (t == Tab.Compose) vm.push(Route.Compose(null)) else tab = t }
+        // Each tab keeps its place (scroll, search, page) while you're on another.
+        val places = rememberSaveableStateHolder()
         vm.needAccount?.let { why ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { vm.needAccount = null },
@@ -273,20 +301,22 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 dismissButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
             )
         }
-        BackHandler(enabled = top != null) { vm.pop() }
         BackHandler(enabled = top == null && tab != Tab.Home) { tab = Tab.Home }
 
         Box(Modifier.fillMaxSize()) {
             // While a screen covers the tabs, their videos stop (or you'd hear two at once).
             if (vm.onboarding) OnboardingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null)) {
             Scaffold(
+                // What's covered isn't read out, or offered to a screen reader, under the screen over it.
+                modifier = if (top != null) Modifier.clearAndSetSemantics { } else Modifier,
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
                     NavBar(
                         current = tab,
-                        onTap = { t -> if (t == tab && t == Tab.Home) scrollToTop++ else tab = t },
+                        news = if (vm.inboxHasNew) Tab.Inbox else null,
+                        onTap = { t -> if (t == tab && t == Tab.Home) scrollToTop++ else open(t) },
                         onLongPress = { t ->
-                            tab = t
+                            open(t)
                             when (t) {
                                 Tab.Home -> sheetOpen = true
                                 Tab.Inbox -> inboxFilterOpen = true
@@ -296,11 +326,11 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                     )
                 },
             ) { pad ->
-                Crossfade(tab, animationSpec = tween(200), label = "tab") { t ->
-                    when (t) {
-                        Tab.Home -> HomeScreen(vm, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
+                places.SaveableStateProvider(tab.name) {
+                    when (tab) {
+                        Tab.Home -> HomeScreen(vm, profile, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
                         Tab.Discover -> DiscoverScreen(vm, pad)
-                        Tab.Compose -> ComposeScreen(vm, replyTo = null, bottom = pad, onClose = null, onAddAccount = { vm.push(Route.Accounts) }, onPosted = { tab = Tab.Home })
+                        Tab.Compose -> Unit // opens over the tabs
                         Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
                         Tab.Settings -> SettingsScreen(vm, pad)
                     }
@@ -308,64 +338,62 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
             }
 
-            // Pushed screens cover the tabs.
-            // Screens under the top one stay alive (hidden, nothing plays), so coming back keeps their posts and scroll.
-            vm.stack.toList().forEachIndexed { i, top ->
-                val covered = i < vm.stack.lastIndex
-                // A YouTube page can't be told to stay quiet, so it's rebuilt when you come back to it.
-                if (!covered || top !is Route.YouTube) key(i, top) { androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides covered) {
-                // imePadding: screens opened over the tabs shrink above the keyboard, so the focused field stays visible.
-                Surface(Modifier.fillMaxSize().imePadding().then(if (covered) Modifier.graphicsLayer { alpha = 0f } else Modifier)) {
-                        when (top) {
-                            is Route.ThreadOf -> ThreadScreen(vm, top.post)
-                            is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
-                            is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only)
-                            is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
-                            Route.You -> YouScreen(vm)
-                            Route.Accounts -> AccountsScreen(vm)
-                            Route.Feeds -> FeedsScreen(vm)
-                            is Route.ShowcaseOf -> ShowcaseScreen(vm, top.showcase)
-                            is Route.GroupAdmin -> GroupAdminScreen(vm, top.showcase)
-                            Route.Moderation -> ModerationScreen(vm)
-                            Route.SmartFilters -> SmartFiltersScreen(vm)
-                            Route.Appearance -> AppearanceScreen(vm)
-                            Route.Trusted -> TrustedScreen(vm)
-                            is Route.AddNetwork -> AddNetworkScreen(vm, top.input)
-                            is Route.ResetPassword -> ResetPasswordScreen(vm, top.host, top.user)
-                            Route.BrowseServers -> BrowseServersScreen(vm)
-                            Route.CommentRules -> CommentRulesScreen(vm)
-                            Route.ForYouSettings -> ForYouScreen(vm)
-                            is Route.ForYouPart -> ForYouPartScreen(vm, top.part)
-                            Route.LocalFollows -> LocalFollowsScreen(vm)
-                            Route.Translation -> TranslationScreen(vm)
-                            is Route.Tag -> TagScreen(vm, top.tag, top.network)
-                            is Route.ConnectionsOf -> ConnectionsScreen(vm, top.ref, top.name, top.kind)
-                            is Route.Reader -> ReaderScreen(vm, top.url, top.feed)
-                            is Route.Wiki -> WikiScreen(vm, top.host, top.title)
-                            is Route.OpenLink -> OpenLinkScreen(vm, top)
-                            is Route.YouTube -> YoutubeScreen(vm, top.id)
-                            is Route.Watch -> WatchScreen(vm, top.post, top.index)
-                            is Route.EditCustomFeed -> CustomFeedEditor(vm, top.id)
-                            Route.Languages -> LanguagesScreen(vm)
-                            Route.Relays -> RelaysScreen(vm)
-                            Route.Messages -> MessagesScreen(vm)
-                            is Route.ChatOf -> ChatScreen(vm, top.conversation)
-                            Route.Bookmarks -> BookmarksScreen(vm)
-                            is Route.ListsOf -> ListsScreen(vm, top.account)
-                            is Route.FollowRequests -> FollowRequestsScreen(vm, top.account)
-                            is Route.EditProfile -> EditProfileScreen(vm, top.account)
-                            is Route.Servers -> ServersScreen(vm, top.network, top.signUp)
-                            is Route.ServerOf -> ServerScreen(vm, top.network, top.host)
-                            is Route.SignUp -> SignUpScreen(vm, top.network, top.host)
-                        }
+            RouteStack(vm.stack.toList(), onBack = { if (vm.stack.lastOrNull() === top) vm.pop() }) { top ->
+                when (top) {
+                    is Route.ThreadOf -> ThreadScreen(vm, top.post)
+                    is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
+                    is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos,
+                        // Written from the tabs: to the feed, to see it.
+                        onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
+                    is Route.MediaOf -> MediaViewer(vm, top.post, top.index, top.coverSensitive)
+                    Route.You -> YouScreen(vm, profile) { profileKey = it }
+                    Route.Accounts -> AccountsScreen(vm)
+                    Route.Feeds -> FeedsScreen(vm)
+                    is Route.ShowcaseOf -> ShowcaseScreen(vm, top.showcase)
+                    is Route.GroupAdmin -> GroupAdminScreen(vm, top.showcase)
+                    Route.Moderation -> ModerationScreen(vm)
+                    Route.SmartFilters -> SmartFiltersScreen(vm)
+                    Route.Appearance -> AppearanceScreen(vm)
+                    Route.Trusted -> TrustedScreen(vm)
+                    is Route.AddNetwork -> AddNetworkScreen(vm, top.input)
+                    is Route.ResetPassword -> ResetPasswordScreen(vm, top.host, top.user)
+                    Route.BrowseServers -> BrowseServersScreen(vm)
+                    Route.CommentRules -> CommentRulesScreen(vm)
+                    Route.ForYouSettings -> ForYouScreen(vm)
+                    is Route.ForYouPart -> ForYouPartScreen(vm, top.part)
+                    Route.LocalFollows -> LocalFollowsScreen(vm)
+                    Route.Translation -> TranslationScreen(vm)
+                    is Route.Tag -> TagScreen(vm, top.tag, top.network)
+                    is Route.ConnectionsOf -> ConnectionsScreen(vm, top.ref, top.name, top.kind)
+                    is Route.Reader -> ReaderScreen(vm, top.url, top.feed)
+                    is Route.Wiki -> WikiScreen(vm, top.host, top.title)
+                    is Route.OpenLink -> OpenLinkScreen(vm, top)
+                    is Route.YouTube -> YoutubeScreen(vm, top.id)
+                    is Route.Watch -> WatchScreen(vm, top.post, top.index)
+                    is Route.EditCustomFeed -> CustomFeedEditor(vm, top.id)
+                    Route.Languages -> LanguagesScreen(vm)
+                    Route.Relays -> RelaysScreen(vm)
+                    Route.Messages -> MessagesScreen(vm)
+                    is Route.ChatOf -> ChatScreen(vm, top.conversation)
+                    Route.Bookmarks -> BookmarksScreen(vm)
+                    is Route.ListsOf -> ListsScreen(vm, top.account)
+                    is Route.FollowRequests -> FollowRequestsScreen(vm, top.account)
+                    is Route.EditProfile -> EditProfileScreen(vm, top.account)
+                    is Route.Servers -> ServersScreen(vm, top.network, top.signUp)
+                    is Route.ServerOf -> ServerScreen(vm, top.network, top.host)
+                    is Route.SignUp -> SignUpScreen(vm, top.network, top.host)
                 }
-                } }
             }
 
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 88.dp)) { m ->
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = 88.dp)) { m ->
                 // Flat: Material's own message has a shadow.
                 Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface) {
-                    Text(m.visuals.message, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.visuals.message, Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium)
+                        m.visuals.actionLabel?.let { label ->
+                            Text(label, Modifier.clickable(role = Role.Button) { m.performAction() }.padding(horizontal = 16.dp, vertical = 14.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
         }
@@ -384,44 +412,68 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
     }
 }
 
-/**
- * Material 3 navigation bar, drawn by hand because NavigationBarItem has no long-press.
- * Same metrics as the stock bar: 80dp tall, 64x32 indicator, filled icon when selected.
- */
+/** Post opens a composer. It never becomes the selected destination. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
+fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Surface(color = MaterialTheme.colorScheme.background) {
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp)) {
+    val c = MaterialTheme.colorScheme
+    val ios = iosNavigation
+    Column(Modifier.background(if (ios) c.background else c.surfaceContainerLow)) {
+        if (ios) HorizontalDivider(thickness = 0.5.dp, color = c.outline)
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).heightIn(min = if (ios) 54.dp else 72.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Tab.entries.filter { it != Tab.Discover || Has.discover }.forEach { t ->
-                val selected = t == current
+                val post = t == Tab.Compose
+                val active = t == current && !post
+                val menu = t == Tab.Home || t == Tab.Inbox
+                val source = remember(t) { MutableInteractionSource() }
+                val pressed by source.collectIsPressedAsState()
+                val tint = if (active) c.mainText else c.onSurfaceVariant
                 Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                    Modifier.weight(1f)
                         .semantics {
-                            role = Role.Tab
-                            this.selected = selected
+                            if (post) contentDescription = t.label else selected = active
+                            if (t == news) stateDescription = "New"
                         }
                         .combinedClickable(
-                            onClickLabel = "Open ${t.label}",
-                            onLongClickLabel = t.longPress, // TalkBack lists this as an action
+                            interactionSource = source, indication = if (ios) null else LocalIndication.current,
+                            role = if (post) Role.Button else Role.Tab,
+                            onClickLabel = if (post) "New post" else "Open ${t.label}",
+                            onLongClickLabel = t.longPress.takeIf { menu },
                             onClick = { onTap(t) },
-                            onLongClick = {
+                            onLongClick = if (!menu) null else ({
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onLongPress(t)
-                            },
-                        ),
+                            }),
+                        )
+                        .heightIn(min = if (ios) 54.dp else 72.dp)
+                        .alpha(if (ios && pressed) .55f else 1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                    verticalArrangement = Arrangement.spacedBy(if (ios) 1.dp else 3.dp, Alignment.CenterVertically),
                 ) {
-                    Icon(
-                        (if (selected) t.selectedIcon else t.icon),
-                        contentDescription = t.label,
-                        modifier = Modifier.size(26.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (post) {
+                        Box(
+                            Modifier.size(if (ios) 38.dp else 48.dp).background(c.onSurface, if (ios) CircleShape else RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Ix.Add, null, Modifier.size(26.dp), tint = c.surface) }
+                    } else {
+                        val indicator = if (ios) Modifier else Modifier.size(58.dp, 32.dp)
+                            .background(if (active) c.main.copy(alpha = .15f) else Color.Transparent, CircleShape)
+                        Box(indicator, contentAlignment = Alignment.Center) {
+                            Box {
+                                Icon(if (active) t.selectedIcon else t.icon, null, Modifier.size(if (ios) 25.dp else 24.dp), tint)
+                                if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(c.background, CircleShape).padding(1.5.dp).background(c.main, CircleShape))
+                            }
+                        }
+                        Text(
+                            t.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = if (ios) 11.sp else 12.sp, lineHeight = if (ios) 13.sp else 16.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }
@@ -430,13 +482,17 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
 
 /** Home: the app bar, then Following / All tabs that swipe sideways. */
 @Composable
-fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     val tabs = vm.homeTabs
     // Remember the open tab across bottom-tab switches, which dispose this screen.
-    val pager = rememberPagerState(initialPage = vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size }
+    val still = reduceMotion()
+    val pager = remember { androidx.compose.foundation.pager.PagerState(vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size } }
     LaunchedEffect(pager.currentPage) { vm.homePage = pager.currentPage }
     val scope = rememberCoroutineScope()
-    val filtered = vm.filter != FilterSpec()
+    val refresh = remember(tabs.map { it.key }) { tabs.associate { it.key to HeaderRefresh() } }
+    val currentTab = tabs[pager.currentPage.coerceIn(tabs.indices)]
+    // Only what this button's sheet changes: blocks and hidden languages have their own places in Settings.
+    val filtered = vm.filter.let { f -> FilterSpec().let { d -> f.networks != d.networks || f.reposts != d.reposts || f.replies != d.replies || f.mediaOnly != d.mediaOnly } }
 
     Scaffold(
         modifier = Modifier.padding(bottom),
@@ -449,13 +505,10 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     IconButton(onClick = onOpenSheet) {
                         Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
                     }
-                    Text(
-                        Brand.NAME,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = { vm.push(Route.You) }) { Icon(Ix.User, "You") }
+                    LogoName(refresh.getValue(currentTab.key), Modifier.weight(1f))
+                    IconButton(onClick = { vm.push(Route.You) }) {
+                        Portrait(profile, Modifier.size(32.dp).clip(CircleShape), profile?.let { "You, ${it.handle}" } ?: "You")
+                    }
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
@@ -466,11 +519,13 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     tabs.forEachIndexed { i, t ->
                         Tab(
                             selected = pager.currentPage == i,
-                            onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                            onClick = { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } },
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     t.source?.takeIf { it.account != CustomFeed.CUSTOM }?.let { NetworkLogo(it.network, Modifier.size(16.dp)) }
-                                    TabText(t.title)
+                                    // The same feed from two accounts: whose it is tells them apart.
+                                    val whose = t.source?.let { s -> vm.account(s.account)?.handle }?.takeIf { tabs.count { o -> o.title == t.title } > 1 }
+                                    TabText(if (whose != null) "${t.title} $whose" else t.title)
                                 }
                             },
                             unselectedContentColor = MaterialTheme.colorScheme.onSurface,
@@ -480,25 +535,38 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
             }
         },
     ) { pad ->
-        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1) { page ->
-            val t = vm.homeTabs.getOrNull(page) ?: return@HorizontalPager
-            FeedPage(vm, t, if (page == pager.currentPage) scrollToTop else 0, onOpenSheet, onAddAccount)
+        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1, key = { tabs.getOrNull(it)?.key ?: it }) { page ->
+            val t = tabs.getOrNull(page) ?: return@HorizontalPager
+            FeedPage(vm, t, scrollToTop, page == pager.currentPage, refresh.getValue(t.key), onOpenSheet, onAddAccount)
         }
     }
 }
 
 @Composable
-private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Boolean, refresh: HeaderRefresh, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+    // Up to the top when Home is tapped while this page is showing; not when you only come back to it.
+    var scrollToTop by remember { mutableIntStateOf(0) }
+    var lastTap by remember { mutableIntStateOf(homeTaps) }
+    LaunchedEffect(homeTaps) { if (homeTaps != lastTap) { lastTap = homeTaps; if (current) scrollToTop++ } }
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
     LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {
-        // The spinner only answers a pull: it shows from the pull until fresh posts are on screen (or nothing comes).
-        // Loading that carries on underneath, and the automatic first load, don't show it.
+        // A pull ends when new posts arrive or the request finishes. Background loads leave the header alone.
         var pulled by remember(tab.key) { mutableStateOf(false) }
         var postsAtPull by remember(tab.key) { mutableStateOf<List<Post>?>(null) }
-        LaunchedEffect(state.posts, state.loading) { if (pulled && (state.posts !== postsAtPull || !state.loading)) pulled = false }
-        PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) }, modifier = Modifier.fillMaxSize()) {
+        LaunchedEffect(pulled, state.posts, state.loading) {
+            if (pulled && (state.posts !== postsAtPull || !state.loading)) {
+                pulled = false
+                postsAtPull = null
+            }
+        }
+        RefreshBox(
+            isRefreshing = pulled,
+            onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) },
+            modifier = Modifier.fillMaxSize(),
+            header = refresh,
+        ) {
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
@@ -508,7 +576,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     if (Has.deviceFollows) "Follow people from their profile (no account needed) or sign in, and their posts show up here." else "Sign in, and posts from people you follow show up here.",
                     actions = listOfNotNull(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading -> LateLoading() // the first posts usually land within about a second
+                state.posts.isEmpty() && state.loading && !pulled -> LateLoading() // the first posts usually land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
@@ -519,7 +587,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
-                posts.isEmpty() && (matching.isNotEmpty() || state.loading) -> LateLoading()
+                posts.isEmpty() && (matching.isNotEmpty() || state.loading && !pulled) -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),

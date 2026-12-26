@@ -1,5 +1,9 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.components.AppSwitch
+import app.marumaru.ui.components.AppField
+import app.marumaru.ui.components.MenuArrow
 import kotlinx.coroutines.IO
 import app.marumaru.Tab
 import app.marumaru.features.Discover
@@ -16,7 +20,6 @@ import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -29,22 +32,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,10 +50,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import app.marumaru.ui.components.Tab
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
@@ -67,15 +62,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.marumaru.ui.components.AppBar
@@ -115,12 +107,12 @@ private fun NewCommunityDialog(vm: FeedViewModel, onDismiss: () -> Unit, onCreat
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (lemmy.size > 1) AccountChoice(lemmy, from) { from = it }
-                OutlinedTextField(name, { name = it.lowercase().replace(' ', '_') }, label = { Text("Name") }, supportingText = { Text("c/${name.ifBlank { "name" }}@${from.host}") }, singleLine = true, isError = name.isNotEmpty() && !valid)
-                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true)
-                OutlinedTextField(about, { about = it }, label = { Text("What it's about") }, minLines = 2)
+                AppField(name, { name = it.lowercase().replace(' ', '_') }, label = { Text("Name") }, supportingText = { Text("c/${name.ifBlank { "name" }}@${from.host}") }, singleLine = true, isError = name.isNotEmpty() && !valid)
+                AppField(title, { title = it }, label = { Text("Title") }, singleLine = true)
+                AppField(about, { about = it }, label = { Text("What it's about") }, minLines = 2)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Adult content", Modifier.weight(1f))
-                    Switch(nsfw, { nsfw = it })
+                    AppSwitch(nsfw, { nsfw = it })
                 }
             }
         },
@@ -138,8 +130,8 @@ private fun NewCommunityDialog(vm: FeedViewModel, onDismiss: () -> Unit, onCreat
 private fun AccountChoice(accounts: List<Account>, chosen: Account, onChoose: (Account) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }) { Text("As ${chosen.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        DropdownMenu(open, { open = false }) {
+        OutlinedButton(onClick = { open = true }) { Text("As ${chosen.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); MenuArrow() }
+        Menu(open, { open = false }) {
             accounts.forEach { a -> DropdownMenuItem(text = { Text(a.handle) }, leadingIcon = { NetworkLogo(a.network, Modifier.size(18.dp)) }, onClick = { open = false; onChoose(a) }) }
         }
     }
@@ -173,7 +165,7 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
                 .clickable(enabled = a == null || state != null) { if (a == null) vm.needAccount = "Join with a ${Groups.joinableFrom(s)} account." else if (on) leaving = true else if (joiners.size > 1) choosing = true else scope.launch { vm.join(s, a, true)?.let { state = it } } }
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         )
-        DropdownMenu(choosing, { choosing = false }) {
+        Menu(choosing, { choosing = false }) {
             joiners.forEach { j ->
                 DropdownMenuItem(
                     text = { Text("${if (s.locked) "Ask to join" else "Join"} as ${j.handle}") },
@@ -213,11 +205,12 @@ fun GroupAdminScreen(vm: FeedViewModel, s: Showcase) {
 @Composable
 private fun LemmyAdmin(vm: FeedViewModel, a: Account, m: Groups.Moderated) {
     val titles = listOf("Reports", "Settings", "Moderators", "Banned")
+    val still = reduceMotion()
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
-            titles.forEachIndexed { i, t -> Tab(pager.currentPage == i, { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) }) }
+            titles.forEachIndexed { i, t -> Tab(pager.currentPage == i, { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } }, text = { Text(t) }) }
         }
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             when (page) {
@@ -290,15 +283,15 @@ private fun CommunitySettings(vm: FeedViewModel, a: Account, m: Groups.Moderated
     var modsOnly by remember(c) { mutableStateOf(c.settings.modsOnly) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
-        OutlinedTextField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 4)
-        Row(verticalAlignment = Alignment.CenterVertically) { Text("Adult content", Modifier.weight(1f)); Switch(nsfw, { nsfw = it }) }
+        AppField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+        AppField(about, { about = it }, Modifier.fillMaxWidth(), label = { Text("Description") }, minLines = 4)
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("Adult content", Modifier.weight(1f)); AppSwitch(nsfw, { nsfw = it }) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Only moderators post")
                 Text("Members can still comment.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(modsOnly, { modsOnly = it })
+            AppSwitch(modsOnly, { modsOnly = it })
         }
         Button(onClick = { scope.launch { if (vm.io { Groups.save(a, m.id, Groups.Settings(title, about, nsfw, modsOnly)) } != null) vm.message = "Saved." } }) { Text("Save") }
     }
@@ -319,7 +312,7 @@ private fun People(vm: FeedViewModel, a: Account, m: Groups.Moderated, banned: B
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(adding, { adding = it.trim() }, Modifier.weight(1f), placeholder = { Text("name@server") }, singleLine = true)
+                AppField(adding, { adding = it.trim() }, Modifier.weight(1f), placeholder = { Text("name@server") }, singleLine = true)
                 Button(enabled = '@' in adding, onClick = { change(adding, true) }) { Text(if (banned) "Ban" else "Add") }
             }
         }

@@ -2,6 +2,8 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import app.marumaru.ui.theme.mainText
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
@@ -46,9 +48,29 @@ fun DropdownMenu(
         offset = offset,
         scrollState = scrollState,
         properties = properties,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
         content = content,
     )
 }
+
+/** A menu under what opened it. Flat, with a thin line around it: Material's own has a shadow. */
+@Composable
+fun Menu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = ComposeDropdownMenu(
+    expanded = expanded,
+    onDismissRequest = onDismissRequest,
+    modifier = modifier,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    tonalElevation = 0.dp,
+    shadowElevation = 0.dp,
+    border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
+    content = content,
+)
+
+/** After words that open a menu, so they don't read as a label. Pictures and icons that open one go without. */
+@Composable
+fun MenuArrow() = Icon(Ix.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp))
 
 @Composable
 fun RadioMenuItem(

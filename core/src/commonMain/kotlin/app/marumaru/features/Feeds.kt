@@ -1,6 +1,10 @@
 package app.marumaru.features
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import app.marumaru.model.Account
 import app.marumaru.model.FeedSource
 import app.marumaru.model.Media
@@ -95,6 +99,42 @@ object Feeds {
             Network.Nostr -> listOf(src("global", "", "Global", "Latest notes on public relays"))
         }
     }
+
+    // ---------- one feed for a private network, however many accounts you have there ----------
+
+    private fun hostOf(f: FeedSource, accounts: List<Account>) = accounts.firstOrNull { it.key == f.account }?.host.takeIf { f.network == Network.Private && f.kind == "network" }
+
+    /** Whether [a] and [b] are the same private network's feed, from two of your accounts. */
+    fun same(a: FeedSource, b: FeedSource, accounts: List<Account>) = a.key == b.key || hostOf(a, accounts)?.let { it == hostOf(b, accounts) } == true
+
+    /** [pinned] with each private network in it once. */
+    fun onePerNetwork(pinned: List<FeedSource>, accounts: List<Account>): List<FeedSource> =
+        pinned.fold(emptyList()) { kept, f -> if (kept.any { same(it, f, accounts) }) kept else kept + f }
+
+    /** The accounts whose view of [f] it shows: its own first, then your others on that private network. */
+    fun viewers(f: FeedSource, accounts: List<Account>): List<Account> {
+        val own = accounts.firstOrNull { it.key == f.account } ?: return emptyList()
+        return listOf(own) + if (hostOf(f, accounts) == null) emptyList() else accounts.filter { it.network == Network.Private && it.host == own.host && it.key != own.key }
+    }
+
+    /**
+     * A page of [f] as all of [viewers] see it: every post once, from the first of them that can see it, so what only one
+     * may see is there too. The cursor holds each one's place; one that fails is asked again with the next page.
+     */
+    suspend fun fetchAll(f: FeedSource, viewers: List<Account>, renewed: Renewed, cursor: String?, fetch: suspend (FeedSource, Account, String?) -> Page = { s, a, c -> fetch(s, a, renewed, c) }): Page {
+        if (viewers.size == 1) return fetch(f, viewers[0], cursor)
+        val from: List<String?> = cursor?.let { json.decodeFromString(it) } ?: viewers.map { null }
+        val pages = coroutineScope {
+            viewers.mapIndexed { i, a -> async { if (from.getOrNull(i) == ENDED) null else runCatching { fetch(f.copy(account = a.key), a, from.getOrNull(i)) }.onFailure { if (it is CancellationException) throw it } } }.awaitAll()
+        }
+        val got = pages.mapNotNull { it?.getOrNull() }
+        if (got.isEmpty()) pages.firstNotNullOfOrNull { it?.exceptionOrNull() }?.let { throw it }
+        val next = pages.mapIndexed { i, p -> if (p == null) ENDED else p.fold({ it.next ?: ENDED }, { from.getOrNull(i) }) }
+        return Page(got.flatMap { it.posts }.distinctBy { it.id }.sortedByDescending { it.createdAt }, if (next.all { it == ENDED }) null else json.encodeToString(next))
+    }
+
+    /** In [fetchAll]'s cursor: that account has no more. */
+    private const val ENDED = ""
 
     /** Bluesky custom feeds matching [q], by popularity. */
     fun searchBluesky(a: Account, q: String): List<FeedSource> =

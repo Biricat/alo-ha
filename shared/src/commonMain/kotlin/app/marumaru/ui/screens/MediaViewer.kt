@@ -1,20 +1,16 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.model.Media
-import app.marumaru.model.Post
-import app.marumaru.net.friendly
-import app.marumaru.net.get
-import app.marumaru.net.post
-import app.marumaru.ui.state.FeedViewModel
-import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.padding
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,63 +20,106 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.sign
 
 /** Full-screen photos (pinch or double-tap to zoom, swipe between them) and video playback. */
 @Composable
-fun MediaViewer(vm: FeedViewModel, post: Post, start: Int) {
+fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boolean) {
+    var conceal by remember(post.id) { mutableStateOf(coverSensitive) }
+    fun hidden(m: Media) = conceal && post.hidesMedia(m, true, emptySet())
     val uri = LocalUriHandler.current
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (post.media.size - 1).coerceAtLeast(0))) { post.media.size }
     var zoomed by remember { mutableStateOf(false) }
-    // Swipe up or down to close (as in Apple's Photos): the photo follows the finger and the black fades;
-    // let go past the threshold, or flick, and it closes; otherwise it springs back.
-    val drag = remember { androidx.compose.animation.core.Animatable(0f) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val dismissPx = with(androidx.compose.ui.platform.LocalDensity.current) { 140.dp.toPx() }
-    val fade = (1f - kotlin.math.abs(drag.value) / (dismissPx * 4)).coerceIn(0.2f, 1f)
+    val still = reduceMotion()
+    val covered = LocalCovered.current
+    var drag by remember { mutableFloatStateOf(0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    val showControls by remember { derivedStateOf { drag == 0f } }
+    val scope = rememberCoroutineScope()
 
+    // Move in screen pixels. Read the offset only in draw/layer callbacks while the finger moves.
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade)).draggable(
-            state = androidx.compose.foundation.gestures.rememberDraggableState { d -> scope.launch { drag.snapTo(drag.value + d) } },
-            orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
-            enabled = !zoomed,
-            onDragStopped = { velocity ->
-                if (kotlin.math.abs(drag.value) > dismissPx || kotlin.math.abs(velocity) > 3000f) vm.pop() else drag.animateTo(0f)
-            },
-        ),
+        Modifier.fillMaxSize().drawBehind {
+            val fade = (1f - abs(drag) / (size.height * 0.5f)).coerceIn(0.2f, 1f)
+            drawRect(Color.Black.copy(alpha = fade))
+        }.pointerInput(zoomed, covered, still) {
+            if (zoomed || covered) return@pointerInput
+            val tracker = VelocityTracker()
+            fun restore(velocity: Float) {
+                if (still) drag = 0f else settling = scope.launch {
+                    animate(drag, 0f, initialVelocity = velocity, animationSpec = spring(stiffness = 550f)) { y, _ -> drag = y }
+                }
+            }
+            detectVerticalDragGestures(
+                onDragStart = {
+                    settling?.cancel()
+                    tracker.resetTracking()
+                },
+                onVerticalDrag = { change, delta ->
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    drag += delta
+                },
+                onDragCancel = { restore(0f) },
+                onDragEnd = {
+                    val velocity = tracker.calculateVelocity().y
+                    val flick = abs(velocity) > 1100.dp.toPx() && drag * velocity > 0f
+                    if (abs(drag) >= size.height * 0.2f || (flick && abs(drag) >= 12.dp.toPx())) {
+                        // Continue the throw through the route's short fade, without delaying back.
+                        if (!still) settling = scope.launch {
+                            val target = drag + sign(drag) * size.height * 0.2f
+                            animate(drag, target, animationSpec = tween(150, easing = LinearOutSlowInEasing)) { y, _ -> drag = y }
+                        }
+                        vm.pop()
+                    } else restore(velocity)
+                },
+            )
+        },
     ) {
-        HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = drag.value }, userScrollEnabled = !zoomed) { i ->
+        HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = drag }, userScrollEnabled = !zoomed) { i ->
             val m = post.media[i]
-            if (m.video) VideoPage(vm, post, m, playing = pager.currentPage == i) else ZoomableImage(m) { zoomed = it }
+            if (hidden(m)) {
+                Box(Modifier.fillMaxSize().clickable { conceal = false }, contentAlignment = Alignment.Center) {
+                    Text("Sensitive · tap to show", color = Color.White)
+                }
+            } else if (m.video) VideoPage(vm, post, m, playing = !covered && pager.currentPage == i) else ZoomableImage(m) { zoomed = it }
         }
-        if (drag.value != 0f) return@Box // hide the controls while dragging
+        if (!showControls) return@Box // hide the controls while dragging
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -88,11 +127,12 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int) {
             IconButton(onClick = { vm.pop() }) { Icon(Ix.Close, "Close", tint = Color.White) }
             if (post.media.size > 1) Text("${pager.currentPage + 1} / ${post.media.size}", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Box(Modifier.weight(1f))
-            post.media.getOrNull(pager.currentPage)?.url?.let { u ->
+            // A private network's pictures open only here: a browser isn't signed in to it.
+            post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }?.url?.takeIf { post.network != Network.Private }?.let { u ->
                 IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, "Open original", tint = Color.White) }
             }
         }
-        post.media.getOrNull(pager.currentPage)?.alt?.takeIf { it.isNotBlank() }?.let { alt ->
+        post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }?.alt?.takeIf { it.isNotBlank() }?.let { alt ->
             Text(
                 alt,
                 color = Color.White,
@@ -105,30 +145,79 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int) {
     }
 }
 
+/** ContentScale.Fit leaves gutters on one axis. Pan only where the scaled picture fills them. */
+internal fun boundPan(offset: Offset, scale: Float, viewport: IntSize, aspect: Float): Offset {
+    if (scale <= 1f || aspect <= 0f || !aspect.isFinite()) return Offset.Zero
+    val width = viewport.width.toFloat()
+    val height = viewport.height.toFloat()
+    val maxX = ((min(width, height * aspect) * scale - width) / 2f).coerceAtLeast(0f)
+    val maxY = ((min(height, width / aspect) * scale - height) / 2f).coerceAtLeast(0f)
+    return Offset(
+        if (maxX == 0f) 0f else offset.x.coerceIn(-maxX, maxX),
+        if (maxY == 0f) 0f else offset.y.coerceIn(-maxY, maxY),
+    )
+}
+
 @Composable
 private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
+    val still = reduceMotion()
+    val scope = rememberCoroutineScope()
+    var animation by remember { mutableStateOf<Job?>(null) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var aspect by remember(m.url) { mutableFloatStateOf(m.aspect ?: measuredAspect[m.url] ?: 1f) }
+    fun transform(zoom: Float, position: Offset) {
+        scale = zoom
+        offset = boundPan(position, zoom, viewport, aspect)
+        onZoomed(zoom > 1f)
+    }
     val state = rememberTransformableState { zoom, pan, _ ->
-        scale = (scale * zoom).coerceIn(1f, 6f)
-        offset = if (scale == 1f) Offset.Zero else offset + pan * scale
-        onZoomed(scale > 1f)
+        animation?.cancel()
+        val next = (scale * zoom).coerceIn(1f, 6f)
+        // The gesture modifier is outside the layer, so pan is already in screen pixels.
+        transform(next, offset * (next / scale) + pan)
     }
     AsyncImage(
         model = m.url.ifBlank { m.thumb },
         contentDescription = m.alt,
         contentScale = ContentScale.Fit,
+        onSuccess = { result ->
+            val image = result.painter.intrinsicSize
+            if (image.width > 0 && image.height > 0) {
+                aspect = image.width / image.height
+                offset = boundPan(offset, scale, viewport, aspect)
+            }
+        },
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged {
+                viewport = it
+                offset = boundPan(offset, scale, it, aspect)
+            }
             // Only take pan gestures while zoomed, so the pager can swipe between photos otherwise.
             .transformable(state, canPan = { scale > 1f })
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = {
-                    scale = if (scale > 1f) 1f else 2.5f
-                    offset = Offset.Zero
-                    onZoomed(scale > 1f)
+            .pointerInput(still) {
+                detectTapGestures(onDoubleTap = { tap ->
+                    animation?.cancel()
+                    val from = scale
+                    val start = offset
+                    val target = if (from > 1f) 1f else 2.5f
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    // Keep the tapped pixel under the finger until an image edge reaches the viewport.
+                    val end = if (target == 1f) Offset.Zero else (center - tap) * (target - 1f)
+                    if (still) transform(target, end) else animation = scope.launch {
+                        animate(0f, 1f, animationSpec = tween(210, easing = LinearOutSlowInEasing)) { t, _ ->
+                            transform(from + (target - from) * t, start + (end - start) * t)
+                        }
+                    }
                 })
             }
-            .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
     )
 }

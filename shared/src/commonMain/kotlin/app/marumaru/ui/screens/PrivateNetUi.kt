@@ -1,5 +1,11 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.AppField
+
+import app.marumaru.ui.components.whenDone
+import app.marumaru.ui.components.plainKeyboard
+import app.marumaru.ui.components.PasswordField
+import app.marumaru.ui.components.NameField
 import app.marumaru.config.Brand
 import app.marumaru.model.Network
 import app.marumaru.ui.state.Route
@@ -16,11 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -37,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.marumaru.ui.components.AppBar
 import app.marumaru.ui.components.TextButton
@@ -57,7 +60,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
     var invite by remember { mutableStateOf(PrivateNet.inviteIn(input0).orEmpty()) }
     /** The app's own network, which needs no address typed. */
     val own = Brand.PRIVATE_SERVER.isNotEmpty() && PrivateNet.hostOf(input0) == Brand.PRIVATE_SERVER
-    val look = { scope.launch { found = vm.discoverNetwork(input) } }
+    val look = { if (input.isNotBlank() && !vm.authBusy) scope.launch { found = vm.discoverNetwork(input) }; Unit }
     LaunchedEffect(Unit) { if (input0.isNotBlank()) look() }
 
     Scaffold(topBar = { AppBar(title = found?.second?.name ?: if (own) PrivateNet.ownName else "Private network", navigateUp = { vm.pop() }) }) { pad ->
@@ -73,10 +76,10 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     "A private network is a social network someone runs for their own group. Ask them for its address or an invite link.",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),
                 )
-                OutlinedTextField(
+                AppField(
                     input, { input = it; PrivateNet.inviteIn(it)?.let { c -> invite = c; signUp = true } }, singleLine = true,
                     label = { Text("Address or invite link") }, placeholder = { Text("friends.example") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = plainKeyboard(KeyboardType.Uri) { look() }, keyboardActions = whenDone { look() }, modifier = Modifier.fillMaxWidth(),
                 )
                 Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
             } else {
@@ -97,15 +100,18 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     }
                 }
                 val joining = signUp && canSignUp
-                OutlinedTextField(user, { user = it }, singleLine = true, label = { Text(if (joining) "Username" else m.signInWith) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    password, { password = it }, singleLine = true, label = { Text("Password") },
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
+                val asksInvite = joining && m.signup == "invite"
+                val ready = user.isNotBlank() && password.isNotBlank() && (!asksInvite || invite.isNotBlank()) && !vm.authBusy
+                val go = { if (ready) vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }); Unit }
+                NameField(user, { user = it }, if (joining) "Username" else m.signInWith)
+                PasswordField(password, { password = it }, new = joining, onDone = if (asksInvite) null else go)
+                if (asksInvite) AppField(
+                    invite, { invite = it }, singleLine = true, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = plainKeyboard(KeyboardType.Ascii, go), keyboardActions = whenDone(go),
                 )
-                if (joining && m.signup == "invite") OutlinedTextField(invite, { invite = it }, singleLine = true, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth())
                 Button(
-                    enabled = user.isNotBlank() && password.isNotBlank() && (!joining || m.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
-                    onClick = { vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }) },
+                    enabled = ready,
+                    onClick = go,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (joining) "Create account" else "Sign in") }
                 if (!joining && m.has("reset-password")) TextButton(onClick = { vm.authMessage = null; vm.push(Route.ResetPassword(host, user)) }) { Text("Forgot password?") }
@@ -115,7 +121,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),
                 )
             }
-            vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (vm.authFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -129,30 +135,31 @@ fun ResetPasswordScreen(vm: FeedViewModel, host: String, user0: String) {
     var sent by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    val send = { scope.launch { if (vm.sendResetCode(host, m, user)) sent = true } }
+    val send = { scope.launch { if (vm.sendResetCode(host, m, user)) sent = true }; Unit }
     Scaffold(topBar = { AppBar(title = "Reset password", navigateUp = { vm.pop() }) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (!sent) Text("${m.name} emails you a code to set a new password with.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha())
-            OutlinedTextField(user, { user = it }, enabled = !sent, singleLine = true, label = { Text(m.signInWith) }, modifier = Modifier.fillMaxWidth())
+            NameField(user, { user = it }, m.signInWith, enabled = !sent, onDone = { if (user.isNotBlank() && !vm.authBusy) send() })
             if (!sent) Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { send() }, modifier = Modifier.fillMaxWidth()) { Text("Send code") }
             else {
-                OutlinedTextField(code, { code = it }, singleLine = true, label = { Text("Code") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
-                    password, { password = it }, singleLine = true, label = { Text("New password") },
-                    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
-                )
+                val go = {
+                    // Off this screen and the sign-in one under it.
+                    if (code.isNotBlank() && password.isNotBlank() && !vm.authBusy) scope.launch { if (vm.resetPassword(host, m, user, code, password)) { vm.pop(); vm.pop() } }
+                    Unit
+                }
+                AppField(code, { code = it }, singleLine = true, label = { Text("Code") }, keyboardOptions = plainKeyboard(KeyboardType.Number, null), modifier = Modifier.fillMaxWidth())
+                PasswordField(password, { password = it }, "New password", new = true, onDone = go)
                 Button(
                     enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy,
-                    // Off this screen and the sign-in one under it.
-                    onClick = { scope.launch { if (vm.resetPassword(host, m, user, code, password)) { vm.pop(); vm.pop() } } },
+                    onClick = go,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Save and sign in") }
                 TextButton(enabled = !vm.authBusy, onClick = { send() }) { Text("Send another code") }
             }
-            vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (vm.authFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

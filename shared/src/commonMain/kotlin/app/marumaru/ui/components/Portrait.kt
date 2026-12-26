@@ -1,5 +1,11 @@
 package app.marumaru.ui.components
 
+import app.marumaru.ui.state.Pictures
+import app.marumaru.model.authorAddress
+import app.marumaru.model.Post
+import app.marumaru.model.Person
+import app.marumaru.model.Network
+import app.marumaru.model.Account
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
@@ -24,13 +30,34 @@ import app.marumaru.avatar.PalShape
 import app.marumaru.avatar.palOf
 import coil3.compose.AsyncImage
 
+/** Someone's profile picture, the only way one is drawn: theirs as last heard ([Pictures]), or [url] until something is. */
+@Composable
+fun Portrait(n: Network, handle: String, host: String, url: String?, modifier: Modifier, description: String? = null) =
+    Picture(Pictures.of(n, handle, host, url), authorAddress(n, handle, host), modifier, description)
+
+@Composable
+fun Portrait(p: Person, modifier: Modifier) = Portrait(p.network, p.handle, p.host, p.avatar, modifier)
+
+@Composable
+fun Portrait(p: Post, modifier: Modifier, description: String? = null) = Portrait(p.network, p.handle, p.host, p.avatar, modifier, description)
+
+/** Yours, or a guest Pal before signing in. */
+@Composable
+fun Portrait(a: Account?, modifier: Modifier, description: String? = null) {
+    if (a == null) Picture(null, "guest", modifier, description)
+    else Portrait(a.network, a.handle, a.host, null, modifier, description)
+}
+
+/** A picture you've just picked for yourself, before it's saved. */
+@Composable
+fun PickedPortrait(file: Any, modifier: Modifier) = Picture(file, "", modifier, null)
+
 /**
- * Someone's profile picture: [url], or when they have none (or it can't be loaded) the character that belongs to [who],
- * their address ([app.marumaru.model.authorAddress]), so it's the same one everywhere. While a picture loads its place is
- * plain: a character that turns into a photo would look like two people.
+ * [url], or when there's none (or it can't be loaded) the character that belongs to [who], their address, so it's the same
+ * one everywhere. While a picture loads its place is plain: a character that turns into a photo would look like two people.
  */
 @Composable
-fun Portrait(url: Any?, who: String, modifier: Modifier, description: String? = null) {
+private fun Picture(url: Any?, who: String, modifier: Modifier, description: String?) {
     var failed by remember(url) { mutableStateOf(false) }
     if (url == null || url == "" || failed) Image(rememberVectorPainter(remember(who) { pal(who) }), description, modifier)
     else AsyncImage(

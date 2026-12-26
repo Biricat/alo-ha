@@ -43,3 +43,9 @@ expect fun YoutubePlayer(id: String, modifier: Modifier)
 
 /** HTML (Mastodon and friends) as styled text with tappable links (Android's AnnotatedString.fromHtml). */
 expect fun htmlAnnotated(html: String, linkStyles: androidx.compose.ui.text.TextLinkStyles? = null): androidx.compose.ui.text.AnnotatedString
+
+/** Whether the person has asked their phone for less motion. */
+@Composable
+expect fun reduceMotion(): Boolean
+
+expect val iosNavigation: Boolean

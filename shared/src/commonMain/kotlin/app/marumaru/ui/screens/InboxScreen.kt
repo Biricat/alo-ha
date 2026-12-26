@@ -1,5 +1,16 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.RefreshBox
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.marumaru.ui.theme.main
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.flow.first
 import app.marumaru.config.Has
 import app.marumaru.ui.theme.mainText
 import app.marumaru.config.Brand
@@ -50,7 +61,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -105,6 +115,12 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
         }
     }
     val filtered = vm.inboxKinds != NoticeKind.entries.toSet()
+    // What came in since your last visit is marked, for as long as you're here.
+    val seenBefore = remember { vm.inboxSeen }
+    LaunchedEffect(vm.notices) { vm.markInboxSeen() }
+    // The spinner answers a pull, and goes when the answer is in.
+    var pulled by remember { mutableStateOf(false) }
+    LaunchedEffect(pulled) { if (pulled) { androidx.compose.runtime.snapshotFlow { vm.inboxLoading }.first { !it }; pulled = false } }
 
     Scaffold(
         modifier = Modifier.padding(bottom),
@@ -116,7 +132,6 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                         listOfNotNull(
                             app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }).takeIf { Has.messages },
                             app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.mainText else null, onClick = { onFilter(true) }),
-                            app.marumaru.ui.components.AppBar.Action("Refresh", Ix.Refresh, onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
                         ),
                     )
                 },
@@ -127,16 +142,16 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
             when {
                 vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd, onAddAccount)))
                 else -> {
-                    if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
+                    if (!pulled && vm.inboxLoading && vm.notices.isEmpty()) Loading()
                     if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
                         Text("Couldn't load " + vm.inboxErrors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
                     }
                     // Nothing from people or servers you've blocked or muted.
                     val shown = vm.notices.filter { it.kind in vm.inboxKinds && !vm.filter.hidesNotice(it) }
-                    PullToRefreshBox(isRefreshing = false, onRefresh = vm::refreshInbox, modifier = Modifier.fillMaxSize()) {
-                        if (vm.notices.isEmpty() && !vm.inboxLoading && vm.inboxErrors.isNotEmpty()) {
+                    RefreshBox(isRefreshing = pulled, onRefresh = { vm.refreshInbox(); pulled = true }, modifier = Modifier.fillMaxSize()) {
+                        if (vm.notices.isEmpty() && (!vm.inboxLoading || pulled) && vm.inboxErrors.isNotEmpty()) {
                             NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
-                        } else if (shown.isEmpty() && !vm.inboxLoading) {
+                        } else if (shown.isEmpty() && (!vm.inboxLoading || pulled)) {
                             EmptyScreen(if (filtered) "Nothing matches the inbox filter." else "No notifications yet.")
                         } else {
                             val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -146,7 +161,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                                     .collect { if (it) vm.loadMoreInbox() }
                             }
                             LazyColumn(Modifier.fillMaxSize(), list) {
-                                items(shown, key = { it.id }) { n -> NoticeRow(vm, n) }
+                                items(shown, key = { it.id }) { n -> NoticeRow(vm, n, new = n.at.toEpochMilliseconds() > seenBefore) }
                                 if (vm.inboxLoadingMore) item { Loading() }
                             }
                         }
@@ -169,7 +184,9 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
 }
 
 @Composable
-private fun NoticeRow(vm: FeedViewModel, n: Notice) {
+private fun NoticeRow(vm: FeedViewModel, n: Notice, new: Boolean) {
+    // "Kim liked your post" says all of it, so under it is the post, not the same again.
+    val about = n.post?.text?.takeIf { it.isNotBlank() && (n.kind == NoticeKind.Reaction || n.kind == NoticeKind.Repost) } ?: n.text
     ListItem(
         modifier = Modifier.clickable {
             when {
@@ -188,11 +205,14 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice) {
                 ) { Icon(n.kind.icon, n.kind.label, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
         },
-        headlineContent = { Text(n.headline(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = if (n.text.isBlank()) null else ({ Text(n.text, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
+        headlineContent = { Text(n.headline(), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = if (new) FontWeight.SemiBold else null) },
+        supportingContent = if (about.isBlank()) null else ({ Text(about, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
-                Text(timeLabel(n.at, TimeStyle.Relative), style = MaterialTheme.typography.labelSmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                    if (new) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.main, CircleShape).semantics { contentDescription = "New" })
+                    Text(timeLabel(n.at, TimeStyle.Relative), style = MaterialTheme.typography.labelSmall)
+                }
                 NetworkLogo(n.network, Modifier.size(14.dp))
             }
         },

@@ -1,6 +1,6 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.ui.platform.BackHandler
+import app.marumaru.ui.components.hideKeyboardOnDrag
 import app.marumaru.ui.platform.durationLabel
 import app.marumaru.features.Thread
 import app.marumaru.features.updated
@@ -71,8 +71,9 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     var expanded by remember { mutableStateOf(false) }
     var attempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     // Comments show as soon as they arrive; their language, topics and emotion, then their pictures, land on them after.
-    LaunchedEffect(post.id, attempt) {
-        thread = runCatching { vm.thread(post) }
+    LaunchedEffect(post.id, attempt, vm.threadChanges) {
+        val got = runCatching { vm.thread(post) }
+        if (got.isSuccess || thread?.isSuccess != true) thread = got
         val t = thread?.getOrNull() ?: return@LaunchedEffect
         val labels = vm.labelled(t)
         thread = thread?.map { it.updated(labels) }
@@ -106,7 +107,6 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         }
         return
     }
-    BackHandler { vm.pop() }
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
     var opened by remember(post.id) { mutableStateOf(setOf<String>()) }
     val env = rememberPostEnv(vm, display, vm.filter.cw, op = post, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
@@ -137,7 +137,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         }
         ScaledText(display) {
             CompositionLocalProvider(LocalPostEnv provides env) {
-                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f).hideKeyboardOnDrag()) {
                     item(key = "details") {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(post.title ?: post.text.lineSequence().firstOrNull().orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -176,7 +176,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     val t = thread
                     when {
                         t == null -> item { Loading() }
-                        t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
+                        t.isFailure -> item { RepliesFailed(t.exceptionOrNull()?.friendly.orEmpty()) { thread = null; attempt++ } }
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
@@ -195,6 +195,6 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                 }
             }
         }
-        ReplyBar(vm, replyTo ?: post, focus, onCleared = { replyTo = null }) { attempt++ }
+        ReplyBar(vm, replyTo ?: post, focus, onCleared = if (replyTo != null) ({ replyTo = null }) else null)
     }
 }

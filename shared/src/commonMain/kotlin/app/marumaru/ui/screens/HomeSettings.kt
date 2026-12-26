@@ -1,8 +1,16 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.components.ChoiceChip
+
+import app.marumaru.ui.components.AppField
+
+import app.marumaru.ui.components.whenDone
+import app.marumaru.ui.components.plainKeyboard
 import app.marumaru.config.Has
 import app.marumaru.ui.theme.mainText
 import app.marumaru.model.networks
+import app.marumaru.networks.private.networkName
 import app.marumaru.Tab
 import app.marumaru.ai.ForYou
 import app.marumaru.features.CustomFeed
@@ -58,7 +66,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -109,7 +116,7 @@ fun FeedsScreen(vm: FeedViewModel) {
                         t == ForYouTab -> "Ranked for you on your phone"
                         t == AllTab -> "Popular on every network"
                         custom -> "Custom feed · ${f!!.subtitle}"
-                        else -> vm.account(f!!.account)?.handle ?: f.subtitle
+                        else -> vm.viewers(f!!).joinToString(", ") { it.handle }.ifEmpty { f.subtitle }
                     },
                     builtIn = f == null,
                 ) {
@@ -156,7 +163,7 @@ fun FeedsScreen(vm: FeedViewModel) {
             vm.accounts.forEach { a ->
                 item(key = "acct:${a.key}") {
                     val expanded = open == a.key
-                    val count = vm.pinned.count { it.account == a.key }
+                    val count = vm.pinned.count { p -> vm.viewers(p).any { it.key == a.key } }
                     Row(
                         Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Hide feeds" else "Show feeds") { open = if (expanded) null else a.key }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -166,11 +173,13 @@ fun FeedsScreen(vm: FeedViewModel) {
                         NetworkMark(a.network, 32)
                         Column(Modifier.weight(1f)) {
                             Text(a.handle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(a.network.label + if (count > 0) " · $count on Home" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(networkName(a.network, a.host) + if (count > 0) " · $count on Home" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Icon(if (expanded) Ix.ChevronUp else Ix.ChevronDown, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Icon(if (expanded) Ix.Minus else Ix.Add, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    AnimatedVisibility(expanded) { AccountFeeds(vm, a) }
+                    if (reduceMotion()) {
+                        if (expanded) AccountFeeds(vm, a)
+                    } else AnimatedVisibility(expanded) { AccountFeeds(vm, a) }
                     HorizontalDivider(thickness = 0.5.dp)
                 }
             }
@@ -208,7 +217,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
 
     @Composable
     fun row(f: FeedSource) {
-        val on = vm.pinned.any { it.key == f.key }
+        val on = vm.isOnHome(f)
         FeedRow(f.network, f.title, f.subtitle) {
             IconButton(onClick = { vm.setPinned(f, !on) }) {
                 Icon(if (on) Ix.Tick else Ix.Add, if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),
@@ -219,7 +228,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
 
     Column(Modifier.padding(bottom = 8.dp)) {
         if (a.network == Network.Bluesky) {
-            OutlinedTextField(
+            AppField(
                 query, { query = it }, singleLine = true,
                 placeholder = { Text("Search Bluesky feeds") },
                 leadingIcon = { Icon(Ix.Search, null) },
@@ -411,12 +420,11 @@ fun LocalFollowsScreen(vm: FeedViewModel) {
             }
             item {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
+                    AppField(
                         handle, { handle = it; error = null }, Modifier.weight(1f), singleLine = true,
                         placeholder = { Text("@user@server, a Bluesky handle or an npub") },
                         isError = error != null, supportingText = error?.let { { Text(it) } },
-                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                        keyboardOptions = plainKeyboard(androidx.compose.ui.text.input.KeyboardType.Email, ::add), keyboardActions = whenDone(::add),
                     )
                     androidx.compose.material3.Button(onClick = ::add, enabled = handle.isNotBlank() && !busy) { Text("Follow") }
                 }
@@ -498,8 +506,10 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     LaunchedEffect(draft.copy(name = "")) { tab = vm.previewFeed(draft.copy(name = "")) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.endPreview() } }
     val state = tab?.let { vm.feed(it) }
+    val still = reduceMotion()
     val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val leave = rememberLeave(if (existing == null) draft.name.isNotBlank() || draft.sources.isNotEmpty() else draft != existing) { vm.pop() }
     val save: () -> Unit = {
         vm.saveCustomFeed(draft.copy(name = draft.name.trim().ifEmpty { draft.sources.first().title }))
         vm.message = "\"${draft.name.trim().ifEmpty { draft.sources.first().title }}\" is on Home."
@@ -508,12 +518,12 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     Scaffold(topBar = {
         Column {
             AppBar(
-                title = if (existing == null) "New custom feed" else "Edit feed", navigateUp = { vm.pop() },
+                title = if (existing == null) "New custom feed" else "Edit feed", navigateUp = leave,
                 actions = { TextButton(enabled = draft.sources.isNotEmpty(), onClick = save) { Text("Save") } },
             )
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
                 listOf("Steps", "Preview" + (state?.posts?.size?.takeIf { it > 0 }?.let { " · $it" } ?: "")).forEachIndexed { i, t ->
-                    app.marumaru.ui.components.Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
+                    app.marumaru.ui.components.Tab(selected = pager.currentPage == i, onClick = { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } }, text = { Text(t) })
                 }
             }
         }
@@ -537,7 +547,7 @@ private fun Recipe(vm: FeedViewModel, draft: CustomFeed, onChange: (CustomFeed) 
     LaunchedEffect(Unit) { if (draft.steps.isEmpty()) { setSteps(listOf(FeedStep(FeedStep.Type.Bring))); opened = 0 } }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            OutlinedTextField(draft.name, { onChange(draft.copy(name = it)) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
+            AppField(draft.name, { onChange(draft.copy(name = it)) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp))
             Note("Steps run from the top. Leave out and Keep only act on what's brought in above them.")
         }
         itemsIndexed(draft.steps, key = { i, _ -> "step:$i" }) { i, st ->
@@ -607,7 +617,7 @@ private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep,
                 } else SourceBody(s, found?.getOrNull().orEmpty()) { onChange(st.copy(source = it)) }
                 FeedStep.Type.Leave, FeedStep.Type.Keep -> RuleBody(st, onChange)
                 FeedStep.Type.Sort -> androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FeedStep.Order.entries.forEach { o -> androidx.compose.material3.FilterChip(selected = st.order == o, onClick = { onChange(st.copy(order = o)) }, label = { Text(o.label) }) }
+                    FeedStep.Order.entries.forEach { o -> ChoiceChip(selected = st.order == o, onClick = { onChange(st.copy(order = o)) }, label = { Text(o.label) }) }
                 }
             }
             TextButton(onClick = onRemove, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Remove step", color = MaterialTheme.colorScheme.error) }
@@ -620,7 +630,7 @@ private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep,
 private fun RuleBody(st: FeedStep, onChange: (FeedStep) -> Unit) {
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FeedStep.Field.entries.forEach { f ->
-            androidx.compose.material3.FilterChip(selected = st.field == f, onClick = { if (st.field != f) onChange(st.copy(field = f, values = emptyList())) }, label = { Text(f.label) })
+            ChoiceChip(selected = st.field == f, onClick = { if (st.field != f) onChange(st.copy(field = f, values = emptyList())) }, label = { Text(f.label) })
         }
     }
     @Composable
@@ -628,7 +638,7 @@ private fun RuleBody(st: FeedStep, onChange: (FeedStep) -> Unit) {
         androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEach { (v, label) ->
                 val on = v in st.values
-                androidx.compose.material3.FilterChip(
+                ChoiceChip(
                     selected = on, onClick = { onChange(st.copy(values = if (on) st.values - v else st.values + v)) }, label = { Text(label) },
                     leadingIcon = icon?.let { { it(v) } },
                 )
@@ -664,7 +674,7 @@ private fun SourceBody(s: CustomSource, posts: List<Post>, onChange: (CustomSour
     Note(if (s.networks.isEmpty()) "From every network. Pick some to take only those." else "Only from " + s.networks.joinToString { it.label } + ".")
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         publicNetworks.forEach { n ->
-            androidx.compose.material3.FilterChip(
+            ChoiceChip(
                 selected = n in s.networks,
                 onClick = { onChange(s.copy(networks = if (n in s.networks) s.networks - n else s.networks + n)) },
                 label = { Text(n.label) }, leadingIcon = { NetworkLogo(n, Modifier.size(16.dp)) },
@@ -691,7 +701,7 @@ private fun SmartAdd(hint: String, readings: (String) -> List<Pair<String, Strin
     var text by remember { mutableStateOf("") }
     val options = readings(text)
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        OutlinedTextField(
+        AppField(
             text, { text = it }, singleLine = true, placeholder = { Text(hint) }, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (options.isNotEmpty()) { onPick(text, 0); text = "" } }),
@@ -751,7 +761,7 @@ private fun HostList(items: List<String>, hint: String, clean: (String) -> Strin
     Column {
         items.forEach { h -> Removable(h, "Remove") { onChange(items - h) } }
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            AppField(
                 text, { text = it }, singleLine = true, placeholder = { Text(hint) }, modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { add() }),
@@ -781,7 +791,7 @@ fun AddToCustomFeedDialog(vm: FeedViewModel, source: CustomSource, onDismiss: ()
                         if (has) Text("Added", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                OutlinedTextField(newName, { newName = it }, singleLine = true, placeholder = { Text("New feed name") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                AppField(newName, { newName = it }, singleLine = true, placeholder = { Text("New feed name") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             }
         },
         confirmButton = { TextButton(enabled = newName.isNotBlank(), onClick = { vm.addToCustomFeed(null, source, newName.trim()); onDismiss() }) { Text("Create") } },

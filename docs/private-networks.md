@@ -31,7 +31,8 @@ Serve this file at `https://<your-domain>/.well-known/alo-ha.json`:
 | `api` | Optional. Where the API below lives. Default: `https://<your-domain>/alo-ha/v1`. |
 | `signup` | `"open"`: anyone can sign up. `"invite"` (default): sign-up needs an invite code. `"closed"`: you create accounts yourself, people only sign in. |
 | `audiences` | Optional. Who a new post can be for, e.g. `[{"id": "following", "label": "People who follow me"}, {"id": "public", "label": "Everyone"}]`. Alo-ha shows the choice in the composer, starting on the `audience` from `GET /me`. |
-| `features` | Optional extras: `"reset-password"` (people who forgot theirs get a code by email), `"media"` (photo and video posts), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; Alo-ha's comment rules use it), `"edit"` (people can edit their own posts). |
+| `maxLength` | Optional. The most characters a post can have. Alo-ha counts down to it, and shows only the count without it. |
+| `features` | Optional extras: `"reset-password"` (people who forgot theirs get a code by email), `"media"` (photo and video posts), `"reply-media"` (photos in replies too), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; Alo-ha's comment rules use it), `"edit"` (people can edit their own posts). |
 
 Networks set up when the app was called MaruMaru keep working: Alo-ha also reads `/.well-known/marumaru.json`, and expects
 the API of a network that has only that file at `/marumaru/v1`. To move, serve the new file with `"alo-ha": 1` and set `api`

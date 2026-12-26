@@ -2,10 +2,18 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import androidx.compose.foundation.layout.*
+import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.platform.iosNavigation
+import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import app.marumaru.ui.theme.Ix
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -50,10 +58,29 @@ fun TabbedDialog(
         onDismissRequest = onDismissRequest,
     ) {
         val scope = rememberCoroutineScope()
+        val still = reduceMotion()
+        val choose: (Int) -> Unit = { index ->
+            scope.launch { if (still) pagerState.scrollToPage(index) else pagerState.animateScrollToPage(index) }
+        }
 
         Column {
             Row {
-                PrimaryTabRow(
+                if (iosNavigation) {
+                    val c = MaterialTheme.colorScheme
+                    Row(
+                        Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 4.dp).selectableGroup()
+                            .background(c.surfaceContainerHighest, RoundedCornerShape(12.dp)).padding(3.dp),
+                    ) {
+                        tabTitles.forEachIndexed { i, title ->
+                            val active = pagerState.currentPage == i
+                            Box(
+                                Modifier.weight(1f).background(if (active) c.surface else Color.Transparent, RoundedCornerShape(9.dp))
+                                    .selectable(active, role = Role.Tab) { choose(i) }.heightIn(min = 40.dp),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal) }
+                        }
+                    }
+                } else PrimaryTabRow(
                     modifier = Modifier.weight(1f),
                     selectedTabIndex = pagerState.currentPage,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -61,7 +88,7 @@ fun TabbedDialog(
                     tabTitles.fastForEachIndexed { index, tab ->
                         Tab(
                             selected = pagerState.currentPage == index,
-                            onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                            onClick = { choose(index) },
                             text = { TabText(text = tab) },
                             unselectedContentColor = MaterialTheme.colorScheme.onSurface,
                         )
@@ -72,7 +99,7 @@ fun TabbedDialog(
             }
 
             HorizontalPager(
-                modifier = Modifier.animateContentSize(),
+                modifier = if (tabTitles.size > 1) Modifier.fillMaxHeight(.56f) else Modifier,
                 state = pagerState,
                 verticalAlignment = Alignment.Top,
                 pageContent = { page -> content(page) },

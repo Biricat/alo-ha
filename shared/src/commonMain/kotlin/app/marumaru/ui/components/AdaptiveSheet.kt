@@ -2,10 +2,6 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.marumaru.ui.platform.sheetDialogProperties
@@ -28,7 +24,7 @@ fun AdaptiveSheet(
     val isTabletUi = smallestScreenWidthDp() >= 720
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { if (enableImplicitDismiss) onDismissRequest() },
         properties = sheetDialogProperties,
     ) {
         AdaptiveSheet(
