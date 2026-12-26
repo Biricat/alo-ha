@@ -1,9 +1,12 @@
-# A version tag makes a draft release with signed APKs.
+# Signed builds (docs/signing.md).
+# Run by hand (Actions > Release > Run workflow): APKs to install and the bundle Google Play takes, to download from the run.
+# A version tag: the same, plus a draft release with the APKs.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -27,9 +30,9 @@ jobs:
         run: |
           version=$(config/get.sh app.version)
           code=$(config/get.sh app.versionCode)
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME doesn't match app.version $version"; exit 1; }
+          [ "$GITHUB_REF_TYPE" != tag ] || [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME doesn't match app.version $version"; exit 1; }
           # Without the key Gradle signs with a throwaway one, and no one could ever update from that APK.
-          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] || { echo "::error::Signing key missing: set the secrets KEYSTORE and KEYSTORE_PASSWORD (docs/forking.md)"; exit 1; }
+          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] || { echo "::error::Signing key missing: set the secrets KEYSTORE and KEYSTORE_PASSWORD (docs/signing.md)"; exit 1; }
           printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
           keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env PASSWORD -alias "$ALIAS" > /dev/null || { echo "::error::KEYSTORE, KEYSTORE_PASSWORD and KEY_ALIAS don't go together"; exit 1; }
           # Properties files read a backslash as an escape.
@@ -39,11 +42,21 @@ jobs:
           echo "FILE=$(tr "[:upper:] " "[:lower:]-" <<< "$name" | tr -cd "a-z0-9-")" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 17 }
-      - run: native/bergamot/build.sh
+      # A release builds these from source; a build by hand can take the ones the Android checks made.
+      - if: github.ref_type != 'tag'
+        id: native
+        uses: actions/cache/restore@v6
+        with:
+          path: app/src/main/jniLibs
+          key: native-r30-${{ hashFiles('native/**') }}
+      - if: steps.native.outputs.cache-hit != 'true'
+        run: native/bergamot/build.sh
       # The tests expect Alo-ha's settings, not a fork's.
       - run: BRAND_FOLDER=none ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest
       - run: ./gradlew :app:assembleRelease
-      - name: Name the APKs and check who signed them
+      # Play's bundle can't be made in the same go: it leaves out the split per CPU type.
+      - run: ./gradlew :app:bundleRelease
+      - name: Name the files and check who signed them
         run: |
           mkdir out
           for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -53,7 +66,16 @@ jobs:
             echo "$certs"
             if grep -q "Android Debug" <<< "$certs"; then echo "::error::Signed with the debug key"; exit 1; fi
           done
+          aab="out/${FILE:-app}-$VERSION-google-play.aab"
+          cp app/build/outputs/bundle/release/app-release.aab "$aab"
+          print() { grep -i -m1 "SHA.\?256.*digest\|SHA256:" | sed 's/^[^:]*: *//' | tr -d ': ' | tr '[:upper:]' '[:lower:]'; }
+          apk_key=$(print <<< "$certs"); aab_key=$(keytool -printcert -jarfile "$aab" | print)
+          [ -n "$aab_key" ] && [ "$aab_key" = "$apk_key" ] || { echo "::error::The bundle and the APKs aren't signed with the same key"; exit 1; }
+          { echo "### $NAME $VERSION ($CODE)"; echo; echo "Signed with the key whose SHA-256 is \`$aab_key\`."; echo; ls -lh out | awk 'NR>1 {print "- `" $9 "` " $5}'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with: { name: signed, path: out, retention-days: 7, if-no-files-found: error }
       - name: Make the draft release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

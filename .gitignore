@@ -8,6 +8,10 @@ local.properties
 # Release signing: the key lives outside the repo; never commit these.
 keystore.properties
 *.jks
+*.p12
+*.keystore
+*keystore*.zip
+*keystore-credentials*
 .DS_Store
 
 # Native libraries, built from source by native/bergamot/build.sh.

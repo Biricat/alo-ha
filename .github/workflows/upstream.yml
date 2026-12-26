@@ -1,0 +1,39 @@
+# In a fork, once a week: opens an issue when Alo-ha has something the fork doesn't, and closes it when that's merged.
+# GitHub leaves scheduled runs off in new forks: turn this one on under Actions > Alo-ha updates.
+name: Alo-ha updates
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  look:
+    if: github.repository != 'alekoii/alo-ha'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Compare with Alo-ha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q https://github.com/alekoii/alo-ha.git main
+          new=$(git rev-list --count --no-merges HEAD..FETCH_HEAD)
+          open=$(gh issue list --state open --search "in:title \"Alo-ha has updates\"" --json number --jq '.[0].number // empty')
+          if [ "$new" = 0 ]; then
+            echo "Up to date."; [ -z "$open" ] || gh issue close "$open" --comment "Up to date again."
+            exit
+          fi
+          {
+            echo "Alo-ha has $new changes this app doesn't have yet:"
+            echo; git log --no-merges --format='- %s' HEAD..FETCH_HEAD | head -50
+            printf '\nTo take them:\n\n```\ngit fetch upstream && git merge upstream/main && git push\n```\n'
+            git diff --quiet HEAD...FETCH_HEAD -- config/app.properties || printf '\n`config/app.properties` changed, so there may be new settings.\n'
+          } > body.md
+          if [ -n "$open" ]; then gh issue edit "$open" --body-file body.md; else gh issue create --title "Alo-ha has updates" --body-file body.md; fi
