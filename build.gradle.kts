@@ -11,3 +11,12 @@ plugins {
     id("com.android.kotlin.multiplatform.library") version "9.5.0" apply false
     id("org.jetbrains.compose") version "1.13.0-beta02" apply false
 }
+
+// MediaPipe reports its usage to Google through these two libraries. Hiroba leaves them out; the few classes MediaPipe
+// still calls are do-nothing stand-ins in core (com.google.android.datatransport).
+subprojects {
+    configurations.configureEach {
+        exclude(group = "com.google.android.datatransport", module = "transport-runtime")
+        exclude(group = "com.google.android.datatransport", module = "transport-backend-cct")
+    }
+}
