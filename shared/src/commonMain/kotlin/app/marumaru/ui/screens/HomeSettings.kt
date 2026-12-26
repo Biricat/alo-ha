@@ -111,7 +111,7 @@ fun FeedsScreen(vm: FeedViewModel) {
                         t == ForYouTab -> "Ranked for you on your phone"
                         t == AllTab -> "Popular on every network"
                         custom -> "Custom feed · ${f!!.subtitle}"
-                        else -> vm.account(f!!.account)?.handle ?: f.subtitle
+                        else -> vm.viewers(f!!).joinToString(", ") { it.handle }.ifEmpty { f.subtitle }
                     },
                     builtIn = f == null,
                 ) {
@@ -158,7 +158,7 @@ fun FeedsScreen(vm: FeedViewModel) {
             vm.accounts.forEach { a ->
                 item(key = "acct:${a.key}") {
                     val expanded = open == a.key
-                    val count = vm.pinned.count { it.account == a.key }
+                    val count = vm.pinned.count { p -> vm.viewers(p).any { it.key == a.key } }
                     Row(
                         Modifier.fillMaxWidth().clickable(onClickLabel = if (expanded) "Hide feeds" else "Show feeds") { open = if (expanded) null else a.key }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -210,7 +210,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
 
     @Composable
     fun row(f: FeedSource) {
-        val on = vm.pinned.any { it.key == f.key }
+        val on = vm.isOnHome(f)
         FeedRow(f.network, f.title, f.subtitle) {
             IconButton(onClick = { vm.setPinned(f, !on) }) {
                 Icon(if (on) Ix.Tick else Ix.Add, if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),

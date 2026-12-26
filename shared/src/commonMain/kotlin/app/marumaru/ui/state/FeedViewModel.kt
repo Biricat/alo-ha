@@ -593,6 +593,8 @@ class FeedViewModel : ViewModel() {
     }
 
     init {
+        // Earlier versions gave every account on a private network a tab of its own.
+        pinned = Feeds.onePerNetwork(pinned, accounts)
         Discover.blockedServers = filter.blockedServers()
         // Before the first feed loads: its posts' languages are detected as they arrive.
         Lang.keepIn()
@@ -618,7 +620,8 @@ class FeedViewModel : ViewModel() {
             tab == ForYouTab -> Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs() + Sources.all(accounts)
             src != null && src.account == CustomFeed.CUSTOM -> (draftFeed?.takeIf { tab.key.startsWith("custom-draft:") } ?: customFeeds.firstOrNull { it.id == src.param })?.let { CustomFeeds.jobs(it, accounts, renewed) }.orEmpty()
             src != null && src.account == Groups.GROUP -> Groups.showcase(src, accounts).let { s -> listOf(job(src.title) { c -> Discover.posts(s, accountOn(s.network, s.host), c, renewed) }) }
-            src != null -> accounts.firstOrNull { it.key == src.account }?.let { a -> listOf(job(src.title) { c -> Feeds.fetch(src, a, renewed, c) }) }.orEmpty()
+            // A private network's feed is what any of your accounts there can see.
+            src != null -> Feeds.viewers(src, accounts).takeIf { it.isNotEmpty() }?.let { who -> listOf(job(src.title) { c -> Feeds.fetchAll(src, who, renewed, c) }) }.orEmpty()
             else -> emptyList()
         }
         if (tab == ForYouTab) { refreshing[tab.key] = refreshRanked(jobs); return }
@@ -1024,9 +1027,15 @@ class FeedViewModel : ViewModel() {
     }
 
     fun setPinned(f: FeedSource, on: Boolean) {
-        pinned = if (on) pinned.filterNot { it.key == f.key } + f else pinned.filterNot { it.key == f.key }
+        pinned = pinned.filterNot { Feeds.same(it, f, accounts) }.let { if (on) it + f else it }
         save()
     }
+
+    /** Whether [f] is a Home tab, for a private network whichever of your accounts there it came from. */
+    fun isOnHome(f: FeedSource) = pinned.any { Feeds.same(it, f, accounts) }
+
+    /** Whose view of [f] its tab shows. */
+    fun viewers(f: FeedSource) = Feeds.viewers(f, accounts)
 
     suspend fun availableFeeds(a: Account) = withContext(Dispatchers.IO) { Feeds.available(a, renewed) }
 
@@ -1626,7 +1635,7 @@ class FeedViewModel : ViewModel() {
             // Following, plus any tab fed by an account you posted to (a private network's own tab), so the post shows.
             refresh(FollowingTab)
             val keys = to.map { it.key }.toSet()
-            allTabs.filter { it.source?.account in keys }.forEach(::refresh)
+            allTabs.filter { t -> t.source?.let { s -> s.account in keys || viewers(s).any { it.key in keys } } == true }.forEach(::refresh)
         }
         return failed
     }
@@ -2682,9 +2691,11 @@ class FeedViewModel : ViewModel() {
         }?.also(::addAccount) != null
 
     fun remove(a: Account) {
+        // Its private network's tab stays while another of your accounts is there.
+        val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
         PrivateNet.useAccounts(accounts)
-        pinned = pinned.filterNot { it.account == a.key }
+        pinned = pinned.mapNotNull { p -> if (p.account != a.key) p else if (other != null) p.copy(account = other.key) else null }
         save()
         store.save(accounts)
         refresh(FollowingTab)
@@ -2697,8 +2708,9 @@ class FeedViewModel : ViewModel() {
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
         // A private network gets its own Home tab with everything posted there; a second account on it doesn't need another.
-        val hasTab = pinned.any { p -> p.network == Network.Private && p.account != a.key && account(p.account)?.host == a.host }
-        if (a.network == Network.Private && !hasTab) runCatching {
+        val shared = pinned.firstOrNull { p -> p.network == Network.Private && p.account != a.key && account(p.account)?.host == a.host }
+        if (shared != null) allTabs.filter { it.source == shared }.forEach { refresh(it) }
+        else if (a.network == Network.Private) runCatching {
             // Its own tab, first by default (you can still reorder it in Home feeds).
             val src = Feeds.available(a, renewed).first()
             setPinned(src, true)
