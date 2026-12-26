@@ -103,6 +103,21 @@ New settings arrive with Alo-ha's defaults, so read what changed in `config/app.
 To keep merges easy, put your own features in new files and touch existing ones as little as you can. If you need a
 setting that isn't there, a pull request adding it helps every fork.
 
+### Keep it private
+
+GitHub can't make a fork of a public repository private. Use a repository of your own instead: make an empty private one,
+then
+
+```
+git clone https://github.com/alekoii/alo-ha.git my-app && cd my-app
+git remote rename origin upstream
+git remote add origin https://github.com/you/my-app.git
+git push -u origin main
+```
+
+Updates come with the same `git fetch upstream && git merge upstream/main`; only the **Sync fork** button is missing. Leave
+`app.repo` empty, or people get links they can't open.
+
 ## 5. Before you release
 
 - Write your own README, privacy policy and terms, and the store texts in `fastlane/`. They describe Alo-ha.
