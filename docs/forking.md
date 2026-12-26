@@ -122,12 +122,42 @@ Colors come from `theme.*` in `brand/app.properties`. The welcome screens stay b
 
 ## 4. Build it
 
-- **Android, to try it:** `native/bergamot/build.sh` once, for translation and language detection, then
-  `./gradlew assembleDebug`.
-- **Android, to give to people or put on Google Play:** signed with your key, on GitHub or on your computer. See
-  [signing.md](signing.md).
-- **iPhone:** `iosApp/generate.sh`, then open `iosApp/Aloha.xcworkspace` and choose your team under Signing. Run the
-  script again after changing a setting.
+**Without installing anything:** let GitHub do it. See [signing.md](signing.md#2-build-on-github).
+
+**Android, on your computer** (Mac or Linux; on Windows, inside WSL):
+
+1. Install [Android Studio](https://developer.android.com/studio), and JDK 17.
+2. In Android Studio, **Settings > Languages & Frameworks > Android SDK > SDK Tools**: tick **NDK (Side by side)** and
+   **CMake**. The first build fetches the rest of the SDK by itself.
+3. Tell the terminal where the SDK is. Android Studio shows the path at the top of that same page:
+
+   ```
+   export ANDROID_HOME=~/Library/Android/sdk     # on Linux: ~/Android/Sdk
+   ```
+
+4. Build translation and language detection, once. It compiles a lot, so give it a while. Name your phone's kind to build only
+   that one; nearly all are `arm64-v8a`. If you skip this step, the app works but can't translate or detect languages.
+
+   ```
+   export CMAKE_POLICY_VERSION_MINIMUM=3.5       # for CMake 4
+   native/bergamot/build.sh arm64-v8a
+   ```
+
+5. Turn on USB debugging on your phone, plug it in, and:
+
+   ```
+   ./gradlew :app:installDebug
+   ```
+
+For files to give to people or put on Google Play, build all kinds in step 4 (no name after `build.sh`) and sign them:
+[signing.md](signing.md#3-or-build-on-your-computer).
+
+**iPhone, on a Mac** with Xcode and JDK 17:
+
+1. `brew install xcodegen cocoapods`
+2. `iosApp/generate.sh`. Run it again after changing a setting.
+3. Open `iosApp/Aloha.xcworkspace`, choose your team under **Signing & Capabilities**, pick your iPhone and press Run. A free
+   Apple account works for your own phone, for a week at a time.
 
 "Aloha" and `app.marumaru` in file and package names are internal. Leave them: renaming them makes every update conflict.
 

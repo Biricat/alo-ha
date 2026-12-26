@@ -53,7 +53,7 @@ git tag v1.0.0 && git push origin v1.0.0
 
 ## 3. Or build on your computer
 
-You need JDK 17 and the Android SDK with its NDK and CMake. Make `keystore.properties` in the repository's top folder. Git
+Set the computer up as in [Build it](forking.md#4-build-it). Then make `keystore.properties` in the repository's top folder. Git
 ignores it.
 
 ```properties
@@ -66,7 +66,6 @@ keyPassword=…
 Write a backslash in a password as `\\`.
 
 ```
-native/bergamot/build.sh          # once: translation and language detection
 ./gradlew :app:assembleRelease    # APKs, in app/build/outputs/apk/release
 ./gradlew :app:bundleRelease      # the AAB, in app/build/outputs/bundle/release
 ```
