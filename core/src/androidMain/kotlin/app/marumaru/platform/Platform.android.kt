@@ -11,6 +11,8 @@ actual fun parseHttpDate(s: String): Instant? =
 
 actual fun oneDecimal(x: Float): String = "%.1f".format(x)
 
+actual fun deviceAbis(): List<String> = android.os.Build.SUPPORTED_ABIS.toList()
+
 actual fun base64Encode(b: ByteArray): String = java.util.Base64.getEncoder().encodeToString(b)
 
 // The MIME decoder skips line breaks and spaces, as android.util.Base64.DEFAULT does.

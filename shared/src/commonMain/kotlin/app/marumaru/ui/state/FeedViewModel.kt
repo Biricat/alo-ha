@@ -55,6 +55,7 @@ import app.marumaru.features.Sources
 import app.marumaru.features.Target
 import app.marumaru.features.Thread
 import app.marumaru.features.Topic
+import app.marumaru.features.Updates
 import app.marumaru.features.UserList
 import app.marumaru.features.target
 import app.marumaru.features.updated
@@ -1986,6 +1987,36 @@ class FeedViewModel : ViewModel() {
     init {
         // Earlier versions kept API keys for AI providers here; the feature is gone, so they go too.
         settings.edit { listOf("aiList", "aiAll", "ai", "aiDefault", "altTextModel").forEach { remove(it) } }
+    }
+
+    /** A newer version on GitHub, once one is found. */
+    var update by mutableStateOf<Updates.Release?>(null)
+        private set
+
+    var updateChecks by mutableStateOf(settings.getBoolean("updateChecks", true))
+        private set
+
+    fun changeUpdateChecks(on: Boolean) {
+        updateChecks = on
+        settings.edit { putBoolean("updateChecks", on) }
+    }
+
+    /** Looks for a version newer than [installed], once a day; [asked] looks now and says how it went. */
+    fun checkForUpdate(installed: String, asked: Boolean = false) {
+        if (!Updates.supported || !(asked || updateChecks)) return
+        val known = settings.getString("update", null)?.let { runCatching { json.decodeFromString<Updates.Release>(it) }.getOrNull() }
+        update = known?.takeIf { Updates.isNewer(it.version, installed) }
+        if (!asked && nowMillis() - settings.getLong("updateCheckedAt", 0) < AppConfig.UPDATE_CHECK_MS) return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { Updates.latest() } }.onSuccess { found ->
+                settings.edit { putString("update", found?.let { json.encodeToString(it) }); putLong("updateCheckedAt", nowMillis()) }
+                update = found?.takeIf { Updates.isNewer(it.version, installed) }
+                val new = update
+                // Said once per version on its own; Settings keeps showing it.
+                if (new != null && (asked || new.version != known?.version)) message = "Hiroba ${new.version} is out. Get it in Settings, under About."
+                else if (asked) message = "You have the latest version."
+            }.onFailure { if (asked) message = "Couldn't check for updates: ${it.friendly}" }
+        }
     }
 
     /** Language translations are written in. */

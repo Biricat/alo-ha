@@ -4,8 +4,9 @@ An Android app for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, 
 
 ## Install
 
-- **F-Droid:** add the repository `https://2d2cat.gitlab.io/marumaru/repo` in an F-Droid client.
-- **APK:** download it from [Releases](https://gitlab.com/2d2cat/marumaru/-/releases), or track that page with Obtainium.
+Download the APK for your phone from [Releases](https://github.com/alekoii/hiroba/releases). Most phones need `arm64-v8a`.
+
+Hiroba looks for a new version once a day and shows it in Settings, under About. To have updates installed for you, add `https://github.com/alekoii/hiroba` to [Obtainium](https://github.com/ImranR98/Obtainium).
 
 Requires Android 8.0 or later. Translation needs a 64-bit phone. No Google Play Services needed.
 

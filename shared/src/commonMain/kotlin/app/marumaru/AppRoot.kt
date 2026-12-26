@@ -1,6 +1,7 @@
 package app.marumaru
 
 import app.marumaru.ui.platform.BackHandler
+import app.marumaru.ui.platform.appVersion
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import app.marumaru.features.CustomFeed
@@ -226,6 +227,9 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         val snackbar = remember { SnackbarHostState() }
         val top = vm.stack.lastOrNull()
         LaunchedEffect(openInbox) { if (openInbox) { tab = Tab.Inbox; vm.stack.clear(); onInboxOpened() } }
+
+        val version = appVersion()
+        LaunchedEffect(Unit) { vm.checkForUpdate(version) }
 
         LaunchedEffect(vm.message) {
             vm.message?.let {

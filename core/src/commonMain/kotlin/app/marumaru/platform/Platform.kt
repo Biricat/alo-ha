@@ -45,6 +45,9 @@ expect fun htmlToText(s: String, compact: Boolean = true): String
 /** The phone's language ("en"). */
 expect fun deviceLanguage(): String
 
+/** The CPU types this phone runs APKs for, best first; empty where apps don't come as APKs. */
+expect fun deviceAbis(): List<String>
+
 /** A language's name in the phone's language ("German"), or "" when unknown. */
 expect fun languageName(code: String): String
 

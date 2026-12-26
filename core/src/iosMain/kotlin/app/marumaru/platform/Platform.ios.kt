@@ -58,6 +58,8 @@ actual fun oneDecimal(x: Float): String = decimal.stringFromNumber(NSNumber(floa
 
 actual fun base64Encode(b: ByteArray): String = Base64.Default.encode(b)
 
+actual fun deviceAbis(): List<String> = emptyList()
+
 actual fun base64Decode(s: String): ByteArray = Base64.Mime.decode(s)
 
 /** Characters URLEncoder leaves alone. */

@@ -22,6 +22,9 @@ object AppConfig {
     const val ARTICLE_MAX_BYTES = 3L * 1024 * 1024
     const val FEED_MAX_BYTES = 4L * 1024 * 1024
 
+    /** How often to look for a new version on GitHub. */
+    const val UPDATE_CHECK_MS = 24 * 60 * 60_000L
+
     // ---------- every-server passes (Discover, tags) ----------
     /** Servers asked at once in each wave of the directory. */
     const val SERVER_WAVE = 12

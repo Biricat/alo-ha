@@ -18,6 +18,7 @@ The app talks directly to these services. Each one sees your IP address and what
 - **Public directories and search services,** used to find servers and posts: joinmastodon.org, pixelfed.org, FediDB, the Misskey server list, lemmyverse.net, joinpeertube.org, Sepia Search, FediBuzz, plc.directory.
 - **Websites you link to or open:** to show link previews, articles and videos (including YouTube).
 - **Mozilla**: translation runs on your phone. The first time you translate from a language, a translation model is downloaded from Mozilla's server (firefox-settings-attachments.cdn.mozilla.net). Language detection and image labels also run on your phone with bundled models; nothing is sent anywhere.
+- **GitHub** (Android): once a day the app asks api.github.com whether there is a new version. Nothing about you or your accounts is sent. You can turn this off in Settings, under About.
 
 Notifications are checked by the app itself, on your phone. No push service is used.
 

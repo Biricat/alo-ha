@@ -2,12 +2,14 @@ package app.marumaru.ui.screens
 
 import app.marumaru.ui.platform.appVersion
 import app.marumaru.ui.platform.rememberNotificationPermission
+import app.marumaru.ui.platform.rememberOpenExternally
 import app.marumaru.features.Browse
 import app.marumaru.features.Feeds
 import app.marumaru.features.Lang
 import app.marumaru.features.Messages
 import app.marumaru.features.Moderation
 import app.marumaru.features.Servers
+import app.marumaru.features.Updates
 import app.marumaru.model.CommentRules
 import app.marumaru.model.CwMode
 import app.marumaru.model.Emotions
@@ -66,6 +68,7 @@ fun SettingsScreen(vm: FeedViewModel) {
     val version = appVersion()
     var showLicenses by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
+    val openExternally = rememberOpenExternally()
     Scaffold(topBar = { AppBar(title = "Settings", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item { PreferenceGroupHeader("Accounts and feeds") }
@@ -265,6 +268,30 @@ fun SettingsScreen(vm: FeedViewModel) {
             item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
             item { TextPreferenceWidget(title = "About", subtitle = "Hiroba $version", icon = Ix.Info) }
+            if (Updates.supported) {
+                item {
+                    val new = vm.update
+                    if (new != null) TextPreferenceWidget(
+                        title = "Update to ${new.version}",
+                        subtitle = "Downloads the APK from GitHub. Open it to install; your accounts and settings stay",
+                        icon = Ix.ArrowDown,
+                        onPreferenceClick = { openExternally(new.url) },
+                    ) else TextPreferenceWidget(
+                        title = "Check for updates now",
+                        icon = Ix.Refresh,
+                        onPreferenceClick = { vm.checkForUpdate(version, asked = true) },
+                    )
+                }
+                item {
+                    SwitchPreferenceWidget(
+                        title = "Look for updates",
+                        subtitle = "Asks GitHub for a new version once a day",
+                        icon = Ix.Clock,
+                        checked = vm.updateChecks,
+                        onCheckedChanged = { vm.changeUpdateChecks(it) },
+                    )
+                }
+            }
             item {
                 TextPreferenceWidget(
                     title = "Source code",
