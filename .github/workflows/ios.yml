@@ -1,0 +1,47 @@
+# Checks that the iPhone app builds. Unsigned; publishes nothing.
+name: iPhone
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: iosApp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - uses: actions/cache@v6
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('build.gradle.kts') }}
+      - name: Generate the Xcode project
+        run: |
+          command -v xcodegen || brew install xcodegen
+          xcodegen
+          pod install
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Hiroba.xcworkspace -scheme Hiroba -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -vE '^\s*(cd|export|builtin-|/Applications)' 
+      - name: Pack the generated project
+        run: |
+          tar czf "$RUNNER_TEMP/iphone.tgz" Hiroba.xcodeproj Hiroba.xcworkspace Pods -C .. shared/build/xcode-frameworks
+      - uses: actions/upload-artifact@v7
+        with:
+          name: iphone
+          path: ${{ runner.temp }}/iphone.tgz
+          retention-days: 1
