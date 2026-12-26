@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.theme.primaryText
 import app.marumaru.features.Draft
 import app.marumaru.features.Message
 import app.marumaru.features.ProfileRef
@@ -212,7 +213,7 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
     ) {
         Text("$count ${if (count == 1) "reply" else "replies"}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Box {
-            androidx.compose.material3.TextButton(onClick = { open = true }) {
+            app.marumaru.ui.components.TextButton(onClick = { open = true }) {
                 Text(sort.label, color = MaterialTheme.colorScheme.onSurface)
                 androidx.compose.material3.Icon(Ix.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp))
             }
@@ -253,7 +254,7 @@ fun CommentControls(vm: FeedViewModel, replies: List<Pair<Post, Int>>, picked: S
             }
         }
         if (ruled > 0) {
-            androidx.compose.material3.TextButton(onClick = onShowRuled, modifier = Modifier.padding(start = 8.dp)) {
+            app.marumaru.ui.components.TextButton(onClick = onShowRuled, modifier = Modifier.padding(start = 8.dp)) {
                 Text("$ruled ${if (ruled == 1) "comment" else "comments"} hidden by your comment rules · Show", style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -337,7 +338,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         sending = false
                         if (failed.isEmpty()) { text = ""; onCleared(); onSent() } else vm.message = "Couldn't reply: ${failed.values.first()}"
                     }
-                }) { androidx.compose.material3.Icon(Ix.Send, "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary) }
+                }) { androidx.compose.material3.Icon(Ix.Send, "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primaryText) }
             }
         }
     }

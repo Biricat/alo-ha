@@ -195,7 +195,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                 item(key = "s:$d") {
                     app.marumaru.ui.components.TextPreferenceWidget(
                         title = d, icon = Ix.Server,
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text("Remove") } },
+                        widget = { app.marumaru.ui.components.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text("Remove") } },
                     )
                 }
             }
@@ -205,7 +205,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                         adding, { adding = it }, singleLine = true, label = { Text("Add a server") }, placeholder = { Text("example.social") },
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text("Add") }
+                    app.marumaru.ui.components.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text("Add") }
                 }
             }
             item { PreferenceGroupHeader("People") }
@@ -216,7 +216,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                 item(key = "p:$k") {
                     app.marumaru.ui.components.TextPreferenceWidget(
                         title = k.substringAfter(':'), subtitle = k.substringBefore(':'), icon = Ix.User,
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text("Remove") } },
+                        widget = { app.marumaru.ui.components.TextButton(onClick = { vm.untrustPerson(k) }) { Text("Remove") } },
                     )
                 }
             }

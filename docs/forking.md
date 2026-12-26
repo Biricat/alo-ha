@@ -20,7 +20,7 @@ app.support=
 networks=Mastodon, Pixelfed
 feature.messages=false
 
-theme.accent=#FF8800
+theme.primary=#FF8800
 theme.dark.background=#101820
 ```
 

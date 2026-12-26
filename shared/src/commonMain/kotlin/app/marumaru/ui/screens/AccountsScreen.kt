@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.theme.primaryText
 import app.marumaru.config.Brand
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Discover
@@ -46,7 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -281,7 +282,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                         if (n == Network.Bluesky) Hint("Create one in Bluesky under Settings › Privacy and security › App passwords, and turn on direct message access to use Messages. Accounts on other servers (PDSes) work too.")
                     }
                 }
-                vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+                vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primaryText) }
             }
         },
         confirmButton = {

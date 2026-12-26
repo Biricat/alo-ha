@@ -63,6 +63,7 @@ class Brand(root: File) {
             |    const val YOUTUBE = ${on("feature.youtube")}
             |    const val UPDATES = ${on("feature.updates")}
             |    /** ARGB, or null for the built-in color. */
+            |    val primary: Long? = ${c("theme.primary")}
             |    val accent: Long? = ${c("theme.accent")}
             |    val darkBackground: Long? = ${c("theme.dark.background")}
             |    val darkText: Long? = ${c("theme.dark.text")}

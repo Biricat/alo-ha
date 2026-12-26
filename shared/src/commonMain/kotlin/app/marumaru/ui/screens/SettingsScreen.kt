@@ -149,7 +149,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                             }
                         }
                     },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Done") } },
+                    confirmButton = { app.marumaru.ui.components.TextButton(onClick = { open = false }) { Text("Done") } },
                 )
             }
             item {
@@ -202,7 +202,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                             }
                         }
                     },
-                    confirmButton = { androidx.compose.material3.TextButton(onClick = { open = false }) { Text("Done") } },
+                    confirmButton = { app.marumaru.ui.components.TextButton(onClick = { open = false }) { Text("Done") } },
                 )
             }
             item {

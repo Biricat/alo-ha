@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.theme.primaryText
 import app.marumaru.config.Brand
 import app.marumaru.ui.components.CheckMark
 import app.marumaru.ui.platform.YoutubePlayer
@@ -86,7 +87,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.withStyle
@@ -465,8 +466,8 @@ private fun Reactions(p: Post) {
             val label = r.emoji.removeSurrounding(":").substringBefore('@')
             Row(
                 Modifier.clip(RoundedCornerShape(50))
-                    .background(if (r.mine) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
+                    .background(if (r.mine) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
                     .clickable(onClickLabel = if (r.mine) "Remove your $label reaction" else "React with $label") { vm.react(p, r.emoji) }
                     .semantics(mergeDescendants = true) { contentDescription = "$label, ${r.count}" + if (r.mine) ", yours" else "" }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -1004,7 +1005,7 @@ fun CardPost(p: Post) {
         Row(Modifier.originStripe(p).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (env.display.counts) {
                 // The score column is the upvote button, as on Lemmy.
-                val tint = if (p.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                val tint = if (p.liked) MaterialTheme.colorScheme.primaryText else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(
                     Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (p.liked) "Remove upvote" else "Upvote") { env.like(p) }.padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

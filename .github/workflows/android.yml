@@ -83,6 +83,7 @@ jobs:
           feature.pictureChecks=false
           feature.youtube=false
           feature.updates=false
+          theme.primary=#0a3d91
           theme.accent=#ff8800
           theme.dark.background=#101820
           EOF

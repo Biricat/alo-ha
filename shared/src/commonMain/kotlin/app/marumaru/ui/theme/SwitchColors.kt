@@ -11,15 +11,15 @@ import androidx.compose.runtime.Composable
 fun switchColors(): androidx.compose.material3.SwitchColors {
     val c = MaterialTheme.colorScheme
     return androidx.compose.material3.SwitchDefaults.colors(
-        checkedThumbColor = c.surface,
-        checkedTrackColor = c.onSurface,
-        checkedBorderColor = c.onSurface,
+        checkedThumbColor = c.onPrimary,
+        checkedTrackColor = c.primary,
+        checkedBorderColor = c.primary,
         uncheckedThumbColor = c.onSurfaceVariant,
         uncheckedTrackColor = c.surfaceContainerHighest,
         uncheckedBorderColor = c.onSurfaceVariant,
         disabledCheckedThumbColor = c.surface,
-        disabledCheckedTrackColor = c.onSurface.copy(alpha = 0.38f),
-        disabledCheckedBorderColor = c.onSurface.copy(alpha = 0.38f),
+        disabledCheckedTrackColor = c.primary.copy(alpha = 0.38f),
+        disabledCheckedBorderColor = c.primary.copy(alpha = 0.38f),
         disabledUncheckedThumbColor = c.onSurfaceVariant.copy(alpha = 0.6f),
         disabledUncheckedTrackColor = c.surfaceContainerHighest.copy(alpha = 0.6f),
         disabledUncheckedBorderColor = c.onSurfaceVariant.copy(alpha = 0.4f),

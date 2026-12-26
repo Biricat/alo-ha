@@ -11,7 +11,7 @@ val brand = Brand(rootDir)
 
 // A fork's app icon: brand/icon.png, square, on theme.icon.background.
 val brandIcon = brand.folder.resolve("icon.png").takeIf { it.exists() }?.let { png ->
-    tasks.register<BrandIcon>("brandIcon") { picture = png; background = brand.color("theme.icon.background").ifEmpty { "101827" } }
+    tasks.register<BrandIcon>("brandIcon") { picture = png; background = brand.color("theme.icon.background").ifEmpty { "FFFFFF" } }
 }
 if (brandIcon != null) androidComponents { onVariants { v -> v.sources.res?.addGeneratedSourceDirectory(brandIcon, BrandIcon::into) } }
 

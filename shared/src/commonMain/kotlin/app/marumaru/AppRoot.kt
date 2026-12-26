@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.ui.theme.readableText
+import app.marumaru.ui.theme.primaryText
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.ColorScheme
 import app.marumaru.config.Brand
@@ -183,7 +185,9 @@ private val LightScheme = lightColorScheme(
 /** This scheme in an app's own colors ([Brand]); what it leaves out stays, and the shades between are mixed from the ones it has. */
 private fun ColorScheme.branded(background: Long?, text: Long?, muted: Long?): ColorScheme {
     val accent = Brand.accent?.let { Color(it) } ?: tertiary
-    if (background == null && text == null && muted == null) return copy(tertiary = accent)
+    val main = Brand.primary?.let { Color(it) }
+    fun ColorScheme.withMain() = if (main == null) this else copy(primary = main, onPrimary = main.readableText())
+    if (background == null && text == null && muted == null) return copy(tertiary = accent).withMain()
     val bg = background?.let { Color(it) } ?: this.background
     val ink = text?.let { Color(it) } ?: onBackground
     fun shade(amount: Float) = lerp(bg, ink, amount)
@@ -194,7 +198,7 @@ private fun ColorScheme.branded(background: Long?, text: Long?, muted: Long?): C
         primary = ink, onPrimary = bg, primaryContainer = shade(0.09f), onPrimaryContainer = ink,
         secondary = ink, onSecondary = bg, secondaryContainer = shade(0.09f), onSecondaryContainer = ink,
         tertiary = accent, outline = shade(0.12f), outlineVariant = shade(0.06f),
-    )
+    ).withMain()
 }
 
 /** Tighter, slightly heavier type than the Material defaults: 15sp body, semibold names. */
@@ -263,8 +267,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 onDismissRequest = { vm.needAccount = null },
                 title = { Text("Sign in") },
                 text = { Text(why) },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text("Add account") } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
+                confirmButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text("Add account") } },
+                dismissButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
             )
         }
         BackHandler(enabled = top != null) { vm.pop() }
@@ -408,7 +412,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
                         (if (selected) t.selectedIcon else t.icon),
                         contentDescription = t.label,
                         modifier = Modifier.size(26.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (selected) MaterialTheme.colorScheme.primaryText else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -436,7 +440,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onOpenSheet) {
-                        Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+                        Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.primaryText else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
                         Brand.NAME,
