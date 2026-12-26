@@ -92,7 +92,7 @@ import kotlinx.coroutines.launch
  */
 
 private val Ink = Color(0xFF000000)
-/** The app's main color ([Brand]), for the button to press and what's chosen; white where it has none. */
+/** The app's main color ([Brand]), for the mark, progress and switches; white where it has none. Buttons and chosen pills are white. */
 private val Main = Brand.primary?.let { Color(it) } ?: Color.White
 private val OnMain = if (Brand.primary == null) Ink else Main.readableText()
 private val Raised = Color(0xFF111111)
@@ -491,12 +491,12 @@ private fun Tile(onClick: () -> Unit, content: @Composable androidx.compose.foun
 
 @Composable
 private fun Primary(label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) = Box(
-    Modifier.fillMaxWidth().height(54.dp).clip(CircleShape).background(if (enabled) Main else Color(0xFF3A3A3A))
+    Modifier.fillMaxWidth().height(54.dp).clip(CircleShape).background(if (enabled) Color.White else Color(0xFF3A3A3A))
         .clickable(enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
 ) {
-    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = OnMain, strokeWidth = 2.dp)
-    else Text(label, color = if (enabled) OnMain else Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)
+    else Text(label, color = if (enabled) Ink else Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
@@ -513,9 +513,9 @@ private fun Quiet(label: String, onClick: () -> Unit) = Box(
 
 @Composable
 private fun Pill(label: String, on: Boolean, big: Boolean = false, onClick: () -> Unit) = Box(
-    Modifier.clip(CircleShape).background(if (on) Main else Color.Transparent).border(1.dp, if (on) Main else Line, CircleShape)
+    Modifier.clip(CircleShape).background(if (on) Color.White else Color.Transparent).border(1.dp, if (on) Color.White else Line, CircleShape)
         .clickable(onClick = onClick).padding(horizontal = if (big) 18.dp else 14.dp, vertical = if (big) 12.dp else 8.dp),
-) { Text(label, color = if (on) OnMain else Color.White, fontSize = if (big) 16.sp else 14.sp, fontWeight = FontWeight.Medium) }
+) { Text(label, color = if (on) Ink else Color.White, fontSize = if (big) 16.sp else 14.sp, fontWeight = FontWeight.Medium) }
 
 @Composable
 private fun Field(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType, secret: Boolean = false) = OutlinedTextField(

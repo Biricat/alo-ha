@@ -1,9 +1,8 @@
 package app.marumaru
 
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import app.marumaru.ui.theme.contrast
-import app.marumaru.ui.theme.primaryText
+import app.marumaru.ui.theme.readableOn
 import app.marumaru.ui.theme.readableText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,8 +16,7 @@ class ContrastTest {
     }
 
     @Test fun theMainColorIsDeepenedOnWhiteOnly() {
-        val light = lightColorScheme(primary = blue, background = Color.White, onBackground = Color.Black)
-        assertTrue(contrast(light.primaryText, Color.White) >= 4.5f)
-        assertEquals(blue, light.copy(background = Color(0xFF101010), onBackground = Color.White).primaryText)
+        assertTrue(contrast(blue.readableOn(Color.White, Color.Black), Color.White) >= 4.5f)
+        assertEquals(blue, blue.readableOn(Color(0xFF101010), Color.White))
     }
 }

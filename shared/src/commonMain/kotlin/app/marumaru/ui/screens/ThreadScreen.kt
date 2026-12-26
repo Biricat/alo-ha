@@ -1,6 +1,6 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.ui.theme.primaryText
+import app.marumaru.ui.theme.mainText
 import app.marumaru.features.Draft
 import app.marumaru.features.Message
 import app.marumaru.features.ProfileRef
@@ -338,7 +338,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         sending = false
                         if (failed.isEmpty()) { text = ""; onCleared(); onSent() } else vm.message = "Couldn't reply: ${failed.values.first()}"
                     }
-                }) { androidx.compose.material3.Icon(Ix.Send, "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primaryText) }
+                }) { androidx.compose.material3.Icon(Ix.Send, "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText) }
             }
         }
     }

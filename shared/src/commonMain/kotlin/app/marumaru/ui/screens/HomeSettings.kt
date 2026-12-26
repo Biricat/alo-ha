@@ -1,6 +1,6 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.ui.theme.primaryText
+import app.marumaru.ui.theme.mainText
 import app.marumaru.model.networks
 import app.marumaru.Tab
 import app.marumaru.ai.ForYou
@@ -185,7 +185,7 @@ private fun FeedRow(n: Network?, title: String, subtitle: String, builtIn: Boole
         when {
             n != null -> NetworkLogo(n, Modifier.size(20.dp))
             builtIn -> Icon(Ix.Home, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primaryText)
+            else -> Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.mainText)
         }
     }
     Column(Modifier.weight(1f)) {
@@ -209,7 +209,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
         FeedRow(f.network, f.title, f.subtitle) {
             IconButton(onClick = { vm.setPinned(f, !on) }) {
                 Icon(if (on) Ix.Tick else Ix.Add, if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),
-                    tint = if (on) MaterialTheme.colorScheme.primaryText else MaterialTheme.colorScheme.onSurface)
+                    tint = if (on) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -698,7 +698,7 @@ private fun SmartAdd(hint: String, readings: (String) -> List<Pair<String, Strin
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(text, i); text = "" }.padding(horizontal = 4.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Ix.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primaryText)
+                Icon(Ix.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.mainText)
                 Text(label, Modifier.padding(start = 12.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(kind, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -773,7 +773,7 @@ fun AddToCustomFeedDialog(vm: FeedViewModel, source: CustomSource, onDismiss: ()
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !has) { vm.addToCustomFeed(f, source); onDismiss() }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primaryText)
+                        Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.mainText)
                         Text(f.name, Modifier.padding(start = 12.dp).weight(1f))
                         if (has) Text("Added", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

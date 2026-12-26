@@ -1,6 +1,6 @@
 package app.marumaru.ui.components
 
-import app.marumaru.ui.theme.primaryText
+import app.marumaru.ui.theme.mainText
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -20,4 +20,4 @@ fun RadioMark(selected: Boolean, modifier: Modifier = Modifier.size(24.dp)) = Ma
 
 @Composable
 private fun Mark(icon: ImageVector, on: Boolean, modifier: Modifier) =
-    Icon(icon, null, modifier, tint = if (on) MaterialTheme.colorScheme.primaryText else MaterialTheme.colorScheme.onSurfaceVariant)
+    Icon(icon, null, modifier, tint = if (on) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurfaceVariant)

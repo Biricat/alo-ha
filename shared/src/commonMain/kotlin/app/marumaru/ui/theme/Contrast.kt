@@ -1,5 +1,6 @@
 package app.marumaru.ui.theme
 
+import app.marumaru.config.Brand
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -16,6 +17,15 @@ private val Navy = Color(0xFF192336)
 /** Text for on top of this color: navy or white, whichever reads better. */
 fun Color.readableText(): Color = if (contrast(this, Navy) >= contrast(this, Color.White)) Navy else Color.White
 
-/** The main color as text or a thin icon on the background: itself where that reads well, else as much deeper (or lighter) as it takes. */
-val ColorScheme.primaryText: Color
-    get() = (0..20).firstNotNullOfOrNull { i -> lerp(primary, onBackground, i / 20f).takeIf { contrast(it, background) >= 4.5f } } ?: onBackground
+/** This color as text or a thin icon on [background]: itself where that reads well, else as close to [ink] as it takes. */
+fun Color.readableOn(background: Color, ink: Color): Color =
+    (0..20).firstNotNullOfOrNull { i -> lerp(this, ink, i / 20f).takeIf { contrast(it, background) >= 4.5f } } ?: ink
+
+/**
+ * The app's main color ([Brand.primary]), for switches, checkboxes and what's active. Buttons, text buttons and chosen
+ * pills aren't in it: they stay in the text color ([ColorScheme.primary]), white on dark and dark on light.
+ */
+val ColorScheme.main: Color get() = Brand.primary?.let { Color(it) } ?: primary
+
+/** [main] as an icon or text on the background. */
+val ColorScheme.mainText: Color get() = main.readableOn(background, onBackground)
