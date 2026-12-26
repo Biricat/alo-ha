@@ -785,7 +785,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(key) },
                 contentAlignment = Alignment.Center,
-            ) { Text("Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+            ) { Text(if (p.unchecked && !m.sensitive) "Not checked · tap to show" else "Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
         } else if (m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.

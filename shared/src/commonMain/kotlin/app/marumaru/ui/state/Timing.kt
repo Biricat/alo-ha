@@ -14,6 +14,8 @@ object Timing {
     const val FIRST_SCREEN_MS = 8_000L
     /** Checked pictures land together this often. */
     const val LAND_MS = 150L
+    /** A picture that couldn't be checked is tried again after this long. */
+    const val CHECK_AGAIN_MS = 4_000L
     /** Translations before a page shows: at most this long. */
     const val PRETRANSLATE_MS = 2_000L
     /** Wait after a translation before writing them all to disk. */

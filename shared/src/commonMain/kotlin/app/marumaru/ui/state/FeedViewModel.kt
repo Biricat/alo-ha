@@ -823,7 +823,7 @@ class FeedViewModel : ViewModel() {
      * fields change, so the post can't drop out of the feed (its topics stay as the text gave them).
      */
     private fun Post.withPictures(checked: Post) =
-        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity, covered = checked.nudity && !filter.showSensitive)
+        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity, covered = checked.nudity && !filter.showSensitive, unchecked = false)
 
     /** Tab key + post id of pictures being checked, so each is checked once per tab. */
     private val pictureQueue = mutableSetOf<String>()
@@ -836,8 +836,15 @@ class FeedViewModel : ViewModel() {
             // done, four seconds at most, so one slow picture never holds the ones after it.
             val place = feed(tab).posts.indexOfFirst { it.id == post.id }.coerceAtLeast(0)
             val here = place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000
-            val done = checkOne(post, here)
+            var done = checkOne(post, here)
             land(tab, done)
+            if (done.unchecked) {
+                // Once more, when what's on screen has loaded: by then the picture usually has too.
+                kotlinx.coroutines.delay(Timing.CHECK_AGAIN_MS)
+                done = checkOne(done.copy(picturesPending = true), here)
+                if (done.unchecked) return@launch
+                land(tab, done)
+            }
             // What's in the pictures (topics, For you) can wait until everything that's about to show is checked.
             if (understandPosts && !done.nudity && done.imageLabels.isEmpty() && !shouldEaseOff()) {
                 runCatching { Classify.tag(listOf(done), images = true, LATER + here) }.getOrNull()?.firstOrNull()?.let { named -> if (named.imageLabels.isNotEmpty()) land(tab, done.copy(imageLabels = named.imageLabels)) }
@@ -851,7 +858,7 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch {
             kotlinx.coroutines.delay(Timing.LAND_MS)
             val all = landing.remove(tab.key).orEmpty()
-            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> all[p.id]?.let { d -> if (p.picturesPending) d else p.copy(imageLabels = d.imageLabels) } ?: p }) }
+            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> all[p.id]?.let { d -> if (p.picturesPending || p.unchecked) d else p.copy(imageLabels = d.imageLabels) } ?: p }) }
             // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
             all.keys.forEach { pictureQueue.remove(tab.key + it) }
             // Taking it easy, and little of what was checked passed the filters: look further, or the feed looks empty.
@@ -1171,7 +1178,7 @@ class FeedViewModel : ViewModel() {
             if (filter.muted.isNotEmpty() && understandPosts) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() } else Classify.check(p, priority)
         }.getOrNull() }
         // Not looked at (it didn't load, or took too long): the post shows with its pictures covered.
-        return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false, covered = !filter.showSensitive)
+        return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false, covered = !filter.showSensitive, unchecked = !filter.showSensitive)
     }
 
     /** [posts] with their pictures checked, all at once (see [checkOne]): four seconds at most for the lot. */

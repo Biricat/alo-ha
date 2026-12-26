@@ -121,6 +121,8 @@ data class Post(
     val picturesPending: Boolean = false,
     /** Found sensitive after it was already on screen: its media stays covered rather than the post disappearing (and the feed jumping). */
     val covered: Boolean = false,
+    /** [covered] only because its pictures couldn't be checked (they didn't load in time, say), not because of what's in them. */
+    val unchecked: Boolean = false,
     /** Lemmy: comments are closed / it's pinned in its community (shown to the community's moderators). */
     val locked: Boolean = false,
     val featured: Boolean = false,
