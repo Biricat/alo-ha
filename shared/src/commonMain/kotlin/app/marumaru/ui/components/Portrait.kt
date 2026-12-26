@@ -1,5 +1,9 @@
 package app.marumaru.ui.components
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
@@ -31,12 +35,17 @@ import coil3.compose.AsyncImage
  */
 @Composable
 fun Portrait(url: Any?, who: String, modifier: Modifier, description: String? = null) {
+    // A picture can fail just because the phone was still getting online: asked for again before giving up on it.
+    var tries by remember(url) { mutableIntStateOf(0) }
     var failed by remember(url) { mutableStateOf(false) }
-    if (url == null || url == "" || failed) Image(rememberVectorPainter(remember(who) { pal(who) }), description, modifier)
-    else AsyncImage(
-        url, description, modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentScale = ContentScale.Crop, onError = { failed = true },
-    )
+    if (failed && tries < 2) LaunchedEffect(url, tries) { delay(if (tries == 0) 1_000 else 4_000); tries++; failed = false }
+    if (url == null || url == "" || failed && tries == 2) Image(rememberVectorPainter(remember(who) { pal(who) }), description, modifier)
+    else key(tries) {
+        AsyncImage(
+            url, description, modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            contentScale = ContentScale.Crop, onError = { failed = true },
+        )
+    }
 }
 
 /** Characters drawn lately; the same people come by again and again in a feed. Only touched while composing. */

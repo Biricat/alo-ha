@@ -185,6 +185,8 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
 
 @Composable
 private fun NoticeRow(vm: FeedViewModel, n: Notice, new: Boolean) {
+    // "Kim liked your post" says all of it, so under it is the post, not the same again.
+    val about = n.post?.text?.takeIf { it.isNotBlank() && (n.kind == NoticeKind.Reaction || n.kind == NoticeKind.Repost) } ?: n.text
     ListItem(
         modifier = Modifier.clickable {
             when {
@@ -204,7 +206,7 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice, new: Boolean) {
             }
         },
         headlineContent = { Text(n.headline(), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = if (new) FontWeight.SemiBold else null) },
-        supportingContent = if (n.text.isBlank()) null else ({ Text(n.text, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
+        supportingContent = if (about.isBlank()) null else ({ Text(about, maxLines = 2, overflow = TextOverflow.Ellipsis) }),
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
