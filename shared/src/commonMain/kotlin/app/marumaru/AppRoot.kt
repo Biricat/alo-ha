@@ -1,5 +1,10 @@
 package app.marumaru
 
+import app.marumaru.ui.platform.SystemBars
+import app.marumaru.ui.theme.mainText
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.ColorScheme
+import app.marumaru.config.Brand
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.ui.platform.appVersion
 import androidx.compose.runtime.setValue
@@ -118,7 +123,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
+import app.marumaru.ui.components.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -177,6 +182,23 @@ private val LightScheme = lightColorScheme(
     tertiary = Color(0xFF0095F6), outline = Color(0xFFE0E0E0), outlineVariant = Color(0xFFF0F0F0), surfaceTint = Color.Transparent,
 )
 
+/** This scheme in an app's own colors ([Brand]); what it leaves out stays, and the shades between are mixed from the ones it has. */
+private fun ColorScheme.branded(background: Long?, text: Long?, muted: Long?): ColorScheme {
+    val accent = Brand.accent?.let { Color(it) } ?: tertiary
+    if (background == null && text == null && muted == null) return copy(tertiary = accent)
+    val bg = background?.let { Color(it) } ?: this.background
+    val ink = text?.let { Color(it) } ?: onBackground
+    fun shade(amount: Float) = lerp(bg, ink, amount)
+    return copy(
+        background = bg, surface = bg, surfaceDim = bg, surfaceBright = shade(0.05f), surfaceContainerLowest = bg, surfaceContainerLow = shade(0.025f),
+        surfaceContainer = bg, surfaceContainerHigh = shade(0.04f), surfaceContainerHighest = shade(0.09f), surfaceVariant = shade(0.06f),
+        onBackground = ink, onSurface = ink, onSurfaceVariant = muted?.let { Color(it) } ?: shade(0.62f),
+        primary = ink, onPrimary = bg, primaryContainer = shade(0.09f), onPrimaryContainer = ink,
+        secondary = ink, onSecondary = bg, secondaryContainer = shade(0.09f), onSecondaryContainer = ink,
+        tertiary = accent, outline = shade(0.12f), outlineVariant = shade(0.06f),
+    )
+}
+
 /** Tighter, slightly heavier type than the Material defaults: 15sp body, semibold names. */
 private fun premiumType(): Typography {
     val t = Typography()
@@ -198,9 +220,9 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         ThemeMode.Dark, ThemeMode.AMOLED -> true
     }
     val scheme = when {
-        mode == ThemeMode.AMOLED -> DarkScheme.copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceDim = Color.Black)
-        dark -> DarkScheme
-        else -> LightScheme
+        mode == ThemeMode.AMOLED -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted).copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceDim = Color.Black)
+        dark -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
+        else -> LightScheme.branded(Brand.lightBackground, Brand.lightText, Brand.lightMuted)
     }
     MaterialTheme(colorScheme = scheme, typography = premiumType(), content = content)
 }
@@ -219,6 +241,8 @@ fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit
 
 @Composable
 private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () -> Unit) {
+    // Setup is always on black.
+    SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -243,8 +267,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 onDismissRequest = { vm.needAccount = null },
                 title = { Text("Sign in") },
                 text = { Text(why) },
-                confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text("Add account") } },
-                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
+                confirmButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text("Add account") } },
+                dismissButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
             )
         }
         BackHandler(enabled = top != null) { vm.pop() }
@@ -276,7 +300,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                         Tab.Discover -> DiscoverScreen(vm, pad)
                         Tab.Compose -> ComposeScreen(vm, replyTo = null, bottom = pad, onClose = null, onAddAccount = { vm.push(Route.Accounts) }, onPosted = { tab = Tab.Home })
                         Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
-                        Tab.You -> YouScreen(vm, pad)
+                        Tab.Settings -> SettingsScreen(vm, pad)
                     }
                 }
             }
@@ -295,7 +319,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
                             is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only)
                             is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
-                            Route.Settings -> SettingsScreen(vm)
+                            Route.You -> YouScreen(vm)
                             Route.Accounts -> AccountsScreen(vm)
                             Route.Feeds -> FeedsScreen(vm)
                             is Route.ShowcaseOf -> ShowcaseScreen(vm, top.showcase)
@@ -388,7 +412,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
                         (if (selected) t.selectedIcon else t.icon),
                         contentDescription = t.label,
                         modifier = Modifier.size(26.dp),
-                        tint = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (selected) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -404,7 +428,6 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
     val pager = rememberPagerState(initialPage = vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size }
     LaunchedEffect(pager.currentPage) { vm.homePage = pager.currentPage }
     val scope = rememberCoroutineScope()
-    val tab = tabs[pager.currentPage.coerceAtMost(tabs.lastIndex)]
     val filtered = vm.filter != FilterSpec()
 
     Scaffold(
@@ -416,15 +439,15 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onOpenSheet) {
-                        Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+                        Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
-                        "Alo-ha",
+                        Brand.NAME,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { vm.refresh(tab, force = true) }) { Icon(Ix.Refresh, "Refresh") }
+                    IconButton(onClick = { vm.push(Route.You) }) { Icon(Ix.User, "You") }
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
@@ -462,13 +485,6 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
     // Pinned feeds load the first time their tab is shown.
     LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {
-        if (state.errors.isNotEmpty() && state.posts.isNotEmpty()) {
-            Text(
-                "Couldn't load " + state.errors.joinToString("; "),
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha(),
-            )
-        }
         // The spinner only answers a pull: it shows from the pull until fresh posts are on screen (or nothing comes).
         // Loading that carries on underneath, and the automatic first load, don't show it.
         var pulled by remember(tab.key) { mutableStateOf(false) }
@@ -495,7 +511,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
-                posts.isEmpty() && matching.isNotEmpty() -> LateLoading()
+                posts.isEmpty() && (matching.isNotEmpty() || state.loading) -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),

@@ -2,6 +2,7 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import app.marumaru.ui.theme.mainText
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
 import androidx.compose.material.icons.automirrored.rounded.ArrowRight
@@ -64,7 +65,7 @@ fun RadioMenuItem(
                 Icon(
                     imageVector = Ix.RadioOn,
                     contentDescription = "selected",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.mainText,
                 )
             } else {
                 Icon(

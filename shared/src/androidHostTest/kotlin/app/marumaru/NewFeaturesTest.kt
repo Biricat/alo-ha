@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Brand
 import app.marumaru.model.Epoch
 import app.marumaru.ai.ForYou
 import app.marumaru.features.Lang
@@ -151,7 +152,7 @@ class ReplySortTest {
 
 class LinksTest {
     @Test fun parsesInAppTargets() {
-        assertEquals(Links.Target.Tag("kotlin"), Links.parse("alo-ha://tag/kotlin"))
+        assertEquals(Links.Target.Tag("kotlin"), Links.parse("${Brand.SCHEME}://tag/kotlin"))
         assertEquals(Links.Target.Tag("cats"), Links.parse("https://bsky.app/hashtag/cats"))
         assertEquals(Links.Target.Tag("art"), Links.parse("https://mastodon.social/tags/art"))
         assertEquals(Links.Target.User(Network.Bluesky, "bsky.app", "guygy.bsky.social"), Links.parse("https://bsky.app/profile/guygy.bsky.social"))
@@ -163,8 +164,8 @@ class LinksTest {
 
     @Test fun mentionsAndTagsPointIntoTheApp() {
         val p = Post("x", Network.Mastodon, "", "", null, Epoch, "", host = "mastodon.social")
-        assertEquals("alo-ha://tag/kotlin", appLink("#kotlin", "https://mastodon.social/tags/kotlin", p))
-        assertEquals("alo-ha://user/Mastodon/mastodon.social/alice%40fosstodon.org", appLink("@alice", "https://fosstodon.org/@alice", p))
+        assertEquals("${Brand.SCHEME}://tag/kotlin", appLink("#kotlin", "https://mastodon.social/tags/kotlin", p))
+        assertEquals("${Brand.SCHEME}://user/Mastodon/mastodon.social/alice%40fosstodon.org", appLink("@alice", "https://fosstodon.org/@alice", p))
         assertEquals("https://example.com", appLink("example.com", "https://example.com", p))
         assertEquals(
             Links.Target.User(Network.Mastodon, "mastodon.social", "alice@fosstodon.org"),
@@ -186,13 +187,13 @@ class TagLinkTest {
 
     @Test fun markdownTagsAndMentionsOpenInApp() {
         val p = Post("x", Network.Misskey, "", "", null, Epoch, "", host = "misskey.io", body = "hi #猫 and @mia@misskey.io", format = TextFormat.Markdown)
-        assertEquals(listOf("#猫" to "alo-ha://tag/%E7%8C%AB", "@mia@misskey.io" to "alo-ha://user/Misskey/misskey.io/mia%40misskey.io"), urls(p))
+        assertEquals(listOf("#猫" to "${Brand.SCHEME}://tag/%E7%8C%AB", "@mia@misskey.io" to "${Brand.SCHEME}://user/Misskey/misskey.io/mia%40misskey.io"), urls(p))
     }
 
     @Test fun blueskyFacetTagsOpenInApp() {
         val text = "Sunday #SilentSunday"
         val p = Post("x", Network.Bluesky, "", "", null, Epoch, text, host = "bsky.app", links = listOf(LinkSpan(7, 20, "https://bsky.app/hashtag/SilentSunday")))
-        assertEquals(listOf("#SilentSunday" to "alo-ha://tag/SilentSunday"), urls(p))
+        assertEquals(listOf("#SilentSunday" to "${Brand.SCHEME}://tag/SilentSunday"), urls(p))
     }
 }
 

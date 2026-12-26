@@ -1,7 +1,10 @@
 package app.marumaru.ui.state
 
+import app.marumaru.config.Brand
 import app.marumaru.platform.interruptible
 import app.marumaru.platform.nowMillis
+import app.marumaru.platform.isSlowPhone
+import app.marumaru.platform.shouldEaseOff
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.platformContext
 import app.marumaru.platform.synchronized
@@ -139,6 +142,13 @@ val FollowingTab = HomeTab("following", "Following")
 val ForYouTab = HomeTab("foryou", "For you")
 val AllTab = HomeTab("all", "All")
 
+/** Posts understood before an empty feed first shows, and at a time after that. */
+private const val FIRST_BATCH = 12
+private const val REST_BATCH = 40
+
+/** Priority of naming what's in a picture: behind every picture waiting to be checked. */
+private const val LATER = 1_000_000
+
 /** A Home feed: its posts, and for each source the cursor of its next page (sources that ran out are dropped). */
 data class FeedState(
     val posts: List<Post> = emptyList(),
@@ -166,7 +176,8 @@ sealed interface Route {
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */
     data class GroupAdmin(val showcase: Showcase) : Route
-    data object Settings : Route
+    /** Your profiles. */
+    data object You : Route
     data object Accounts : Route
     data object Feeds : Route
     data object Moderation : Route
@@ -489,6 +500,13 @@ class FeedViewModel : ViewModel() {
 
     private val renewed: Renewed = { a -> viewModelScope.launch(Dispatchers.Main) { replaceAccount(a) } }
 
+    // The first init below already loads a feed, so what loading uses has to be declared above it.
+    /** While the phone takes it easy ([shouldEaseOff]), how many posts from the top of each tab have their pictures checked. */
+    private val checkUpTo = mutableMapOf<String, Int>()
+
+    /** Checked posts on their way into a tab, by id: they land together a few times a second, not one redraw each. */
+    private val landing = mutableMapOf<String, MutableMap<String, Post>>()
+
     private val settings = keyValues("settings")
 
     /** The on-device ranking model behind For you. */
@@ -596,11 +614,16 @@ class FeedViewModel : ViewModel() {
             // already on screen, sorted among themselves, so nothing you're reading moves.
             val arrived = mutableListOf<Page>()
             var shown = false
+            // Nothing on screen yet: only the first screenful is read before it shows, the rest right after.
+            val empty = feed(tab).posts.isEmpty()
+            checkUpTo.remove(tab.key)
             val running = jobs.map { (label, job) ->
                 launch {
                     try {
-                        val page = withContext(Dispatchers.IO) { job(null) }.tagged()
-                        page.next?.let { n -> setFeed(tab) { s -> s.copy(next = s.next + (label to n)) } }
+                        val raw = withContext(Dispatchers.IO) { job(null) }
+                        raw.next?.let { n -> setFeed(tab) { s -> s.copy(next = s.next + (label to n)) } }
+                        if (empty && !shown) { arrived += raw; return@launch }
+                        val page = raw.tagged()
                         if (shown) appendBelow(tab, version, page.posts) else arrived += page
                     } catch (e: CancellationException) {
                         throw e
@@ -610,9 +633,21 @@ class FeedViewModel : ViewModel() {
                 }
             }
             kotlinx.coroutines.withTimeoutOrNull(Timing.GATHER_MS) { running.joinAll() }
-            while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
+            // A network with nothing to say isn't an answer worth showing yet.
+            while (arrived.all { it.posts.isEmpty() } && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
+            // The quickest isn't the newest: the others get a moment more, so the top of the feed is recent. (An old list
+            // stays on screen meanwhile.)
+            if (running.any { it.isActive }) kotlinx.coroutines.withTimeoutOrNull(Timing.CATCH_UP_MS) { running.joinAll() }
             shown = true
-            if (arrived.isNotEmpty()) {
+            if (arrived.isNotEmpty() && empty) {
+                val all = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id }, sortOf(tab))
+                val first = Page(all.take(FIRST_BATCH), null).tagged().posts
+                val top = topChecked(first)
+                if (feed(tab).version != version) return@launch
+                setFeed(tab) { it.copy(posts = first.map { p -> top[p.id] ?: p }) }
+                prefetchImages(first)
+                all.drop(FIRST_BATCH).chunked(REST_BATCH).forEach { more -> appendBelow(tab, version, Page(more, null).tagged().posts) }
+            } else if (arrived.isNotEmpty()) {
                 // The old list stays until the top of the new one has its pictures checked, so the swap shows a full screen.
                 val fresh = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id }, sortOf(tab))
                 val top = topChecked(fresh)
@@ -685,7 +720,7 @@ class FeedViewModel : ViewModel() {
         kotlinx.coroutines.withTimeoutOrNull(Timing.FIRST_SCREEN_MS) {
             androidx.compose.runtime.snapshotFlow {
                 val posts = homeTabs.getOrNull(homePage)?.let { feed(it).posts }.orEmpty()
-                posts.isNotEmpty() && posts.take(30).none { it.picturesPending }
+                posts.isNotEmpty() && posts.take(12).none { it.picturesPending }
             }.first { it }
         }
     }
@@ -748,6 +783,7 @@ class FeedViewModel : ViewModel() {
         widening.remove(tab.key)?.cancel()
         val version = feed(tab).version
         widening[tab.key] = viewModelScope.launch {
+            firstScreenReady()
             feed.sources.flatMap { s -> CustomFeeds.everyServerOf(feed, s).map { n -> s to n } }.map { (s, n) ->
                 launch {
                     val a = accounts.firstOrNull { it.network == n }
@@ -774,7 +810,7 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    private suspend fun Page.taggedFully() = copy(posts = labelled(withContext(Dispatchers.Default) { Lang.tag(posts) }))
+    private suspend fun Page.taggedFully() = copy(posts = labelled(posts))
 
     /**
      * Feeds show as soon as the text is understood. Pictures are checked afterwards ([checkPictures]); until then a
@@ -782,9 +818,9 @@ class FeedViewModel : ViewModel() {
      */
     private suspend fun Page.tagged(): Page {
         val tagged = withContext(Dispatchers.Default) { Lang.tag(posts) }
-        if (!understandPosts || tagged.isEmpty()) return copy(posts = tagged)
+        if (tagged.isEmpty()) return this
         val f = filter
-        val done = runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
+        val done = if (!understandPosts) emptyMap() else runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
         pretranslate(tagged)
         return copy(posts = tagged.map { p -> (done[p.id] ?: p).let { if (understandImages && it.media.isNotEmpty() && !f.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it } })
     }
@@ -794,7 +830,7 @@ class FeedViewModel : ViewModel() {
      * fields change, so the post can't drop out of the feed (its topics stay as the text gave them).
      */
     private fun Post.withPictures(checked: Post) =
-        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity, covered = checked.nudity && !filter.showSensitive)
+        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity, covered = checked.nudity && !filter.showSensitive, unchecked = false)
 
     /** Tab key + post id of pictures being checked, so each is checked once per tab. */
     private val pictureQueue = mutableSetOf<String>()
@@ -806,11 +842,45 @@ class FeedViewModel : ViewModel() {
             // Queued by place: the tab you're on first, top down; other tabs after it. Each post lands as soon as it's
             // done, four seconds at most, so one slow picture never holds the ones after it.
             val place = feed(tab).posts.indexOfFirst { it.id == post.id }.coerceAtLeast(0)
-            val done = checkOne(post, place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000)
-            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> if (p.id == done.id && p.picturesPending) done else p }) }
-            // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
-            pictureQueue.remove(tab.key + post.id)
+            val here = place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000
+            var done = checkOne(post, here)
+            land(tab, done)
+            if (done.unchecked) {
+                // Once more, when what's on screen has loaded: by then the picture usually has too.
+                kotlinx.coroutines.delay(Timing.CHECK_AGAIN_MS)
+                done = checkOne(done.copy(picturesPending = true), here)
+                if (done.unchecked) return@launch
+                land(tab, done)
+            }
+            // What's in the pictures (topics, For you) can wait until everything that's about to show is checked.
+            if (understandPosts && !done.nudity && done.imageLabels.isEmpty() && !shouldEaseOff()) {
+                runCatching { Classify.tag(listOf(done), images = true, LATER + here) }.getOrNull()?.firstOrNull()?.let { named -> if (named.imageLabels.isNotEmpty()) land(tab, done.copy(imageLabels = named.imageLabels)) }
+            }
         } }
+    }
+
+    private fun land(tab: HomeTab, done: Post) {
+        landing[tab.key]?.let { it[done.id] = done; return }
+        landing[tab.key] = mutableMapOf(done.id to done)
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(Timing.LAND_MS)
+            val all = landing.remove(tab.key).orEmpty()
+            setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> all[p.id]?.let { d -> if (p.picturesPending || p.unchecked) d else p.copy(imageLabels = d.imageLabels) } ?: p }) }
+            // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
+            all.keys.forEach { pictureQueue.remove(tab.key + it) }
+            // Taking it easy, and little of what was checked passed the filters: look further, or the feed looks empty.
+            val near = feed(tab).posts.take(checkUpTo[tab.key] ?: AppConfig.CHECK_AHEAD)
+            if (near.none { it.picturesPending } && near.filtered(filter, keepOrder = true).size < 6) checkFurther(tab)
+        }
+    }
+
+    /** Checks the next posts' pictures; false when there's nothing left waiting. */
+    private fun checkFurther(tab: HomeTab): Boolean {
+        val now = checkUpTo[tab.key] ?: AppConfig.CHECK_AHEAD
+        if (!shouldEaseOff() || feed(tab).posts.drop(now).none { it.picturesPending }) return false
+        checkUpTo[tab.key] = now + AppConfig.CHECK_AHEAD
+        setFeed(tab) { it }
+        return true
     }
 
     /**
@@ -871,6 +941,7 @@ class FeedViewModel : ViewModel() {
 
     /** Loads the next page from every source that still has one. Called as the list nears its end. */
     fun loadMore(tab: HomeTab) {
+        if (checkFurther(tab)) return
         val state = feed(tab)
         if (state.loading || state.loadingMore || !state.hasMore) return
         val jobs = jobsFor[tab.key].orEmpty().filter { (label, _) -> label in state.next }
@@ -932,7 +1003,8 @@ class FeedViewModel : ViewModel() {
         val next = f(before)
         feeds = feeds + (tab.key to next)
         if (before.loading && !next.loading && next.posts.isNotEmpty()) saveFeed(tab.key, next.posts)
-        next.posts.filter { it.picturesPending && pictureQueue.add(tab.key + it.id) }.takeIf { it.isNotEmpty() }?.let { checkPictures(tab, it) }
+        val near = if (shouldEaseOff()) next.posts.take(checkUpTo[tab.key] ?: AppConfig.CHECK_AHEAD) else next.posts
+        near.filter { it.picturesPending && pictureQueue.add(tab.key + it.id) }.takeIf { it.isNotEmpty() }?.let { checkPictures(tab, it) }
     }
 
     fun setPinned(f: FeedSource, on: Boolean) {
@@ -1108,8 +1180,12 @@ class FeedViewModel : ViewModel() {
      */
     suspend fun checkOne(p: Post, priority: Int = 0): Post {
         if (!p.picturesPending) return p
-        val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching { Classify.tag(listOf(p.copy(picturesPending = false)), images = true, priority) }.getOrNull()?.firstOrNull() }
-        return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false)
+        val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching {
+            // Muted words also match what's in a picture, so then that has to be known first; else only nudity does.
+            if (filter.muted.isNotEmpty() && understandPosts) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() } else Classify.check(p, priority)
+        }.getOrNull() }
+        // Not looked at (it didn't load, or took too long): the post shows with its pictures covered.
+        return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false, covered = !filter.showSensitive, unchecked = !filter.showSensitive)
     }
 
     /** [posts] with their pictures checked, all at once (see [checkOne]): four seconds at most for the lot. */
@@ -1130,7 +1206,7 @@ class FeedViewModel : ViewModel() {
 
     /** Posts with media that haven't been checked yet, marked so they wait for [checkOne] (see [tagged]). */
     private fun withPicturesPending(posts: List<Post>) = posts.map {
-        if (understandPosts && understandImages && it.media.isNotEmpty() && !filter.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it
+        if (understandImages && it.media.isNotEmpty() && !filter.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it
     }
 
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
@@ -2013,7 +2089,7 @@ class FeedViewModel : ViewModel() {
                 update = found?.takeIf { Updates.isNewer(it.version, installed) }
                 val new = update
                 // Said once per version on its own; Settings keeps showing it.
-                if (new != null && (asked || new.version != known?.version)) message = "Alo-ha ${new.version} is out. Get it in Settings, under About."
+                if (new != null && (asked || new.version != known?.version)) message = "${Brand.NAME} ${new.version} is out. Get it in Settings, under About."
                 else if (asked) message = "You have the latest version."
             }.onFailure { if (asked) message = "Couldn't check for updates: ${it.friendly}" }
         }
@@ -2039,7 +2115,7 @@ class FeedViewModel : ViewModel() {
         settings.edit { putStringSet("noAutoTranslate", noAutoTranslate) }
     }
 
-    var autoTranslate by mutableStateOf(settings.getBoolean("autoTranslate", true)) // on by default; every language shown, translated into yours
+    var autoTranslate by mutableStateOf(Brand.TRANSLATION && settings.getBoolean("autoTranslate", true)) // on by default; every language shown, translated into yours
         private set
 
     fun changeAutoTranslate(on: Boolean) {
@@ -2101,10 +2177,18 @@ class FeedViewModel : ViewModel() {
 
     // ---------- understanding posts (on the device) ----------
 
+    // On a slow phone what runs on it starts off; setup shows both as switches. Only for a first run: nobody's choice,
+    // or filter, changes under them.
+    init {
+        if (isSlowPhone() && accounts.isEmpty() && !settings.getBoolean("onboarded", false) && !settings.contains("understandPosts")) {
+            settings.edit(commit = true) { putBoolean("understandPosts", false); putBoolean("understandImages", false) }
+        }
+    }
+
     /** Topics and emotion from the text; [understandImages] also looks at pictures (contents and nudity). */
-    var understandPosts by mutableStateOf(settings.getBoolean("understandPosts", true))
+    var understandPosts by mutableStateOf(Brand.TOPICS && settings.getBoolean("understandPosts", true))
         private set
-    var understandImages by mutableStateOf(settings.getBoolean("understandImages", true))
+    var understandImages by mutableStateOf(Brand.PICTURE_CHECKS && settings.getBoolean("understandImages", true))
         private set
 
     /** Topic and emotion chips above every post's comments. */
@@ -2149,13 +2233,8 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    /** Labels posts on the device; trusted people and servers are left alone. */
-    suspend fun labelled(posts: List<Post>): List<Post> {
-        if (!understandPosts || posts.isEmpty()) return posts
-        val f = filter
-        val done = runCatching { Classify.tag(posts.filterNot(f::trusts), understandImages) }.getOrNull()?.associateBy { it.id } ?: return posts
-        return posts.map { done[it.id] ?: it }
-    }
+    /** [posts] read, and their pictures checked, on the device; trusted people and servers are left alone. */
+    suspend fun labelled(posts: List<Post>): List<Post> = picturesChecked(quickLabels(posts))
 
     fun setTrusted(p: Post, on: Boolean) = personKey(p.network, p.handle).let { k ->
         updateFilter(filter.copy(trustedPeople = if (on) filter.trustedPeople + k else filter.trustedPeople - k))

@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.theme.mainText
+import app.marumaru.config.Brand
 import app.marumaru.ui.platform.rememberNotificationPermission
 import app.marumaru.features.Message
 import app.marumaru.features.Messages
@@ -112,9 +114,9 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 title = "Inbox",
                 actions = {
                     AppBarActions(
-                        listOf(
-                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }),
-                            app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
+                        listOfNotNull(
+                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }).takeIf { Brand.MESSAGES },
+                            app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.mainText else null, onClick = { onFilter(true) }),
                             app.marumaru.ui.components.AppBar.Action("Refresh", Ix.Refresh, onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
                         ),
                     )

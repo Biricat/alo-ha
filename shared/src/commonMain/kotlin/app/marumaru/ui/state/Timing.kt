@@ -6,12 +6,18 @@ object Timing {
     const val PREVIEW_SETTLE_MS = 400L
     /** A page shows what arrived within this window together, so it doesn't fill in one source at a time. */
     const val GATHER_MS = 1_000L
+    /** After the first answer to a feed, how long the others get before it shows. */
+    const val CATCH_UP_MS = 1_200L
     /** How often a page checks whether its first source has answered. */
     const val FIRST_ANSWER_POLL_MS = 50L
     /** Pictures at the top of a page get this long to be checked before the page shows. */
     const val TOP_PICTURES_MS = 1_500L
     /** Background work waits at most this long for the first screen of posts. */
-    const val FIRST_SCREEN_MS = 4_000L
+    const val FIRST_SCREEN_MS = 8_000L
+    /** Checked pictures land together this often. */
+    const val LAND_MS = 150L
+    /** A picture that couldn't be checked is tried again after this long. */
+    const val CHECK_AGAIN_MS = 4_000L
     /** Translations before a page shows: at most this long. */
     const val PRETRANSLATE_MS = 2_000L
     /** Wait after a translation before writing them all to disk. */

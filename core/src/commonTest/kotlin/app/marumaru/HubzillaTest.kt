@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Brand
 import app.marumaru.net.HttpError
 import app.marumaru.net.friendly
 import app.marumaru.net.html
@@ -44,7 +45,7 @@ class HubzillaTest {
     }
 
     @Test fun friendlyErrors() {
-        assertEquals("The server answered with something Alo-ha can't read.", runCatching { json.parseToJsonElement("<!DOCTYPE html >") }.exceptionOrNull()!!.friendly)
+        assertEquals("The server answered with something ${Brand.NAME} can't read.", runCatching { json.parseToJsonElement("<!DOCTYPE html >") }.exceptionOrNull()!!.friendly)
         assertEquals("This isn't there anymore.", HttpError(404, "", "HTTP 404").friendly)
         assertEquals("Only members can read this.", IllegalStateException("Only members can read this.").friendly)
         assertEquals("Something went wrong.", NullPointerException("x").friendly)

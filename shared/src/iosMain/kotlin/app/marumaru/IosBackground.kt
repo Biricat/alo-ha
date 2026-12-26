@@ -2,6 +2,7 @@
 
 package app.marumaru
 
+import app.marumaru.config.Brand
 import app.marumaru.features.InboxCheck
 import app.marumaru.model.AccountStore
 import app.marumaru.platform.keyValues
@@ -22,7 +23,7 @@ import platform.UserNotifications.UNUserNotificationCenter
  * the inbox check shown as local notifications, and the comment rules.
  */
 object IosBackground {
-    const val TASK = "com.aloha.app.inbox"
+    const val TASK = "${Brand.ID}.inbox"
     private const val EVERY_SECONDS = 15.0 * 60
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

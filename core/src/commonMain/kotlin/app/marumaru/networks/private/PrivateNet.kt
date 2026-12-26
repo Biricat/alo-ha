@@ -1,5 +1,6 @@
 package app.marumaru.networks.private
 
+import app.marumaru.config.Brand
 import app.marumaru.platform.synchronized
 import app.marumaru.net.toRequestBody
 import app.marumaru.net.toMediaType
@@ -98,7 +99,7 @@ object PrivateNet {
                 // Some servers answer any address with a web page, so what comes back has to read as a description.
                 if (it.isSuccessful) runCatching { parse(it.body.string(), api = "/$name/v1") }.getOrNull() else null
             }
-        } ?: error("$host isn't set up for Alo-ha.")
+        } ?: error("$host isn't set up for ${Brand.NAME}.")
         return host to m.also { remember(host, it) }
     }
 

@@ -3,10 +3,10 @@ package app.marumaru.config
 /** Values the app's logic relies on, in one place. Changing one changes behaviour everywhere it's used. */
 object AppConfig {
     // ---------- how the app names itself to servers ----------
-    const val USER_AGENT = "Alo-ha/0.1 (Android)"
-    const val LINK_PREVIEW_USER_AGENT = "Alo-ha/0.1 (Android; link preview)"
+    const val USER_AGENT = "${Brand.AGENT}/0.1 (Android)"
+    const val LINK_PREVIEW_USER_AGENT = "${Brand.AGENT}/0.1 (Android; link preview)"
     // shortcut: Wikimedia's User-Agent policy wants a contact (site or email) here; add Alo-ha's once it has one.
-    const val WIKI_USER_AGENT = "Alo-ha/0.1 (Android app)"
+    const val WIKI_USER_AGENT = "${Brand.AGENT}/0.1 (Android app)"
 
     // ---------- network ----------
     /** Longest any one request may take. */
@@ -54,6 +54,9 @@ object AppConfig {
     // ---------- pictures and servers looked up in the background ----------
     /** Pictures downloaded for checking at once, most urgent first. */
     const val PICTURE_DOWNLOADS = 48
+    /** The same while the phone is taking it easy ([app.marumaru.platform.shouldEaseOff]), and how far ahead of you posts are checked then. */
+    const val PICTURE_DOWNLOADS_EASY = 8
+    const val CHECK_AHEAD = 24
     /** How long a picture gets to download for checking. */
     const val PICTURE_TIMEOUT_MS = 3_000L
     /** Servers' software (NodeInfo) looked up at once. */

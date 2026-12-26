@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.base64Decode
 import kotlin.concurrent.Volatile
@@ -260,7 +261,7 @@ object Servers {
             when {
                 r["registration_created"].bool -> "$host will review your application. Sign in once it's approved."
                 r["verify_email_sent"].bool -> "Check your email to confirm the account, then sign in."
-                else -> "Account created. Sign in to Alo-ha."
+                else -> "Account created. Sign in to ${Brand.NAME}."
             },
         )
     }

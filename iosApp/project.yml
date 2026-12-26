@@ -1,7 +1,8 @@
-# Generates Aloha.xcodeproj: `cd iosApp && xcodegen`. The project itself isn't committed.
+# Generates Aloha.xcodeproj: run iosApp/generate.sh, which fills in the ${…} from the app's settings. Neither the project nor
+# its Info.plist is committed. "Aloha" here is only the project's name; people see app.name.
 name: Aloha
 options:
-  bundleIdPrefix: com.aloha
+  bundleIdPrefix: ${APP_ID}
   deploymentTarget:
     iOS: "18.5"
 targets:
@@ -9,7 +10,9 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Aloha
+      - path: Aloha
+        excludes: [Assets.xcassets]
+      - path: ${APP_ICONS}
       # The same model files the Android app ships (one copy in app/src/main/assets).
       - path: ../app/src/main/assets/universal_sentence_encoder.tflite
         buildPhase: resources
@@ -25,23 +28,23 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        # Browser sign-ins come back on alo-ha://auth; invites to private networks are alo-ha://join.
+        # Browser sign-ins come back on <scheme>://auth; invites to private networks are <scheme>://join.
         CFBundleURLTypes:
-          - CFBundleURLName: com.aloha.app.auth
-            CFBundleURLSchemes: [alo-ha, marumaru]
+          - CFBundleURLName: ${APP_ID}.auth
+            CFBundleURLSchemes: ["${APP_SCHEME}", marumaru]
         # The timed notification check (stage C4).
         UIBackgroundModes: [fetch]
-        BGTaskSchedulerPermittedIdentifiers: [com.aloha.app.inbox]
+        BGTaskSchedulerPermittedIdentifiers: ["${APP_ID}.inbox"]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.aloha.app
+        PRODUCT_BUNDLE_IDENTIFIER: ${APP_ID}
         PRODUCT_NAME: Aloha
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Aloha/Aloha.entitlements
-        MARKETING_VERSION: "0.3.2"
-        CURRENT_PROJECT_VERSION: "15"
+        MARKETING_VERSION: "${APP_VERSION}"
+        CURRENT_PROJECT_VERSION: "${APP_VERSION_CODE}"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Alo-ha
+        INFOPLIST_KEY_CFBundleDisplayName: "${APP_NAME}"
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight

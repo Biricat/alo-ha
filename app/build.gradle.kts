@@ -6,6 +6,15 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+/** This app's settings: config/app.properties, and brand/app.properties in a fork. */
+val brand = Brand(rootDir)
+
+// A fork's app icon: brand/icon.png, square, on theme.icon.background.
+val brandIcon = brand.folder.resolve("icon.png").takeIf { it.exists() }?.let { png ->
+    tasks.register<BrandIcon>("brandIcon") { picture = png; background = brand.color("theme.icon.background").ifEmpty { "FFFFFF" } }
+}
+if (brandIcon != null) androidComponents { onVariants { v -> v.sources.res?.addGeneratedSourceDirectory(brandIcon, BrandIcon::into) } }
+
 android {
     namespace = "app.marumaru"
     compileSdk {
@@ -13,11 +22,12 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.aloha.app"
+        applicationId = brand.id
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "0.3.2"
+        versionCode = brand.versionCode
+        versionName = brand.version
+        manifestPlaceholders += mapOf("appName" to brand.name, "appScheme" to brand.scheme, "appIcon" to if (brandIcon != null) "@mipmap/brand_launcher" else "@mipmap/ic_launcher")
     }
 
     // Release key from keystore.properties (git-ignored; the .jks lives outside the repo). Without it, falls back to the debug key.
@@ -43,7 +53,18 @@ android {
     buildFeatures { compose = true }
 
     // MediaPipe's text package also bundles its LLM runtime; only the embedder is used.
-    packaging { jniLibs { excludes += "**/libmediapipe_tasks_textgenai_jni.so" } }
+    packaging {
+        jniLibs {
+            excludes += "**/libmediapipe_tasks_textgenai_jni.so"
+            if (!brand.on("feature.translation")) excludes += "**/libmarumaru_bergamot.so"
+        }
+    }
+
+    // Build types come over main, so a fork's own resources (brand/android/res) replace the app's.
+    buildTypes.configureEach {
+        val own = sourceSets.getByName(name).res
+        brand.folder.resolve("android/res").takeIf { it.exists() }?.let { own.srcDir(it) }
+    }
 
     // One APK per CPU type: the native ML libraries are large, and a phone only needs its own.
     // Not for the Play bundle: Play splits it per phone itself, and AGP refuses bundles with ABI splits on.

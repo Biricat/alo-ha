@@ -1,5 +1,7 @@
 package app.marumaru.features
 
+import app.marumaru.model.publicNetworks
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.model.Account
@@ -266,7 +268,7 @@ object CustomFeeds {
             name == "friendica" -> Network.Friendica
             name == "hubzilla" -> Network.Hubzilla
             name in setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "snac") -> Network.Mastodon
-            else -> error("$host runs ${name.ifBlank { "something" }} Alo-ha can't read yet.")
+            else -> error("$host runs ${name.ifBlank { "something" }} ${Brand.NAME} can't read yet.")
         }
     }
 
@@ -284,9 +286,21 @@ object CustomFeeds {
         }
     }
 
-    /** One paged job per source, labelled for errors. */
-    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
-        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) } }
+    /**
+     * The paged jobs behind [feed], labelled for errors: one per source, or for a hashtag or keyword looked up
+     * everywhere one per network, so a network that's slow to answer doesn't hold up the others.
+     */
+    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.flatMap { s -> perNetwork(s).map { s to it } }.map { (s, part) ->
+        val label = if (part !== s) "${part.networks.first().label} · ${s.title}" else s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()
+        job(label) { cursor ->
+            load(part, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
+        }
+    }
+
+    /** [s] split by network where it's looked up on several. */
+    fun perNetwork(s: CustomSource): List<CustomSource> = when {
+        s.servers.isNotEmpty() || (s.kind != CustomSource.Kind.Tag && s.kind != CustomSource.Kind.Keyword) -> listOf(s)
+        else -> publicNetworks.filter { s.networks.isEmpty() || it in s.networks }.map { s.copy(networks = setOf(it)) }
     }
 
     /** The first page of [s] as [feed] would show it: for the editor, to say at once whether a source works. */
@@ -306,7 +320,7 @@ object CustomFeeds {
         }
         // Networks a step below drops (or doesn't keep) aren't asked at all.
         val nets2 = feed.filtersFor(s).filter { it.field == FeedStep.Field.Networks && it.values.isNotEmpty() }
-        return nets.filter { n -> (s.networks.isEmpty() || n in s.networks) && nets2.all { f -> (n.name in f.values) == (f.type == FeedStep.Type.Keep) } }
+        return nets.filter { n -> n in publicNetworks && (s.networks.isEmpty() || n in s.networks) && nets2.all { f -> (n.name in f.values) == (f.type == FeedStep.Type.Keep) } }
     }
 
     /** One page of [s] from one server, [host] running [n], already filtered as [feed] shows it. */
@@ -416,7 +430,7 @@ object CustomFeeds {
                 Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
                 Network.Lemmy -> Paged.lemmy(host, "type_=Local&sort=New", null, null, cursor)
                 Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)
-                else -> error("$host isn't a server Alo-ha can read a timeline from.")
+                else -> error("$host isn't a server ${Brand.NAME} can read a timeline from.")
             }
         }
     }

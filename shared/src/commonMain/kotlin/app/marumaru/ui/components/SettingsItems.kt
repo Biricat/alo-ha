@@ -2,6 +2,7 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import app.marumaru.ui.theme.mainText
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
 import androidx.compose.foundation.clickable
@@ -89,7 +90,7 @@ fun BaseSortItem(label: String, icon: ImageVector?, onClick: () -> Unit) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.mainText,
                 )
             } else {
                 Spacer(modifier = Modifier.size(24.dp))
@@ -299,7 +300,7 @@ fun TriStateItem(
             } else {
                 when (onClick) {
                     null -> MaterialTheme.colorScheme.onSurface.copy(alpha = DISABLED_ALPHA)
-                    else -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.mainText
                 }
             },
         )

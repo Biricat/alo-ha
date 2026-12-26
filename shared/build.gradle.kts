@@ -15,6 +15,13 @@ composeCompiler {
     }
 }
 
+// A fork's own icons (brand/icons) as Kotlin.
+val brandIcons = tasks.register<WriteText>("brandIcons") {
+    val names = Regex("""val (\w+): ImageVector""").findAll(file("src/commonMain/kotlin/app/marumaru/ui/theme/Icons.kt").readText()).map { it.groupValues[1] }.toSet()
+    texts.put("BrandIcons.kt", SvgIcons.kotlin(rootDir.resolve("brand/icons"), names))
+    into = layout.buildDirectory.dir("generated/brand")
+}
+
 kotlin {
     compilerOptions {
         // The same opt-ins as the app, so moved screens compile unchanged.
@@ -45,6 +52,7 @@ kotlin {
     }
 
     sourceSets {
+        commonMain { kotlin.srcDir(brandIcons) }
         commonMain.dependencies {
             api(project(":core"))
             // 1.13.0-beta02: the same androidx Compose (1.13.0-beta02) and Material 3 (1.5.0-beta02) the app runs on Android.

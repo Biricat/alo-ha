@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.features.Links
 import app.marumaru.features.Servers
@@ -48,23 +49,23 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Alo-ha reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
+                    "${Brand.NAME} reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
-            item {
+            if (Brand.TOPICS) item {
                 SwitchPreferenceWidget(
                     title = "Understand posts", subtitle = "Topics and emotions from the text",
                     icon = Ix.Magic, checked = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(posts = it) },
                 )
             }
-            item {
+            if (Brand.PICTURE_CHECKS) item {
                 SwitchPreferenceWidget(
-                    title = "Look at pictures", subtitle = "What's in them counts toward topics, and nudity is treated as sensitive",
-                    icon = Ix.Gallery, checked = vm.understandImages, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(images = it) },
+                    title = "Check pictures", subtitle = "Nudity is hidden as sensitive, and what's pictured counts toward topics. Slower on older phones",
+                    icon = Ix.Gallery, checked = vm.understandImages, onCheckedChanged = { vm.changeUnderstanding(images = it) },
                 )
             }
-            item {
+            if (Brand.TOPICS) item {
                 SwitchPreferenceWidget(
                     title = "Comment filters", subtitle = "Topic and emotion chips above every post's comments",
                     icon = Ix.Filter, checked = vm.commentFilters, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(comments = it) },
@@ -143,7 +144,7 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                 }
                 item {
                     Text(
-                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while Alo-ha is open and every 15 minutes in the background. Your own replies are never touched.",
+                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while ${Brand.NAME} is open and every 15 minutes in the background. Your own replies are never touched.",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }
@@ -194,7 +195,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                 item(key = "s:$d") {
                     app.marumaru.ui.components.TextPreferenceWidget(
                         title = d, icon = Ix.Server,
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text("Remove") } },
+                        widget = { app.marumaru.ui.components.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text("Remove") } },
                     )
                 }
             }
@@ -204,7 +205,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                         adding, { adding = it }, singleLine = true, label = { Text("Add a server") }, placeholder = { Text("example.social") },
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text("Add") }
+                    app.marumaru.ui.components.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text("Add") }
                 }
             }
             item { PreferenceGroupHeader("People") }
@@ -215,7 +216,7 @@ fun TrustedScreen(vm: FeedViewModel) {
                 item(key = "p:$k") {
                     app.marumaru.ui.components.TextPreferenceWidget(
                         title = k.substringAfter(':'), subtitle = k.substringBefore(':'), icon = Ix.User,
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text("Remove") } },
+                        widget = { app.marumaru.ui.components.TextButton(onClick = { vm.untrustPerson(k) }) { Text("Remove") } },
                     )
                 }
             }

@@ -40,6 +40,10 @@ import platform.Foundation.currentLocale
 import platform.Foundation.languageCode
 import platform.Foundation.localizedStringForLanguageCode
 import platform.Foundation.NSNumber
+import platform.Foundation.NSProcessInfo
+import platform.Foundation.NSProcessInfoThermalState
+import platform.Foundation.lowPowerModeEnabled
+import platform.Foundation.thermalState
 import platform.Foundation.NSNumberFormatter
 import platform.Foundation.timeIntervalSince1970
 import kotlin.time.Instant
@@ -57,6 +61,13 @@ private val decimal = NSNumberFormatter().apply { minimumFractionDigits = 1u; ma
 actual fun oneDecimal(x: Float): String = decimal.stringFromNumber(NSNumber(float = x)) ?: x.toString()
 
 actual fun base64Encode(b: ByteArray): String = Base64.Default.encode(b)
+
+/** Under 4 GB: iPhone XR, SE and older. */
+actual fun isSlowPhone(): Boolean = NSProcessInfo.processInfo.physicalMemory < 3_700_000_000uL
+
+actual fun shouldEaseOff(): Boolean = isSlowPhone() || NSProcessInfo.processInfo.let {
+    it.lowPowerModeEnabled || it.thermalState >= NSProcessInfoThermalState.NSProcessInfoThermalStateSerious
+}
 
 actual fun deviceAbis(): List<String> = emptyList()
 

@@ -1,5 +1,6 @@
 package app.marumaru.ui.text
 
+import app.marumaru.config.Brand
 import app.marumaru.ui.platform.htmlAnnotated
 import app.marumaru.platform.urlHost
 import app.marumaru.model.Epoch
@@ -130,13 +131,13 @@ internal fun retarget(a: AnnotatedString, p: Post): AnnotatedString {
 }
 
 internal fun appLink(text: String, url: String, p: Post): String = when {
-    text.startsWith("#") && text.length > 1 -> "alo-ha://tag/" + enc(text.drop(1))
+    text.startsWith("#") && text.length > 1 -> "${Brand.SCHEME}://tag/" + enc(text.drop(1))
     text.startsWith("@") && text.length > 1 -> {
         val name = text.drop(1)
         // "@alice" in Mastodon HTML links to https://server/@alice: the link knows the server.
         val handle = if ('@' in name || p.network == Network.Bluesky) name
             else urlHost(url)?.takeIf { url.startsWith("http") }?.let { "$name@$it" } ?: name
-        "alo-ha://user/${p.network.name}/${enc(p.host)}/${enc(handle)}"
+        "${Brand.SCHEME}://user/${p.network.name}/${enc(p.host)}/${enc(handle)}"
     }
     else -> url
 }

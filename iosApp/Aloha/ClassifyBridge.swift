@@ -45,17 +45,20 @@ final class ClassifyBridgeImpl: NSObject, ClassifyBridge {
 
     private let queue = DispatchQueue(label: "com.aloha.app.classify", qos: .utility, attributes: .concurrent)
 
-    func look(jpeg: Data, done: @escaping ([String], KotlinBoolean) -> Void) {
+    func look(jpeg: Data, nudity: Bool, labels: Bool, done: @escaping (KotlinBoolean, [String], KotlinBoolean) -> Void) {
+        let no = KotlinBoolean(value: false), yes = KotlinBoolean(value: true)
         queue.async {
-            guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-                return done([], KotlinBoolean(value: false))
-            }
-            let labels = Self.labels(image)
-            let bundled = self.nsfw.nude(image)
+            // Decoded small: the models look at 224 to 300 pixels, and a full photo takes many times the time and memory.
+            let small = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                         kCGImageSourceThumbnailMaxPixelSize: 320] as [CFString: Any]
+            guard let src = CGImageSourceCreateWithData(jpeg as CFData, nil),
+                  let image = CGImageSourceCreateThumbnailAtIndex(src, 0, small as CFDictionary) else { return done(no, [], no) }
+            let names = labels ? Self.labels(image) : []
+            if !nudity { return done(yes, names, no) }
             // The bundled model always decides; where the person has Sensitive Content Warning or Communication Safety
             // on, Apple's analysis runs too, and either one is enough to hide the post.
-            if bundled { return done(labels, KotlinBoolean(value: true)) }
-            Self.systemSaysSensitive(image) { sensitive in done(labels, KotlinBoolean(value: sensitive)) }
+            if self.nsfw.nude(image) { return done(yes, names, yes) }
+            Self.systemSaysSensitive(image) { sensitive in done(yes, names, KotlinBoolean(value: sensitive)) }
         }
     }
 

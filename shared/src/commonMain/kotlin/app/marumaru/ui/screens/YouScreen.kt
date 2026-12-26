@@ -16,7 +16,6 @@ import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,7 +30,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
+import app.marumaru.ui.components.Tab
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,22 +50,20 @@ import kotlinx.coroutines.launch
 
 /** Your profile on each network you've signed in to, one tab per account. */
 @Composable
-fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
+fun YouScreen(vm: FeedViewModel) {
     val accounts = vm.accounts
     val pager = rememberPagerState { vm.accounts.size }
     val scope = rememberCoroutineScope()
 
     Scaffold(
-        modifier = Modifier.padding(bottom),
         topBar = {
             Column {
                 AppBar(
-                    title = "You",
+                    title = "You", navigateUp = { vm.pop() },
                     actions = {
                         AppBarActions(
                             listOf(
                                 app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark, onClick = { vm.push(Route.Bookmarks) }),
-                                app.marumaru.ui.components.AppBar.Action("Settings", Ix.Setting, onClick = { vm.push(Route.Settings) }),
                                 app.marumaru.ui.components.AppBar.OverflowAction("Accounts", onClick = { vm.push(Route.Accounts) }),
                             ) + accounts.getOrNull(pager.currentPage)?.let { a ->
                                 listOfNotNull(

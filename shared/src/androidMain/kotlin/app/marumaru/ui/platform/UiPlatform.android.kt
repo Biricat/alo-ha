@@ -1,5 +1,6 @@
 package app.marumaru.ui.platform
 
+import app.marumaru.config.Brand
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -36,6 +37,20 @@ actual fun rememberNotificationPermission(onResult: (Boolean) -> Unit): () -> Un
 }
 
 @Composable
+actual fun SystemBars(mode: app.marumaru.model.ThemeMode) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val dark = when (mode) {
+        app.marumaru.model.ThemeMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
+        app.marumaru.model.ThemeMode.Light -> false
+        else -> true
+    }
+    androidx.compose.runtime.LaunchedEffect(view, dark) {
+        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
+}
+
+@Composable
 actual fun appVersion(): String {
     val ctx = LocalContext.current
     return remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
@@ -63,7 +78,7 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = androidx.compose.ui.v
             webChromeClient = android.webkit.WebChromeClient()
             setBackgroundColor(android.graphics.Color.BLACK)
             // YouTube refuses embeds without a referrer (error 153), so the player is asked for with one.
-            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://com.aloha.app/"))
+            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://${Brand.ID}/"))
         }
     },
     onRelease = { it.destroy() },

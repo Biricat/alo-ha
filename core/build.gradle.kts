@@ -6,6 +6,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// This app's settings (config/app.properties, and brand/app.properties in a fork) as Kotlin.
+val brandCode = tasks.register<WriteText>("brandCode") {
+    texts.put("Brand.kt", Brand(rootDir).kotlin())
+    into = layout.buildDirectory.dir("generated/brand")
+}
+
 kotlin {
     android {
         namespace = "app.marumaru.core"
@@ -19,6 +25,7 @@ kotlin {
     sourceSets {
         // What the shared logic needs on every platform. Compose runtime/ui-text resolve to the same androidx
         // artifacts on Android (Markdown builds styled text).
+        commonMain { kotlin.srcDir(brandCode) }
         commonMain.dependencies {
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")

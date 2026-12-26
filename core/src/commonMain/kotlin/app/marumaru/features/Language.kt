@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.Brand
 import app.marumaru.text.literalCodePoints
 import kotlinx.coroutines.IO
 import app.marumaru.platform.OnDevice
@@ -126,7 +127,7 @@ object Lang {
         (OnDevice.translationLanguages + listOf("cy", "eo", "ga", "ht", "ka", "mk", "mt", "sw")).sortedBy { name(it) }
     }
 
-    fun canTranslate(from: String?) = from != null && base(from) != base(target) && OnDevice.canTranslate(from) && OnDevice.canTranslate(target)
+    fun canTranslate(from: String?) = Brand.TRANSLATION && from != null && base(from) != base(target) && OnDevice.canTranslate(from) && OnDevice.canTranslate(target)
 
     /** Language pairs whose models are downloaded (or downloading) into the target language. */
     private val preparing = concurrentSet<String>()

@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.model.publicNetworks
 import kotlinx.coroutines.IO
 import app.marumaru.net.execute
 import app.marumaru.net.Request
@@ -139,7 +140,7 @@ object Discover {
     }
 
     /** Networks made of many servers, whose trends Discover and Home gather server by server. */
-    val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
+    val fediverse = listOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica).filter { it in publicNetworks }
 
     /** Servers you've blocked (here or on an account): never asked, so their trends and timelines don't come in. */
     @Volatile var blockedServers: Set<String> = emptySet()

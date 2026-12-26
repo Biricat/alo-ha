@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.theme.mainText
+import app.marumaru.model.networks
 import app.marumaru.Tab
 import app.marumaru.ai.ForYou
 import app.marumaru.features.CustomFeed
@@ -59,7 +61,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateMapOf
@@ -183,7 +185,7 @@ private fun FeedRow(n: Network?, title: String, subtitle: String, builtIn: Boole
         when {
             n != null -> NetworkLogo(n, Modifier.size(20.dp))
             builtIn -> Icon(Ix.Home, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+            else -> Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.mainText)
         }
     }
     Column(Modifier.weight(1f)) {
@@ -207,7 +209,7 @@ private fun AccountFeeds(vm: FeedViewModel, a: Account) {
         FeedRow(f.network, f.title, f.subtitle) {
             IconButton(onClick = { vm.setPinned(f, !on) }) {
                 Icon(if (on) Ix.Tick else Ix.Add, if (on) "Remove ${f.title} from Home" else "Add ${f.title} to Home", Modifier.size(22.dp),
-                    tint = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
+                    tint = if (on) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -315,7 +317,7 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
                 }
                 "sources" -> {
                     item { PreferenceGroupHeader("Networks") }
-                    Network.entries.forEach { n ->
+                    networks.forEach { n ->
                         item(key = "n:${n.name}") {
                             val learned = s.networks[n] ?: 0.0
                             Tuner(n.label, s.networkBias[n] ?: 0.0, note = if (learned > 0) "${learned.toInt()} interactions" else null, network = n) { v -> vm.tuneForYou { setNetworkBias(n, v) } }
@@ -508,7 +510,7 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
             )
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
                 listOf("Steps", "Preview" + (state?.posts?.size?.takeIf { it > 0 }?.let { " · $it" } ?: "")).forEachIndexed { i, t ->
-                    androidx.compose.material3.Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
+                    app.marumaru.ui.components.Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
                 }
             }
         }
@@ -696,7 +698,7 @@ private fun SmartAdd(hint: String, readings: (String) -> List<Pair<String, Strin
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(text, i); text = "" }.padding(horizontal = 4.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Ix.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(Ix.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.mainText)
                 Text(label, Modifier.padding(start = 12.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(kind, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -725,7 +727,7 @@ private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: 
                 }
             }
         }
-        if (state.errors.isNotEmpty()) Note(state.errors.joinToString("\n"))
+        if (state.errors.isNotEmpty() && state.posts.isEmpty()) Note(state.errors.map(::plainError).distinct().joinToString("\n"))
         when {
             posts.isEmpty() && (state.loading || !state.loaded) -> Loading()
             posts.isEmpty() -> EmptyScreen("Nothing comes through with this recipe right now.")
@@ -771,7 +773,7 @@ fun AddToCustomFeedDialog(vm: FeedViewModel, source: CustomSource, onDismiss: ()
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(enabled = !has) { vm.addToCustomFeed(f, source); onDismiss() }.padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.tertiary)
+                        Icon(Ix.Feeds, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.mainText)
                         Text(f.name, Modifier.padding(start = 12.dp).weight(1f))
                         if (has) Text("Added", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.theme.mainText
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.fileName
 import app.marumaru.ui.platform.videoAttachment
@@ -83,7 +84,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -402,7 +403,7 @@ fun ComposeScreen(
                         value = text,
                         onValueChange = { text = it },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Post text" },
                         decorationBox = { inner ->
                             Box {
@@ -438,7 +439,7 @@ fun ComposeScreen(
                                     value = img.alt,
                                     onValueChange = { img.alt = it },
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
                                     modifier = Modifier.weight(1f).padding(top = 8.dp).semantics { contentDescription = "Description of photo ${i + 1}" },
                                     decorationBox = { inner ->
                                         Box {
@@ -483,7 +484,7 @@ fun ComposeScreen(
                             value = part,
                             onValueChange = { parts[i] = it },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
                             modifier = Modifier.weight(1f).padding(top = 8.dp).let { if (i == parts.lastIndex) it.focusRequester(partFocus) else it }
                                 .semantics { contentDescription = "Thread post ${i + 2}" },
                             decorationBox = { inner ->
@@ -624,7 +625,7 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
 private fun Plain(value: String, onChange: (String) -> Unit, hint: String, style: TextStyle) = BasicTextField(
     value = value, onValueChange = onChange, singleLine = true,
     textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-    cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
+    cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
     modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
     decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
 )
@@ -634,7 +635,7 @@ private fun Tool(icon: ImageVector, label: String, enabled: Boolean, active: Boo
     IconButton(onClick = onClick, enabled = enabled) {
         Icon(icon, label, Modifier.size(22.dp), tint = when {
             !enabled -> MaterialTheme.colorScheme.outline
-            active -> MaterialTheme.colorScheme.tertiary
+            active -> MaterialTheme.colorScheme.mainText
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         })
     }

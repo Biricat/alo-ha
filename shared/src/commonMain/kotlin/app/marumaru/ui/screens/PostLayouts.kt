@@ -1,5 +1,8 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.theme.main
+import app.marumaru.ui.theme.mainText
+import app.marumaru.config.Brand
 import app.marumaru.ui.components.CheckMark
 import app.marumaru.ui.platform.YoutubePlayer
 import app.marumaru.ui.platform.durationLabel
@@ -85,7 +88,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.withStyle
@@ -394,7 +397,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             d == "delete" -> ConfirmDialog("Delete this post?", "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
                 "Block ${p.handle}?",
-                "You won't see their posts anywhere in Alo-ha." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
+                "You won't see their posts anywhere in ${Brand.NAME}." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
                 "Block", { dialog = null },
             ) { vm.block(p.target(), mute = false) }
             d.startsWith("server:") -> d.removePrefix("server:").let { domain ->
@@ -464,8 +467,8 @@ private fun Reactions(p: Post) {
             val label = r.emoji.removeSurrounding(":").substringBefore('@')
             Row(
                 Modifier.clip(RoundedCornerShape(50))
-                    .background(if (r.mine) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
+                    .background(if (r.mine) MaterialTheme.colorScheme.main.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.main else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
                     .clickable(onClickLabel = if (r.mine) "Remove your $label reaction" else "React with $label") { vm.react(p, r.emoji) }
                     .semantics(mergeDescendants = true) { contentDescription = "$label, ${r.count}" + if (r.mine) ", yours" else "" }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -785,7 +788,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
             Box(
                 Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(key) },
                 contentAlignment = Alignment.Center,
-            ) { Text("Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
+            ) { Text(if (p.unchecked && !m.sensitive) "Not checked · tap to show" else "Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
         } else if (m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.
@@ -1003,7 +1006,7 @@ fun CardPost(p: Post) {
         Row(Modifier.originStripe(p).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             if (env.display.counts) {
                 // The score column is the upvote button, as on Lemmy.
-                val tint = if (p.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                val tint = if (p.liked) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(
                     Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (p.liked) "Remove upvote" else "Upvote") { env.like(p) }.padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

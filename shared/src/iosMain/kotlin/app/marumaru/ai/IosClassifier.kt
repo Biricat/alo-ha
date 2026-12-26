@@ -3,6 +3,7 @@
 package app.marumaru.ai
 
 import app.marumaru.config.AppConfig
+import app.marumaru.platform.shouldEaseOff
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -20,8 +21,8 @@ interface ClassifyBridge {
     /** The sentence vector for [text], or null. */
     fun embed(text: String): List<Float>?
 
-    /** What's in the picture: up to 3 specific labels and whether it shows nudity. */
-    fun look(jpeg: NSData, done: (labels: List<String>, nudity: Boolean) -> Unit)
+    /** What's in the picture: whether it could be [done] at all, up to 3 specific [labels], and whether it shows [nudity], each only when asked for. */
+    fun look(jpeg: NSData, nudity: Boolean, labels: Boolean, done: (read: Boolean, labels: List<String>, nudity: Boolean) -> Unit)
 
     /** The topic and emotion heads (classifiers.json in the app bundle). */
     fun heads(): String
@@ -31,16 +32,23 @@ class IosClassifier(private val bridge: ClassifyBridge) : ModelEngine {
     override fun embed(text: String): FloatArray? = bridge.embed(text)?.toFloatArray()
     override fun heads(): String = bridge.heads()
 
-    // shortcut: [priority] isn't used yet (Android orders downloads by it); add a ranked queue if pictures lag on iOS.
-    override suspend fun picture(url: String, priority: Int): Classify.Picture? {
+    // The most urgent first, as on Android; two pictures in the models at once, so a slow phone keeps scrolling smoothly.
+    private val downloads by lazy { Ranked(if (shouldEaseOff()) AppConfig.PICTURE_DOWNLOADS_EASY else AppConfig.PICTURE_DOWNLOADS) }
+    private val models = Ranked(2)
+
+    override suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture? {
         // Through the picture cache: what the feed already loaded isn't downloaded again, and what it loads next is there.
         val loader = coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)
-        withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
-            loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build())
-        } ?: return null
-        // The cache's own file system: its files aren't readable through FileSystem.SYSTEM on iOS.
-        val bytes = loader.diskCache?.let { c -> c.openSnapshot(url)?.use { s -> c.fileSystem.read(s.data) { readByteArray() } } } ?: return null
+        val bytes = downloads.run(priority) {
+            withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
+                loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build())
+            } ?: return@run null
+            // The cache's own file system: its files aren't readable through FileSystem.SYSTEM on iOS.
+            loader.diskCache?.let { c -> c.openSnapshot(url)?.use { s -> c.fileSystem.read(s.data) { readByteArray() } } }
+        }?.takeIf { it.isNotEmpty() } ?: return null
         val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
-        return suspendCancellableCoroutine { c -> bridge.look(data) { labels, nudity -> c.resume(Classify.Picture(labels, nudity)) } }
+        return models.run(priority) {
+            suspendCancellableCoroutine { c -> bridge.look(data, nudity, labels) { read, names, nude -> c.resume(if (read) Classify.Picture(names, nude) else null) } }
+        }
     }
 }

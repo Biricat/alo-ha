@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.htmlToText
 import app.marumaru.platform.urlEncode
@@ -98,7 +99,7 @@ val Throwable.friendly: String get() = when (this) {
         else -> message?.let(::humane)?.takeIf(::readable) ?: "The server turned this down."
     }
     else -> networkProblem() ?: when (this) {
-        is kotlinx.serialization.SerializationException -> "The server answered with something Alo-ha can't read."
+        is kotlinx.serialization.SerializationException -> "The server answered with something ${Brand.NAME} can't read."
         is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException -> message?.takeIf(::readable) ?: "Something went wrong."
         else -> "Something went wrong."
     }

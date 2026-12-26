@@ -1,5 +1,6 @@
 package app.marumaru.model
 
+import app.marumaru.config.Brand
 import app.marumaru.platform.keyValues
 import app.marumaru.features.Discover
 import app.marumaru.features.Lists
@@ -41,7 +42,7 @@ data class PendingAuth(
     val clientSecret: String? = null,
 )
 
-const val REDIRECT_URI = "alo-ha://auth"
+const val REDIRECT_URI = "${Brand.SCHEME}://auth"
 
 /**
  * Tokens and keys live in app-private storage (backup disabled), encrypted with an AES key that never

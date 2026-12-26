@@ -45,6 +45,12 @@ expect fun htmlToText(s: String, compact: Boolean = true): String
 /** The phone's language ("en"). */
 expect fun deviceLanguage(): String
 
+/** Whether this is a phone with little memory or few cores, where the on-device models are noticeably slow. */
+expect fun isSlowPhone(): Boolean
+
+/** Whether to do only the work that's needed soon: a slow phone, a hot one, or one saving its battery. */
+expect fun shouldEaseOff(): Boolean
+
 /** The CPU types this phone runs APKs for, best first; empty where apps don't come as APKs. */
 expect fun deviceAbis(): List<String>
 
