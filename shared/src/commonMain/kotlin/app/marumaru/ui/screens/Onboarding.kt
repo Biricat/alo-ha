@@ -1,5 +1,12 @@
 package app.marumaru.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.text.input.ImeAction
+import app.marumaru.ui.components.whenDone
+import app.marumaru.ui.components.plainKeyboard
+import app.marumaru.ui.components.PasswordField
 import app.marumaru.ui.theme.readableText
 import app.marumaru.model.networks
 import app.marumaru.config.Brand
@@ -78,7 +85,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -388,26 +394,30 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean, host: String, onForg
     LaunchedEffect(host) { if (host.isNotEmpty() && found == null) found = vm.discoverNetwork(host) }
     val f = found
     val joining = signUp && f?.second?.signup != "closed"
+    val asksInvite = joining && f?.second?.signup == "invite"
+    val ready = f != null && user.isNotBlank() && password.isNotBlank() && (!asksInvite || invite.isNotBlank()) && !vm.authBusy
+    val go = { if (f != null && ready) vm.joinPrivate(f.first, f.second, user, password, joining, invite.takeIf { joining }); Unit }
+    val look = {
+        if (input.isNotBlank() && !vm.authBusy) {
+            PrivateNet.inviteIn(input)?.let { invite = it }
+            scope.launch { found = vm.discoverNetwork(input) }
+        }
+        Unit
+    }
     Page(
         title = f?.second?.name ?: if (host.isEmpty()) "Private network" else PrivateNet.ownName,
         actions = {
-            if (f == null) Primary(if (host.isEmpty()) "Continue" else "Try again", enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
-                PrivateNet.inviteIn(input)?.let { invite = it }
-                scope.launch { found = vm.discoverNetwork(input) }
-            } else Primary(
-                if (joining) "Create account" else "Sign in",
-                enabled = user.isNotBlank() && password.isNotBlank() && (!joining || f.second.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
-                busy = vm.authBusy,
-            ) { vm.joinPrivate(f.first, f.second, user, password, joining, invite.takeIf { joining }) }
+            if (f == null) Primary(if (host.isEmpty()) "Continue" else "Try again", enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = look)
+            else Primary(if (joining) "Create account" else "Sign in", enabled = ready, busy = vm.authBusy, onClick = go)
             if (f != null && !joining && f.second.has("reset-password")) Quiet("Forgot password?") { onForgot(f.first, user) }
         },
     ) {
-        if (f == null) { if (host.isEmpty()) Field(input, { input = it }, "Address or invite link", KeyboardType.Uri) }
+        if (f == null) { if (host.isEmpty()) Field(input, { input = it }, "Address or invite link", KeyboardType.Uri, onDone = look) }
         else {
             if (signUp && !joining) Text("New accounts on ${f.second.name} are made by whoever runs it. Sign in if you have one.", color = Muted, fontSize = 15.sp)
             Field(user, { user = it }, if (joining) "Username" else f.second.signInWith, KeyboardType.Email)
-            Field(password, { password = it }, "Password", KeyboardType.Password, secret = true)
-            if (joining && f.second.signup == "invite") Field(invite, { invite = it }, "Invite code", KeyboardType.Ascii)
+            Field(password, { password = it }, "Password", KeyboardType.Password, secret = true, new = joining, onDone = if (asksInvite) null else go)
+            if (asksInvite) Field(invite, { invite = it }, "Invite code", KeyboardType.Ascii, onDone = go)
         }
         Status(vm)
     }
@@ -422,26 +432,25 @@ private fun ResetForm(vm: FeedViewModel, host: String, user0: String) {
     var sent by rememberSaveable { mutableStateOf(false) }
     var code by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    val send = { scope.launch { if (vm.sendResetCode(host, m, user)) sent = true }; Unit }
+    val send = { if (user.isNotBlank() && !vm.authBusy) scope.launch { if (vm.sendResetCode(host, m, user)) sent = true }; Unit }
+    val save = { if (code.isNotBlank() && password.isNotBlank() && !vm.authBusy) scope.launch { vm.resetPassword(host, m, user, code, password) }; Unit }
     Page(
         title = "Reset password",
         actions = {
             if (!sent) Primary("Send code", enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = send)
             else {
                 // Signing in moves setup on by itself.
-                Primary("Save and sign in", enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
-                    scope.launch { vm.resetPassword(host, m, user, code, password) }
-                }
-                Quiet("Send another code") { if (!vm.authBusy) send() }
+                Primary("Save and sign in", enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = save)
+                Quiet("Send another code", onClick = send)
             }
         },
     ) {
         if (!sent) {
             Text("${m.name} emails you a code to set a new password with.", color = Muted, fontSize = 15.sp)
-            Field(user, { user = it }, m.signInWith, KeyboardType.Email)
+            Field(user, { user = it }, m.signInWith, KeyboardType.Email, onDone = send)
         } else {
             Field(code, { code = it }, "Code", KeyboardType.Number)
-            Field(password, { password = it }, "New password", KeyboardType.Password, secret = true)
+            Field(password, { password = it }, "New password", KeyboardType.Password, secret = true, new = true, onDone = save)
         }
         Status(vm)
     }
@@ -607,20 +616,25 @@ private fun Pill(label: String, on: Boolean, big: Boolean = false, onClick: () -
 ) { Text(label, color = if (on) Ink else Color.White, fontSize = if (big) 16.sp else 14.sp, fontWeight = FontWeight.Medium) }
 
 @Composable
-private fun Field(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType, secret: Boolean = false) = OutlinedTextField(
-    value, onChange, singleLine = true, label = { Text(label) },
-    visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-    keyboardOptions = KeyboardOptions(keyboardType = type),
-    shape = RoundedCornerShape(16.dp),
-    colors = OutlinedTextFieldDefaults.colors(
+private fun Field(value: String, onChange: (String) -> Unit, label: String, type: KeyboardType, secret: Boolean = false, new: Boolean = false, onDone: (() -> Unit)? = null) {
+    val colors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = Color.White, unfocusedBorderColor = Line, focusedLabelColor = Color.White, unfocusedLabelColor = Muted,
         focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White,
         focusedContainerColor = Raised, unfocusedContainerColor = Raised,
-    ),
-    modifier = Modifier.fillMaxWidth(),
-)
+        focusedTrailingIconColor = Muted, unfocusedTrailingIconColor = Muted,
+    )
+    val shape = RoundedCornerShape(16.dp)
+    if (secret) PasswordField(value, onChange, label, new, onDone, shape, colors)
+    else OutlinedTextField(
+        value, onChange, singleLine = true, label = { Text(label) }, shape = shape, colors = colors,
+        // [type] Text is a name people see, so it keeps the usual capitals.
+        keyboardOptions = if (type == KeyboardType.Text) KeyboardOptions(imeAction = if (onDone == null) ImeAction.Next else ImeAction.Go) else plainKeyboard(type, onDone),
+        keyboardActions = whenDone(onDone),
+        modifier = Modifier.fillMaxWidth().then(if (type == KeyboardType.Email) Modifier.semantics { contentType = ContentType.Username } else Modifier),
+    )
+}
 
 @Composable
 private fun Status(vm: FeedViewModel) {
-    vm.authMessage?.let { Text(it, color = Muted, fontSize = 14.sp) }
+    vm.authMessage?.let { Text(it, color = if (vm.authFailed) Color(0xFFFF6961) else Muted, fontSize = 14.sp) }
 }

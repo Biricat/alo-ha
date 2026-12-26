@@ -500,6 +500,7 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     val state = tab?.let { vm.feed(it) }
     val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val leave = rememberLeave(if (existing == null) draft.name.isNotBlank() || draft.sources.isNotEmpty() else draft != existing) { vm.pop() }
     val save: () -> Unit = {
         vm.saveCustomFeed(draft.copy(name = draft.name.trim().ifEmpty { draft.sources.first().title }))
         vm.message = "\"${draft.name.trim().ifEmpty { draft.sources.first().title }}\" is on Home."
@@ -508,7 +509,7 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     Scaffold(topBar = {
         Column {
             AppBar(
-                title = if (existing == null) "New custom feed" else "Edit feed", navigateUp = { vm.pop() },
+                title = if (existing == null) "New custom feed" else "Edit feed", navigateUp = leave,
                 actions = { TextButton(enabled = draft.sources.isNotEmpty(), onClick = save) { Text("Save") } },
             )
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {

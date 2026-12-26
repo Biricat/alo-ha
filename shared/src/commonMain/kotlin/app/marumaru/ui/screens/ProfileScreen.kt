@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import androidx.compose.foundation.layout.offset
 import app.marumaru.config.Brand
 import app.marumaru.features.Connection
 import app.marumaru.features.Connections
@@ -32,7 +33,6 @@ import app.marumaru.ui.text.PostBody
 import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.header
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
@@ -166,13 +166,14 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
         if (Connections.supported(person.network)) {
             // Followers, following and mutuals open their lists.
             val ref = ProfileRef(person.network, person.host, person.id, person.via)
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                person.posts?.let { Text("${compact(it)} posts", style = MaterialTheme.typography.bodyMedium) }
+            androidx.compose.foundation.layout.FlowRow(Modifier.offset(x = (-8).dp), verticalArrangement = Arrangement.Center) {
+                person.posts?.let { Text("${compact(it)} posts", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) }
                 listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (mine) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
                     Text(
                         (n?.let { "${compact(it)} " } ?: "") + kind.label.lowercase(),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        modifier = Modifier.clickable(onClickLabel = "Show ${kind.label.lowercase()}") { vm.push(Route.ConnectionsOf(ref, person.name, kind)) },
+                        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show ${kind.label.lowercase()}") { vm.push(Route.ConnectionsOf(ref, person.name, kind)) }
+                            .padding(horizontal = 8.dp, vertical = 12.dp), // tall enough for a thumb
                     )
                 }
             }
@@ -220,7 +221,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
     val domain = person.target().domain
     androidx.compose.foundation.layout.Box {
         androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More, "More options for ${person.handle}") }
-        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+        app.marumaru.ui.components.Menu(open, { open = false }) {
             if (Lists.supported(person.network)) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Add to list") }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
             }

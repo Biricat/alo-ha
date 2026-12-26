@@ -335,7 +335,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
 @Composable
 private fun NotificationsSwitch(vm: FeedViewModel) {
     val ask = rememberNotificationPermission { granted ->
-        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for ${Brand.NAME} in Android settings to turn this on."
+        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for ${Brand.NAME} in your phone's settings to turn this on."
     }
     SwitchPreferenceWidget(
         title = "Notifications",

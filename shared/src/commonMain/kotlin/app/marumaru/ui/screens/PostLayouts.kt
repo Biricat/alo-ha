@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.model.Person
 import app.marumaru.model.authorAddress
 import app.marumaru.ui.components.Portrait
@@ -53,14 +54,13 @@ import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.NetIcons
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.Menu
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
 import app.marumaru.ui.components.secondaryItemAlpha
@@ -305,7 +305,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Icon(Ix.More, "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        Menu(expanded = open, onDismissRequest = { open = false }) {
             fun item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) = @Composable {
                 DropdownMenuItem(
                     text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
@@ -323,11 +323,11 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     vm.langOf(p).let { it == null || Lang.canTranslate(it) } && Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" ")) ->
                         item(vm.langOf(p)?.let { "Translate from ${Lang.name(it)}" } ?: "Translate", Ix.Translate) { vm.translate(p) }()
                 }
-                // Always offered: without an account that can, tapping says which one to add.
-                item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
+                // Offered wherever the network has them: without an account that can, tapping says which one to add.
+                if (p.network != Network.Private) item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
                     if (actors.any { it.network in PostActions.canBookmark }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
                 }()
-                item("Quote", Ix.QuoteUp) {
+                if (p.network != Network.Private) item("Quote", Ix.QuoteUp) {
                     if (vm.accounts.any { Social.canQuote(it, p) }) vm.push(Route.Compose(null, quote = p)) else vm.needAccount = "Quote with a ${p.sourceName} account."
                 }()
             }
@@ -344,8 +344,9 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     HorizontalDivider(thickness = 0.5.dp)
                     val trusted = personKey(p.network, p.handle) in vm.filter.trustedPeople
                     item(if (trusted) "Stop trusting ${p.handle}" else "Trust ${p.handle}", Ix.Shield) { vm.setTrusted(p, !trusted) }()
-                    item("Not interested", Ix.EyeSlash) { vm.showLess(p) }()
-                    item("Don't recommend ${p.handle}", Ix.Minus) { vm.dontRecommend(p) }()
+                    // These two steer For you.
+                    if (Has.forYou) item("Not interested", Ix.EyeSlash) { vm.showLess(p) }()
+                    if (Has.forYou) item("Don't recommend ${p.handle}", Ix.Minus) { vm.dontRecommend(p) }()
                     item("Mute ${p.handle}", Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
                     item("Block ${p.handle}", Ix.Forbidden, danger = true) { dialog = "block" }()
                     p.authorDomain.takeIf { '.' in it && p.network != Network.Bluesky && p.network != Network.Nostr }?.let { d ->
@@ -680,7 +681,7 @@ fun Counts(p: Post) {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }
             Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, p.network.forwards, p.reposted, "$verb or quote") { menu = true }
-            DropdownMenu(menu, { menu = false }) {
+            Menu(menu, { menu = false }) {
                 if (boostable) DropdownMenuItem(
                     text = { Text(if (p.reposted) "Undo ${verb.lowercase()}" else verb) },
                     leadingIcon = { Icon(Ix.Repeat, null, Modifier.size(20.dp)) },

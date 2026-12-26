@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.Network
 import app.marumaru.model.Media
 import app.marumaru.model.Post
 import app.marumaru.net.friendly
@@ -88,7 +89,8 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int) {
             IconButton(onClick = { vm.pop() }) { Icon(Ix.Close, "Close", tint = Color.White) }
             if (post.media.size > 1) Text("${pager.currentPage + 1} / ${post.media.size}", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Box(Modifier.weight(1f))
-            post.media.getOrNull(pager.currentPage)?.url?.let { u ->
+            // A private network's pictures open only here: a browser isn't signed in to it.
+            post.media.getOrNull(pager.currentPage)?.url?.takeIf { post.network != Network.Private }?.let { u ->
                 IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, "Open original", tint = Color.White) }
             }
         }

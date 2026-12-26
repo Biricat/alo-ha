@@ -43,6 +43,7 @@ import app.marumaru.features.Groups
 import app.marumaru.features.Lang
 import app.marumaru.features.Links
 import app.marumaru.features.Lists
+import app.marumaru.features.Limits
 import app.marumaru.features.Messages
 import app.marumaru.features.Moderation
 import app.marumaru.features.PostActions
@@ -171,8 +172,11 @@ sealed interface Route {
     data class OpenLink(val url: String) : Route
     /** [known]: what's already known about them (from the post or list you tapped), shown while the profile loads. */
     data class ProfileOf(val ref: ProfileRef, val known: Person? = null) : Route
-    /** [text], [community] and [only] start a post in a group: its mention or community, from accounts that can reach it. */
-    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null) : Route
+    /**
+     * [text], [community] and [only] start a post in a group: its mention or community, from accounts that can reach it.
+     * [photos]: opened to add a photo, so the picker comes up right away.
+     */
+    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false) : Route
     data class MediaOf(val post: Post, val index: Int) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */
@@ -495,6 +499,12 @@ class FeedViewModel : ViewModel() {
     /** One-line feedback shown as a snackbar. */
     var message by mutableStateOf<String?>(null)
 
+    /** What Undo does while its message shows (the first part says which). */
+    var undo by mutableStateOf<Pair<String, () -> Unit>?>(null)
+        private set
+
+    private fun sayWithUndo(text: String, action: () -> Unit) { undo = text to action; message = text }
+
     /** Why an action needs an account you don't have yet; shown with a way to add one. */
     var needAccount by mutableStateOf<String?>(null)
 
@@ -597,6 +607,7 @@ class FeedViewModel : ViewModel() {
     /** Loads [tab]. An automatic load waits for one already running; a pull ([force]) starts over. */
     fun refresh(tab: HomeTab, force: Boolean = false) {
         if (feed(tab).loading && !force) return
+        if (force) refreshInbox() // a pull looks for anything new, notifications too
         refreshing.remove(tab.key)?.cancel()
         val src = tab.source
         val jobs: List<Job> = when {
@@ -1101,6 +1112,38 @@ class FeedViewModel : ViewModel() {
 
     fun shown(p: Post) = overrides[p.id] ?: p
 
+    /** Accounts you can reply to [p] from. */
+    fun repliers(p: Post) = Social.repliers(p, accounts)
+
+    /** The account chosen for replies on each network (or private server), until the app closes. */
+    private val replyAs = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    private fun replyPlace(p: Post) = if (p.network == Network.Private) "${p.network}:${p.host}" else p.network.name
+
+    /** The account a reply to [p] comes from: the one you last chose there, else the best match. */
+    fun replier(p: Post): Account? = repliers(p).let { all -> all.firstOrNull { it.key == replyAs[replyPlace(p)] } ?: all.firstOrNull() }
+    fun replyFrom(p: Post, a: Account) { replyAs[replyPlace(p)] = a.key }
+
+    /** Replies being written, by the post they answer: kept when you leave, until sent or the app closes. */
+    val replyDrafts = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    private var limitsRead by mutableIntStateOf(0)
+
+    /** The most characters a post from [a] can have; null when its server has no limit or doesn't say. */
+    fun limit(a: Account): Int? { limitsRead; return Limits.of(a) }
+
+    /** Reads the limits of servers that set their own, once each. */
+    suspend fun loadLimits(of: List<Account>) {
+        if (withContext(Dispatchers.IO) { of.map { a -> async { Limits.fetch(a) } }.awaitAll() }.any { it }) limitsRead++
+    }
+
+    /** Goes up when you reply, edit or delete, so an open thread loads again and shows it. */
+    var threadChanges by mutableIntStateOf(0)
+        private set
+
+    /** Posts deleted since the app opened: gone from every list at once. */
+    var deleted by mutableStateOf(setOf<String>())
+        private set
+
     fun toggleLike(p0: Post) = also { if (!shown(p0).liked) learn(p0, ForYou.Action.Like) }.act(p0, { p ->
         if (p.network == Network.Lemmy) lemmyVote(p, if (p.liked) 0 else 1) else p.copy(liked = !p.liked, appreciations = p.appreciations?.plus(if (p.liked) -1 else 1))
     }) { a, p ->
@@ -1480,7 +1523,7 @@ class FeedViewModel : ViewModel() {
     var inboxKinds by mutableStateOf(NoticeKind.entries.toSet())
 
     fun refreshInbox() {
-        if (inboxLoading) return
+        if (inboxLoading || accounts.isEmpty()) return
         viewModelScope.launch {
             inboxLoading = true
             inboxErrors = emptyList()
@@ -1519,6 +1562,18 @@ class FeedViewModel : ViewModel() {
         val top = notices.firstOrNull()?.at
         val (newer, older) = if (top == null) fresh to emptyList() else fresh.partition { it.at > top }
         notices = newer + notices + older
+    }
+
+    /** When the newest notification you've seen came in: the Inbox tab is marked while there's anything newer. */
+    var inboxSeen by mutableStateOf(settings.getLong("inboxSeen", 0L).let { if (it > 0) it else nowMillis().also { now -> settings.edit { putLong("inboxSeen", now) } } })
+        private set
+    val inboxHasNew get() = notices.any { it.at.toEpochMilliseconds() > inboxSeen && it.kind in inboxKinds && !filter.hidesNotice(it) }
+
+    fun markInboxSeen() {
+        val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: return
+        if (newest <= inboxSeen) return
+        inboxSeen = newest
+        settings.edit { putLong("inboxSeen", newest) }
     }
 
     /** Accounts with no older notifications left to load. */
@@ -1567,6 +1622,7 @@ class FeedViewModel : ViewModel() {
             }
         }
         if (failed.size < to.size) {
+            if (d.replyTo != null || d.editing != null) threadChanges++
             // Following, plus any tab fed by an account you posted to (a private network's own tab), so the post shows.
             refresh(FollowingTab)
             val keys = to.map { it.key }.toSet()
@@ -1673,7 +1729,7 @@ class FeedViewModel : ViewModel() {
     fun dontRecommend(p: Post) {
         tuneForYou { recommendLess(p, true) }
         setFeed(ForYouTab) { it.copy(posts = it.posts.filterNot { x -> personKey(x.network, x.handle) == personKey(p.network, p.handle) }) }
-        message = "For you won't recommend ${p.handle}. Undo in Settings › For you."
+        sayWithUndo("For you won't recommend ${p.handle}.") { tuneForYou { recommendLess(p, false) } }
     }
 
     fun resetForYou() = viewModelScope.launch {
@@ -1852,14 +1908,28 @@ class FeedViewModel : ViewModel() {
      * any fediverse account for fediverse people, your own network's accounts otherwise.
      */
     fun block(x: Target, mute: Boolean) {
-        updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople + personKey(x.network, x.handle, x.host)))
+        val hiddenKey = personKey(x.network, x.handle, x.host)
+        updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople + hiddenKey))
         x.post?.let { learn(it, ForYou.Action.NotInterested) }
-        val verb = if (mute) "Muted" else "Blocked"
         val targets = accounts.filter { canModerate(it, x) }
-        if (targets.isEmpty()) return run { message = "$verb ${x.handle} on this device." }
+        // Muting doesn't ask first, so it can be taken back; blocking asks.
+        if (mute) {
+            var kept = true
+            val muting = viewModelScope.launch { if (targets.count { a -> io { Moderation.mute(a, x, true, renewed) } != null } > 0 && kept) syncAccountBlocks() }
+            return sayWithUndo("Muted ${x.handle}.") {
+                kept = false
+                unhide(hiddenKey)
+                viewModelScope.launch {
+                    muting.join()
+                    targets.forEach { a -> io { Moderation.mute(a, x, false, renewed) } }
+                    syncAccountBlocks()
+                }
+            }
+        }
+        if (targets.isEmpty()) return run { message = "Blocked ${x.handle} on this device." }
         viewModelScope.launch {
-            val ok = targets.count { a -> io { if (mute) Moderation.mute(a, x, true, renewed) else Moderation.block(a, x, true, renewed) } != null }
-            message = if (ok > 0) "$verb ${x.handle} here and on $ok account${if (ok > 1) "s" else ""}." else "$verb ${x.handle} on this device."
+            val ok = targets.count { a -> io { Moderation.block(a, x, true, renewed) } != null }
+            message = if (ok > 0) "Blocked ${x.handle} here and on $ok account${if (ok > 1) "s" else ""}." else "Blocked ${x.handle} on this device."
             if (ok > 0) syncAccountBlocks()
         }
     }
@@ -2153,6 +2223,8 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch {
             io { PostActions.delete(a, p, renewed) } ?: return@launch
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
+            deleted = deleted + p.id
+            threadChanges++
             message = "Deleted."
             if (stack.lastOrNull() == Route.ThreadOf(p)) pop()
         }
@@ -2346,7 +2418,7 @@ class FeedViewModel : ViewModel() {
     // ---------- drafts ----------
 
     @kotlinx.serialization.Serializable
-    data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = nowMillis())
+    data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = nowMillis(), val parts: List<String> = emptyList())
 
     var drafts by mutableStateOf(prefs.getString("drafts", null)?.let { runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull() }.orEmpty())
         private set
@@ -2357,9 +2429,21 @@ class FeedViewModel : ViewModel() {
         prefs.edit { putString("drafts", json.encodeToString(drafts)) }
     }
 
-    fun deleteDraft(d: SavedDraft) {
-        drafts = drafts - d
-        prefs.edit { putString("drafts", json.encodeToString(drafts)) }
+    /** [undoable]: thrown away by you, rather than opened. */
+    fun deleteDraft(d: SavedDraft, undoable: Boolean = false) {
+        val before = drafts
+        val keep = { l: List<SavedDraft> -> drafts = l; prefs.edit { putString("drafts", json.encodeToString(l)) } }
+        keep(before - d)
+        if (undoable) sayWithUndo("Draft deleted.") { keep((drafts + d).sortedByDescending { it.savedAt }) }
+    }
+
+    /** The accounts your last new post went to; the next one starts with them. Empty until then. */
+    var postTo by mutableStateOf(prefs.getStringSet("postTo", null)?.toSet().orEmpty())
+        private set
+
+    fun rememberPostTo(keys: Set<String>) {
+        postTo = keys
+        prefs.edit { putStringSet("postTo", keys) }
     }
 
     // ---------- messages, lists, profile tools ----------
@@ -2531,6 +2615,9 @@ class FeedViewModel : ViewModel() {
     var authMessage by mutableStateOf<String?>(null)
     var authBusy by mutableStateOf(false)
         private set
+    /** Whether [authMessage] says what went wrong, rather than what's happening. */
+    var authFailed by mutableStateOf(false)
+        private set
 
     suspend fun browserSignInUrl(n: Network, host: String): String? = auth("Opening ${cleanHost(host)}…") {
         val h = cleanHost(host)
@@ -2605,6 +2692,7 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun addAccount(a: Account) {
+        rememberPostTo(emptySet()) // the next post starts from every network again, this one too
         accounts = accounts.filterNot { it.key == a.key } + a
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
@@ -2631,10 +2719,12 @@ class FeedViewModel : ViewModel() {
 
     private suspend fun <T> auth(progress: String, block: suspend () -> T): T? {
         authBusy = true
+        authFailed = false
         authMessage = progress
         return try {
             withContext(Dispatchers.IO) { block() }
         } catch (e: Exception) {
+            authFailed = true
             authMessage = if (e is HttpError && e.code == 401) "Wrong username or password." else e.friendly
             null
         } finally {
@@ -2659,6 +2749,6 @@ class FeedViewModel : ViewModel() {
             runCatching { json.decodeFromString<Map<String, String>>(readFileText(translationsFile)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }
         refresh(ForYouTab)
-        viewModelScope.launch { firstScreenReady(); loadDiscover(); loadModerates() }
+        viewModelScope.launch { firstScreenReady(); refreshInbox(); loadDiscover(); loadModerates() }
     }
 }

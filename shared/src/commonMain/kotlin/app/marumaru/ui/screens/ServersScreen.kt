@@ -18,7 +18,6 @@ import app.marumaru.ui.state.Route
 import app.marumaru.ui.text.RichBlock
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -291,7 +290,7 @@ private fun LanguageFilter(picked: String?, languages: List<String>, onPick: (St
             label = { Text(picked?.let { Lang.name(it) } ?: "Any language") },
             leadingIcon = { Icon(Ix.Language, null, Modifier.size(18.dp)) },
         )
-        androidx.compose.material3.DropdownMenu(open, { open = false }, Modifier.height(400.dp)) {
+        app.marumaru.ui.components.Menu(open, { open = false }, Modifier.height(400.dp)) {
             androidx.compose.material3.DropdownMenuItem(text = { Text("Any language") }, onClick = { onPick(null); open = false })
             languages.forEach { code ->
                 androidx.compose.material3.DropdownMenuItem(text = { Text(Lang.name(code)) }, onClick = { onPick(code); open = false })

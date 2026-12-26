@@ -13,7 +13,6 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -172,7 +171,7 @@ private fun ShortActions(vm: FeedViewModel, p: Post, modifier: Modifier) {
             Box {
                 var menu by remember { mutableStateOf(false) }
                 ShortAction(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                Menu(menu, { menu = false }) {
                     DropdownMenuItem(text = { Text(if (p.reposted) "Undo" else "Boost") }, onClick = { menu = false; env.repost(p) })
                     DropdownMenuItem(text = { Text("Quote") }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
                 }

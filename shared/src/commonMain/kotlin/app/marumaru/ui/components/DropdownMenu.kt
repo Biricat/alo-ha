@@ -46,9 +46,25 @@ fun DropdownMenu(
         offset = offset,
         scrollState = scrollState,
         properties = properties,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
         content = content,
     )
 }
+
+/** A menu under what opened it. Flat, with a thin line around it: Material's own has a shadow. */
+@Composable
+fun Menu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = ComposeDropdownMenu(
+    expanded = expanded,
+    onDismissRequest = onDismissRequest,
+    modifier = modifier,
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    tonalElevation = 0.dp,
+    shadowElevation = 0.dp,
+    border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
+    content = content,
+)
 
 @Composable
 fun RadioMenuItem(

@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import androidx.compose.runtime.mutableIntStateOf
+import app.marumaru.features.PostActions
 import app.marumaru.Tab
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Lists
@@ -62,8 +64,8 @@ fun YouScreen(vm: FeedViewModel) {
                     title = "You", navigateUp = { vm.pop() },
                     actions = {
                         AppBarActions(
-                            listOf(
-                                app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark, onClick = { vm.push(Route.Bookmarks) }),
+                            listOfNotNull(
+                                app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark, onClick = { vm.push(Route.Bookmarks) }).takeIf { vm.accounts.any { it.network in PostActions.canBookmark } },
                                 app.marumaru.ui.components.AppBar.OverflowAction("Accounts", onClick = { vm.push(Route.Accounts) }),
                             ) + accounts.getOrNull(pager.currentPage)?.let { a ->
                                 listOfNotNull(
@@ -112,11 +114,12 @@ fun YouScreen(vm: FeedViewModel) {
 @Composable
 private fun OwnProfile(vm: FeedViewModel, a: Account) {
     var ref by remember(a.key) { mutableStateOf<Result<ProfileRef>?>(null) }
-    LaunchedEffect(a.key) { ref = runCatching { vm.ownProfile(a) } }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(a.key, attempt) { ref = runCatching { vm.ownProfile(a) } }
     val r = ref
     when {
         r == null -> Loading()
-        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.")
+        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { ref = null; attempt++ }))
         // Your handle and saved avatar show at once; the rest of the profile loads underneath.
         else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, vm.avatars[a.key], me.host, via = a.key)) }
     }

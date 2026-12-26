@@ -58,10 +58,12 @@ data class NetManifest(
     val api: String = "",
     /** "open", "invite" (sign-up needs a code), or "closed" (accounts are made elsewhere). */
     val signup: String = "invite",
-    /** Optional features the server has: "media", "notifications", "remove-replies", "edit", "reset-password". */
+    /** Optional features the server has: "media", "reply-media", "notifications", "remove-replies", "edit", "reset-password". */
     val features: List<String> = emptyList(),
     /** Who a new post can be for, if the network has a choice; the person's default comes from GET /me. */
     val audiences: List<NetAudience> = emptyList(),
+    /** The most characters a post can have, if there's a limit. */
+    val maxLength: Int? = null,
 ) {
     fun has(feature: String) = feature in features
 

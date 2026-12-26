@@ -1,5 +1,14 @@
 package app.marumaru.ui.screens
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.selection.selectable
+import app.marumaru.ui.platform.BackHandler
+import app.marumaru.ui.components.RadioMark
+import app.marumaru.model.publicNetworks
+import app.marumaru.networks.private.NetManifest
+import app.marumaru.features.Limits
 import app.marumaru.model.authorAddress
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
@@ -41,7 +50,6 @@ import app.marumaru.ui.theme.switchColors
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,7 +67,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -77,7 +84,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -143,36 +150,43 @@ fun ComposeScreen(
     replyTo: Post?,
     quote: Post? = null,
     editing: Post? = null,
-    bottom: PaddingValues = PaddingValues(),
-    onClose: (() -> Unit)?,
+    onClose: () -> Unit,
     onAddAccount: () -> Unit,
-    /** After a successful post from the Post tab: go to the feed to see it. */
+    /** After a new post went out. */
     onPosted: (() -> Unit)? = null,
     /** A post in a group starts with its mention or community, from only the accounts that can reach it. */
     startText: String = "",
     startCommunity: String = "",
     only: Set<String>? = null,
+    /** Opened to add a photo: the picker comes up right away. */
+    photos: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val choices = when {
         editing != null -> listOfNotNull(vm.owner(editing))
         // Any account that can reach the post: its own network's, or another fediverse account through federation.
-        replyTo != null -> (listOfNotNull(Social.accountFor(replyTo, vm.accounts)) + Social.actors(replyTo, vm.accounts)).distinctBy { it.key }
+        replyTo != null -> vm.repliers(replyTo)
         quote != null -> Social.quoters(quote, vm.accounts)
         only != null -> vm.accounts.filter { it.key in only }
         else -> vm.accounts
     }
 
-    var text by rememberSaveable { mutableStateOf(editing?.text ?: startText) }
+    var text by rememberSaveable { mutableStateOf(editing?.text ?: replyTo?.let { vm.replyDrafts[it.id] } ?: startText) }
     var cwOn by rememberSaveable { mutableStateOf(editing?.cw != null) }
     var cw by rememberSaveable { mutableStateOf(editing?.cw.orEmpty()) }
     var title by rememberSaveable { mutableStateOf(editing?.title.orEmpty()) }
     var community by rememberSaveable { mutableStateOf(startCommunity) }
-    // A new post goes out from all your accounts that can post.
-    val everywhere = choices.filter { it.network != Network.PeerTube && (it.network != Network.Nostr || it.secret != null) }.map { it.key }.toSet().ifEmpty { choices.take(1).map { it.key }.toSet() }
+    // A new post starts with the accounts the last one went to; before that, with one on every server you can post to
+    // (two accounts on the same one would post it twice).
+    val everywhere = remember(vm.accounts) {
+        vm.postTo.filter { k -> choices.any { it.key == k } }.toSet().ifEmpty {
+            choices.filter { it.network != Network.PeerTube && (it.network != Network.Nostr || it.secret != null) }.groupBy { it.network to it.host }.values
+                .map { same -> (same.firstOrNull { it.preferred } ?: same.first()).key }.toSet()
+        }.ifEmpty { choices.take(1).map { it.key }.toSet() }
+    }
     var selected by rememberSaveable {
-        // A reply or quote goes out from one account (the best match).
-        mutableStateOf(if (replyTo != null || quote != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere)
+        // A reply goes out from one account; a quote starts with one (the best match).
+        mutableStateOf(if (replyTo != null) setOfNotNull(vm.replier(replyTo)?.key) else if (quote != null || editing != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere)
     }
     // The group it's posted in, picked here: a Lemmy community, or a Friendica group or Hubzilla forum it mentions.
     var group by remember { mutableStateOf<Showcase?>(null) }
@@ -207,7 +221,8 @@ fun ComposeScreen(
     var failures by remember { mutableStateOf(mapOf<String, String>()) }
     var showDrafts by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(Unit) { if (!photos) runCatching { focus.requestFocus() } }
 
     // Detect the language as you type, so posts are tagged correctly without asking.
     LaunchedEffect(text) {
@@ -216,11 +231,16 @@ fun ComposeScreen(
     }
 
     val pickImages = rememberPicker(PickKind.Images, 4) { uris ->
-        uris.take(4 - images.size).forEach { images += PickedImage(it) }
+        val room = 4 - images.size
+        if (uris.size > room) vm.message = "A post takes up to 4 photos."
+        uris.take(room).forEach { images += PickedImage(it) }
     }
-    val pickVideo = rememberPicker(PickKind.Video) { video = it.first() }
+    val pickVideo = rememberPicker(PickKind.Video) { video = it.firstOrNull() }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (photos && !opened) { opened = true; pickImages() } }
 
     val targets = choices.filter { it.key in selected }
+    LaunchedEffect(selected) { vm.loadLimits(targets) }
     // Private networks with audiences: start on your own default there; changeable per post.
     val audiences = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { it.network == Network.Private && PrivateNet.of(it).audiences.isNotEmpty() }
@@ -240,19 +260,38 @@ fun ComposeScreen(
     val canThread = editing == null && targets.isNotEmpty() && targets.all { it.network in Social.threadable }
     val threadParts = if (canThread) parts.toList() else emptyList()
     val partIssues = threadParts.mapIndexedNotNull { i, t ->
-        val limit = targets.minOfOrNull { Social.charLimit(it.network) } ?: Int.MAX_VALUE
         when {
             t.isBlank() -> "Part ${i + 2} is empty"
-            Social.length(t) > limit -> "Part ${i + 2} is too long"
+            targets.any { a -> vm.limit(a)?.let { Limits.length(t, a.network) > it } == true } -> "Part ${i + 2} is too long"
             else -> null
         }
     }
     val ready = targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() && !sending
-    val hasContent = text.isNotBlank() || title.isNotBlank()
+    // Something of yours, not just the mention a group's post starts with.
+    val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank()
 
-    // Leaving with something written keeps it as a draft (new posts only).
-    val keep by rememberUpdatedState { if (!sent && hasContent && replyTo == null && editing == null) vm.saveDraft(FeedViewModel.SavedDraft(text, cw, title, community)) }
+    // However this screen goes, what's written stays: a new post as a draft, a reply with the post it answers.
+    val keep by rememberUpdatedState {
+        when {
+            sent || editing != null -> Unit
+            replyTo != null -> if (text.isBlank()) vm.replyDrafts.remove(replyTo.id) else vm.replyDrafts[replyTo.id] = text
+            hasContent -> vm.saveDraft(FeedViewModel.SavedDraft(text, cw, title, community, parts = parts.filter { it.isNotBlank() }))
+        }
+        Unit
+    }
     DisposableEffect(Unit) { onDispose { keep() } }
+
+    // Closing asks first when that would lose something, or fill Drafts without you knowing.
+    val media = images.isNotEmpty() || video != null || poll != null
+    val unsaved = when {
+        editing != null -> text != editing.text || title != editing.title.orEmpty() || (if (cwOn) cw else "") != editing.cw.orEmpty()
+        replyTo != null -> media
+        else -> hasContent || media || parts.any { it.isNotBlank() }
+    }
+    var leaving by remember { mutableStateOf(false) }
+    // Not while it's being sent: you'd never know whether it went out.
+    val close = { if (!sending) { if (unsaved) leaving = true else onClose() } }
+    BackHandler(enabled = (unsaved || sending) && !LocalCovered.current) { close() }
 
     val send: () -> Unit = {
         sending = true
@@ -273,28 +312,36 @@ fun ComposeScreen(
             val failed = vm.publish(prepared, targets, threadParts)
             failures = failed
             sending = false
+            // Some took it: trying again goes only to the ones that didn't.
+            if (failed.isNotEmpty() && failed.size < targets.size) {
+                val done = targets.size - failed.size
+                selected = failed.keys
+                vm.message = "Posted to $done of ${done + failed.size} accounts. Post again to try the rest."
+            }
             if (failed.isEmpty()) {
                 sent = true
+                if (replyTo != null) vm.replyDrafts.remove(replyTo.id)
+                else if (editing == null && quote == null && only == null && group == null && community.isBlank()) vm.rememberPostTo(targets.map { it.key }.toSet())
                 vm.message = when {
                     editing != null -> "Saved."
+                    replyTo != null -> "Reply sent."
                     targets.size == 1 -> "Posted to ${networkName(targets[0].network, targets[0].host)}."
                     else -> "Posted to ${targets.size} accounts."
                 }
                 text = ""; cw = ""; cwOn = false; title = ""; community = ""; images.clear(); video = null; poll = null; parts.clear()
-                onClose?.invoke()
+                onClose()
                 onPosted?.invoke()
             }
         }
     }
 
-    // consumeWindowInsets: the nav bar padding counts toward the keyboard's, so the toolbar sits right on the keyboard.
-    Column(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom).background(MaterialTheme.colorScheme.background)) {
-        // Top bar: Cancel · title · Drafts
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // Top bar: Close · title · Drafts
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(96.dp)) { if (onClose != null) TextButton(onClick = onClose) { Text("Cancel", color = MaterialTheme.colorScheme.onSurface) } }
+            Box(Modifier.width(96.dp)) { IconButton(onClick = close, enabled = !sending) { Icon(Ix.Close, "Close") } }
             Text(
                 when {
                     editing != null -> "Edit post"
@@ -343,11 +390,15 @@ fun ComposeScreen(
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         choices.forEach { a ->
                             val on = a.key in selected
+                            // A reply comes from one account, so tapping another switches to it.
+                            val tap = if (replyTo != null) "Reply as ${a.handle}" else if (on) "Don't post to ${a.handle}" else "Also post to ${a.handle}"
                             Row(
                                 Modifier.clip(CircleShape)
-                                    .border(0.5.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
-                                    .clickable(enabled = choices.size > 1, onClickLabel = if (on) "Don't post to ${a.handle}" else "Also post to ${a.handle}") {
-                                        selected = if (on) selected - a.key else selected + a.key
+                                    .border(if (on) 1.dp else 0.5.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
+                                    .semantics { this.selected = on }
+                                    .clickable(enabled = choices.size > 1, onClickLabel = tap) {
+                                        if (replyTo != null) { selected = setOf(a.key); vm.replyFrom(replyTo, a) }
+                                        else selected = if (on) selected - a.key else selected + a.key
                                     }
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -359,31 +410,11 @@ fun ComposeScreen(
                         }
                     }
 
-                    audienceTargets.forEach { a ->
-                        val options = PrivateNet.of(a).audiences
-                        var open by remember { mutableStateOf(false) }
-                        Box {
-                            Row(
-                                Modifier.clip(CircleShape).border(0.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                    .clickable(onClickLabel = "Choose who sees this on ${PrivateNet.of(a).name}") { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Ix.People, null, Modifier.size(14.dp))
-                                Text(
-                                    (if (audienceTargets.size > 1) PrivateNet.of(a).name + ": " else "") + (options.firstOrNull { it.id == audiences[a.key] }?.label ?: "…"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                                Icon(Ix.ChevronDown, null, Modifier.size(14.dp))
-                            }
-                            androidx.compose.material3.DropdownMenu(open, { open = false }) {
-                                options.forEach { o -> androidx.compose.material3.DropdownMenuItem(text = { Text(o.label) }, onClick = { audiences[a.key] = o.id; open = false }) }
-                            }
-                        }
-                    }
                     if (needsTitle) {
                         Plain(title, { title = it }, "Title", MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
-                    if (replyTo == null && editing == null && quote == null) {
+                    // Only with a network that has groups to post in.
+                    if (replyTo == null && editing == null && quote == null && vm.postableGroupNetworks.any { it in publicNetworks }) {
                         val chosen = group?.title ?: community.ifBlank { null }
                         Row(
                             Modifier.clip(CircleShape).border(0.5.dp, if (chosen != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
@@ -482,12 +513,13 @@ fun ComposeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         AccountStack(vm, targets)
+                        Column(Modifier.weight(1f)) {
                         BasicTextField(
                             value = part,
                             onValueChange = { parts[i] = it },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-                            modifier = Modifier.weight(1f).padding(top = 8.dp).let { if (i == parts.lastIndex) it.focusRequester(partFocus) else it }
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).let { if (i == parts.lastIndex) it.focusRequester(partFocus) else it }
                                 .semantics { contentDescription = "Thread post ${i + 2}" },
                             decorationBox = { inner ->
                                 Box {
@@ -496,6 +528,8 @@ fun ComposeScreen(
                                 }
                             },
                         )
+                        if (part.isNotEmpty()) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { LengthCounts(vm, part, null, targets) }
+                        }
                         IconButton(onClick = { parts.removeAt(i) }) { Icon(Ix.Close, "Remove post ${i + 2}", Modifier.size(18.dp)) }
                     }
                 }
@@ -512,20 +546,37 @@ fun ComposeScreen(
             }
 
             // Requirements only show once you've started, so an empty composer isn't covered in red.
-            (blockers.filter { hasContent || images.isNotEmpty() || video != null }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
+            (listOfNotNull("Choose an account to post from.".takeIf { targets.isEmpty() }) + blockers.filter { hasContent || images.isNotEmpty() || video != null }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 64.dp, end = 16.dp, bottom = 2.dp))
             }
             Spacer(Modifier.height(24.dp))
         }
 
-        // The toolbar rides on top of the keyboard.
+        // The footer rides on top of the keyboard: who can see it and how long it is, then the tools.
         HorizontalDivider(thickness = 0.5.dp)
         Row(
-            Modifier.fillMaxWidth().imePadding().windowInsetsPadding(if (onClose != null) WindowInsets.navigationBars else WindowInsets(0)).padding(horizontal = 4.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 32.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                audienceTargets.forEach { a ->
+                    AudienceButton(
+                        PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
+                        onOpen = { focusManager.clearFocus() },
+                    ) { audiences[a.key] = it }
+                }
+            }
+            Row(
+                (if (audienceTargets.isEmpty()) Modifier.fillMaxWidth() else Modifier.widthIn(max = 200.dp)).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            ) { LengthCounts(vm, text, cw.takeIf { cwOn }, targets) }
+        }
+        Row(
+            Modifier.fillMaxWidth().imePadding().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val photosOk = editing == null && video == null && images.size < 4
-            Tool(Ix.GalleryAdd, "Add photos", photosOk) { pickImages() }
+            if (replyTo == null || targets.all(Social::takesReplyPhotos)) Tool(Ix.GalleryAdd, "Add photos", photosOk) { pickImages() }
             if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, "Add video", editing == null && images.isEmpty()) {
                 pickVideo()
             }
@@ -535,7 +586,6 @@ fun ComposeScreen(
             Tool(Ix.Danger, if (cwOn) "Remove content warning" else "Add content warning", true, active = cwOn) { cwOn = !cwOn }
             LanguageTool(lang, detected) { lang = it }
             Spacer(Modifier.weight(1f))
-            CharCounter(text, targets)
             Button(
                 onClick = send, enabled = ready,
                 shape = CircleShape,
@@ -544,12 +594,29 @@ fun ComposeScreen(
                 modifier = Modifier.padding(start = 8.dp, end = 8.dp).height(36.dp),
             ) {
                 if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
-                else Text(if (editing != null) "Save" else "Post", fontWeight = FontWeight.SemiBold)
+                else Text(if (editing != null) "Save" else if (replyTo != null) "Reply" else "Post", fontWeight = FontWeight.SemiBold)
             }
         }
     }
 
     if (pickingGroup) GroupPicker(vm, onPick = enterGroup, onDismiss = { pickingGroup = false })
+
+    if (leaving) {
+        val draftable = editing == null && replyTo == null && (hasContent || parts.any { it.isNotBlank() })
+        AlertDialog(
+            onDismissRequest = { leaving = false },
+            title = { Text(if (editing != null) "Discard your changes?" else if (replyTo != null) "Discard the photos?" else if (draftable) "Save as a draft?" else "Discard this post?") },
+            text = if (replyTo != null) ({ Text("What you wrote is kept with the post.") }) else if (draftable && media) ({ Text("Photos, videos and polls aren't kept in drafts.") }) else null,
+            confirmButton = {
+                if (draftable) TextButton(onClick = { leaving = false; vm.message = "Saved in Drafts."; onClose() }) { Text("Save draft") }
+                else TextButton(onClick = { leaving = false; if (replyTo == null) sent = true; onClose() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                if (draftable) TextButton(onClick = { leaving = false; sent = true; onClose() }) { Text("Discard", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = { leaving = false }) { Text("Keep writing") }
+            },
+        )
+    }
 
     if (showDrafts) {
         AlertDialog(
@@ -562,6 +629,7 @@ fun ComposeScreen(
                             Modifier.fillMaxWidth().clickable {
                                 keep()
                                 text = d.text; cw = d.cw; cwOn = d.cw.isNotBlank(); title = d.title; community = d.community
+                                parts.clear(); parts.addAll(d.parts)
                                 vm.deleteDraft(d)
                                 showDrafts = false
                             }.padding(vertical = 10.dp),
@@ -570,9 +638,9 @@ fun ComposeScreen(
                             Column(Modifier.weight(1f)) {
                                 if (d.title.isNotBlank()) Text(d.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(d.text.ifBlank { "(no text)" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(timeLabel(kotlin.time.Instant.fromEpochMilliseconds(d.savedAt), TimeStyle.Relative), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(listOfNotNull(timeLabel(kotlin.time.Instant.fromEpochMilliseconds(d.savedAt), TimeStyle.Relative), "thread of ${d.parts.size + 1}".takeIf { d.parts.isNotEmpty() }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { vm.deleteDraft(d) }) { Icon(Ix.Trash, "Delete draft") }
+                            IconButton(onClick = { vm.deleteDraft(d, undoable = true); if (vm.drafts.isEmpty()) showDrafts = false }) { Icon(Ix.Trash, "Delete draft") }
                         }
                     }
                 }
@@ -658,26 +726,71 @@ private fun LanguageTool(picked: String?, detected: String?, onPick: (String?) -
                 shown?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
-        DropdownMenu(open, { open = false }, Modifier.height(360.dp)) {
+        Menu(open, { open = false }, Modifier.height(360.dp)) {
             DropdownMenuItem(text = { Text("Detect automatically" + (detected?.let { " (${Lang.name(it)})" } ?: "")) }, onClick = { onPick(null); open = false })
             Lang.all.forEach { code -> DropdownMenuItem(text = { Text(Lang.name(code)) }, onClick = { onPick(code); open = false }) }
         }
     }
 }
 
-/** Characters left on the strictest network you're posting to. */
+/** "120 / 500" for each server a post goes to: how long it is there, and how long it can be. Only the count where there's no limit. */
 @Composable
-private fun CharCounter(text: String, targets: List<Account>) {
-    val n = targets.map { it.network }.minByOrNull { Social.charLimit(it) } ?: return
-    val left = Social.charLimit(n) - Social.length(text)
-    if (left > 100) return
-    Text(
-        left.toString(),
-        style = MaterialTheme.typography.labelLarge,
-        color = if (left < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { contentDescription = "$left characters left on ${n.label}" },
-    )
+internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List<Account>) {
+    val each = to.distinctBy { it.network to it.host }
+    each.forEach { a ->
+        val n = remember(text, cw, a.network) { Limits.length(text, a.network, cw) }
+        val most = vm.limit(a)
+        val over = most != null && n > most
+        Row(
+            Modifier.semantics(mergeDescendants = true) {
+                contentDescription = networkName(a.network, a.host) + ": " + (if (most == null) "$n characters" else if (over) "${n - most} characters too many" else "$n of $most characters")
+            },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (each.size > 1) NetworkLogo(a.network, Modifier.size(12.dp))
+            Text(
+                grouped(n) + (most?.let { " / " + grouped(it) } ?: ""),
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1, fontWeight = if (over) FontWeight.Bold else null,
+                color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
+
+/** 10000 as "10,000". */
+private fun grouped(n: Int) = n.toString().reversed().chunked(3).joinToString(",").reversed()
+
+/** Who can see a post on a private network: says who, and opens the choice as a sheet. */
+@Composable
+private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val label = net.audiences.firstOrNull { it.id == chosen }?.label ?: "…"
+    Row(
+        Modifier.clip(CircleShape).clickable(onClickLabel = "Choose who sees this on ${net.name}") { onOpen(); open = true }.padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
+        Text((if (named) net.name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    }
+    if (open) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { open = false }) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+            Text("Who can see this", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+            net.audiences.forEach { o ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(o.id == chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id); open = false }.padding(horizontal = 24.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Icon(audienceIcon(o.id), null, Modifier.size(22.dp))
+                    Text(o.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    RadioMark(o.id == chosen)
+                }
+            }
+        }
+    }
+}
+
+/** The usual audiences have a sign of their own; a network can name others. */
+private fun audienceIcon(id: String?) = when (id) { "public" -> Ix.Global; "private" -> Ix.Lock; else -> Ix.People }
 
 @Composable
 private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
@@ -699,7 +812,7 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
             var open by remember { mutableStateOf(false) }
             Box {
                 TextButton(onClick = { open = true }) { Text(if (poll.hours < 24) "${poll.hours} h" else "${poll.hours / 24} d") }
-                DropdownMenu(open, { open = false }) {
+                Menu(open, { open = false }) {
                     listOf(1, 6, 24, 72, 168).forEach { h -> DropdownMenuItem(text = { Text(if (h < 24) "$h hours" else "${h / 24} days") }, onClick = { poll.hours = h; open = false }) }
                 }
             }

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.BackHandler
 import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -82,6 +83,23 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
     confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm, color = MaterialTheme.colorScheme.error) } },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
 )
+
+/**
+ * What Back does on a screen with changes to save: leaves when there are none, else asks first. The phone's own way back
+ * (the button, or a swipe from the edge) asks too.
+ */
+@Composable
+fun rememberLeave(changed: Boolean, leave: () -> Unit): () -> Unit {
+    var asking by remember { mutableStateOf(false) }
+    BackHandler(enabled = changed && !LocalCovered.current) { asking = true }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Discard your changes?") },
+        confirmButton = { TextButton(onClick = { asking = false; leave() }) { Text("Discard", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Keep editing") } },
+    )
+    return { if (changed) asking = true else leave() }
+}
 
 /** Report a post or person to their server's moderators, through your account on that network. */
 @Composable

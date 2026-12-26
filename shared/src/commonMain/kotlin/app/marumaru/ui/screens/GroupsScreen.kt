@@ -16,7 +16,6 @@ import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
-import app.marumaru.ui.components.DropdownMenu
 import app.marumaru.ui.components.padding
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
@@ -44,7 +43,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
+import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -139,7 +138,7 @@ private fun AccountChoice(accounts: List<Account>, chosen: Account, onChoose: (A
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { open = true }) { Text("As ${chosen.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        DropdownMenu(open, { open = false }) {
+        Menu(open, { open = false }) {
             accounts.forEach { a -> DropdownMenuItem(text = { Text(a.handle) }, leadingIcon = { NetworkLogo(a.network, Modifier.size(18.dp)) }, onClick = { open = false; onChoose(a) }) }
         }
     }
@@ -173,7 +172,7 @@ fun GroupButtons(vm: FeedViewModel, s: Showcase) {
                 .clickable(enabled = a == null || state != null) { if (a == null) vm.needAccount = "Join with a ${Groups.joinableFrom(s)} account." else if (on) leaving = true else if (joiners.size > 1) choosing = true else scope.launch { vm.join(s, a, true)?.let { state = it } } }
                 .padding(horizontal = 14.dp, vertical = 6.dp),
         )
-        DropdownMenu(choosing, { choosing = false }) {
+        Menu(choosing, { choosing = false }) {
             joiners.forEach { j ->
                 DropdownMenuItem(
                     text = { Text("${if (s.locked) "Ask to join" else "Join"} as ${j.handle}") },

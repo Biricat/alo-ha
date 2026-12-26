@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.BackHandler
 import kotlinx.coroutines.IO
 import app.marumaru.model.Epoch
 import app.marumaru.Tab
@@ -120,6 +121,8 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
     // Results show as each network answers; [searching] until they all have.
     var searching by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadDiscover() }
+    // Back leaves the results first, then Discover.
+    BackHandler(submitted != null && !LocalCovered.current) { query = ""; submitted = null }
     val load = remember(submitted, scope) { submitted?.takeIf { it.isNotBlank() }?.let { q -> vm.searchLoad(q, scope) { results = it } } }
     LaunchedEffect(load) {
         results = null

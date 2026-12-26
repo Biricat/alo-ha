@@ -133,7 +133,7 @@ fun PostFeed(
         // Gallery and Grid are pictures only: text posts never show there.
         visual -> all.filter { it.media.isNotEmpty() }
         else -> all
-    }.distinctBy { it.id }.map(vm::shown)
+    }.filter { it.id !in vm.deleted }.distinctBy { it.id }.map(vm::shown)
 
     ScaledText(display) {
         val autoplay = remember { AutoplayFocus() }
@@ -144,7 +144,7 @@ fun PostFeed(
                     val state = rememberLazyGridState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
                     // Fresh posts that land on top are shown when you were at the top; further down, nothing moves.
-                    var atTop by remember { mutableStateOf(true) }
+                    var atTop by remember { mutableStateOf(state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) }
                     LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40 }.collect { atTop = it } }
                     LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0 && atTop) state.scrollToItem(0) }
                     // Ask for the next page a few rows before the end, so scrolling doesn't hit a wall.
@@ -162,7 +162,7 @@ fun PostFeed(
                     val state = rememberLazyListState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
                     // Fresh posts that land on top are shown when you were at the top; further down, nothing moves.
-                    var atTop by remember { mutableStateOf(true) }
+                    var atTop by remember { mutableStateOf(state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) }
                     LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40 }.collect { atTop = it } }
                     LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0 && atTop) state.scrollToItem(0) }
                     // Re-checked after every load too: a page that added nothing visible must still lead to the next one.
