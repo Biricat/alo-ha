@@ -1944,11 +1944,12 @@ class FeedViewModel : ViewModel() {
     }
 
     /** Whether [a] can block or mute [x] on its server. */
-    private fun canModerate(a: Account, x: Target) = when {
-        a.network == Network.Private || x.network == Network.Private -> a.network == x.network && a.host == x.host
+    fun canModerate(a: Account, x: Target) = when {
+        // These don't take blocks from apps: hiding people here is all there is.
+        a.network in setOf(Network.Private, Network.Hubzilla) || x.network == Network.Private -> false
         // Mastodon-family, Misskey and Lemmy servers fetch and block anyone on the fediverse.
         x.network in fediverseNetworks -> a.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy) ||
-            (a.network == x.network && a.host == x.host && a.network != Network.Hubzilla)
+            (a.network == x.network && a.host == x.host)
         else -> a.network == x.network
     }
 

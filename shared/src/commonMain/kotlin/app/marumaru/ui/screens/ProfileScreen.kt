@@ -240,7 +240,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             vm,
             CustomSource(CustomSource.Kind.Person, when (person.network) { Network.Nostr -> bech32("npub", person.id); else -> person.target().fullHandle }),
         ) { dialog = null }
-        "block" -> ConfirmDialog("Block ${person.handle}?", "You won't see them anywhere in ${Brand.NAME}, and they're blocked on your ${networkName(person.network, person.host)} account if you have one.", "Block", { dialog = null }) { vm.block(person.target(), mute = false) }
+        "block" -> ConfirmDialog("Block ${person.handle}?", "You won't see them anywhere in ${Brand.NAME}" + if (vm.accounts.any { vm.canModerate(it, person.target()) }) ", and they're blocked on your account too." else ".", "Block", { dialog = null }) { vm.block(person.target(), mute = false) }
         "server" -> ConfirmDialog("Block $domain?", "Hides everyone on $domain across your feeds and blocks the server on each of your accounts that supports it.", "Block server", { dialog = null }) { vm.blockServer(domain) }
     }
     lists?.let { ls ->

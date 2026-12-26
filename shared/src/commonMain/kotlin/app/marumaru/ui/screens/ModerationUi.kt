@@ -109,6 +109,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     var comment by remember { mutableStateOf("") }
     var forward by remember { mutableStateOf(true) }
     var sending by remember { mutableStateOf(false) }
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val account = x.post?.let { Social.accountFor(it, vm.accounts) } ?: vm.accounts.firstOrNull { it.network == x.network }
     val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)
     AlertDialog(
@@ -119,6 +120,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
                     account == null -> Text("Reports go to ${x.network.label} moderators through your account there. Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
+                    !Moderation.takesReports(x.network) -> Text("${networkName(x.network, x.host)} doesn't take reports from apps. Tell the people who run it, or block ${x.handle} to stop seeing them.")
                     x.post == null && !Moderation.canReport(x.network, false) -> Text("Lemmy takes reports on posts and comments. Open one of their posts to report it.")
                     else -> {
                         Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
@@ -155,6 +157,10 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                         }
                     },
                 ) { Text("Report", color = MaterialTheme.colorScheme.error) }
+            }
+            // The app's own network is run by the people behind the app.
+            else if (x.network == Network.Private && x.host == Brand.PRIVATE_SERVER && Brand.CONTACT.isNotEmpty()) {
+                TextButton(onClick = { runCatching { uri.openUri(Brand.CONTACT.let { if ('@' in it && "://" !in it) "mailto:$it" else it }) }; onDismiss() }) { Text("Contact us") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

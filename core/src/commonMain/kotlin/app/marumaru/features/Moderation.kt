@@ -62,7 +62,10 @@ class BlockEntry(val kind: BlockKind, val label: String, val detail: String, val
 /** Reporting, blocking and muting through each network's own moderation. Blocking; run on Dispatchers.IO. */
 object Moderation {
 
-    fun canReport(n: Network, post: Boolean) = n != Network.Lemmy || post
+    fun canReport(n: Network, post: Boolean) = takesReports(n) && (n != Network.Lemmy || post)
+
+    /** Private networks and Hubzilla have no way for an app to send a report. */
+    fun takesReports(n: Network) = n != Network.Private && n != Network.Hubzilla
     fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube)
     fun canBlockServer(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
 
