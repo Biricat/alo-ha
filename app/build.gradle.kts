@@ -13,7 +13,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.marumaru"
+        applicationId = "com.hiroba.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 15
