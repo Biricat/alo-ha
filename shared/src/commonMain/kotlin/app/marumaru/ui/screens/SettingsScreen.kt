@@ -252,33 +252,13 @@ fun SettingsScreen(vm: FeedViewModel) {
                     onPreferenceClick = { vm.push(Route.CommentRules) },
                 )
             }
-            item { PreferenceGroupHeader("Translation and AI") }
+            item { PreferenceGroupHeader("Translation") }
             item {
                 TextPreferenceWidget(
                     title = "Translation",
                     subtitle = "Into ${Lang.name(vm.translateTo)} · auto-translate " + if (vm.autoTranslate) "on" else "off",
                     icon = Ix.Translate,
                     onPreferenceClick = { vm.push(Route.Translation) },
-                )
-            }
-            item {
-                TextPreferenceWidget(
-                    title = "AI models",
-                    subtitle = when (vm.readyAi.size) {
-                        0 -> "Add your own API keys"
-                        1 -> vm.readyAi[0].title
-                        else -> "${vm.readyAi.size} models"
-                    },
-                    icon = Ix.Magic,
-                    onPreferenceClick = { vm.push(Route.AiSettings) },
-                )
-            }
-            item {
-                TextPreferenceWidget(
-                    title = "Alt text",
-                    subtitle = if (vm.ai.ready) "Photo descriptions by ${vm.ai.title}" else "Add an AI model to write photo descriptions",
-                    icon = Ix.Gallery,
-                    onPreferenceClick = { vm.push(Route.AltText) },
                 )
             }
             item { PreferenceGroupHeader("Notifications") }

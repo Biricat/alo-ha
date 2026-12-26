@@ -19,9 +19,6 @@ import app.marumaru.net.post
 import app.marumaru.net.time
 import app.marumaru.ui.screens.AccountsScreen
 import app.marumaru.ui.screens.AddNetworkScreen
-import app.marumaru.ui.screens.AiModelScreen
-import app.marumaru.ui.screens.AiSettingsScreen
-import app.marumaru.ui.screens.AltTextScreen
 import app.marumaru.ui.screens.AppearanceScreen
 import app.marumaru.ui.screens.BookmarksScreen
 import app.marumaru.ui.screens.BrowseServersScreen
@@ -303,14 +300,11 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             Route.Appearance -> AppearanceScreen(vm)
                             Route.Trusted -> TrustedScreen(vm)
                             is Route.AddNetwork -> AddNetworkScreen(vm, top.input)
-                            Route.AltText -> AltTextScreen(vm)
                             Route.BrowseServers -> BrowseServersScreen(vm)
-                            is Route.AiModel -> AiModelScreen(vm, top.id)
                             Route.CommentRules -> CommentRulesScreen(vm)
                             Route.ForYouSettings -> ForYouScreen(vm)
                             is Route.ForYouPart -> ForYouPartScreen(vm, top.part)
                             Route.LocalFollows -> LocalFollowsScreen(vm)
-                            Route.AiSettings -> AiSettingsScreen(vm)
                             Route.Translation -> TranslationScreen(vm)
                             is Route.Tag -> TagScreen(vm, top.tag, top.network)
                             is Route.ConnectionsOf -> ConnectionsScreen(vm, top.ref, top.name, top.kind)

@@ -8,7 +8,6 @@ import app.marumaru.ui.platform.rememberPicker
 import app.marumaru.ui.platform.PickKind
 import app.marumaru.ui.platform.PickedFile
 import androidx.compose.ui.graphics.vector.ImageVector
-import app.marumaru.ai.AiConfig
 import app.marumaru.features.Draft
 import app.marumaru.features.DraftPoll
 import app.marumaru.features.Groups
@@ -45,7 +44,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -123,7 +121,6 @@ import kotlinx.coroutines.withContext
 
 private class PickedImage(val file: PickedFile) {
     var alt by mutableStateOf("")
-    var describing by mutableStateOf(false)
 }
 
 private class PollDraft {
@@ -437,54 +434,22 @@ fun ComposeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 AsyncImage(img.file.ref, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
-                                val describeWith: (AiConfig) -> Unit = { cfg ->
-                                    img.describing = true
-                                    scope.launch {
-                                        val bytes = runCatching { withContext(Dispatchers.IO) { prepareImage(img.file, 1_500_000) } }.getOrNull()
-                                        val text = bytes?.let { vm.describeImage(it, cfg) }
-                                        if (text != null) img.alt = text
-                                        img.describing = false
-                                    }
-                                }
-                                val describe: (() -> Unit)? = if (!vm.ai.ready) null else ({ describeWith(vm.ai) })
                                 BasicTextField(
                                     value = img.alt,
                                     onValueChange = { img.alt = it },
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
                                     modifier = Modifier.weight(1f).padding(top = 8.dp).semantics { contentDescription = "Description of photo ${i + 1}" },
-                                    enabled = !img.describing,
                                     decorationBox = { inner ->
                                         Box {
                                             if (img.alt.isEmpty()) Text(
-                                                if (img.describing) "Writing a description…" else if (images.size == 1) "Describe this photo" else "Describe photo ${i + 1}",
+                                                if (images.size == 1) "Describe this photo" else "Describe photo ${i + 1}",
                                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             inner()
                                         }
                                     },
                                 )
-                                describe?.let { go ->
-                                    if (img.describing) CircularProgressIndicator(Modifier.padding(6.dp).size(20.dp), strokeWidth = 2.dp)
-                                    else {
-                                        // Tap: the default provider. Long-press: pick another one you've set up.
-                                        var pick by remember { mutableStateOf(false) }
-                                        Box(
-                                            Modifier.size(32.dp).clip(CircleShape).combinedClickable(
-                                                onClickLabel = "Describe with ${vm.ai.title}",
-                                                onLongClickLabel = "Choose AI provider",
-                                                onClick = go,
-                                                onLongClick = { if (vm.readyAi.size > 1) pick = true },
-                                            ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Ix.Magic, "Describe with AI", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
-                                            DropdownMenu(pick, { pick = false }) {
-                                                vm.readyAi.forEach { c -> DropdownMenuItem(text = { Text(c.title) }, onClick = { pick = false; describeWith(c) }) }
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                     }

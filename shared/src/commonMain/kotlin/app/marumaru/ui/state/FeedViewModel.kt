@@ -17,9 +17,6 @@ import app.marumaru.platform.keyValues
 import app.marumaru.config.AppConfig
 import app.marumaru.CommentGuard
 import app.marumaru.Tab
-import app.marumaru.ai.Ai
-import app.marumaru.ai.AiConfig
-import app.marumaru.ai.AiProvider
 import app.marumaru.ai.Classify
 import app.marumaru.ai.ForYou
 import app.marumaru.features.AccountSync
@@ -114,7 +111,6 @@ import app.marumaru.networks.loops.Loops
 import app.marumaru.networks.nostr.NostrSign
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
-import app.marumaru.platform.Vault
 import app.marumaru.ui.screens.AutoplayMode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -177,16 +173,13 @@ sealed interface Route {
     data object Appearance : Route
     data object Trusted : Route
     data class AddNetwork(val input: String = "") : Route
-    data object AltText : Route
     data object BrowseServers : Route
-    data class AiModel(val id: String?) : Route
     data object CommentRules : Route
     data object ForYouSettings : Route
     /** One part of the For you settings ([ForYouPart]). */
     data class ForYouPart(val part: String) : Route
     /** People followed on this device. */
     data object LocalFollows : Route
-    data object AiSettings : Route
     data object Translation : Route
     /** A hashtag page; [network] limits it to one network (a trend tapped on that network's Discover tab). */
     data class Tag(val tag: String, val network: Network? = null) : Route
@@ -1990,52 +1983,10 @@ class FeedViewModel : ViewModel() {
         settings.edit { putString("autoplay", m.name) }
     }
 
-    /** Every AI model you've added, each with its own provider, key and model; any number, stored encrypted. */
-    var aiModels by mutableStateOf(loadAi())
-        private set
-
-    /** The model that writes alt text (photo descriptions), by [AiConfig.id]. */
-    var altTextModel by mutableStateOf(settings.getString("altTextModel", null))
-        private set
-
-    /** The alt-text model, or the first ready one. */
-    val ai: AiConfig get() = aiModels.firstOrNull { it.id == altTextModel && it.ready } ?: aiModels.firstOrNull { it.ready } ?: AiConfig()
-
-    val readyAi get() = aiModels.filter { it.ready }
-
-    private fun loadAi(): List<AiConfig> {
-        settings.getString("aiList", null)?.let { s -> runCatching { return json.decodeFromString<List<AiConfig>>(Vault.open(s)) } }
-        // Earlier builds kept one per provider, and before that a single one.
-        settings.getString("aiAll", null)?.let { s -> runCatching { return json.decodeFromString<Map<AiProvider, AiConfig>>(Vault.open(s)).values.toList() } }
-        return settings.getString("ai", null)?.let { runCatching { json.decodeFromString<AiConfig>(Vault.open(it)) }.getOrNull() }
-            ?.takeIf { it.apiKey.isNotBlank() }?.let { listOf(it) }.orEmpty()
+    init {
+        // Earlier versions kept API keys for AI providers here; the feature is gone, so they go too.
+        settings.edit { listOf("aiList", "aiAll", "ai", "aiDefault", "altTextModel").forEach { remove(it) } }
     }
-
-    private fun storeAi() = settings.edit {
-        putString("aiList", Vault.seal(json.encodeToString(aiModels)))
-        remove("aiAll"); remove("ai"); remove("aiDefault")
-    }
-
-    /** Adds [c], or replaces the saved model with the same id. */
-    fun saveAi(c: AiConfig) {
-        aiModels = if (aiModels.any { it.id == c.id }) aiModels.map { if (it.id == c.id) c else it } else aiModels + c
-        storeAi()
-    }
-
-    fun deleteAi(id: String) {
-        aiModels = aiModels.filterNot { it.id == id }
-        storeAi()
-    }
-
-    fun chooseAltTextModel(id: String) {
-        altTextModel = id
-        settings.edit { putString("altTextModel", id) }
-    }
-
-    suspend fun listAiModels(c: AiConfig) = withContext(Dispatchers.IO) { Ai.models(c) }
-
-    /** Writes a description for a photo with [with] (or the default provider); null (with a message) if it fails. */
-    suspend fun describeImage(jpeg: ByteArray, with: AiConfig = ai): String? = io { Ai.altText(with, jpeg, Lang.device) }
 
     /** Language translations are written in. */
     var translateTo by mutableStateOf((settings.getString("translateTo", null) ?: Lang.device).also { Lang.target = it })

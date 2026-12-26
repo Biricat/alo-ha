@@ -28,7 +28,6 @@
 <li>Read linked articles in a clean reader and watch videos in the app.</li>
 <li>Lists, blocks, mutes and reports, per network.</li>
 <li>Private networks: run a small network for friends, family or a team and use it next to the rest. It is never federated, listed or shared.</li>
-<li>Optional AI features with your own API key (Anthropic, OpenAI, Google Gemini, OpenRouter and others). Keys are stored encrypted with the Android Keystore. AI is off until you add a key.</li>
 <li>Light, dark and black (AMOLED) themes, adjustable text size.</li>
 </ul>
 
