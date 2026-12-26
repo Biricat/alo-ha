@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.RadioMark
 import app.marumaru.ui.platform.appVersion
 import app.marumaru.ui.platform.rememberNotificationPermission
 import app.marumaru.ui.platform.rememberOpenExternally
@@ -140,7 +141,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                                     Modifier.fillMaxWidth().selectable(m == vm.autoplay, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.changeAutoplay(m); open = false }.padding(vertical = 12.dp),
                                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                 ) {
-                                    androidx.compose.material3.RadioButton(m == vm.autoplay, null)
+                                    RadioMark(m == vm.autoplay)
                                     Text(m.label, Modifier.padding(start = 12.dp))
                                 }
                             }
@@ -193,7 +194,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                                     Modifier.fillMaxWidth().selectable(m == cw, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.updateFilter(vm.filter.copy(cw = m)); open = false }.padding(vertical = 12.dp),
                                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                 ) {
-                                    androidx.compose.material3.RadioButton(m == cw, null)
+                                    RadioMark(m == cw)
                                     Text(label(m), Modifier.padding(start = 12.dp))
                                 }
                             }
