@@ -216,6 +216,14 @@ fun EmptyItem(text: String, action: String? = null, onAction: (() -> Unit)? = nu
     }
 }
 
+/** [Loading] in the middle of an empty screen, only once the wait is long enough to look like nothing's happening. */
+@Composable
+fun LateLoading() {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(1_200); late = true }
+    if (late) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading() }
+}
+
 /** The one loading indicator: a small spinner, centred, instead of a bar across the screen. */
 @Composable
 fun Loading(modifier: Modifier = Modifier) {

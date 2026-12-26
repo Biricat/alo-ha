@@ -39,6 +39,7 @@ import app.marumaru.ui.screens.GroupAdminScreen
 import app.marumaru.ui.screens.InboxScreen
 import app.marumaru.ui.screens.LanguagesScreen
 import app.marumaru.ui.screens.ListsScreen
+import app.marumaru.ui.screens.LateLoading
 import app.marumaru.ui.screens.Loading
 import app.marumaru.ui.screens.LocalCovered
 import app.marumaru.ui.screens.LocalFollowsScreen
@@ -483,7 +484,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
                     actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading -> Unit // the first posts land within about a second
+                state.posts.isEmpty() && state.loading -> LateLoading() // the first posts usually land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
@@ -493,8 +494,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     },
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
-                // Posts that match but whose pictures are still being checked: they appear in a moment.
-                posts.isEmpty() && matching.isNotEmpty() -> Unit
+                // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
+                posts.isEmpty() && matching.isNotEmpty() -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),
