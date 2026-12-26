@@ -372,7 +372,7 @@ private fun NostrCreate(vm: FeedViewModel) {
 @Composable
 private fun OnThisPhone(vm: FeedViewModel, next: () -> Unit) = Page(title = "On this phone", actions = { Primary("Next", onClick = next) }) {
     Text(
-        if (isSlowPhone()) "Turn off what you don't need. On this phone, feeds load faster with less on." else "Turn off what you don't need. Feeds load faster with less on.",
+        if (isSlowPhone()) "This phone is on the slower side, so checking pictures and posts is off. Feeds take longer with them on." else "Turn off what you don't need. Feeds load faster with less on.",
         color = Muted, fontSize = 15.sp,
     )
     if (Brand.PICTURE_CHECKS) Option("Check pictures for nudity", "Posts with pictures wait until they're checked. Off, only what people mark as sensitive is hidden.", vm.understandImages) { vm.changeUnderstanding(images = it) }

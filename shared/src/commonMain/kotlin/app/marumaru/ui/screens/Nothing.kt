@@ -10,6 +10,9 @@ import app.marumaru.ui.components.EmptyScreen
 import app.marumaru.ui.components.EmptyScreenAction
 
 /** Sources that failed only because they need you signed in ("Bluesky: Sign in to see this."). */
+/** An error without the part of a feed it came from ("Bluesky · #birds: …", see CustomFeeds.jobs), which people don't need. */
+fun plainError(e: String) = if (" · " in e.substringBefore(": ")) e.substringAfter(": ") else e
+
 fun needsSignIn(errors: List<String>) = errors.isNotEmpty() && errors.all { "Sign in" in it || "signed in" in it }
 
 /**
@@ -22,8 +25,8 @@ fun NothingHere(vm: FeedViewModel, empty: String, errors: List<String>, retry: (
     EmptyScreen(
         when {
             errors.isEmpty() -> empty
-            signIn -> "Sign in to " + errors.map { it.substringBefore(':') }.distinct().joinToString(", ") + " to see this."
-            else -> errors.joinToString("\n")
+            signIn -> "Sign in to " + errors.map { plainError(it).substringBefore(':') }.distinct().joinToString(", ") + " to see this."
+            else -> errors.map(::plainError).distinct().joinToString("\n")
         },
         actions = listOfNotNull(
             EmptyScreenAction("Sign in", Ix.Add) { vm.push(Route.Accounts) }.takeIf { signIn },

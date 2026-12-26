@@ -3,6 +3,7 @@ package app.marumaru.ui.state
 import app.marumaru.config.Brand
 import app.marumaru.platform.interruptible
 import app.marumaru.platform.nowMillis
+import app.marumaru.platform.isSlowPhone
 import app.marumaru.platform.shouldEaseOff
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.platformContext
@@ -634,6 +635,8 @@ class FeedViewModel : ViewModel() {
             kotlinx.coroutines.withTimeoutOrNull(Timing.GATHER_MS) { running.joinAll() }
             // A network with nothing to say isn't an answer worth showing yet.
             while (arrived.all { it.posts.isEmpty() } && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
+            // The quickest isn't the newest: the others get a moment more, so the top of the feed is recent.
+            if (empty && running.any { it.isActive }) kotlinx.coroutines.withTimeoutOrNull(Timing.CATCH_UP_MS) { running.joinAll() }
             shown = true
             if (arrived.isNotEmpty() && empty) {
                 val all = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id }, sortOf(tab))
@@ -2172,6 +2175,14 @@ class FeedViewModel : ViewModel() {
     }
 
     // ---------- understanding posts (on the device) ----------
+
+    // On a slow phone what runs on it starts off; setup shows both as switches. Only for a first run: nobody's choice,
+    // or filter, changes under them.
+    init {
+        if (isSlowPhone() && accounts.isEmpty() && !settings.getBoolean("onboarded", false) && !settings.contains("understandPosts")) {
+            settings.edit(commit = true) { putBoolean("understandPosts", false); putBoolean("understandImages", false) }
+        }
+    }
 
     /** Topics and emotion from the text; [understandImages] also looks at pictures (contents and nudity). */
     var understandPosts by mutableStateOf(Brand.TOPICS && settings.getBoolean("understandPosts", true))

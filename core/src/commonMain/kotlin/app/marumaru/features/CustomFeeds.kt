@@ -291,7 +291,8 @@ object CustomFeeds {
      * everywhere one per network, so a network that's slow to answer doesn't hold up the others.
      */
     fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.flatMap { s -> perNetwork(s).map { s to it } }.map { (s, part) ->
-        job(part.title + part.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor ->
+        val label = if (part !== s) "${part.networks.first().label} · ${s.title}" else s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()
+        job(label) { cursor ->
             load(part, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
         }
     }

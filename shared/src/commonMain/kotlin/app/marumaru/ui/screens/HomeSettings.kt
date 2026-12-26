@@ -727,7 +727,7 @@ private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: 
                 }
             }
         }
-        if (state.errors.isNotEmpty()) Note(state.errors.joinToString("\n"))
+        if (state.errors.isNotEmpty() && state.posts.isEmpty()) Note(state.errors.map(::plainError).distinct().joinToString("\n"))
         when {
             posts.isEmpty() && (state.loading || !state.loaded) -> Loading()
             posts.isEmpty() -> EmptyScreen("Nothing comes through with this recipe right now.")
