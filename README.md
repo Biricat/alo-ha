@@ -19,7 +19,7 @@ Requires JDK 17 and the Android SDK.
 
 A release build is signed with the key named in `keystore.properties`, which isn't in the repository.
 
-Translation (Mozilla's Bergamot) and language detection (fastText) are native libraries in `app/src/main/jniLibs`. To rebuild them from source, with the Android NDK and CMake from the SDK installed, run `native/bergamot/build.sh`.
+Translation (Mozilla's Bergamot) and language detection (fastText) are native libraries, built from source and not kept in the repository. Before the first Android build, with the Android NDK and CMake from the SDK installed, run `native/bergamot/build.sh`; it puts them in `app/src/main/jniLibs`. Without them the app builds and runs, but can't translate or detect languages.
 
 ## Docs
 

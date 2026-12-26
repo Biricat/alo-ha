@@ -89,6 +89,9 @@ kotlin {
 // runs on Android was built with 1.0.1, which the app has always shipped.
 configurations.all { resolutionStrategy.force("androidx.graphics:graphics-shapes:1.0.1") }
 
+// The native libraries aren't in the repository; without them the APK builds, but can't translate.
+if (!file("src/main/jniLibs").exists()) logger.warn("No native libraries: run native/bergamot/build.sh, or this build can't translate or detect languages.")
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom-beta:2026.10.01"))
     implementation("androidx.compose.material3:material3")

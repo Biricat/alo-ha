@@ -10,5 +10,8 @@ keystore.properties
 *.jks
 .DS_Store
 
+# Native libraries, built from source by native/bergamot/build.sh.
+app/src/main/jniLibs/
+
 # Notes for Claude, kept local.
 CLAUDE.md
