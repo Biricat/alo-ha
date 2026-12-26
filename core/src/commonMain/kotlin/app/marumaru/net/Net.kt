@@ -130,7 +130,7 @@ fun time(s: String?): Instant = s?.let { raw ->
 
 // ---------------- Nostr relays ----------------
 
-val defaultRelays = listOf("wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net")
+val defaultRelays = Brand.relays
 
 /** Relays read from and published to; editable in Settings. */
 @Volatile var nostrRelays = defaultRelays

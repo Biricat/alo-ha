@@ -27,6 +27,46 @@ theme.dark.background=#101820
 A setting with a typo or a wrong value stops the build and says what's wrong. Choose `app.id` with care: it can't
 change once people have installed your app.
 
+### What you can set
+
+| Settings | For |
+|---|---|
+| `app.*` | Name, ID, version, the line on the welcome screen, and the links in Settings > About: website, contact, privacy policy, terms, bug reports, support. |
+| `networks`, `server.*` | Which public networks the app has, and the server each is read from before people sign in. |
+| `private.*`, `feature.privateNetworks` | Your own private network, and whether people can add others. |
+| `feature.*` | Discover, For you, custom feeds, following without an account, messages, notifications, translation, topics, picture checks, YouTube, update checks. |
+| `start.*` | How a new install starts: theme, autoplay, translation, on-device checks, the feeds offered in setup. |
+| `theme.*` | Colors. |
+
+### Some whole apps
+
+**Without the fediverse:** only Bluesky and Nostr. Links to other networks open in the browser.
+
+```properties
+networks=Bluesky, Nostr
+```
+
+**One Mastodon server's app:** read before signing in, and first when picking a server.
+
+```properties
+networks=Mastodon
+server.mastodon=social.example
+feature.privateNetworks=false
+```
+
+**Only your own private network:** people open the app, tap Sign in, and see your network's name with nothing to type.
+Everything that needs public networks goes: Discover, For you, All, custom feeds and following without an account.
+
+```properties
+networks=
+private.server=friends.example
+private.name=Friends
+feature.privateNetworks=false
+```
+
+`private.server` is your backend's address. It has to serve the description and API in
+[private-networks.md](private-networks.md), over https. If the API is at another address, the description says where.
+
 ## 2. Give it your look
 
 | File | What it changes |

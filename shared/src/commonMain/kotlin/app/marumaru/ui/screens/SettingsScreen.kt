@@ -1,6 +1,7 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.model.networks
+import app.marumaru.model.publicNetworks
+import app.marumaru.config.Has
 import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.ui.platform.appVersion
@@ -83,7 +84,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     onPreferenceClick = { vm.push(Route.Accounts) },
                 )
             }
-            item {
+            if (Has.deviceFollows) item {
                 TextPreferenceWidget(
                     title = "Following on this device",
                     subtitle = if (vm.localFollows.isEmpty()) "Follow anyone on any server, no account needed" else "${vm.localFollows.size} people",
@@ -99,7 +100,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     onPreferenceClick = { vm.push(Route.Feeds) },
                 )
             }
-            item {
+            if (Has.forYou) item {
                 TextPreferenceWidget(
                     title = "For you",
                     subtitle = "See and change what it's based on",
@@ -107,7 +108,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     onPreferenceClick = { vm.push(Route.ForYouSettings) },
                 )
             }
-            item {
+            if (Has.publicNetworks) item {
                 TextPreferenceWidget(
                     title = "Browse without an account",
                     subtitle = "Servers and relays for networks you haven't signed in to",
@@ -152,7 +153,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     confirmButton = { app.marumaru.ui.components.TextButton(onClick = { open = false }) { Text("Done") } },
                 )
             }
-            item {
+            if (Network.Misskey in publicNetworks) item {
                 SwitchPreferenceWidget(
                     title = "Show emoji reactions",
                     subtitle = "The emoji people react with on Misskey and its forks",
@@ -238,7 +239,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     onPreferenceClick = { vm.push(Route.Moderation) },
                 )
             }
-            item {
+            if (Has.fediverse) item {
                 val shown = threadsDomains.none { it in vm.filter.blockedDomains }
                 SwitchPreferenceWidget(
                     title = "Show Threads accounts",
@@ -267,8 +268,8 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     onPreferenceClick = { vm.push(Route.Translation) },
                 )
             }
-            item { PreferenceGroupHeader("Notifications") }
-            item { NotificationsSwitch(vm) }
+            if (Brand.NOTIFICATIONS) item { PreferenceGroupHeader("Notifications") }
+            if (Brand.NOTIFICATIONS) item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
             item { TextPreferenceWidget(title = "About", subtitle = "${Brand.NAME} $version", icon = Ix.Info) }
             if (Updates.supported) {
@@ -295,44 +296,28 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     )
                 }
             }
-            if (Brand.REPO.isNotEmpty()) item {
-                TextPreferenceWidget(
-                    title = "Source code",
-                    subtitle = "github.com/${Brand.REPO}",
-                    icon = Ix.Link,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}") } },
-                )
-            }
-            if (Brand.REPO.isNotEmpty()) item {
-                TextPreferenceWidget(
-                    title = "Report a bug",
-                    subtitle = "Open an issue on GitHub",
-                    icon = Ix.Flag,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}/issues/new") } },
-                )
-            }
-            if (Brand.REPO.isNotEmpty()) item {
-                TextPreferenceWidget(
-                    title = "Privacy policy",
-                    subtitle = "No analytics, no ads; what the app sends and where",
-                    icon = Ix.Shield,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}/blob/main/PRIVACY.md") } },
-                )
-            }
-            if (Brand.REPO.isNotEmpty()) item {
-                TextPreferenceWidget(
-                    title = "Terms",
-                    icon = Ix.Note,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}/blob/main/TERMS.md") } },
-                )
-            }
-            if (Brand.SUPPORT.isNotEmpty()) item {
-                TextPreferenceWidget(
-                    title = "Support ${Brand.NAME}",
-                    subtitle = Brand.SUPPORT.removePrefix("https://"),
-                    icon = Ix.Heart,
-                    onPreferenceClick = { runCatching { uri.openUri(Brand.SUPPORT) } },
-                )
+            // The app's own pages, each only where its address is set (config/app.properties).
+            listOf(
+                Triple("Website", Brand.WEBSITE, Ix.Global),
+                Triple("Source code", Brand.REPO.let { if (it.isEmpty()) "" else "https://github.com/$it" }, Ix.Link),
+                Triple("Report a bug", Brand.ISSUES, Ix.Flag),
+                Triple("Contact", Brand.CONTACT.let { if ('@' in it && "://" !in it) "mailto:$it" else it }, Ix.Messages),
+                Triple("Privacy policy", Brand.PRIVACY, Ix.Shield),
+                Triple("Terms", Brand.TERMS, Ix.Note),
+                Triple("Support ${Brand.NAME}", Brand.SUPPORT, Ix.Heart),
+            ).filter { it.second.isNotEmpty() }.forEach { (title, address, icon) ->
+                item {
+                    TextPreferenceWidget(
+                        title = title,
+                        subtitle = when (title) {
+                            "Privacy policy" -> "What the app sends and where"
+                            "Terms" -> null
+                            else -> address.removePrefix("https://").removePrefix("mailto:").removeSuffix("/new")
+                        },
+                        icon = icon,
+                        onPreferenceClick = { runCatching { uri.openUri(address) } },
+                    )
+                }
             }
             item {
                 TextPreferenceWidget(
@@ -368,7 +353,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
 fun BrowseServersScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Browse without an account", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            items(networks.filter { it != Network.Bluesky && it != Network.Nostr }) { n ->
+            items(publicNetworks.filter { it != Network.Bluesky && it != Network.Nostr }) { n ->
                 TextPreferenceWidget(
                     title = n.label,
                     subtitle = "From " + Browse.host(n) + if (vm.accounts.any { it.network == n }) " (your account's server is used instead)" else "",
@@ -376,7 +361,7 @@ fun BrowseServersScreen(vm: FeedViewModel) {
                     onPreferenceClick = { vm.push(Route.Servers(n, signUp = false)) },
                 )
             }
-            item {
+            if (Network.Nostr in publicNetworks) item {
                 TextPreferenceWidget(title = "Nostr relays", subtitle = vm.relays.joinToString(", ") { it.removePrefix("wss://") }, icon = Ix.Server, onPreferenceClick = { vm.push(Route.Relays) })
             }
         }

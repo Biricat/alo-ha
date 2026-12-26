@@ -1,5 +1,6 @@
 package app.marumaru.ui.state
 
+import app.marumaru.config.Has
 import app.marumaru.config.Brand
 import app.marumaru.platform.interruptible
 import app.marumaru.platform.nowMillis
@@ -247,8 +248,8 @@ class FeedViewModel : ViewModel() {
 
     /** Every tab, hidden ones included, in order (for the Home feeds screen). */
     val allTabs: List<HomeTab> get() {
-        val tabs = listOf(FollowingTab, ForYouTab, AllTab) +
-            pinned.filter { p -> p.account == CustomFeed.CUSTOM && customFeeds.any { it.id == p.param } || p.account == Groups.GROUP || accounts.any { it.key == p.account } }.map { HomeTab(it.key, it.title, it) }
+        val tabs = listOfNotNull(FollowingTab, ForYouTab.takeIf { Has.forYou }, AllTab.takeIf { Has.publicNetworks }) +
+            pinned.filter { p -> p.account == CustomFeed.CUSTOM && Has.customFeeds && customFeeds.any { it.id == p.param } || p.account == Groups.GROUP || accounts.any { it.key == p.account } }.map { HomeTab(it.key, it.title, it) }
         // Tabs not yet in the saved order go at the end in pin order, except private networks, which come first.
         return tabs.sortedBy { t -> tabOrder.indexOf(t.key).let { if (it >= 0) it else if (t.source?.network == Network.Private) -1 else Int.MAX_VALUE } }
     }
@@ -516,7 +517,7 @@ class FeedViewModel : ViewModel() {
         private set
     var browseHosts by mutableStateOf(settings.getString("browse", null)?.let { runCatching { json.decodeFromString<Map<Network, String>>(it) }.getOrNull() }.orEmpty())
         private set
-    var notificationsOn by mutableStateOf(settings.getBoolean("notifications", false))
+    var notificationsOn by mutableStateOf(Brand.NOTIFICATIONS && settings.getBoolean("notifications", false))
         private set
 
     /** Your own profile pictures, by Account.key; remembered between launches and refreshed in the background. */
@@ -545,7 +546,10 @@ class FeedViewModel : ViewModel() {
     fun followsLocally(p: Person) = localFollows.any { it.network == p.network && personKey(it.network, it.handle) == personKey(p.network, p.handle) }
 
     /** Whether a follow button makes sense: anyone public can be followed on this device; private networks need their account. */
-    fun canFollow(p: Person) = p.network != Network.Private || accounts.any { it.network == Network.Private && it.host == p.host }
+    fun canFollow(p: Person) = when {
+        p.network == Network.Private -> accounts.any { it.network == Network.Private && it.host == p.host }
+        else -> Has.deviceFollows || accounts.any { it.network == p.network && (it.network != Network.Nostr || it.secret != null) }
+    }
 
     /** Following someone, here or through your account. */
     fun isFollowing(p: Person) = p.isFollowing == true || followsLocally(p)
@@ -569,7 +573,7 @@ class FeedViewModel : ViewModel() {
     fun unfollowLocally(f: LocalFollow) = setLocalFollow(f.person(), false)
 
     /** One job per person followed on this device: their latest posts, with or without an account. */
-    private fun localJobs(): List<Job> = localFollows.map { f ->
+    private fun localJobs(): List<Job> = localFollows.filter { Has.deviceFollows }.map { f ->
         job("@${f.handle.removePrefix("@")}") { cursor ->
             // Page after page, like any timeline.
             val a = accounts.firstOrNull { it.network == f.network && it.host == f.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && f.network == Network.Bluesky }
@@ -584,7 +588,7 @@ class FeedViewModel : ViewModel() {
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) Background.scheduleInbox(true)
-        refresh(AllTab)
+        if (Has.publicNetworks) refresh(AllTab)
         if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
         refreshAvatars()
     }
@@ -1316,7 +1320,7 @@ class FeedViewModel : ViewModel() {
     fun retryDiscover(n: Network) { discover = discover - n; loadDiscover() }
 
     fun loadDiscover(force: Boolean = false) {
-        if (force || fediverseTrends.isEmpty()) viewModelScope.launch {
+        if (Has.fediverse && (force || fediverseTrends.isEmpty())) viewModelScope.launch {
             fediverseTrends = withContext(Dispatchers.IO) { runCatching { FediBuzz.trendingTags(Lang.device).take(12) }.getOrDefault(emptyList()) }
                 .map { Topic("#$it", "Across the fediverse", null) }
         }
@@ -1698,7 +1702,8 @@ class FeedViewModel : ViewModel() {
         Web.youtubeId(url)?.let { push(Route.YouTube(it)); return true }
         val target = Links.parse(url) ?: return false
         when (target) {
-            is Links.Target.Tag -> push(Route.Tag(target.tag))
+            // Private networks have no hashtag search.
+            is Links.Target.Tag -> if (Has.publicNetworks) push(Route.Tag(target.tag)) else message = "You can't look up hashtags here."
             is Links.Target.Wiki -> push(Route.Wiki(target.host, target.title))
             // The screen opens at once and looks the link up there, instead of nothing happening until the server answers.
             is Links.Target.User, is Links.Target.PostAt -> push(Route.OpenLink(url))
@@ -2052,7 +2057,7 @@ class FeedViewModel : ViewModel() {
         settings.edit { putString("replySort", s.name) }
     }
 
-    var autoplay by mutableStateOf(runCatching { AutoplayMode.valueOf(settings.getString("autoplay", null)!!) }.getOrDefault(AutoplayMode.Always))
+    var autoplay by mutableStateOf(runCatching { AutoplayMode.valueOf(settings.getString("autoplay", null)!!) }.getOrDefault(when (Brand.START_AUTOPLAY) { "wifi" -> AutoplayMode.Wifi; "never" -> AutoplayMode.Never; else -> AutoplayMode.Always }))
         private set
 
     fun changeAutoplay(m: AutoplayMode) {
@@ -2115,7 +2120,7 @@ class FeedViewModel : ViewModel() {
         settings.edit { putStringSet("noAutoTranslate", noAutoTranslate) }
     }
 
-    var autoTranslate by mutableStateOf(Brand.TRANSLATION && settings.getBoolean("autoTranslate", true)) // on by default; every language shown, translated into yours
+    var autoTranslate by mutableStateOf(Brand.TRANSLATION && settings.getBoolean("autoTranslate", Brand.START_TRANSLATION)) // every language shown, translated into yours
         private set
 
     fun changeAutoTranslate(on: Boolean) {
@@ -2177,11 +2182,11 @@ class FeedViewModel : ViewModel() {
 
     // ---------- understanding posts (on the device) ----------
 
-    // On a slow phone what runs on it starts off; setup shows both as switches. Only for a first run: nobody's choice,
-    // or filter, changes under them.
+    // How the checks start: as the app's settings say, else off on a slow phone. Setup shows both as switches. Only for a
+    // first run: nobody's choice, or filter, changes under them.
     init {
-        if (isSlowPhone() && accounts.isEmpty() && !settings.getBoolean("onboarded", false) && !settings.contains("understandPosts")) {
-            settings.edit(commit = true) { putBoolean("understandPosts", false); putBoolean("understandImages", false) }
+        if (accounts.isEmpty() && !settings.getBoolean("onboarded", false) && !settings.contains("understandPosts")) {
+            settings.edit(commit = true) { putBoolean("understandPosts", Brand.startTopics ?: !isSlowPhone()); putBoolean("understandImages", Brand.startPictureChecks ?: !isSlowPhone()) }
         }
     }
 
@@ -2451,7 +2456,7 @@ class FeedViewModel : ViewModel() {
         StarterFeed("Science", "science, physics, biology", "science, research paper"),
         StarterFeed("Tech", "tech, programming, linux", "programming, open source, software"),
         StarterFeed("Movies", "movies, film, tv", "movie, film, trailer"),
-    )
+    ).associateBy { it.name }.let { all -> Brand.startFeeds.mapNotNull(all::get) }.filter { Has.customFeeds }
 
     data class StarterFeed(val name: String, val tags: String, val words: String, val pictures: Boolean = false)
 

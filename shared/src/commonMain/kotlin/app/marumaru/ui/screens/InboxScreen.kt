@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.ui.theme.mainText
 import app.marumaru.config.Brand
 import app.marumaru.ui.platform.rememberNotificationPermission
@@ -100,7 +101,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
         if (granted) vm.setNotifications(true)
     }
     LaunchedEffect(Unit) {
-        if (!vm.notificationsAsked && vm.accounts.isNotEmpty() && !vm.notificationsOn) {
+        if (Brand.NOTIFICATIONS && !vm.notificationsAsked && vm.accounts.isNotEmpty() && !vm.notificationsOn) {
             vm.markNotificationsAsked()
             ask()
         }
@@ -115,7 +116,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 actions = {
                     AppBarActions(
                         listOfNotNull(
-                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }).takeIf { Brand.MESSAGES },
+                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }).takeIf { Has.messages },
                             app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.mainText else null, onClick = { onFilter(true) }),
                             app.marumaru.ui.components.AppBar.Action("Refresh", Ix.Refresh, onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
                         ),

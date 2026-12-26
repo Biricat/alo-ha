@@ -6,6 +6,9 @@ Mastodon and the rest. People add it by typing its address (or opening an invite
 A private network stays private: Alo-ha never federates it, lists it in a directory, shares its posts to other
 networks, offers reposts or share links for them, or sends them to AI.
 
+You can also build an app of your own that opens straight to your network, with or without the public ones: set
+`private.server` ([forking.md](forking.md)).
+
 ## 1. Describe your network
 
 Serve this file at `https://<your-domain>/.well-known/alo-ha.json`:

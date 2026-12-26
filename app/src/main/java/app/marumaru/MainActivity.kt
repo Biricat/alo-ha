@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.networks.private.PrivateNet
 import app.marumaru.config.Brand
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
     private fun handleAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return
         if (uri.scheme == Brand.SCHEME && uri.host == "auth") vm.handleRedirect(uri.toString())
-        if (Brand.PRIVATE_NETWORKS && (uri.scheme == Brand.SCHEME || uri.scheme == "marumaru") && uri.host == "join") uri.getQueryParameter("network")?.let { n ->
+        if ((uri.scheme == Brand.SCHEME || uri.scheme == "marumaru") && uri.host == "join") uri.getQueryParameter("network")?.takeIf(PrivateNet::canAdd)?.let { n ->
             vm.push(Route.AddNetwork(n + (uri.getQueryParameter("code")?.let { "?code=$it" } ?: "")))
         }
     }

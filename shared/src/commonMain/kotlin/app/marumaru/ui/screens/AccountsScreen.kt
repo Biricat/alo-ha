@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.config.Has
 import app.marumaru.config.Brand
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Discover
@@ -100,7 +102,7 @@ fun AccountsScreen(vm: FeedViewModel) {
             if (vm.accounts.isEmpty()) {
                 item {
                     Text(
-                        "No accounts yet, so Home shows public posts from each network. Add one to see your own timeline, or join a network below.",
+                        if (Has.publicNetworks) "No accounts yet, so Home shows public posts from each network. Add one to see your own timeline, or join a network below." else "No accounts yet. Sign in to see what people post.",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).secondaryItemAlpha(),
                     )
@@ -124,6 +126,15 @@ fun AccountsScreen(vm: FeedViewModel) {
                 )
             }
             item { HeadingItem("Sign in") }
+            if (Brand.PRIVATE_SERVER.isNotEmpty()) item {
+                ListItem(
+                    headlineContent = { Text(PrivateNet.ownName) },
+                    supportingContent = { Text("Sign in or create an account") },
+                    leadingContent = { NetworkMark(Network.Private) },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable(onClickLabel = "Sign in to ${PrivateNet.ownName}") { vm.authMessage = null; vm.push(Route.AddNetwork(Brand.PRIVATE_SERVER)) }.padding(horizontal = 8.dp),
+                )
+            }
             items(publicNetworks) { n ->
                 ListItem(
                     headlineContent = { Text(n.label) },
@@ -145,7 +156,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     modifier = Modifier.clickable(onClickLabel = "Add a private network") { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
                 )
             }
-            item { HeadingItem("Join a network") }
+            if (Has.publicNetworks) item { HeadingItem("Join a network") }
             items(publicNetworks) { n ->
                 ListItem(
                     headlineContent = { Text("New ${n.label} account") },
