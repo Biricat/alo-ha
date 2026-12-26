@@ -35,8 +35,8 @@ enum class Network(
 /** Networks with public servers: Discover, All, sign-in lists. Private networks are added by address instead. */
 val publicNetworks = Brand.networks.map { Network.valueOf(it) }
 
-/** Those and, where the app has them, private networks: every kind of account and server people can add. */
-val networks = publicNetworks + listOfNotNull(Network.Private.takeIf { Brand.PRIVATE_NETWORKS })
+/** Those and, where the app has them, private networks: every kind of account people can add. */
+val networks = publicNetworks + listOfNotNull(Network.Private.takeIf { Brand.PRIVATE_NETWORKS || Brand.PRIVATE_SERVER.isNotEmpty() })
 
 @Serializable
 data class Media(
@@ -221,6 +221,9 @@ enum class TextFallback { QuoteCard, Hide }
 enum class AvatarShape { Circle, Rounded }
 enum class ThemeMode { System, Light, Dark, AMOLED }
 
+/** The theme a new install starts with. */
+val startTheme = when (Brand.START_THEME) { "light" -> ThemeMode.Light; "dark" -> ThemeMode.Dark; "black" -> ThemeMode.AMOLED; else -> ThemeMode.System }
+
 @Serializable
 data class FilterSpec(
     val networks: Set<Network> = Network.entries.toSet(),
@@ -404,7 +407,7 @@ data class DisplaySpec(
     val time: TimeStyle = TimeStyle.Relative,
     val textPosts: TextFallback = TextFallback.QuoteCard,
     val avatar: AvatarShape = AvatarShape.Circle,
-    val theme: ThemeMode = ThemeMode.System,
+    val theme: ThemeMode = startTheme,
 )
 
 /**

@@ -45,7 +45,7 @@ data class Message(val id: String, val mine: Boolean, val text: String, val at: 
 
 /** Direct messages on every network that has them. Blocking; run on Dispatchers.IO. */
 object Messages {
-    fun supported(n: Network) = Brand.MESSAGES && n != Network.PeerTube && n != Network.Loops
+    fun supported(n: Network) = Brand.MESSAGES && n != Network.PeerTube && n != Network.Loops && n != Network.Private
 
     private const val BSKY_CHAT = "did:web:api.bsky.chat#bsky_chat"
 

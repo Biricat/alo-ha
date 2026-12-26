@@ -87,8 +87,8 @@ fun FilterDisplaySheet(
 
 @Composable
 private fun FilterPage(f: FilterSpec, set: (FilterSpec) -> Unit) {
-    HeadingItem("Networks")
-    publicNetworks.forEach { n ->
+    if (publicNetworks.size > 1) HeadingItem("Networks")
+    if (publicNetworks.size > 1) publicNetworks.forEach { n ->
         val on = n in f.networks
         CheckboxItem(n.label, on) { set(f.copy(networks = if (on) f.networks - n else f.networks + n)) }
     }

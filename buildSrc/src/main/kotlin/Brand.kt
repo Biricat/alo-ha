@@ -21,6 +21,18 @@ class Brand(root: File) {
     fun text(key: String) = values.getValue(key)
     fun on(key: String) = when (text(key)) { "true" -> true; "false" -> false; else -> error("$key must be true or false, not \"${text(key)}\".") }
     private fun match(key: String, r: Regex, what: String) = text(key).also { check(r.matches(it)) { "$key must be $what, not \"$it\"." } }
+    private fun choice(key: String, vararg options: String) = text(key).also { check(it in options) { "$key must be ${options.joinToString(" or ")}, not \"$it\"." } }
+    /** A comma-separated list, each from [known] and once. */
+    private fun list(key: String, known: List<String>) = text(key).split(',').map { it.trim() }.filter { it.isNotEmpty() }.also {
+        val wrong = it - known.toSet()
+        check(wrong.isEmpty()) { "$key: there is no ${wrong.joinToString()}. You can use ${known.joinToString()}." }
+        check(it.distinct() == it) { "$key: ${it.first { x -> it.count { y -> y == x } > 1 }} is there twice." }
+    }
+    private fun link(key: String) = match(key, Regex("""(https://\S+)?"""), "an https:// address, or empty")
+    /** A server's address; one pasted with https:// or a slash at the end is fine. */
+    private fun server(key: String) = text(key).removePrefix("https://").removeSuffix("/").lowercase().also {
+        check(Regex("""([a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?)?""").matches(it)) { "$key must be a server's address like friends.example, or empty, not \"${text(key)}\"." }
+    }
 
     val name = text("app.name").also { check(it.isNotEmpty()) { "app.name is empty." } }
     val id = match("app.id", Regex("""[a-zA-Z][a-zA-Z0-9]*(\.[a-zA-Z][a-zA-Z0-9]*)+"""), "like com.example.app: letters and digits, two parts or more")
@@ -28,11 +40,19 @@ class Brand(root: File) {
     val versionCode = match("app.versionCode", Regex("""[1-9]\d*"""), "a whole number").toInt()
     val scheme = match("app.scheme", Regex("""[a-z][a-z0-9+.-]*"""), "lowercase letters, digits, + - or .")
     val repo = match("app.repo", Regex("""([\w.-]+/[\w.-]+)?"""), "owner/name, or empty")
-    val support = match("app.support", Regex("""(https://\S+)?"""), "an https:// address, or empty")
-    val networks = text("networks").split(',').map { it.trim() }.filter { it.isNotEmpty() }.also {
-        val wrong = it - ALL_NETWORKS
-        check(wrong.isEmpty()) { "networks: no such network ${wrong.joinToString()}. There are ${ALL_NETWORKS.joinToString()}." }
-        check(it.isNotEmpty() && it.distinct() == it) { "networks needs at least one, each once." }
+    /** A page of its own, or [file] in the repository on GitHub; empty where there's neither. */
+    private fun page(key: String, file: String) = link(key).ifEmpty { if (repo.isEmpty()) "" else "https://github.com/$repo/$file" }
+    val contact = match("app.contact", Regex("""(https://\S+|[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+)?"""), "an https:// address or an email, or empty")
+    val networks = list("networks", ALL_NETWORKS)
+    val privateServer = server("private.server")
+    init {
+        check(networks.isNotEmpty() || privateServer.isNotEmpty() || on("feature.privateNetworks")) {
+            "There's nothing to sign in to: name some networks, set private.server, or turn on feature.privateNetworks."
+        }
+    }
+    private val relays = text("server.nostrRelays").split(',').map { it.trim() }.filter { it.isNotEmpty() }.also {
+        check(it.all { r -> Regex("""wss://\S+""").matches(r) }) { "server.nostrRelays must be wss:// addresses, separated by commas." }
+        check(it.isNotEmpty() || "Nostr" !in networks) { "Nostr needs at least one relay in server.nostrRelays." }
     }
     fun color(key: String) = match(key, Regex("""(#[0-9a-fA-F]{6})?"""), "a color like #0095F6, or empty").removePrefix("#").uppercase()
 
@@ -53,15 +73,40 @@ class Brand(root: File) {
             |    const val ID = ${q(id)}
             |    const val SCHEME = ${q(scheme)}
             |    const val REPO = ${q(repo)}
-            |    const val SUPPORT = ${q(support)}
-            |    val networks = listOf(${networks.joinToString { q(it) }})
+            |    const val TAGLINE = ${q(text("app.tagline"))}
+            |    const val WEBSITE = ${q(link("app.website"))}
+            |    const val CONTACT = ${q(contact)}
+            |    const val PRIVACY = ${q(page("app.privacy", "blob/main/PRIVACY.md"))}
+            |    const val TERMS = ${q(page("app.terms", "blob/main/TERMS.md"))}
+            |    const val ISSUES = ${q(page("app.issues", "issues/new"))}
+            |    const val SUPPORT = ${q(link("app.support"))}
+            |    val networks = listOf<String>(${networks.joinToString { q(it) }})
+            |    /** Network name to the server it's read from without an account, where one is set. */
+            |    val servers = mapOf<String, String>(${SERVERS.map { it to server("server.${it.lowercase()}") }.filter { it.second.isNotEmpty() }.joinToString { (n, s) -> "${q(n)} to ${q(s)}" }})
+            |    val relays = listOf<String>(${relays.joinToString { q(it) }})
+            |    /** The app's own private network, or empty. */
+            |    const val PRIVATE_SERVER = ${q(privateServer)}
+            |    const val PRIVATE_NAME = ${q(text("private.name").ifEmpty { privateServer })}
             |    const val PRIVATE_NETWORKS = ${on("feature.privateNetworks")}
+            |    const val DISCOVER = ${on("feature.discover")}
+            |    const val FOR_YOU = ${on("feature.forYou")}
+            |    const val CUSTOM_FEEDS = ${on("feature.customFeeds")}
+            |    const val DEVICE_FOLLOWS = ${on("feature.deviceFollows")}
+            |    const val NOTIFICATIONS = ${on("feature.notifications")}
             |    const val MESSAGES = ${on("feature.messages")}
             |    const val TRANSLATION = ${on("feature.translation")}
             |    const val TOPICS = ${on("feature.topics")}
             |    const val PICTURE_CHECKS = ${on("feature.pictureChecks")}
             |    const val YOUTUBE = ${on("feature.youtube")}
             |    const val UPDATES = ${on("feature.updates")}
+            |    /** How a new install starts. */
+            |    const val START_THEME = ${q(choice("start.theme", "system", "light", "dark", "black"))}
+            |    const val START_AUTOPLAY = ${q(choice("start.autoplay", "always", "wifi", "never"))}
+            |    const val START_TRANSLATION = ${on("start.translation")}
+            |    /** Null: off on slow phones. */
+            |    val startTopics: Boolean? = ${choice("start.topics", "true", "false", "auto").let { if (it == "auto") "null" else it }}
+            |    val startPictureChecks: Boolean? = ${choice("start.pictureChecks", "true", "false", "auto").let { if (it == "auto") "null" else it }}
+            |    val startFeeds = listOf<String>(${list("start.feeds", FEEDS).joinToString { q(it) }})
             |    /** ARGB, or null for the built-in color. */
             |    val primary: Long? = ${c("theme.primary")}
             |    val accent: Long? = ${c("theme.accent")}
@@ -77,5 +122,7 @@ class Brand(root: File) {
 
     private companion object {
         val ALL_NETWORKS = listOf("Bluesky", "Mastodon", "Misskey", "Pixelfed", "Lemmy", "PeerTube", "Nostr", "Friendica", "Hubzilla", "Loops")
+        val SERVERS = ALL_NETWORKS - setOf("Bluesky", "Nostr")
+        val FEEDS = listOf("Cats", "Dogs", "Art", "Photography", "Nature", "Space", "Music", "Gaming", "Books", "Food", "Science", "Tech", "Movies")
     }
 }

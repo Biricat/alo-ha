@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.ui.theme.mainText
 import app.marumaru.model.networks
 import app.marumaru.Tab
@@ -124,27 +125,29 @@ fun FeedsScreen(vm: FeedViewModel) {
                 }
             }
             if (vm.pinned.isEmpty()) item {
-                Text("Add feeds, lists, communities or channels below and they appear as tabs after All.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+                Text("Add feeds, lists, communities or channels below and they appear as tabs on Home.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             }
 
-            item { PreferenceGroupHeader("Custom feeds") }
-            item {
-                Text(
-                    "Mix people, hashtags, servers and keywords from any network into one feed. No account needed.",
-                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha(),
-                )
-            }
-            vm.customFeeds.forEach { c ->
-                item(key = "custom:${c.id}") {
-                    FeedRow(null, c.name, c.sources.joinToString(", ") { it.title }) {
-                        IconButton(onClick = { vm.push(Route.EditCustomFeed(c.id)) }) { Icon(Ix.Edit, "Edit ${c.name}", Modifier.size(20.dp)) }
+            if (Has.customFeeds) {
+                item { PreferenceGroupHeader("Custom feeds") }
+                item {
+                    Text(
+                        "Mix people, hashtags, servers and keywords from any network into one feed. No account needed.",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha(),
+                    )
+                }
+                vm.customFeeds.forEach { c ->
+                    item(key = "custom:${c.id}") {
+                        FeedRow(null, c.name, c.sources.joinToString(", ") { it.title }) {
+                            IconButton(onClick = { vm.push(Route.EditCustomFeed(c.id)) }) { Icon(Ix.Edit, "Edit ${c.name}", Modifier.size(20.dp)) }
+                        }
                     }
                 }
-            }
-            item {
-                TextButton(onClick = { vm.push(Route.EditCustomFeed(null)) }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Icon(Ix.Add, null, Modifier.size(18.dp).padding(end = 4.dp))
-                    Text("New custom feed")
+                item {
+                    TextButton(onClick = { vm.push(Route.EditCustomFeed(null)) }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Icon(Ix.Add, null, Modifier.size(18.dp).padding(end = 4.dp))
+                        Text("New custom feed")
+                    }
                 }
             }
 

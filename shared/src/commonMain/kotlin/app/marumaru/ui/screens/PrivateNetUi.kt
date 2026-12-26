@@ -53,16 +53,20 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var invite by remember { mutableStateOf(PrivateNet.inviteIn(input0).orEmpty()) }
+    /** The app's own network, which needs no address typed. */
+    val own = Brand.PRIVATE_SERVER.isNotEmpty() && PrivateNet.hostOf(input0) == Brand.PRIVATE_SERVER
     val look = { scope.launch { found = vm.discoverNetwork(input) } }
     LaunchedEffect(Unit) { if (input0.isNotBlank()) look() }
 
-    Scaffold(topBar = { AppBar(title = found?.second?.name ?: "Private network", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = found?.second?.name ?: if (own) PrivateNet.ownName else "Private network", navigateUp = { vm.pop() }) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val f = found
-            if (f == null) {
+            if (f == null && own) {
+                if (!vm.authBusy) Button(onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+            } else if (f == null) {
                 Text(
                     "A private network is a social network someone runs for their own group. Ask them for its address or an invite link.",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),

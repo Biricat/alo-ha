@@ -15,6 +15,7 @@ import app.marumaru.net.Page
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.friendly
 import app.marumaru.net.list
+import app.marumaru.config.Has
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.text.compact
@@ -106,7 +107,8 @@ private sealed interface Ob {
     data class SignIn(val network: Network) : Ob
     data object Fediverse : Ob
     data class Join(val host: String) : Ob
-    data class Private(val signUp: Boolean) : Ob
+    /** [host]: the app's own network, or empty to ask for an address. */
+    data class Private(val signUp: Boolean, val host: String = "") : Ob
     data object NostrKey : Ob
     data object Phone : Ob
     data object Likes : Ob
@@ -114,20 +116,44 @@ private sealed interface Ob {
     data object Feeds : Ob
 }
 
-private fun Ob.progress() = when (this) {
+/** What comes after signing in, by what the app has. */
+private fun after(vm: FeedViewModel): List<Ob> = listOfNotNull(
+    Ob.Phone, Ob.Likes.takeIf { Has.forYou && Brand.TOPICS }, Ob.Hide, Ob.Feeds.takeIf { vm.starterFeeds.isNotEmpty() },
+)
+
+private fun Ob.progress(after: List<Ob>) = when (this) {
     Ob.Start -> 1
     Ob.SignInPick, Ob.CreatePick -> 2
-    Ob.Phone -> 4
-    Ob.Likes -> 5
-    Ob.Hide -> 6
-    Ob.Feeds -> 7
+    in after -> 4 + after.indexOf(this)
     else -> 3
+}
+
+/** Private networks people can sign in to: the app's own, and any by address (empty). */
+private val privateHosts = listOf(Brand.PRIVATE_SERVER).filter { it.isNotEmpty() } + listOf("").filter { Brand.PRIVATE_NETWORKS }
+
+/** Networks an account can be made on from setup. */
+private val creatable = publicNetworks.filter { it == Network.Bluesky || it == Network.Mastodon || it == Network.Nostr }
+
+/** Where "Sign in" and "Create account" go: a list, or straight to the only one there is. */
+private fun signIn(): Ob = when {
+    privateHosts.size + publicNetworks.size > 1 -> Ob.SignInPick
+    publicNetworks.isEmpty() -> Ob.Private(signUp = false, privateHosts.single())
+    else -> Ob.SignIn(publicNetworks.single())
+}
+
+private fun create(n: Network): Ob = when (n) { Network.Bluesky -> Ob.SignIn(n); Network.Nostr -> Ob.NostrKey; else -> Ob.Fediverse }
+
+private fun create(): Ob = when {
+    privateHosts.size + creatable.size > 1 -> Ob.CreatePick
+    creatable.isEmpty() -> Ob.Private(signUp = true, privateHosts.single())
+    else -> create(creatable.single())
 }
 
 @Composable
 fun OnboardingScreen(vm: FeedViewModel) {
     var step by remember { mutableStateOf<Ob>(Ob.Start) }
     val history = remember { mutableListOf<Ob>() }
+    val after = remember { after(vm) }
     val go = { s: Ob -> history += step; vm.authMessage = null; step = s }
     val back = { step = history.removeLastOrNull() ?: Ob.Start; vm.authMessage = null }
     // What you pick in the last three steps, applied together at the end.
@@ -137,7 +163,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
     var feeds by rememberSaveable { mutableStateOf(setOf<String>()) }
     // Signed in or up: straight on to what runs on the phone.
     LaunchedEffect(vm.accounts.size) {
-        if (vm.accounts.isNotEmpty() && step.progress() < Ob.Phone.progress()) { history.clear(); step = Ob.Phone }
+        if (vm.accounts.isNotEmpty() && step.progress(after) < Ob.Phone.progress(after)) { history.clear(); step = Ob.Phone }
     }
     BackHandler(step != Ob.Start) { back() }
 
@@ -149,8 +175,8 @@ fun OnboardingScreen(vm: FeedViewModel) {
                     if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft, "Back", tint = Color.White) }
                 }
                 Row(Modifier.weight(1f).padding(end = 56.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(7) { i ->
-                        Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (i < step.progress()) Main else Line))
+                    repeat(3 + after.size) { i ->
+                        Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (i < step.progress(after)) Main else Line))
                     }
                 }
             }
@@ -160,27 +186,26 @@ fun OnboardingScreen(vm: FeedViewModel) {
                 label = "onboarding",
                 modifier = Modifier.weight(1f),
             ) { s ->
+                // After [s]; the last one finishes setup.
+                val next = {
+                    // Without topics there is nothing for For you to start from.
+                    val n = after.drop(after.indexOf(s) + 1).firstOrNull { it != Ob.Likes || vm.understandPosts }
+                    if (n != null) go(n) else vm.finishOnboarding(hide, more, less, vm.starterFeeds.filter { it.name in feeds })
+                }
+                val action = if (s == after.last()) "Done" else "Next"
                 when (s) {
-                    Ob.Start -> Start(onSignIn = { go(Ob.SignInPick) }, onCreate = { go(Ob.CreatePick) }, onLook = { go(Ob.Phone) })
-                    Ob.SignInPick -> SignInPick { n -> go(if (n == null) Ob.Private(signUp = false) else Ob.SignIn(n)) }
-                    Ob.CreatePick -> CreatePick(
-                        onPrivate = { go(Ob.Private(signUp = true)) },
-                        onBluesky = { go(Ob.SignIn(Network.Bluesky)) },
-                        onFediverse = { go(Ob.Fediverse) },
-                        onNostr = { go(Ob.NostrKey) },
-                    )
+                    Ob.Start -> Start(onSignIn = { go(signIn()) }, onCreate = { go(create()) }, onLook = { go(Ob.Phone) })
+                    Ob.SignInPick -> SignInPick(onPrivate = { go(Ob.Private(signUp = false, it)) }) { n -> go(Ob.SignIn(n)) }
+                    Ob.CreatePick -> CreatePick(onPrivate = { go(Ob.Private(signUp = true, it)) }) { n -> go(create(n)) }
                     is Ob.SignIn -> SignInForm(vm, s.network)
                     Ob.Fediverse -> ServerPick(vm) { go(Ob.Join(it)) }
                     is Ob.Join -> JoinServer(vm, s.host)
-                    is Ob.Private -> PrivateForm(vm, s.signUp)
+                    is Ob.Private -> PrivateForm(vm, s.signUp, s.host)
                     Ob.NostrKey -> NostrCreate(vm)
-                    // Without topics there is nothing for For you to start from.
-                    Ob.Phone -> OnThisPhone(vm) { go(if (vm.understandPosts) Ob.Likes else Ob.Hide) }
-                    Ob.Likes -> Likes(more, less, { more = it }, { less = it }) { go(Ob.Hide) }
-                    Ob.Hide -> Hide(vm.understandPosts, hide, { hide = it }) { go(Ob.Feeds) }
-                    Ob.Feeds -> Feeds(vm, feeds, { feeds = it }) {
-                        vm.finishOnboarding(hide, more, less, vm.starterFeeds.filter { it.name in feeds })
-                    }
+                    Ob.Phone -> OnThisPhone(vm, next)
+                    Ob.Likes -> Likes(more, less, { more = it }, { less = it }, next)
+                    Ob.Hide -> Hide(vm, hide, { hide = it }, action, next)
+                    Ob.Feeds -> Feeds(vm, feeds, { feeds = it }, next)
                 }
             }
         }
@@ -193,8 +218,9 @@ fun OnboardingScreen(vm: FeedViewModel) {
 private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit) = Page(
     actions = {
         Primary("Sign in", onClick = onSignIn)
-        Secondary("Create account", onClick = onCreate)
-        Quiet("Just look around", onClick = onLook)
+        if (privateHosts.isNotEmpty() || creatable.isNotEmpty()) Secondary("Create account", onClick = onCreate)
+        // Private networks show nothing until you're in.
+        if (Has.publicNetworks) Quiet("Just look around", onClick = onLook)
     },
 ) {
     Spacer(Modifier.height(40.dp))
@@ -202,24 +228,36 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
     Spacer(Modifier.height(28.dp))
     Text(Brand.NAME, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
     Spacer(Modifier.height(16.dp))
+    if (Brand.TAGLINE.isNotEmpty()) {
+        Text(Brand.TAGLINE, color = Muted, fontSize = 17.sp, lineHeight = 24.sp)
+        Spacer(Modifier.height(16.dp))
+    }
     // Every network it speaks, as a row of their marks.
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    if (networks.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         networks.forEach { NetworkMark(it, 36) }
     }
 }
 
 @Composable
-private fun SignInPick(onPick: (Network?) -> Unit) = Page(title = "Sign in") {
-    if (Brand.PRIVATE_NETWORKS) NetworkRow(Network.Private, "Private network") { onPick(null) }
+private fun SignInPick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = "Sign in") {
+    PrivateRows(null, onPrivate)
     publicNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
 }
 
 @Composable
-private fun CreatePick(onPrivate: () -> Unit, onBluesky: () -> Unit, onFediverse: () -> Unit, onNostr: () -> Unit) = Page(title = "Create account") {
-    if (Brand.PRIVATE_NETWORKS) NetworkRow(Network.Private, "Private network", "Invite link or address", onPrivate)
-    if (Network.Bluesky in publicNetworks) NetworkRow(Network.Bluesky, "Bluesky", "bsky.app", onBluesky)
-    if (Network.Mastodon in publicNetworks) NetworkRow(Network.Mastodon, "Fediverse", "Pick a server", onFediverse)
-    if (Network.Nostr in publicNetworks) NetworkRow(Network.Nostr, "Nostr", "A key on this phone", onNostr)
+private fun CreatePick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = "Create account") {
+    PrivateRows("Invite link or address", onPrivate)
+    creatable.forEach { n ->
+        val (label, detail) = when (n) { Network.Bluesky -> "Bluesky" to "bsky.app"; Network.Nostr -> "Nostr" to "A key on this phone"; else -> "Fediverse" to "Pick a server" }
+        NetworkRow(n, label, detail) { onPick(n) }
+    }
+}
+
+/** The app's own private network by name, and any other by address. */
+@Composable
+private fun PrivateRows(detail: String?, onPick: (String) -> Unit) = privateHosts.forEach { h ->
+    if (h.isNotEmpty()) NetworkRow(Network.Private, PrivateNet.ownName) { onPick(h) }
+    else NetworkRow(Network.Private, if (privateHosts.size > 1) "Other private network" else "Private network", detail) { onPick(h) }
 }
 
 /** One network's sign-in, in place. */
@@ -282,6 +320,12 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
         all = runCatching { vm.serverDirectory(Network.Mastodon) }.onFailure { failed = it.friendly }.getOrNull()?.filter { it.open != false }
     }
     Page(title = "Pick a server") {
+        Brand.servers[Network.Mastodon.name]?.let { own ->
+            Tile(onClick = { onPick(own) }) {
+                Text(own, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Icon(Ix.ArrowRight, null, tint = Muted, modifier = Modifier.size(18.dp))
+            }
+        }
         val langs = all.orEmpty().flatMap { it.languages }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
         if (langs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Any", lang == null) { lang = null }
@@ -327,19 +371,21 @@ private fun JoinServer(vm: FeedViewModel, host: String) {
 
 /** A private network: address or invite link, then sign in or sign up there. */
 @Composable
-private fun PrivateForm(vm: FeedViewModel, signUp: Boolean) {
+private fun PrivateForm(vm: FeedViewModel, signUp: Boolean, host: String) {
     val scope = rememberCoroutineScope()
-    var input by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf(host) }
     var found by remember { mutableStateOf<Pair<String, NetManifest>?>(null) }
     var user by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var invite by rememberSaveable { mutableStateOf("") }
+    // The app's own network is looked up by itself; "Try again" only when that didn't work.
+    LaunchedEffect(host) { if (host.isNotEmpty() && found == null) found = vm.discoverNetwork(host) }
     val f = found
     val joining = signUp && f?.second?.signup != "closed"
     Page(
-        title = f?.second?.name ?: "Private network",
+        title = f?.second?.name ?: if (host.isEmpty()) "Private network" else PrivateNet.ownName,
         actions = {
-            if (f == null) Primary("Continue", enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
+            if (f == null) Primary(if (host.isEmpty()) "Continue" else "Try again", enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                 PrivateNet.inviteIn(input)?.let { invite = it }
                 scope.launch { found = vm.discoverNetwork(input) }
             } else Primary(
@@ -349,8 +395,9 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean) {
             ) { vm.joinPrivate(f.first, f.second, user, password, joining, invite.takeIf { joining }) }
         },
     ) {
-        if (f == null) Field(input, { input = it }, "Address or invite link", KeyboardType.Uri)
+        if (f == null) { if (host.isEmpty()) Field(input, { input = it }, "Address or invite link", KeyboardType.Uri) }
         else {
+            if (signUp && !joining) Text("New accounts on ${f.second.name} are made by whoever runs it. Sign in if you have one.", color = Muted, fontSize = 15.sp)
             Field(user, { user = it }, "Username", KeyboardType.Email)
             Field(password, { password = it }, "Password", KeyboardType.Password, secret = true)
             if (joining && f.second.signup == "invite") Field(invite, { invite = it }, "Invite code", KeyboardType.Ascii)
@@ -372,7 +419,7 @@ private fun NostrCreate(vm: FeedViewModel) {
 @Composable
 private fun OnThisPhone(vm: FeedViewModel, next: () -> Unit) = Page(title = "On this phone", actions = { Primary("Next", onClick = next) }) {
     Text(
-        if (isSlowPhone()) "This phone is on the slower side, so checking pictures and posts is off. Feeds take longer with them on." else "Turn off what you don't need. Feeds load faster with less on.",
+        if (isSlowPhone() && Brand.TOPICS && Brand.PICTURE_CHECKS && Brand.startTopics == null && Brand.startPictureChecks == null) "This phone is on the slower side, so checking pictures and posts is off. Feeds take longer with them on." else "Turn off what you don't need. Feeds load faster with less on.",
         color = Muted, fontSize = 15.sp,
     )
     if (Brand.PICTURE_CHECKS) Option("Check pictures for nudity", "Posts with pictures wait until they're checked. Off, only what people mark as sensitive is hidden.", vm.understandImages) { vm.changeUnderstanding(images = it) }
@@ -419,18 +466,19 @@ private fun Likes(more: Set<String>, less: Set<String>, setMore: (Set<String>) -
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Hide(topics: Boolean, hide: Set<String>, set: (Set<String>) -> Unit, next: () -> Unit) {
-    Page(title = "Hide", actions = { Primary("Next", onClick = next) }) {
+private fun Hide(vm: FeedViewModel, hide: Set<String>, set: (Set<String>) -> Unit, action: String, next: () -> Unit) {
+    Page(title = "Hide", actions = { Primary(action, onClick = next) }) {
         Text("Tap what you don't want to see.", color = Muted, fontSize = 15.sp)
         val toggle = { id: String -> set(if (id in hide) hide - id else hide + id) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(
-                // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
-                "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
-            ).filter { topics || it.first == "threads" }.forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
+        val kinds = listOf(
+            // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
+            "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
+        ).filter { if (it.first == "threads") Has.fediverse else vm.understandPosts }
+        if (kinds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            kinds.forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
         }
         Text("Hide languages", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-        Text("Other languages get translated. Turn it off in Settings.", color = Muted, fontSize = 13.sp)
+        if (vm.autoTranslate) Text("Other languages get translated. Turn it off in Settings.", color = Muted, fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // The most common ones on these networks, minus the phone's own.
             listOf("en", "ja", "es", "de", "fr", "pt", "ko", "zh", "ru", "it", "nl", "pl", "tr", "ar", "id", "hi")

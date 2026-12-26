@@ -1,5 +1,7 @@
 package app.marumaru.features
 
+import app.marumaru.config.Has
+import app.marumaru.model.publicNetworks
 import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.ConcurrentLinkedQueue
@@ -52,7 +54,12 @@ object Links {
     private val fediTag = Regex("""^https://[^/]+/tags?/([^/?#]+)/?$""")
 
     /** A link to a post this app can show inline and open, or null. */
-    fun isPostLink(url: String) = listOf(bskyPost, mastodonStatus, pixelfedStatus, misskeyNote, lemmyPost).any { it.containsMatchIn(url) }
+    fun isPostLink(url: String) = postLinks.any { it.containsMatchIn(url) }
+
+    /** Only the networks this app has; the browser opens the rest. */
+    private val postLinks = listOf(
+        Network.Bluesky to bskyPost, Network.Mastodon to mastodonStatus, Network.Pixelfed to pixelfedStatus, Network.Misskey to misskeyNote, Network.Lemmy to lemmyPost,
+    ).filter { it.first in publicNetworks }.map { it.second }
 
     /** The first post link in [p]'s text or links, for embedding it like a quote. */
     fun firstPostLink(p: Post): String? =
@@ -75,12 +82,12 @@ object Links {
         }
         if (url == "${Brand.SCHEME}://raw") return null
         wikipedia.find(url)?.let { m -> return Target.Wiki(m.groupValues[1] + "wikipedia.org", urlDecode(m.groupValues[3]).substringBefore('#')) }
-        bskyTag.find(url)?.let { return Target.Tag(urlDecode(it.groupValues[1])) }
+        if (Network.Bluesky in publicNetworks) bskyTag.find(url)?.let { return Target.Tag(urlDecode(it.groupValues[1])) }
         if (isPostLink(url)) return Target.PostAt(url)
-        bskyProfile.find(url)?.let { return Target.User(Network.Bluesky, "bsky.app", it.groupValues[1]) }
-        fediTag.find(url)?.let { return Target.Tag(urlDecode(it.groupValues[1])) }
-        fediProfile.find(url)?.let { m -> return Target.User(null, m.groupValues[1], m.groupValues[2] + "@" + m.groupValues[3].ifEmpty { m.groupValues[1] }) }
-        lemmyUser.find(url)?.let { m -> return Target.User(Network.Lemmy, m.groupValues[1], m.groupValues[2].let { if ('@' in it) it else "$it@${m.groupValues[1]}" }) }
+        if (Network.Bluesky in publicNetworks) bskyProfile.find(url)?.let { return Target.User(Network.Bluesky, "bsky.app", it.groupValues[1]) }
+        if (Has.fediverse) fediTag.find(url)?.let { return Target.Tag(urlDecode(it.groupValues[1])) }
+        if (Has.fediverse) fediProfile.find(url)?.let { m -> return Target.User(null, m.groupValues[1], m.groupValues[2] + "@" + m.groupValues[3].ifEmpty { m.groupValues[1] }) }
+        if (Network.Lemmy in publicNetworks) lemmyUser.find(url)?.let { m -> return Target.User(Network.Lemmy, m.groupValues[1], m.groupValues[2].let { if ('@' in it) it else "$it@${m.groupValues[1]}" }) }
         return null
     }
 
@@ -235,8 +242,10 @@ object Links {
             "Friendica" to suspend { from("Friendica|${acct(Network.Friendica)?.host.orEmpty()}").let { } },
         )
         // The whole fediverse's posts with the tag (Friendica's among them) also answer for Mastodon and Friendica.
-        sources.filter { (label, _) -> label != "Friendica" || only == Network.Friendica || acct(Network.Friendica) != null }
-            .filter { (label, _) -> only == null || label == only.label || (label == "Fediverse" && only in setOf(Network.Mastodon, Network.Friendica)) }
+        val fediverse = setOf(Network.Mastodon, Network.Friendica)
+        sources.filter { (label, _) -> if (label == "Fediverse") publicNetworks.any { it in fediverse } else publicNetworks.any { it.label == label } }
+            .filter { (label, _) -> label != "Friendica" || only == Network.Friendica || acct(Network.Friendica) != null }
+            .filter { (label, _) -> only == null || label == only.label || (label == "Fediverse" && only in fediverse) }
             .map { (_, run) -> async(kotlinx.coroutines.Dispatchers.IO) { run() } }.awaitAll()
         found.distinctBy { it.url ?: it.id }.sortedByDescending { it.createdAt } to errors.toList()
     }

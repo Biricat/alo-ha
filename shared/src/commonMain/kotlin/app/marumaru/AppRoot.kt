@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Has
 import app.marumaru.ui.platform.SystemBars
 import app.marumaru.ui.theme.mainText
 import androidx.compose.ui.graphics.lerp
@@ -359,7 +360,12 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 } }
             }
 
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 88.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 88.dp)) { m ->
+                // Flat: Material's own message has a shadow.
+                Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface) {
+                    Text(m.visuals.message, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
 
         if (sheetOpen) {
@@ -386,7 +392,7 @@ fun NavBar(current: Tab, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     val haptics = LocalHapticFeedback.current
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp)) {
-            Tab.entries.forEach { t ->
+            Tab.entries.filter { it != Tab.Discover || Has.discover }.forEach { t ->
                 val selected = t == current
                 Column(
                     Modifier
@@ -497,8 +503,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
             val posts = rememberSteady(matching)
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
-                    "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
-                    actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
+                    if (Has.deviceFollows) "Follow people from their profile (no account needed) or sign in, and their posts show up here." else "Sign in, and posts from people you follow show up here.",
+                    actions = listOfNotNull(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading -> LateLoading() // the first posts usually land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }

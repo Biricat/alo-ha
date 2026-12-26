@@ -83,6 +83,18 @@ jobs:
           feature.pictureChecks=false
           feature.youtube=false
           feature.updates=false
+          feature.discover=false
+          feature.forYou=false
+          feature.customFeeds=false
+          feature.deviceFollows=false
+          feature.notifications=false
+          app.tagline=Birds, "mostly" & $5
+          app.contact=hello@birds.example
+          app.privacy=https://birds.example/privacy
+          server.mastodon=https://mastodon.social/
+          start.theme=black
+          start.pictureChecks=false
+          start.feeds=Nature, Art
           theme.primary=#0a3d91
           theme.accent=#ff8800
           theme.dark.background=#101820
@@ -90,7 +102,7 @@ jobs:
           sed -i 's/^ *//' brand/app.properties
           cp fastlane/metadata/android/en-US/images/icon.png brand/icon.png
           echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g transform="scale(0.9)" fill="none" stroke="#000" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></g></svg>' > brand/icons/Home.svg
-      - run: ./gradlew :app:assembleDebug
+      - run: ./gradlew :app:assembleDebug :core:testAndroidHostTest --tests "app.marumaru.ForkTest"
       - name: Check its name, ID, links and icon
         run: |
           apk=app/build/outputs/apk/debug/app-x86_64-debug.apk
@@ -100,3 +112,31 @@ jobs:
           grep -qF 'label='"'"'Bird & \"Café\" $5'"'"'' badging.txt
           grep -q "icon='res/mipmap-anydpi-v26/brand_launcher.xml'" badging.txt
           "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml | grep -q '"birds"'
+
+  # An app for one private network and nothing else.
+  private-fork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - name: Make a pretend fork
+        run: |
+          mkdir brand
+          printf '%s\n' app.name=Friends app.id=org.example.friends networks= private.server=friends.example private.name=Friends feature.privateNetworks=false feature.translation=false > brand/app.properties
+      - run: ./gradlew :app:assembleDebug :core:testAndroidHostTest --tests "app.marumaru.ForkTest"
+      - name: Wrong settings stop the build and say why
+        run: |
+          refused() { # setting, then words the error has
+            cp brand/app.properties good; printf '\n%s\n' "$1" >> brand/app.properties
+            if ./gradlew -q :core:brandCode > out.txt 2>&1; then echo "::error::Accepted: $1"; exit 1; fi
+            grep -qF "$2" out.txt || { cat out.txt; echo "::error::Unclear error for: $1"; exit 1; }
+            mv good brand/app.properties
+          }
+          refused "private.server=" "nothing to sign in to"
+          refused "private.server=http://friends.example" "private.server must be"
+          refused "networks=Mastadon" "there is no Mastadon"
+          refused "start.theme=blue" "start.theme must be"
+          refused "app.contact=hello" "app.contact must be"
+          refused "feature.disco=true" "unknown setting feature.disco"

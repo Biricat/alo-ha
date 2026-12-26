@@ -94,6 +94,7 @@ object PrivateNet {
     /** Reads `/.well-known/alo-ha.json` (or marumaru.json, its old name) from [input]: a domain, a URL or an invite link. */
     fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
+        if (!canAdd(host)) error("${Brand.NAME} only signs in to $ownName.")
         val m = listOf("alo-ha", "marumaru").firstNotNullOfOrNull { name ->
             execute(Request.Builder().url("https://$host/.well-known/$name.json").header("User-Agent", AppConfig.USER_AGENT).build()).use {
                 // Some servers answer any address with a web page, so what comes back has to read as a description.
@@ -104,6 +105,12 @@ object PrivateNet {
     }
 
     fun hostOf(input: String) = input.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').lowercase()
+
+    /** Whether people can add the network at [address] in this app: any, or only the app's own ([Brand.PRIVATE_SERVER]). */
+    fun canAdd(address: String) = Brand.PRIVATE_NETWORKS || hostOf(address) == Brand.PRIVATE_SERVER
+
+    /** The app's own network's name: what it calls itself, once it has answered. */
+    val ownName get() = manifest(Brand.PRIVATE_SERVER)?.name ?: Brand.PRIVATE_NAME
 
     /** The invite code in a link like `https://friends.example/join?code=ABC` or `…/invite/ABC`. */
     fun inviteIn(input: String): String? =

@@ -66,7 +66,7 @@ sealed interface SignUpResult {
 object Browse {
     @Volatile var hosts: Map<Network, String> = emptyMap()
 
-    fun host(n: Network): String = hosts[n] ?: default(n, Lang.target.substringBefore('-'))
+    fun host(n: Network): String = hosts[n] ?: Brand.servers[n.name] ?: default(n, Lang.target.substringBefore('-'))
 
     /**
      * A default server that speaks [lang] (your translation language, which starts as the phone's) and shares its public
