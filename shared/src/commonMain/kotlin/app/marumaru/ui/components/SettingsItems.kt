@@ -2,13 +2,8 @@
 // Modified for Hiroba: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.CheckBox
-import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
-import androidx.compose.material.icons.rounded.DisabledByDefault
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -75,8 +70,8 @@ fun HeadingItem(text: String) {
 @Composable
 fun SortItem(label: String, sortDescending: Boolean?, onClick: () -> Unit) {
     val arrowIcon = when (sortDescending) {
-        true -> Icons.Rounded.ArrowDownward
-        false -> Icons.Rounded.ArrowUpward
+        true -> Ix.SortDown
+        false -> Ix.SortUp
         null -> null
     }
 
@@ -302,9 +297,9 @@ fun TriStateItem(
 
         Icon(
             imageVector = when (state) {
-                TriState.DISABLED -> Icons.Rounded.CheckBoxOutlineBlank
-                TriState.ENABLED_IS -> Icons.Rounded.CheckBox
-                TriState.ENABLED_NOT -> Icons.Rounded.DisabledByDefault
+                TriState.DISABLED -> Ix.CheckBoxEmpty
+                TriState.ENABLED_IS -> Ix.CheckBox
+                TriState.ENABLED_NOT -> Ix.CheckBoxNot
             },
             contentDescription = null,
             tint = if (!enabled || state == TriState.DISABLED) {

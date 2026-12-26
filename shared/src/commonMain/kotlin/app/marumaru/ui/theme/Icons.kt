@@ -12,7 +12,8 @@ import androidx.compose.ui.unit.dp
 
 private val ink = SolidColor(Color.Black)
 
-private fun icon(name: String, draw: ImageVector.Builder.() -> Unit) = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply(draw).build()
+private fun icon(name: String, size: Float = 24f, draw: ImageVector.Builder.() -> Unit) =
+    ImageVector.Builder(name, 24.dp, 24.dp, size, size).apply(draw).build()
 
 /** One SVG path; [fill] and [stroke] are how opaque each is (0 leaves it out), so an icon keeps its tones in any tint. */
 private fun ImageVector.Builder.shape(d: String, fill: Float = 0f, stroke: Float = 0f, width: Float = 0f) {
@@ -555,6 +556,52 @@ object Ix {
         icon("Volume") {
             shape("M2.15 12C2.15 8.8 2.85 8.4 5.65 8.4C7.6 8.4 12.7 -.1 13.1 5.7Q13.75 12 13.05 18.35C12.65 23.65 8.25 15.65 5.75 15.65Q2.05 16 2.15 12Z", fill = 0.13f, stroke = 1f, width = 2.1f)
             shape("M16.6 8.65Q19.4 12 16.6 15.4M19.7 5.5Q24.3 12 19.7 18.45", stroke = 1f, width = 1.95f)
+        }
+    }
+    val CheckBox: ImageVector by lazy {
+        icon("CheckBox") {
+            shape("M2.35 11.8C2.35 8.4 2.2 4.25 4.3 3.45C6.05 2.8 8.35 4.9 10.05 4.75Q12 4.55 13.95 4.75C15.65 4.9 18.1 2.65 19.8 3.45C21.95 4.45 21.65 8.4 21.65 11.8C21.65 19.05 20.05 21.5 12 21.5C3.95 21.5 2.35 19.05 2.35 11.8ZM6.5 13.45C5.25 11.85 7.5 10.05 8.9 11.55L10.65 13.55C10.9 13.85 11.1 13.85 11.35 13.55L15.75 8.45C17.05 6.9 19.45 8.65 18.15 10.35L12.8 16.8Q11.05 18.9 9.2 16.65Z", fill = 1f)
+            shape("M2.35 11.8C2.35 8.4 2.2 4.25 4.3 3.45C6.05 2.8 8.35 4.9 10.05 4.75Q12 4.55 13.95 4.75C15.65 4.9 18.1 2.65 19.8 3.45C21.95 4.45 21.65 8.4 21.65 11.8C21.65 19.05 20.05 21.5 12 21.5C3.95 21.5 2.35 19.05 2.35 11.8Z", stroke = 1f, width = 2f)
+        }
+    }
+    val CheckBoxEmpty: ImageVector by lazy {
+        icon("CheckBoxEmpty") {
+            shape("M2.35 11.8C2.35 8.4 2.2 4.25 4.3 3.45C6.05 2.8 8.35 4.9 10.05 4.75Q12 4.55 13.95 4.75C15.65 4.9 18.1 2.65 19.8 3.45C21.95 4.45 21.65 8.4 21.65 11.8C21.65 19.05 20.05 21.5 12 21.5C3.95 21.5 2.35 19.05 2.35 11.8Z", fill = 0.07f, stroke = 1f, width = 2.15f)
+        }
+    }
+    val CheckBoxNot: ImageVector by lazy {
+        icon("CheckBoxNot") {
+            shape("M2.35 11.8C2.35 8.4 2.2 4.25 4.3 3.45C6.05 2.8 8.35 4.9 10.05 4.75Q12 4.55 13.95 4.75C15.65 4.9 18.1 2.65 19.8 3.45C21.95 4.45 21.65 8.4 21.65 11.8C21.65 19.05 20.05 21.5 12 21.5C3.95 21.5 2.35 19.05 2.35 11.8ZM7.65 10.5C6.15 9 8.25 6.95 9.8 8.4L12 10.6L14.25 8.35C15.7 6.9 17.8 9 16.35 10.5L14.1 12.75L16.35 15C17.8 16.5 15.7 18.55 14.2 17.1L12 14.9L9.8 17.1C8.3 18.55 6.15 16.5 7.65 15L9.9 12.75Z", fill = 1f)
+            shape("M2.35 11.8C2.35 8.4 2.2 4.25 4.3 3.45C6.05 2.8 8.35 4.9 10.05 4.75Q12 4.55 13.95 4.75C15.65 4.9 18.1 2.65 19.8 3.45C21.95 4.45 21.65 8.4 21.65 11.8C21.65 19.05 20.05 21.5 12 21.5C3.95 21.5 2.35 19.05 2.35 11.8Z", stroke = 1f, width = 2f)
+        }
+    }
+    val RadioOn: ImageVector by lazy {
+        icon("RadioOn") {
+            shape("M2.4 12a9.6 9.6 0 1 1 19.2 0a9.6 9.6 0 1 1 -19.2 0Z", fill = 0.13f, stroke = 1f, width = 2.1f)
+            shape("M7 12a5 5 0 1 0 10 0a5 5 0 1 0 -10 0Z", fill = 1f)
+        }
+    }
+    val RadioOff: ImageVector by lazy {
+        icon("RadioOff") {
+            shape("M2.4 12a9.6 9.6 0 1 1 19.2 0a9.6 9.6 0 1 1 -19.2 0Z", fill = 0.13f, stroke = 1f, width = 2.1f)
+        }
+    }
+    val SortDown: ImageVector by lazy {
+        icon("SortDown") {
+            group(rotate = -90f, pivotX = 12f, pivotY = 12f) { shape("M20.9 12Q12.3 12.75 3.45 12M10.5 4.35C.5 11.8 .45 12.15 10.8 19.65", stroke = 1f, width = 2.45f) }
+        }
+    }
+    val SortUp: ImageVector by lazy {
+        icon("SortUp") {
+            group(rotate = 90f, pivotX = 12f, pivotY = 12f) { shape("M20.9 12Q12.3 12.75 3.45 12M10.5 4.35C.5 11.8 .45 12.15 10.8 19.65", stroke = 1f, width = 2.45f) }
+        }
+    }
+    /** Hiroba's mark, as on the app icon. */
+    val Mark: ImageVector by lazy {
+        icon("Mark", size = 100f) {
+            group(translationY = 1f) { group(pivotX = 50f, pivotY = 53f) { shape("M29 23C29 11 38 3 50 3C62 3 71 11 71 23C71 34.5 62 43 50 43C43.5 43 38.6 39.9 32.4 39.45C29.4 39.25 25.7 40.05 23.95 40.05C22 40.05 21.45 38.75 22.85 36.95C26.05 32.8 29 28.7 29 23ZM41.3 23a8.7 8.7 0 1 0 17.4 0a8.7 8.7 0 1 0 -17.4 0Z", fill = 1f) } }
+            group(translationY = 1f) { group(rotate = 120f, pivotX = 50f, pivotY = 53f) { shape("M29 23C29 11 38 3 50 3C62 3 71 11 71 23C71 34.5 62 43 50 43C43.5 43 38.6 39.9 32.4 39.45C29.4 39.25 25.7 40.05 23.95 40.05C22 40.05 21.45 38.75 22.85 36.95C26.05 32.8 29 28.7 29 23ZM41.3 23a8.7 8.7 0 1 0 17.4 0a8.7 8.7 0 1 0 -17.4 0Z", fill = 1f) } }
+            group(translationY = 1f) { group(rotate = 240f, pivotX = 50f, pivotY = 53f) { shape("M29 23C29 11 38 3 50 3C62 3 71 11 71 23C71 34.5 62 43 50 43C43.5 43 38.6 39.9 32.4 39.45C29.4 39.25 25.7 40.05 23.95 40.05C22 40.05 21.45 38.75 22.85 36.95C26.05 32.8 29 28.7 29 23ZM41.3 23a8.7 8.7 0 1 0 17.4 0a8.7 8.7 0 1 0 -17.4 0Z", fill = 1f) } }
         }
     }
 }

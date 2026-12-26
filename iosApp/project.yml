@@ -36,6 +36,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.marumaru
         PRODUCT_NAME: Hiroba
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: Hiroba/Hiroba.entitlements
         MARKETING_VERSION: "0.3.2"
         CURRENT_PROJECT_VERSION: "15"
