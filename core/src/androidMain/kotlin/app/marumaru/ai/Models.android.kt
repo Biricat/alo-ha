@@ -55,30 +55,7 @@ actual object Models {
      * Thumbnails downloading at once, most urgent first: what's on screen or next (a low priority number) before
      * what's further down or in another tab. A plain queue let background work starve what you were about to see.
      */
-    private val downloads = Ranked(AppConfig.PICTURE_DOWNLOADS)
-
-    /** Like a semaphore, but whoever waits with the lowest priority gets in first (first come among equals). */
-    private class Ranked(private var free: Int) {
-        private val waiting = java.util.PriorityQueue<Pair<Long, kotlinx.coroutines.CompletableDeferred<Unit>>>(compareBy { it.first })
-        private var seq = 0L
-
-        suspend fun <T> run(priority: Int, block: suspend () -> T): T {
-            val turn = synchronized(this) {
-                if (free > 0) { free--; null }
-                else kotlinx.coroutines.CompletableDeferred<Unit>().also { waiting += (priority.coerceAtLeast(0).toLong() * 1_000_000_000L + seq++) to it }
-            }
-            if (turn != null) try {
-                turn.await()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // Given up while waiting: leave the queue, or pass on the turn if it had just arrived.
-                if (!synchronized(this) { waiting.removeIf { it.second === turn } }) release()
-                throw e
-            }
-            try { return block() } finally { release() }
-        }
-
-        private fun release() = synchronized(this) { waiting.poll()?.second?.complete(Unit) ?: run { free++ } }
-    }
+    private val downloads = Ranked(if (app.marumaru.platform.shouldEaseOff()) AppConfig.PICTURE_DOWNLOADS_EASY else AppConfig.PICTURE_DOWNLOADS)
 
     /** Pictures going through the models at once: one per processor core. */
     private val models = Semaphore(cores)
@@ -114,7 +91,7 @@ actual object Models {
     private val labelPool = Pool("efficientnet_lite0.tflite")
 
     /** What's in the picture at [url], from Coil's cache when the feed already loaded it. */
-    actual suspend fun picture(url: String, priority: Int): Classify.Picture? {
+    actual suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture? {
         val bmp = downloads.run(priority) {
             withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
                 val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
@@ -122,8 +99,7 @@ actual object Models {
             }
         } ?: return null
         return models.withPermit { withContext(Dispatchers.Default) {
-            val labels = runCatching { labels(bmp) }.getOrDefault(emptyList())
-            Classify.Picture(labels, runCatching { nudity(bmp) }.getOrDefault(false))
+            Classify.Picture(if (labels) runCatching { this@Models.labels(bmp) }.getOrDefault(emptyList()) else emptyList(), nudity && runCatching { this@Models.nudity(bmp) }.getOrDefault(false))
         } }
     }
 

@@ -16,6 +16,7 @@ import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.text.compact
 import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.platform.isSlowPhone
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
 import app.marumaru.ui.components.Pill
@@ -44,12 +45,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -79,8 +83,8 @@ import kotlinx.coroutines.launch
  *   Start → Sign in: pick a network → its form (in place)
  *         → Create: Private network / Bluesky / Fediverse → server picker → sign up
  *         → Just look around
- *   → Hide → Home.
- * Look: pure black, white pill primary, hairline secondary, bold left-aligned headlines, a 4-segment progress bar,
+ *   → On this phone (what runs on it) → For you → Hide → Feeds → Home.
+ * Look: pure black, white pill primary, hairline secondary, bold left-aligned headlines, a progress bar,
  * full-width network rows with their logos, white-on-black chips (after X/Threads, Substack and Revolut onboarding).
  */
 
@@ -98,6 +102,7 @@ private sealed interface Ob {
     data class Join(val host: String) : Ob
     data class Private(val signUp: Boolean) : Ob
     data object NostrKey : Ob
+    data object Phone : Ob
     data object Likes : Ob
     data object Hide : Ob
     data object Feeds : Ob
@@ -106,9 +111,10 @@ private sealed interface Ob {
 private fun Ob.progress() = when (this) {
     Ob.Start -> 1
     Ob.SignInPick, Ob.CreatePick -> 2
-    Ob.Likes -> 4
-    Ob.Hide -> 5
-    Ob.Feeds -> 6
+    Ob.Phone -> 4
+    Ob.Likes -> 5
+    Ob.Hide -> 6
+    Ob.Feeds -> 7
     else -> 3
 }
 
@@ -123,9 +129,9 @@ fun OnboardingScreen(vm: FeedViewModel) {
     var less by rememberSaveable { mutableStateOf(setOf<String>()) }
     var hide by rememberSaveable { mutableStateOf(setOf<String>()) }
     var feeds by rememberSaveable { mutableStateOf(setOf<String>()) }
-    // Signed in or up: straight on to what you like.
+    // Signed in or up: straight on to what runs on the phone.
     LaunchedEffect(vm.accounts.size) {
-        if (vm.accounts.isNotEmpty() && step != Ob.Likes && step != Ob.Hide && step != Ob.Feeds) { history.clear(); step = Ob.Likes }
+        if (vm.accounts.isNotEmpty() && step.progress() < Ob.Phone.progress()) { history.clear(); step = Ob.Phone }
     }
     BackHandler(step != Ob.Start) { back() }
 
@@ -137,7 +143,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
                     if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft, "Back", tint = Color.White) }
                 }
                 Row(Modifier.weight(1f).padding(end = 56.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    repeat(6) { i ->
+                    repeat(7) { i ->
                         Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(if (i < step.progress()) Color.White else Line))
                     }
                 }
@@ -149,7 +155,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
                 modifier = Modifier.weight(1f),
             ) { s ->
                 when (s) {
-                    Ob.Start -> Start(onSignIn = { go(Ob.SignInPick) }, onCreate = { go(Ob.CreatePick) }, onLook = { go(Ob.Likes) })
+                    Ob.Start -> Start(onSignIn = { go(Ob.SignInPick) }, onCreate = { go(Ob.CreatePick) }, onLook = { go(Ob.Phone) })
                     Ob.SignInPick -> SignInPick { n -> go(if (n == null) Ob.Private(signUp = false) else Ob.SignIn(n)) }
                     Ob.CreatePick -> CreatePick(
                         onPrivate = { go(Ob.Private(signUp = true)) },
@@ -162,8 +168,10 @@ fun OnboardingScreen(vm: FeedViewModel) {
                     is Ob.Join -> JoinServer(vm, s.host)
                     is Ob.Private -> PrivateForm(vm, s.signUp)
                     Ob.NostrKey -> NostrCreate(vm)
+                    // Without topics there is nothing for For you to start from.
+                    Ob.Phone -> OnThisPhone(vm) { go(if (vm.understandPosts) Ob.Likes else Ob.Hide) }
                     Ob.Likes -> Likes(more, less, { more = it }, { less = it }) { go(Ob.Hide) }
-                    Ob.Hide -> Hide(hide, { hide = it }) { go(Ob.Feeds) }
+                    Ob.Hide -> Hide(vm.understandPosts, hide, { hide = it }) { go(Ob.Feeds) }
                     Ob.Feeds -> Feeds(vm, feeds, { feeds = it }) {
                         vm.finishOnboarding(hide, more, less, vm.starterFeeds.filter { it.name in feeds })
                     }
@@ -354,6 +362,37 @@ private fun NostrCreate(vm: FeedViewModel) {
     }
 }
 
+/** What Alo-ha does on the phone itself, as switches: each costs some speed, so people choose before their first feed. */
+@Composable
+private fun OnThisPhone(vm: FeedViewModel, next: () -> Unit) = Page(title = "On this phone", actions = { Primary("Next", onClick = next) }) {
+    Text(
+        if (isSlowPhone()) "Turn off what you don't need. On this phone, feeds load faster with less on." else "Turn off what you don't need. Feeds load faster with less on.",
+        color = Muted, fontSize = 15.sp,
+    )
+    Option("Check pictures for nudity", "Posts with pictures wait until they're checked. Off, only what people mark as sensitive is hidden.", vm.understandImages) { vm.changeUnderstanding(images = it) }
+    Option("Sort posts by topic and tone", "For hiding politics or angry posts, and for a better For you.", vm.understandPosts) { vm.changeUnderstanding(posts = it) }
+    Option("Translate posts", "Into your language. Downloads a language the first time it's needed.", vm.autoTranslate) { vm.changeAutoTranslate(it) }
+    Option("Play videos by themselves", "Muted, as you scroll.", vm.autoplay != AutoplayMode.Never) { vm.changeAutoplay(if (it) AutoplayMode.Always else AutoplayMode.Never) }
+    Text("All of this stays on your phone. Change it any time in Settings.", color = Muted, fontSize = 13.sp)
+}
+
+/** One switch with what it does; the whole row takes the tap. */
+@Composable
+private fun Option(title: String, detail: String, on: Boolean, set: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Raised)
+        .toggleable(on, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = set).padding(horizontal = 16.dp, vertical = 14.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(detail, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+    Switch(on, null, colors = SwitchDefaults.colors(
+        checkedThumbColor = Ink, checkedTrackColor = Color.White, checkedBorderColor = Color.White,
+        uncheckedThumbColor = Muted, uncheckedTrackColor = Ink, uncheckedBorderColor = Muted,
+    ))
+}
+
 /** What For you starts from: topics you want more or less of. A topic is in one at most. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -374,7 +413,7 @@ private fun Likes(more: Set<String>, less: Set<String>, setMore: (Set<String>) -
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Hide(hide: Set<String>, set: (Set<String>) -> Unit, next: () -> Unit) {
+private fun Hide(topics: Boolean, hide: Set<String>, set: (Set<String>) -> Unit, next: () -> Unit) {
     Page(title = "Hide", actions = { Primary("Next", onClick = next) }) {
         Text("Tap what you don't want to see.", color = Muted, fontSize = 15.sp)
         val toggle = { id: String -> set(if (id in hide) hide - id else hide + id) }
@@ -382,7 +421,7 @@ private fun Hide(hide: Set<String>, set: (Set<String>) -> Unit, next: () -> Unit
             listOf(
                 // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
                 "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
-            ).forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
+            ).filter { topics || it.first == "threads" }.forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
         }
         Text("Hide languages", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
         Text("Other languages get translated. Turn it off in Settings.", color = Muted, fontSize = 13.sp)

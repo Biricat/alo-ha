@@ -11,7 +11,9 @@ object Timing {
     /** Pictures at the top of a page get this long to be checked before the page shows. */
     const val TOP_PICTURES_MS = 1_500L
     /** Background work waits at most this long for the first screen of posts. */
-    const val FIRST_SCREEN_MS = 4_000L
+    const val FIRST_SCREEN_MS = 8_000L
+    /** Checked pictures land together this often. */
+    const val LAND_MS = 150L
     /** Translations before a page shows: at most this long. */
     const val PRETRANSLATE_MS = 2_000L
     /** Wait after a translation before writing them all to disk. */

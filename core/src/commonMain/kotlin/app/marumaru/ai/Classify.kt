@@ -53,9 +53,11 @@ object Classify {
     /** Topics and emotion for [text], plus what's pictured in [pictured]. Too-short text says nothing. */
     fun text(text: String, pictured: List<String> = emptyList()): Labels {
         val words = text.split(Regex("\\s+")).count { w -> w.any { it.isLetter() } }
-        val emotion = if (words >= 3) embed(text)?.let { emotionOf(it) } else null
-        val about = (if (words >= 3) text else "") + if (pictured.isEmpty()) "" else "\nA photo of " + pictured.joinToString(", ")
-        val topics = if (about.isBlank()) emptySet() else embed(about.take(600))?.let { topicsOf(it) }.orEmpty()
+        val vector = if (words >= 3) embed(text) else null
+        val emotion = vector?.let { emotionOf(it) }
+        val about = ((if (words >= 3) text else "") + if (pictured.isEmpty()) "" else "\nA photo of " + pictured.joinToString(", ")).take(600)
+        // The same words give the same vector, so they're read once.
+        val topics = if (about.isBlank()) emptySet() else (if (about == text) vector else embed(about))?.let { topicsOf(it) }.orEmpty()
         return Labels(topics, emotion)
     }
 
@@ -84,7 +86,7 @@ object Classify {
     data class Picture(val labels: List<String>, val nudity: Boolean)
 
     /** What's in the picture at [url], from the picture cache when the feed already loaded it. */
-    suspend fun picture(url: String, priority: Int = 0): Picture? = Models.picture(url, priority)
+    private suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Picture? = Models.picture(url, priority, nudity, labels)
 
 
 
@@ -93,7 +95,9 @@ object Classify {
 
     /** What labelling found for one post, as kept on disk. */
     @Serializable
-    data class Saved(val topics: Set<String> = emptySet(), val emotion: String? = null, val imageLabels: List<String> = emptyList(), val nudity: Boolean = false)
+    data class Saved(val topics: Set<String> = emptySet(), val emotion: String? = null, val imageLabels: List<String> = emptyList(), val nudity: Boolean = false,
+        /** False when the pictures were only checked for nudity ([check]), not named yet. */
+        val named: Boolean = true)
 
     /**
      * Labels by post id (+ whether its pictures were checked), kept on disk so no post is ever labelled twice, even
@@ -133,15 +137,33 @@ object Classify {
         posts.mapIndexed { i, p -> async { label(p, images, priority + i) } }.awaitAll()
     }
 
+    /** The pictures of [p] that get looked at: two at most, by thumbnail (GIFs and videos by their still). */
+    private fun looked(p: Post) = p.media.take(2).mapNotNull { m -> m.thumb ?: m.url.takeIf { !m.video } }
+
+    /**
+     * [p] with its pictures checked for nudity and nothing else: all it needs before it can show. What's in them is
+     * worked out later, by [tag]. Null when a picture couldn't be looked at, so nobody takes it for checked.
+     */
+    suspend fun check(p: Post, priority: Int = 0): Post? = coroutineScope {
+        val quoted = p.quoted?.let { q -> check(q, priority) ?: return@coroutineScope null }
+        results[p.id + true]?.let { done -> return@coroutineScope p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = quoted) }
+        val seen = looked(p).map { u -> async { picture(u, priority, nudity = true, labels = false) } }.awaitAll()
+        if (null in seen) return@coroutineScope null
+        val out = p.copy(nudity = seen.any { it!!.nudity }, quoted = quoted)
+        results[p.id + true] = Saved(out.topics, out.emotion, emptyList(), out.nudity, named = false)
+        saveSoon()
+        out
+    }
+
     private suspend fun label(p: Post, images: Boolean, priority: Int = 0): Post {
+        val checked = if (images) results[p.id + true]?.takeIf { !it.named } else null
         // A post whose pictures were checked has its text labels too.
-        (results[p.id + images] ?: if (!images) results[p.id + true] else null)
+        (results[p.id + images] ?: if (!images) results[p.id + true] else null)?.takeIf { it.named }
             ?.let { done -> return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) }) }
-        // Two pictures at most, by thumbnail (GIFs and videos by their still).
-        val seen = if (!images) emptyList() else coroutineScope { p.media.take(2).map { m -> async { picture(m.thumb ?: m.url, priority) } }.awaitAll().filterNotNull() }
+        val seen = if (!images) emptyList() else coroutineScope { looked(p).map { u -> async { picture(u, priority, nudity = checked == null, labels = true) } }.awaitAll().filterNotNull() }
         val labels = seen.flatMap { it.labels }.distinct()
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
-        val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
+        val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = checked?.nudity ?: seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
         results[p.id + images] = Saved(out.topics, out.emotion, out.imageLabels, out.nudity)
         saveSoon()
         return out

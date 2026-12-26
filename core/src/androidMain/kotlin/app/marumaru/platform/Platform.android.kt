@@ -11,6 +11,19 @@ actual fun parseHttpDate(s: String): Instant? =
 
 actual fun oneDecimal(x: Float): String = "%.1f".format(x)
 
+private val slow by lazy {
+    val m = AppContext.context.getSystemService(android.app.ActivityManager::class.java)
+    val total = android.app.ActivityManager.MemoryInfo().also { m.getMemoryInfo(it) }.totalMem
+    m.isLowRamDevice || total < 4_500_000_000L || Runtime.getRuntime().availableProcessors() <= 4
+}
+
+actual fun isSlowPhone(): Boolean = runCatching { slow }.getOrDefault(false)
+
+actual fun shouldEaseOff(): Boolean = isSlowPhone() || runCatching {
+    val p = AppContext.context.getSystemService(android.os.PowerManager::class.java)
+    p.isPowerSaveMode || android.os.Build.VERSION.SDK_INT >= 29 && p.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
+}.getOrDefault(false)
+
 actual fun deviceAbis(): List<String> = android.os.Build.SUPPORTED_ABIS.toList()
 
 actual fun base64Encode(b: ByteArray): String = java.util.Base64.getEncoder().encodeToString(b)

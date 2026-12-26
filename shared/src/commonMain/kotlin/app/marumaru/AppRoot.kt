@@ -495,7 +495,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
-                posts.isEmpty() && matching.isNotEmpty() -> LateLoading()
+                posts.isEmpty() && (matching.isNotEmpty() || state.loading) -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),

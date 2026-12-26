@@ -60,8 +60,8 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
             }
             item {
                 SwitchPreferenceWidget(
-                    title = "Look at pictures", subtitle = "What's in them counts toward topics, and nudity is treated as sensitive",
-                    icon = Ix.Gallery, checked = vm.understandImages, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(images = it) },
+                    title = "Check pictures", subtitle = "Nudity is hidden as sensitive, and what's pictured counts toward topics. Slower on older phones",
+                    icon = Ix.Gallery, checked = vm.understandImages, onCheckedChanged = { vm.changeUnderstanding(images = it) },
                 )
             }
             item {
