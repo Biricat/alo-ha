@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
@@ -120,7 +121,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
                     account == null -> Text("Reports go to ${x.network.label} moderators through your account there. Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
-                    !Moderation.takesReports(x.network) -> Text("${networkName(x.network, x.host)} doesn't take reports from apps. Tell the people who run it, or block ${x.handle} to stop seeing them.")
+                    !Moderation.reachable(x.network) -> Text("${networkName(x.network, x.host)} doesn't take reports from apps. Tell the people who run it, or block ${x.handle} to stop seeing them.")
                     x.post == null && !Moderation.canReport(x.network, false) -> Text("Lemmy takes reports on posts and comments. Open one of their posts to report it.")
                     else -> {
                         Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
@@ -190,7 +191,7 @@ fun ModerationScreen(vm: FeedViewModel) {
                     TextButton(enabled = word.isNotBlank(), onClick = add) { Text("Mute") }
                 }
                 Text(
-                    "Hidden in every feed, and muted on your accounts too.",
+                    "Hidden in every feed" + if (vm.accounts.any { Moderation.canMuteWords(it.network) }) ", and muted on your accounts too." else ".",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
@@ -198,8 +199,8 @@ fun ModerationScreen(vm: FeedViewModel) {
                 Entry(w, "Muted word", Ix.VolumeSlash) { vm.unmuteWord(w) }
             }
 
-            item { PreferenceGroupHeader("Block a server") }
-            item {
+            if (Has.publicNetworks) item { PreferenceGroupHeader("Block a server") }
+            if (Has.publicNetworks) item {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         domain, { domain = it }, singleLine = true, placeholder = { Text("example.social") }, modifier = Modifier.weight(1f),
@@ -221,9 +222,10 @@ fun ModerationScreen(vm: FeedViewModel) {
             }
             items(vm.filter.hiddenPeople.sorted(), key = { "p:$it" }) { key ->
                 val (net, handle) = key.split(':', limit = 2)
-                Entry("@$handle", "${Network.valueOf(net).label} person, hidden everywhere", Ix.User) { vm.unhide(key) }
+                Entry("@$handle", (if (net == Network.Private.name) "Person" else "${Network.valueOf(net).label} person") + ", hidden everywhere", Ix.User) { vm.unhide(key) }
             }
-            vm.accounts.forEach { a -> item(key = "a:${a.key}") { ServerBlocks(vm, a) } }
+            // What each account has muted or blocked on its own server, where an app can see that.
+            vm.accounts.filter { Moderation.reachable(it.network) }.forEach { a -> item(key = "a:${a.key}") { ServerBlocks(vm, a) } }
         }
     }
 }

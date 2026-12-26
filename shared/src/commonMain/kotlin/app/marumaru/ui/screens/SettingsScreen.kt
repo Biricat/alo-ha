@@ -66,6 +66,8 @@ import app.marumaru.ui.components.SwitchPreferenceWidget
 import app.marumaru.ui.components.TextPreferenceWidget
 import app.marumaru.ui.components.secondaryItemAlpha
 
+private fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+
 /** App settings: logo, switches, then destinations, split by dividers. */
 @Composable
 fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
@@ -87,7 +89,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
             if (Has.deviceFollows) item {
                 TextPreferenceWidget(
                     title = "Following on this device",
-                    subtitle = if (vm.localFollows.isEmpty()) "Follow anyone on any server, no account needed" else "${vm.localFollows.size} people",
+                    subtitle = if (vm.localFollows.isEmpty()) "Follow anyone on any server, no account needed" else count(vm.localFollows.size, "person", "people"),
                     icon = Ix.UserAdd,
                     onPreferenceClick = { vm.push(Route.LocalFollows) },
                 )
@@ -231,9 +233,9 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                 TextPreferenceWidget(
                     title = "Muted and blocked",
                     subtitle = listOfNotNull(
-                        vm.filter.muted.size.takeIf { it > 0 }?.let { "$it words" },
-                        vm.filter.hiddenPeople.size.takeIf { it > 0 }?.let { "$it people" },
-                        vm.filter.blockedDomains.size.takeIf { it > 0 }?.let { "$it servers" },
+                        vm.filter.muted.size.takeIf { it > 0 }?.let { count(it, "word", "words") },
+                        vm.filter.hiddenPeople.size.takeIf { it > 0 }?.let { count(it, "person", "people") },
+                        vm.filter.blockedDomains.size.takeIf { it > 0 }?.let { count(it, "server", "servers") },
                     ).joinToString(", ").ifEmpty { "Muted words, people and servers" },
                     icon = Ix.Shield,
                     onPreferenceClick = { vm.push(Route.Moderation) },

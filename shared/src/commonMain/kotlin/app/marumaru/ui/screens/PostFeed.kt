@@ -262,8 +262,8 @@ fun rememberSteady(all: List<Post>): List<Post> {
         val ready = all.filter { !it.picturesPending }
         val byId = ready.associateBy { it.id }
         val place = all.withIndex().associate { (i, p) -> p.id to i }
-        order.retainAll { it in byId }
-        val firstShown = order.minOfOrNull { place[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE
+        // Posts hidden since (someone muted, say) keep their place, so they're back in it when that's undone.
+        val firstShown = order.minOfOrNull { id -> place[id]?.takeIf { id in byId } ?: Int.MAX_VALUE } ?: Int.MAX_VALUE
         val known = order.toHashSet()
         val fresh = ready.filter { it.id !in known }
         val (above, below) = fresh.partition { (place[it.id] ?: 0) < firstShown && order.isNotEmpty() }
