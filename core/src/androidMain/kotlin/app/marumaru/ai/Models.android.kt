@@ -2,6 +2,7 @@ package app.marumaru.ai
 
 import app.marumaru.config.AppConfig
 import app.marumaru.platform.AppContext
+import app.marumaru.platform.shouldEaseOff
 import android.graphics.Bitmap
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -55,7 +56,7 @@ actual object Models {
      * Thumbnails downloading at once, most urgent first: what's on screen or next (a low priority number) before
      * what's further down or in another tab. A plain queue let background work starve what you were about to see.
      */
-    private val downloads = Ranked(if (app.marumaru.platform.shouldEaseOff()) AppConfig.PICTURE_DOWNLOADS_EASY else AppConfig.PICTURE_DOWNLOADS)
+    private val downloads = Ranked(if (shouldEaseOff()) AppConfig.PICTURE_DOWNLOADS_EASY else AppConfig.PICTURE_DOWNLOADS)
 
     /** Pictures going through the models at once: one per processor core. */
     private val models = Semaphore(cores)
