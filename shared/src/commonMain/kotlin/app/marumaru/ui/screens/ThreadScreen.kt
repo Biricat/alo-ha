@@ -214,7 +214,6 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
         Box {
             app.marumaru.ui.components.TextButton(onClick = { open = true }) {
                 Text(sort.label, color = MaterialTheme.colorScheme.onSurface)
-                androidx.compose.material3.Icon(Ix.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp))
             }
             app.marumaru.ui.components.Menu(open, { open = false }) {
                 ReplySort.entries.forEach { s ->
@@ -379,15 +378,14 @@ private fun ReplyAs(vm: FeedViewModel, account: Account, all: List<Account>, onP
     fun face(a: Account, size: Int) = Box {
         Portrait(vm.avatars[a.key], authorAddress(a.network, a.handle, a.host), Modifier.size(size.dp).clip(androidx.compose.foundation.shape.CircleShape))
     }
-    if (all.size < 2) return Box(Modifier.padding(start = 6.dp, end = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" }) { face(account, 28) }
+    if (all.size < 2) return Box(Modifier.padding(start = 6.dp, end = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" }) { face(account, 32) }
     Box {
-        Row(
-            Modifier.height(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Reply from another account") { open = true }
-                .semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" }.padding(start = 6.dp, end = 4.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        Box(
+            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Reply from another account") { open = true }
+                .semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" },
+            contentAlignment = androidx.compose.ui.Alignment.Center,
         ) {
-            face(account, 28)
-            androidx.compose.material3.Icon(Ix.ChevronDown, null, Modifier.padding(start = 2.dp).size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            face(account, 32)
         }
         app.marumaru.ui.components.Menu(open, { open = false }) {
             Text("Reply as", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))

@@ -232,11 +232,6 @@ fun SelectItem(
             onValueChange = {},
             readOnly = true,
             singleLine = true,
-            trailingIcon = {
-                ExposedDropdownMenuDefaults.TrailingIcon(
-                    expanded = expanded,
-                )
-            },
             colors = ExposedDropdownMenuDefaults.textFieldColors(),
         )
 

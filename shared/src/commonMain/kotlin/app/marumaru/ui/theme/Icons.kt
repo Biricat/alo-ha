@@ -540,16 +540,6 @@ object Ix {
             group(rotate = 180f, pivotX = 12f, pivotY = 12f) { shape("M8.95 19.3L9 12.7C6.15 13.05 .65 13.45 4.75 8.8L9.65 3.35Q12 .75 14.45 3.5L19.7 9.25C23 13.5 17.3 12.9 15.2 12.75L15.15 19.3C15.1 22.7 8.95 22.9 8.95 19.3Z", fill = 0.13f, stroke = 1f, width = 2.1f) }
         }
     }
-    val ChevronDown: ImageVector by lazy {
-        icon("ChevronDown") {
-            group(rotate = 90f, pivotX = 12f, pivotY = 12f) { shape("M9.25 5.15C18.1 11.75 17.8 12.5 9.3 19.1", stroke = 1f, width = 2.55f) }
-        }
-    }
-    val ChevronUp: ImageVector by lazy {
-        icon("ChevronUp") {
-            group(rotate = -90f, pivotX = 12f, pivotY = 12f) { shape("M9.25 5.15C18.1 11.75 17.8 12.5 9.3 19.1", stroke = 1f, width = 2.55f) }
-        }
-    }
     val Minus: ImageVector by lazy {
         icon("Minus") {
             shape("M2.25 12.8C2 6.1 6.6 2.1 12.8 2.25C19.2 2.4 22.05 6.8 21.65 12.4C21.25 18.75 17.7 22.1 10.85 21.7C5.3 21.4 2.45 18.05 2.25 12.8Z", fill = 0.13f, stroke = 1f, width = 2.1f)
