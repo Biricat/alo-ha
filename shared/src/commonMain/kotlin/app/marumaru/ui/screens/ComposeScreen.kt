@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.authorAddress
+import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.fileName
@@ -719,13 +721,8 @@ private fun AccountStack(vm: FeedViewModel, accounts: List<Account>) {
     }) {
         shown.forEachIndexed { i, a ->
             Box(Modifier.padding(start = (16 * i).dp).size(36.dp)) {
-                val url = vm.avatars[a.key]
-                if (url != null) {
-                    AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.background, CircleShape).background(a.network.tint))
-                } else {
-                    Box(Modifier.fillMaxSize().border(2.dp, MaterialTheme.colorScheme.background, CircleShape).clip(CircleShape)) { NetworkMark(a.network, 36) }
-                }
-                if (url != null) NetworkBadge(a.network, Modifier.align(Alignment.BottomEnd).padding(0.dp))
+                Portrait(vm.avatars[a.key], authorAddress(a.network, a.handle, a.host), Modifier.fillMaxSize().clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.background, CircleShape))
+                NetworkBadge(a.network, Modifier.align(Alignment.BottomEnd))
             }
         }
     }

@@ -2,6 +2,7 @@
 
 package app.marumaru.platform
 
+import platform.Foundation.precomposedStringWithCanonicalMapping
 import kotlin.io.encoding.Base64
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
@@ -177,3 +178,6 @@ actual fun graphemeCount(text: String): Int = app.marumaru.text.graphemeCountKot
 actual fun cacheDir(): String = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).first() as String
 
 actual fun makeDirs(path: String) { NSFileManager.defaultManager.createDirectoryAtPath(path, true, null, null) }
+
+@Suppress("CAST_NEVER_SUCCEEDS")
+actual fun composed(s: String): String = (s as platform.Foundation.NSString).precomposedStringWithCanonicalMapping

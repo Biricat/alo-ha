@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.authorAddress
+import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
 import app.marumaru.features.Draft
 import app.marumaru.features.Message
@@ -305,10 +307,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Box(Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape)) {
-                LetterAvatar(account.handle, account.handle, Modifier.fillMaxSize())
-                vm.avatars[account.key]?.let { coil3.compose.AsyncImage(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            }
+            Portrait(vm.avatars[account.key], authorAddress(account.network, account.handle, account.host), Modifier.size(28.dp).clip(androidx.compose.foundation.shape.CircleShape))
             androidx.compose.foundation.text.BasicTextField(
                 text, { text = it },
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp).focusRequester(focus),
@@ -405,7 +404,7 @@ private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
     ) {
         Box(Modifier.width(36.dp)) {
             hidden.distinctBy { it.handle }.take(2).forEachIndexed { i, p ->
-                PersonPicture(p.avatar, p.author, p.handle, Modifier.padding(start = (i * 12).dp).size(22.dp).clip(androidx.compose.foundation.shape.CircleShape))
+                Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), Modifier.padding(start = (i * 12).dp).size(22.dp).clip(androidx.compose.foundation.shape.CircleShape))
             }
         }
         Text(

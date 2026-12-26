@@ -89,3 +89,6 @@ expect fun cacheDir(): String
 
 /** Makes [path] and its parents, if missing. */
 expect fun makeDirs(path: String)
+
+/** [s] with letters and their accents as one character (Unicode NFC), so a name typed either way is the same name. */
+expect fun composed(s: String): String

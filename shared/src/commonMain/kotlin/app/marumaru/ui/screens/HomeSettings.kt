@@ -430,7 +430,7 @@ fun LocalFollowsScreen(vm: FeedViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box {
-                            PersonPicture(f.avatar, f.name, f.handle, Modifier.size(40.dp))
+                            PersonPicture(f.person(), Modifier.size(40.dp))
                             NetworkBadge(f.network, Modifier.align(Alignment.BottomEnd))
                         }
                         Column(Modifier.weight(1f)) {

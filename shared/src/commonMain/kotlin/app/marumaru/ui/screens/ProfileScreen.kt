@@ -67,14 +67,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.marumaru.ui.components.AppBar
 import app.marumaru.ui.components.EmptyScreen
 import app.marumaru.ui.components.EmptyScreenAction
 import app.marumaru.ui.components.secondaryItemAlpha
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 @Composable
@@ -151,10 +149,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
     val bioPost = remember(person) { person.asPost() }
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.size(72.dp).clip(CircleShape)) {
-                LetterAvatar(person.name, person.handle, Modifier.fillMaxSize())
-                if (person.avatar != null) AsyncImage(model = person.avatar, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+            PersonPicture(person, Modifier.size(72.dp))
             Column(Modifier.weight(1f)) {
                 RichName(person.name, bioPost, style = MaterialTheme.typography.titleLarge)
                 Text(person.handle, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.secondaryItemAlpha())
