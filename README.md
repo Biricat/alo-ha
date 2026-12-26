@@ -26,14 +26,16 @@ Requires JDK 17 and the Android SDK.
 ./gradlew assembleDebug
 ```
 
-A release build is signed with the key named in `keystore.properties`, which isn't in the repository.
+For a signed build, to install or for Google Play, see [Sign and publish](docs/signing.md).
 
 Translation (Mozilla's Bergamot) and language detection (fastText) are native libraries, built from source and not kept in the repository. Before the first Android build, with the Android NDK and CMake from the SDK installed, run `native/bergamot/build.sh`; it puts them in `app/src/main/jniLibs`. Without them the app builds and runs, but can't translate or detect languages.
 
 ## Docs
 
 - [Private networks](docs/private-networks.md): run your own network and use it from Alo-ha.
-- [Build your own app on Alo-ha](docs/forking.md): your name, icons, colors, networks and features, with updates from here.
+- [Build your own app on Alo-ha](docs/forking.md): your name, icons, colors, networks and features, with updates from here. In public or in private.
+- [Sign and publish the Android app](docs/signing.md): your key, APKs, and the bundle for Google Play.
+- [AGENTS.md](AGENTS.md): for AI agents working on Alo-ha or on an app built from it.
 - [Privacy policy](PRIVACY.md)
 - [Terms](TERMS.md)
 

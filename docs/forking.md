@@ -1,9 +1,49 @@
 # Build your own app on Alo-ha
 
-Fork the repository, add a `brand/` folder with what you want to change, and keep pulling updates from Alo-ha. This
-repository never contains a `brand/` folder, so your changes and its updates don't touch the same files.
+Take a copy of the repository, add a `brand/` folder with what you want to change, and keep pulling updates from Alo-ha.
+This repository never contains a `brand/` folder, so your changes and its updates don't touch the same files.
 
-## 1. Name it
+1. [Get your copy](#1-get-your-copy), public or private
+2. [Name it](#2-name-it) and choose its networks and features
+3. [Give it your look](#3-give-it-your-look)
+4. [Build it](#4-build-it)
+5. [Pull updates from Alo-ha](#5-pull-updates-from-alo-ha)
+6. [Before you release](#6-before-you-release)
+
+Working with an AI agent? [AGENTS.md](../AGENTS.md) tells it how to do this with you.
+
+## 1. Get your copy
+
+| | Public fork | Private copy |
+|---|---|---|
+| Who sees your code, icons and settings | Everyone | People you invite |
+| Updates from Alo-ha | **Sync fork** button, or `git merge` | `git merge` |
+| Builds on GitHub | Free | Your plan's minutes. The costly checks are left out. |
+
+GitHub can't make a fork of a public repository private, now or later, so choose before you add anything of yours. What was
+pushed to a public fork can stay reachable after you delete it.
+
+**Public:** press **Fork** on [Alo-ha's page](https://github.com/alekoii/alo-ha), then
+
+```
+git clone https://github.com/you/alo-ha.git my-app && cd my-app
+git remote add upstream https://github.com/alekoii/alo-ha.git
+```
+
+**Private:** make a new, empty, private repository on GitHub, then
+
+```
+git clone https://github.com/alekoii/alo-ha.git my-app && cd my-app
+git remote rename origin upstream
+git remote set-url --push upstream no-pushing-to-alo-ha
+git remote add origin https://github.com/you/my-app.git
+git push -u origin main
+```
+
+The third line makes sure your private work can't go to Alo-ha by mistake. In a private copy leave `app.repo` empty, or
+people get links they can't open.
+
+## 2. Name it
 
 Create `brand/app.properties` with only the lines you change. Everything you can set, and what it does, is in
 [config/app.properties](../config/app.properties).
@@ -69,7 +109,7 @@ Add `private.signUp=false` if accounts are made elsewhere: the app then only off
 `private.server` is your backend's address. It has to serve the description and API in
 [private-networks.md](private-networks.md), over https. If the API is at another address, the description says where.
 
-## 2. Give it your look
+## 3. Give it your look
 
 | File | What it changes |
 |---|---|
@@ -80,56 +120,38 @@ Add `private.signUp=false` if accounts are made elsewhere: the app then only off
 
 Colors come from `theme.*` in `brand/app.properties`. The welcome screens stay black.
 
-## 3. Build it
+## 4. Build it
 
-- **Android:** `native/bergamot/build.sh` once (not needed with `feature.translation=false`), then `./gradlew assembleDebug`.
+- **Android, to try it:** `native/bergamot/build.sh` once, for translation and language detection, then
+  `./gradlew assembleDebug`.
+- **Android, to give to people or put on Google Play:** signed with your key, on GitHub or on your computer. See
+  [signing.md](signing.md).
 - **iPhone:** `iosApp/generate.sh`, then open `iosApp/Aloha.xcworkspace` and choose your team under Signing. Run the
   script again after changing a setting.
 
 "Aloha" and `app.marumaru` in file and package names are internal. Leave them: renaming them makes every update conflict.
 
-## 4. Pull updates from Alo-ha
-
-On GitHub, press **Sync fork** on your repository's page. Or from a terminal:
+## 5. Pull updates from Alo-ha
 
 ```
-git remote add upstream https://github.com/alekoii/alo-ha.git   # once
 git fetch upstream
 git merge upstream/main
+git push
 ```
 
-New settings arrive with Alo-ha's defaults, so read what changed in `config/app.properties` after an update.
+On a public fork, the **Sync fork** button does the same. New settings arrive with Alo-ha's defaults, so read what changed in
+`config/app.properties` after an update.
 
-To keep merges easy, put your own features in new files and touch existing ones as little as you can. If you need a
+**To hear about updates,** turn on **Actions > Alo-ha updates**. Once a week it opens an issue in your repository listing what's
+new, and closes it when you've merged.
+
+**To keep merges easy,** put your own features in new files and touch existing ones as little as you can. If you need a
 setting that isn't there, a pull request adding it helps every fork.
 
-### Keep it private
-
-GitHub can't make a fork of a public repository private. Use a repository of your own instead: make an empty private one,
-then
-
-```
-git clone https://github.com/alekoii/alo-ha.git my-app && cd my-app
-git remote rename origin upstream
-git remote add origin https://github.com/you/my-app.git
-git push -u origin main
-```
-
-Updates come with the same `git fetch upstream && git merge upstream/main`; only the **Sync fork** button is missing. Leave
-`app.repo` empty, or people get links they can't open.
-
-## 5. Before you release
+## 6. Before you release
 
 - Write your own README, privacy policy and terms, and the store texts in `fastlane/`. They describe Alo-ha.
-- Use your own signing key, always the same one: phones refuse an update signed with another. Pushing a tag such as
-  `v1.0.0` makes a signed draft release, with `brand/changelogs/<app.versionCode>.txt` as its notes, once your repository
-  has these secrets (Settings > Secrets and variables > Actions):
-
-  | Secret | What it is |
-  |---|---|
-  | `KEYSTORE` | Your key file in base64: `base64 -i my.jks`. A `.jks` or `.p12` both work. |
-  | `KEYSTORE_PASSWORD` | Its password. |
-  | `KEY_ALIAS` | The key's name in it. |
-  | `KEY_PASSWORD` | The key's own password, if it differs. |
-- Keep the [license](../LICENSE): Apache 2.0 lets you change and sell the app, and asks you to keep its notices.
+- Use your own signing key, always the same one ([signing.md](signing.md)).
+- Keep the [license](../LICENSE): Apache 2.0 lets you change and sell the app, in public or in private, and asks you to keep
+  its notices.
 - Use your own name and app icon, so people can tell your app from Alo-ha.
