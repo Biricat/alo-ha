@@ -68,8 +68,8 @@ jobs:
           done
           aab="out/${FILE:-app}-$VERSION-google-play.aab"
           cp app/build/outputs/bundle/release/app-release.aab "$aab"
-          print() { grep -i -m1 "SHA.\?256.*digest\|SHA256:" | sed 's/^[^:]*: *//' | tr -d ': ' | tr '[:upper:]' '[:lower:]'; }
-          apk_key=$(print <<< "$certs"); aab_key=$(keytool -printcert -jarfile "$aab" | print)
+          print() { grep -iE 'SHA-?256' | grep -oE '([0-9A-Fa-f]{2}:?){32}' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]'; } # both tools word it their own way
+          apk_key=$(print <<< "$certs"); aab_key=$(keytool -printcert -jarfile "$aab" | print || true)
           [ -n "$aab_key" ] && [ "$aab_key" = "$apk_key" ] || { echo "::error::The bundle and the APKs aren't signed with the same key"; exit 1; }
           { echo "### $NAME $VERSION ($CODE)"; echo; echo "Signed with the key whose SHA-256 is \`$aab_key\`."; echo; ls -lh out | awk 'NR>1 {print "- `" $9 "` " $5}'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
