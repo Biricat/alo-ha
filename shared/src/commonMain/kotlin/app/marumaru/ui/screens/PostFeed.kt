@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import androidx.compose.runtime.SideEffect
 import app.marumaru.platform.nowMillis
 import app.marumaru.ui.platform.rememberShare
 import app.marumaru.model.CwMode
@@ -143,10 +144,16 @@ fun PostFeed(
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
-                    // Fresh posts that land on top are shown when you were at the top; further down, nothing moves.
-                    var atTop by remember { mutableStateOf(state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) }
-                    LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40 }.collect { atTop = it } }
-                    LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0 && atTop) state.scrollToItem(0) }
+                    // Fresh posts that land on top are shown when you were at the top; further down, nothing moves. Asked for before the
+                    // list is laid out again: afterwards it has already held on to the post that was first.
+                    val was = remember { arrayOf(posts.firstOrNull()?.id) }
+                    SideEffect {
+                        val first = posts.firstOrNull()?.id
+                        if (first != was[0]) {
+                            was[0] = first
+                            if (resetKey > 0 && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) state.requestScrollToItem(0)
+                        }
+                    }
                     // Ask for the next page a few rows before the end, so scrolling doesn't hit a wall.
                     LaunchedEffect(state, posts.size, loadingMore) {
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 12 }
@@ -161,10 +168,16 @@ fun PostFeed(
                 else -> {
                     val state = rememberLazyListState()
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
-                    // Fresh posts that land on top are shown when you were at the top; further down, nothing moves.
-                    var atTop by remember { mutableStateOf(state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) }
-                    LaunchedEffect(state) { snapshotFlow { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40 }.collect { atTop = it } }
-                    LaunchedEffect(resetKey, posts.firstOrNull()?.id) { if (resetKey > 0 && atTop) state.scrollToItem(0) }
+                    // Fresh posts that land on top are shown when you were at the top; further down, nothing moves. Asked for before the
+                    // list is laid out again: afterwards it has already held on to the post that was first.
+                    val was = remember { arrayOf(posts.firstOrNull()?.id) }
+                    SideEffect {
+                        val first = posts.firstOrNull()?.id
+                        if (first != was[0]) {
+                            was[0] = first
+                            if (resetKey > 0 && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) state.requestScrollToItem(0)
+                        }
+                    }
                     // Re-checked after every load too: a page that added nothing visible must still lead to the next one.
                     LaunchedEffect(state, posts.size, loadingMore) {
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 }

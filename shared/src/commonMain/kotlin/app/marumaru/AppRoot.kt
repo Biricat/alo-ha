@@ -1,5 +1,6 @@
 package app.marumaru
 
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.marumaru.ui.theme.main
 import androidx.compose.ui.semantics.stateDescription
@@ -263,6 +264,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         var scrollToTop by remember { mutableIntStateOf(0) }
         val snackbar = remember { SnackbarHostState() }
         val top = vm.stack.lastOrNull()
+        val scope = rememberCoroutineScope()
         LaunchedEffect(openInbox) { if (openInbox) { tab = Tab.Inbox; vm.stack.clear(); onInboxOpened() } }
 
         val version = appVersion()
@@ -340,7 +342,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
                             is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos,
                                 // Written from the tabs: to the feed, to see it.
-                                onPosted = { if (vm.stack.isEmpty()) tab = Tab.Home })
+                                onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
                             is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
                             Route.You -> YouScreen(vm)
                             Route.Accounts -> AccountsScreen(vm)
