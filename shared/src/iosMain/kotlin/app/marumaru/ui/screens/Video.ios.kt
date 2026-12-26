@@ -114,7 +114,9 @@ private fun FillingVideo(v: AvVideo, modifier: Modifier) = UIKitView(
 
 /** Whether the current connection costs money (cellular, a hotspot), kept up to date by the system. */
 private object Metered {
-    @kotlin.concurrent.Volatile var now = false
+    // Wait for the first path before allowing Wi-Fi-only playback. Path updates arrive on the main queue.
+    var now by mutableStateOf(true)
+        private set
     init {
         val monitor = platform.Network.nw_path_monitor_create()
         platform.Network.nw_path_monitor_set_update_handler(monitor) { path -> now = platform.Network.nw_path_is_expensive(path) }

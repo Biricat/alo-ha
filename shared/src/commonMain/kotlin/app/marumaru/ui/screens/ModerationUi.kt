@@ -1,5 +1,9 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.AppSwitch
+
+import app.marumaru.ui.components.AppField
+
 import app.marumaru.config.Has
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.config.Brand
@@ -49,9 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
@@ -134,11 +136,11 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                                 Text(r.label, Modifier.padding(start = 12.dp))
                             }
                         }
-                        OutlinedTextField(comment, { comment = it }, label = { Text("Anything moderators should know (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        AppField(comment, { comment = it }, label = { Text("Anything moderators should know (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (remote) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Also send to ${x.domain}", Modifier.weight(1f))
-                                Switch(forward, { forward = it }, colors = switchColors())
+                                AppSwitch(forward, { forward = it }, colors = switchColors())
                             }
                         }
                         if (sending) Loading()
@@ -183,7 +185,7 @@ fun ModerationScreen(vm: FeedViewModel) {
                     word = ""
                 }
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    AppField(
                         word, { word = it }, singleLine = true, placeholder = { Text("Word or phrase") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
@@ -202,7 +204,7 @@ fun ModerationScreen(vm: FeedViewModel) {
             if (Has.publicNetworks) item { PreferenceGroupHeader("Block a server") }
             if (Has.publicNetworks) item {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    AppField(
                         domain, { domain = it }, singleLine = true, placeholder = { Text("example.social") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     )
@@ -286,7 +288,8 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
     TextPreferenceWidget(
         title = Lang.name(code),
         subtitle = if (shown) null else "Hidden",
-        widget = { Switch(checked = shown, onCheckedChange = null, colors = switchColors()) },
+        switchState = shown,
+        widget = { AppSwitch(checked = shown, onCheckedChange = null, colors = switchColors()) },
         onPreferenceClick = { vm.setLanguageHidden(code, shown) },
     )
 }
@@ -311,7 +314,7 @@ fun RelaysScreen(vm: FeedViewModel) {
             }
             item {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
+                    AppField(
                         adding, { adding = it }, singleLine = true, placeholder = { Text("wss://relay.example.com") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
@@ -388,7 +391,7 @@ private fun LanguagePicker(title: String, exclude: Set<String>, onDismiss: () ->
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+                AppField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 360.dp)) {
                     items(all.filter { it !in exclude && (query.isBlank() || Lang.name(it).contains(query, true)) }, key = { it }) { code ->
                         Text(Lang.name(code), Modifier.fillMaxWidth().selectable(false, role = Role.Button) { onPick(code) }.padding(vertical = 12.dp))

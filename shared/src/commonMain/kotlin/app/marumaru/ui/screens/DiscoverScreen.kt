@@ -1,5 +1,8 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.components.ChoiceChip
+
 import app.marumaru.ui.platform.BackHandler
 import kotlinx.coroutines.IO
 import app.marumaru.model.Epoch
@@ -13,6 +16,7 @@ import app.marumaru.features.Groups
 import app.marumaru.features.HomeSoftware
 import app.marumaru.features.NewsLink
 import app.marumaru.features.SearchResults
+import app.marumaru.model.FilterSpec
 import app.marumaru.model.Showcase
 import app.marumaru.features.Topic
 import app.marumaru.model.Layout
@@ -65,7 +69,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -185,6 +188,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
 @Composable
 private fun Browse(vm: FeedViewModel, tab: Network?, onTab: (Network?) -> Unit, onTopic: (Topic) -> Unit) {
     val tabs: List<Network?> = listOf(null) + publicNetworks
+    val still = reduceMotion()
     val pager = rememberPagerState(initialPage = tabs.indexOf(tab).coerceAtLeast(0)) { tabs.size }
     LaunchedEffect(pager.currentPage) { onTab(tabs[pager.currentPage]) }
     val scope = rememberCoroutineScope()
@@ -197,7 +201,7 @@ private fun Browse(vm: FeedViewModel, tab: Network?, onTab: (Network?) -> Unit, 
         tabs.forEachIndexed { i, n ->
             Tab(
                 selected = pager.currentPage == i,
-                onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                onClick = { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } },
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         n?.let { NetworkLogo(it, Modifier.size(16.dp)) }
@@ -478,6 +482,9 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
     }
 }
 
+internal fun searchShowcases(items: List<Showcase>, filter: FilterSpec) =
+    items.filterNot(filter::hidesShowcase).partition { it.kind == "group" || it.kind == "community" }
+
 @Composable
 // The loader comes as two functions: an inner class as a parameter crashes Compose's release build (no $stable).
 private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope: Network?, onScope: (Network?) -> Unit, searching: Boolean, hasMore: () -> Boolean, more: suspend () -> Unit) {
@@ -487,9 +494,9 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     // Fixed order (nothing moves when you tap); opens scrolled to the chip that's on.
     val chips = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = publicNetworks.indexOf(scope) + 1)
     LazyRow(state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { FilterChip(selected = scope == null, onClick = { onScope(null) }, label = { Text("All") }) }
+        item { ChoiceChip(selected = scope == null, onClick = { onScope(null) }, label = { Text("All") }) }
         items(publicNetworks) { n ->
-            FilterChip(
+            ChoiceChip(
                 selected = scope == n,
                 onClick = { onScope(n) },
                 label = { Text(n.label) },
@@ -498,18 +505,25 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
         }
     }
     // Groups (Lemmy communities, Friendica groups, Hubzilla forums) get their own tab; Feeds keeps feeds and channels.
-    val groups = r.feeds.filter { (it.kind == "group" || it.kind == "community") && !vm.filter.hidesShowcase(it) }
-    val feeds = r.feeds - groups.toSet()
+    val (groups, feeds) = remember(r.feeds, vm.filter) { searchShowcases(r.feeds, vm.filter) }
     // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks (yours and your accounts').
     val matching = remember(r.posts, vm.filter) { r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true) }
     val people = remember(r.people, vm.filter) { r.people.filterNot { vm.filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }
-    val titles = listOf("Posts" to matching.size, "People" to people.size) +
-        (if (all.feeds.any { it.kind == "group" || it.kind == "community" }) listOf("Groups" to groups.size) else emptyList()) +
-        (if (all.feeds.any { it.kind != "group" && it.kind != "community" }) listOf("Feeds" to feeds.size) else emptyList())
+    // Keep the first response in place while slower networks add more categories.
+    val order = remember(search) { linkedSetOf("Posts", "People") }
+    val counts = buildMap {
+        put("Posts", matching.size)
+        put("People", people.size)
+        if (groups.isNotEmpty()) put("Groups", groups.size)
+        if (feeds.isNotEmpty()) put("Feeds", feeds.size)
+    }
+    order.addAll(counts.keys)
+    val titles = order.mapNotNull { title -> counts[title]?.let { title to it } }
+    val still = reduceMotion()
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
     PrimaryScrollableTabRow(
-        selectedTabIndex = pager.currentPage,
+        selectedTabIndex = pager.currentPage.coerceIn(titles.indices),
         edgePadding = 8.dp,
         containerColor = MaterialTheme.colorScheme.background,
         divider = { HorizontalDivider(thickness = 0.5.dp) },
@@ -517,13 +531,13 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
         titles.forEachIndexed { i, (t, n) ->
             Tab(
                 selected = pager.currentPage == i,
-                onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                onClick = { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } },
                 text = { TabText(t, n) },
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
-    HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+    HorizontalPager(pager, Modifier.fillMaxSize(), key = { titles[it].first }) { page ->
         when (titles[page].first) {
             "Posts" -> rememberSteady(matching).let { posts ->
                 if (posts.isEmpty()) {

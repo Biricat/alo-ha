@@ -2,6 +2,9 @@
 // Modified for Alo-ha: package moved, previews removed, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import app.marumaru.ui.platform.iosNavigation
 import app.marumaru.net.time
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -45,22 +48,28 @@ internal fun BasePreferenceWidget(
     onClick: (() -> Unit)? = null,
     widget: @Composable (() -> Unit)? = null,
     enabled: Boolean = true,
+    switchState: Boolean? = null,
 ) {
     val contentAlpha = if (enabled) 1f else DisabledAlpha
     val highlighted = LocalPreferenceHighlighted.current
-    val minHeight = LocalPreferenceMinHeight.current
+    val minHeight = if (iosNavigation) 50.dp else LocalPreferenceMinHeight.current
+    val action = when {
+        onClick == null -> Modifier
+        switchState != null -> Modifier.toggleable(switchState, enabled, Role.Switch) { onClick() }
+        else -> Modifier.clickable(enabled = enabled, onClick = onClick)
+    }
     Row(
         modifier = modifier
             .highlightBackground(highlighted)
             .sizeIn(minHeight = minHeight)
-            .clickable(enabled = enabled && onClick != null, onClick = { onClick?.invoke() })
+            .then(action)
             .fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
             Box(
                 modifier = Modifier
-                    .padding(start = PrefsHorizontalPadding, end = 8.dp)
+                    .padding(start = PrefsHorizontalPadding, end = if (iosNavigation) 0.dp else 8.dp)
                     .alpha(contentAlpha),
                 content = { icon() },
             )
@@ -68,7 +77,7 @@ internal fun BasePreferenceWidget(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(vertical = PrefsVerticalPadding)
+                .padding(vertical = if (iosNavigation) 10.dp else PrefsVerticalPadding)
                 .alpha(contentAlpha),
         ) {
             if (!title.isNullOrBlank()) {
@@ -77,8 +86,8 @@ internal fun BasePreferenceWidget(
                     text = title,
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 2,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontSize = TitleFontSize,
+                    style = if (iosNavigation) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleLarge,
+                    fontSize = if (iosNavigation) 17.sp else TitleFontSize,
                 )
             }
             subcomponent?.invoke(this)

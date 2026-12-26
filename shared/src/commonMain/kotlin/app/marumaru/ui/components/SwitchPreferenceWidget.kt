@@ -3,10 +3,7 @@
 package app.marumaru.ui.components
 
 import app.marumaru.ui.theme.switchColors
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -24,10 +21,11 @@ fun SwitchPreferenceWidget(
     TextPreferenceWidget(
         modifier = modifier,
         title = title,
+        switchState = checked,
         subtitle = subtitle,
         icon = icon,
         widget = {
-            Switch(
+            AppSwitch(
                 checked = checked,
                 onCheckedChange = null,
                 enabled = enabled,

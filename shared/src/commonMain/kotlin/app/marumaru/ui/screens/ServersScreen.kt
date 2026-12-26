@@ -1,5 +1,9 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.ChoiceChip
+
+import app.marumaru.ui.components.AppField
+
 import app.marumaru.ui.components.plainKeyboard
 import app.marumaru.ui.components.PasswordField
 import app.marumaru.ui.components.NameField
@@ -46,7 +50,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,7 +90,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
     Scaffold(topBar = { AppBar(title = if (signUp) "Pick a server to join" else "$label servers", subtitle = label, navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                OutlinedTextField(
+                AppField(
                     query, { query = it }, singleLine = true,
                     placeholder = { Text("Search, or type any server address") },
                     leadingIcon = { Icon(Ix.Search, null) },
@@ -237,20 +240,20 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (n == Network.Nostr) {
                 Text("A Nostr account is a key pair made right here on your phone. There's no server and no email. Keep a copy of your private key (Accounts › your key › Back up); without it the account can't be recovered.", style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(user, { user = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(answer, { answer = it }, label = { Text("About you (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                AppField(user, { user = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AppField(answer, { answer = it }, label = { Text("About you (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text("Create key") }
             } else {
                 NameField(user, { user = it }, "Username")
-                OutlinedTextField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) "Email" else "Email (optional)") }, singleLine = true,
+                AppField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) "Email" else "Email (optional)") }, singleLine = true,
                     keyboardOptions = plainKeyboard(KeyboardType.Email, null), modifier = Modifier.fillMaxWidth())
                 PasswordField(password, { password = it }, "Password, at least 8 characters", new = true)
                 details?.question?.let { q ->
                     Text(q, style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(answer, { answer = it }, label = { Text("Your answer") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    AppField(answer, { answer = it }, label = { Text("Your answer") }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 }
                 if (n == Network.PeerTube && details?.info?.approval == true) {
-                    OutlinedTextField(answer, { answer = it }, label = { Text("Why do you want to join?") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    AppField(answer, { answer = it }, label = { Text("Why do you want to join?") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 }
                 captcha?.let { c ->
                     val bmp = remember(c) { decodeImage(c.png) }
@@ -258,7 +261,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                         bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
                         IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh, "New captcha") }
                     }
-                    OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text("Letters in the image") }, singleLine = true, keyboardOptions = plainKeyboard(KeyboardType.Ascii, null), modifier = Modifier.fillMaxWidth())
+                    AppField(captchaAnswer, { captchaAnswer = it }, label = { Text("Letters in the image") }, singleLine = true, keyboardOptions = plainKeyboard(KeyboardType.Ascii, null), modifier = Modifier.fillMaxWidth())
                 }
                 if (details?.rules?.isNotEmpty() == true) Text("By joining you agree to $host's rules.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Button(
@@ -284,7 +287,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
 private fun LanguageFilter(picked: String?, languages: List<String>, onPick: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        androidx.compose.material3.FilterChip(
+        ChoiceChip(
             selected = picked != null,
             onClick = { open = true },
             label = { Text(picked?.let { Lang.name(it) } ?: "Any language") },

@@ -1,5 +1,12 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.iosNavigation
+import app.marumaru.ui.components.AdaptiveSheet
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.marumaru.ui.components.AppSwitch
+import app.marumaru.ui.components.AppField
 import app.marumaru.ui.components.MenuArrow
 import app.marumaru.ui.components.rememberTyped
 import androidx.compose.foundation.layout.widthIn
@@ -43,7 +50,6 @@ import app.marumaru.net.friendly
 import app.marumaru.net.get
 import app.marumaru.net.list
 import app.marumaru.net.post
-import app.marumaru.net.query
 import app.marumaru.net.send
 import app.marumaru.net.time
 import app.marumaru.networks.hubzilla.Hubzilla
@@ -82,7 +88,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import app.marumaru.ui.components.ActionDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,8 +98,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
@@ -198,6 +202,13 @@ fun ComposeScreen(
     // The group it's posted in, picked here: a Lemmy community, or a Friendica group or Hubzilla forum it mentions.
     var group by remember { mutableStateOf<Showcase?>(null) }
     var pickingGroup by remember { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val canChooseGroup = replyTo == null && editing == null && quote == null && vm.postableGroupNetworks.any { it in publicNetworks }
+    val destination = group?.title?.takeIf { it.isNotBlank() } ?: group?.name?.takeIf { it.isNotBlank() } ?: community.ifBlank { null }
+    val chooseGroup = {
+        focusManager.clearFocus()
+        pickingGroup = true
+    }
     val leaveGroup = {
         group?.let { g -> text = text.removePrefix(Groups.mention(g)) }
         if (group != null || community.isNotBlank()) selected = everywhere
@@ -228,7 +239,6 @@ fun ComposeScreen(
     var failures by remember { mutableStateOf(mapOf<String, String>()) }
     var showDrafts by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val canFocus by rememberUpdatedState(!LocalRouteEntering.current && !LocalCovered.current)
     LaunchedEffect(Unit) {
         if (!photos) {
@@ -279,7 +289,8 @@ fun ComposeScreen(
             else -> null
         }
     }
-    val ready = targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() && !sending
+    val locked = sending || sent
+    val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty()
     // Something of yours, not just the mention a group's post starts with.
     val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank()
 
@@ -288,7 +299,7 @@ fun ComposeScreen(
         when {
             sent || editing != null -> Unit
             replyTo != null -> if (text.isBlank()) vm.replyDrafts.remove(replyTo.id) else vm.replyDrafts[replyTo.id] = text
-            hasContent -> vm.saveDraft(FeedViewModel.SavedDraft(text, cw, title, community, parts = parts.filter { it.isNotBlank() }, audiences = audiences.toMap()))
+            hasContent || parts.any { it.isNotBlank() } -> vm.saveDraft(FeedViewModel.SavedDraft(text, cw, title, community, parts = parts.filter { it.isNotBlank() }, audiences = audiences.toMap()))
         }
         Unit
     }
@@ -303,18 +314,29 @@ fun ComposeScreen(
     }
     var leaving by remember { mutableStateOf(false) }
     // Not while it's being sent: you'd never know whether it went out.
-    val close = { if (!sending) { if (unsaved) leaving = true else onClose() } }
+    val close: () -> Unit = {
+        if (!sending && !sent) {
+            if (unsaved) {
+                focusManager.clearFocus()
+                leaving = true
+            } else onClose()
+        }
+    }
     BackHandler(enabled = (unsaved || sending) && !LocalCovered.current) { close() }
 
-    val send: () -> Unit = {
+    val send: () -> Unit = publish@{
+        if (sending || sent) return@publish
         sending = true
+        focusManager.clearFocus(force = true)
+        val photos = images.map { it.file to it.alt }
+        val movie = video
         failures = emptyMap()
         scope.launch {
             val prepared = try {
                 withContext(Dispatchers.IO) {
                     draft.copy(
-                        images = images.map { ImageAttachment(prepareImage(it.file), it.alt) },
-                        video = video?.let { videoAttachment(it) },
+                        images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file), alt) },
+                        video = movie?.let { videoAttachment(it) },
                     )
                 }
             } catch (e: Exception) {
@@ -341,20 +363,50 @@ fun ComposeScreen(
                     targets.size == 1 -> "Posted to ${networkName(targets[0].network, targets[0].host)}."
                     else -> "Posted to ${targets.size} accounts."
                 }
-                text = ""; cw = ""; cwOn = false; title = ""; community = ""; images.clear(); video = null; poll = null; parts.clear()
                 onClose()
                 onPosted?.invoke()
             }
         }
     }
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        // Top bar: Close · title · Drafts
+    val submitButton: @Composable () -> Unit = {
+        Button(
+            onClick = send, enabled = ready,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface,
+                disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (sending) 1f else .12f),
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
+        ) {
+            if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
+            else Text(if (editing != null) "Save" else if (replyTo != null) "Reply" else "Post", fontWeight = FontWeight.SemiBold)
+        }
+    }
+    val draftsButton: @Composable () -> Unit = {
+        if (replyTo == null && editing == null && vm.drafts.isNotEmpty()) {
+            TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) { Text("Drafts ${vm.drafts.size}", color = MaterialTheme.colorScheme.onSurface) }
+        }
+    }
+
+    // Freeze the entire draft, including tools and pickers, while its snapshot is in flight.
+    val sendingGuard = if (!locked) Modifier else Modifier
+        .clearAndSetSemantics { contentDescription = if (sent) "Done" else "Sending" }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard)) {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(96.dp)) { IconButton(onClick = close, enabled = !sending) { Icon(Ix.Close, "Close") } }
+            Box(Modifier.width(96.dp)) {
+                if (iosNavigation) TextButton(onClick = close, enabled = !locked) { Text("Close", fontSize = 17.sp) }
+                else IconButton(onClick = close, enabled = !locked) { Icon(Ix.Close, "Close") }
+            }
             Text(
                 when {
                     editing != null -> "Edit post"
@@ -367,9 +419,9 @@ fun ComposeScreen(
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
-                if (replyTo == null && editing == null && vm.drafts.isNotEmpty()) {
-                    TextButton(onClick = { showDrafts = true }) { Text("Drafts ${vm.drafts.size}", color = MaterialTheme.colorScheme.onSurface) }
-                }
+                if (iosNavigation) {
+                    if (choices.isNotEmpty()) submitButton()
+                } else draftsButton()
             }
         }
         HorizontalDivider(thickness = 0.5.dp)
@@ -423,30 +475,38 @@ fun ComposeScreen(
                         }
                     }
 
-                    if (needsTitle) {
-                        Plain(title, { title = it }, "Title", MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    // Only with a network that has groups to post in.
-                    if (replyTo == null && editing == null && quote == null && vm.postableGroupNetworks.any { it in publicNetworks }) {
-                        val chosen = group?.title ?: community.ifBlank { null }
-                        Row(
-                            Modifier.clip(CircleShape).border(0.5.dp, if (chosen != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
-                                .clickable(onClickLabel = "Choose group") { pickingGroup = true }.padding(start = 10.dp, end = if (chosen != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(Ix.People, null, Modifier.size(14.dp))
-                            Text(chosen ?: "Group", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            if (chosen != null) Icon(Ix.Close, "Leave group", Modifier.size(18.dp).clip(CircleShape).clickable { leaveGroup() })
+                    // Keep an empty composer clear. Only show a destination once one is chosen.
+                    if (destination != null && canChooseGroup) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.weight(1f, fill = false).heightIn(min = 44.dp)
+                                    .clickable(onClickLabel = "Change group", onClick = chooseGroup),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Ix.People, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.mainText)
+                                Text(
+                                    "To $destination", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            IconButton(onClick = { leaveGroup() }) {
+                                Icon(Ix.Close, "Remove group from post", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
+                    }
+                    if (needsTitle) {
+                        Plain(locked, title, { title = it }, "Title", MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
                     if (cwOn) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Ix.Danger, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Plain(cw, { cw = it }, "Content warning", MaterialTheme.typography.bodyMedium)
+                            Plain(locked, cw, { cw = it }, "Content warning", MaterialTheme.typography.bodyMedium)
                         }
                     }
                     var typed by rememberTyped(text)
                     BasicTextField(
+                        readOnly = locked,
                         value = typed,
                         onValueChange = { typed = it; text = it.text },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
@@ -483,6 +543,7 @@ fun ComposeScreen(
                             ) {
                                 AsyncImage(img.file.ref, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
                                 BasicTextField(
+                                    readOnly = locked,
                                     value = img.alt,
                                     onValueChange = { img.alt = it },
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -511,7 +572,7 @@ fun ComposeScreen(
                             IconButton(onClick = { video = null }) { Icon(Ix.Close, "Remove video") }
                         }
                     }
-                    poll?.let { PollEditor(it) { poll = null } }
+                    poll?.let { PollEditor(it, locked) { poll = null } }
                     quote?.let { q ->
                         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))) {
                             CompositionLocalProvider(LocalPostEnv provides rememberPostEnv(vm, vm.view.display.copy(layout = Layout.Compact), CwMode.Show)) { CompactPost(q) }
@@ -529,6 +590,7 @@ fun ComposeScreen(
                         AccountStack(vm, targets)
                         Column(Modifier.weight(1f)) {
                         BasicTextField(
+                            readOnly = locked,
                             value = part,
                             onValueChange = { parts[i] = it },
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
@@ -589,35 +651,32 @@ fun ComposeScreen(
             Modifier.fillMaxWidth().imePadding().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val photosOk = editing == null && video == null && images.size < 4
-            if (replyTo == null || targets.all(Social::takesReplyPhotos)) Tool(Ix.GalleryAdd, "Add photos", photosOk) { pickImages() }
-            if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, "Add video", editing == null && images.isEmpty()) {
-                pickVideo()
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                val photosOk = editing == null && video == null && images.size < 4
+                if (replyTo == null || targets.all(Social::takesReplyPhotos)) Tool(Ix.GalleryAdd, "Add photos", photosOk) { pickImages() }
+                if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, "Add video", editing == null && images.isEmpty()) {
+                    pickVideo()
+                }
+                if (targets.any { it.network == Network.Mastodon || it.network == Network.Misskey } && editing == null) {
+                    Tool(Ix.Chart, if (poll == null) "Add poll" else "Remove poll", true, active = poll != null) { poll = if (poll == null) PollDraft() else null }
+                }
+                if (canChooseGroup) Tool(Ix.People, if (destination == null) "Choose group" else "Change group", true, active = destination != null, onClick = chooseGroup)
+                Tool(Ix.Danger, if (cwOn) "Remove content warning" else "Add content warning", true, active = cwOn) { cwOn = !cwOn }
+                LanguageTool(lang, detected) { lang = it }
             }
-            if (targets.any { it.network == Network.Mastodon || it.network == Network.Misskey } && editing == null) {
-                Tool(Ix.Chart, if (poll == null) "Add poll" else "Remove poll", true, active = poll != null) { poll = if (poll == null) PollDraft() else null }
-            }
-            Tool(Ix.Danger, if (cwOn) "Remove content warning" else "Add content warning", true, active = cwOn) { cwOn = !cwOn }
-            LanguageTool(lang, detected) { lang = it }
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = send, enabled = ready,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface),
-                contentPadding = PaddingValues(horizontal = 18.dp),
-                modifier = Modifier.padding(start = 8.dp, end = 8.dp).height(36.dp),
-            ) {
-                if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
-                else Text(if (editing != null) "Save" else if (replyTo != null) "Reply" else "Post", fontWeight = FontWeight.SemiBold)
-            }
+            if (iosNavigation) draftsButton() else submitButton()
         }
     }
 
-    if (pickingGroup) GroupPicker(vm, onPick = enterGroup, onDismiss = { pickingGroup = false })
+    if (pickingGroup) GroupPicker(
+        vm,
+        onPick = { enterGroup(it); runCatching { focus.requestFocus() } },
+        onDismiss = { pickingGroup = false; runCatching { focus.requestFocus() } },
+    )
 
     if (leaving) {
         val draftable = editing == null && replyTo == null && (hasContent || parts.any { it.isNotBlank() })
-        AlertDialog(
+        ActionDialog(
             onDismissRequest = { leaving = false },
             title = { Text(if (editing != null) "Discard your changes?" else if (replyTo != null) "Discard the photos?" else if (draftable) "Save as a draft?" else "Discard this post?") },
             text = if (replyTo != null) ({ Text("What you wrote is kept with the post.") }) else if (draftable && media) ({ Text("Photos, videos and polls aren't kept in drafts.") }) else null,
@@ -633,9 +692,10 @@ fun ComposeScreen(
     }
 
     if (showDrafts) {
-        AlertDialog(
+        ActionDialog(
             onDismissRequest = { showDrafts = false },
             title = { Text("Drafts") },
+            scrollableContent = true,
             text = {
                 LazyColumn {
                     items(vm.drafts, key = { it.savedAt }) { d ->
@@ -683,10 +743,14 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
             ?.let { Showcase(Network.Lemmy, "community", it, it.substringAfter('@'), it, "c/$it", null, it) }
         found = (listOfNotNull(typed) + results).filterNot(vm.filter::hidesShowcase)
     }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().imePadding()) {
-            OutlinedTextField(
-                q, { q = it }, singleLine = true, placeholder = { Text("Search") },
+    AdaptiveSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Post to a group", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+            AppField(
+                q, { q = it }, singleLine = true, placeholder = { Text("Search groups") },
                 leadingIcon = { Icon(Ix.Search, null, Modifier.size(20.dp)) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -694,7 +758,7 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
             when {
                 list == null -> Loading(Modifier.fillMaxWidth().padding(24.dp))
                 list.isEmpty() -> Text(
-                    if (q.isBlank()) "Search for a group." else "No groups found.",
+                    if (q.isBlank()) "Enter a group name or address." else "No groups found.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp),
                 )
@@ -707,8 +771,8 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
 }
 
 @Composable
-private fun Plain(value: String, onChange: (String) -> Unit, hint: String, style: TextStyle) = BasicTextField(
-    value = value, onValueChange = onChange, singleLine = true,
+private fun Plain(locked: Boolean, value: String, onChange: (String) -> Unit, hint: String, style: TextStyle) = BasicTextField(
+    value = value, onValueChange = onChange, singleLine = true, readOnly = locked,
     textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
     cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
     modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
@@ -787,7 +851,7 @@ private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, on
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
         Text((if (named) net.name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
-    if (open) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { open = false; onDone() }) {
+    if (open) AdaptiveSheet(onDismissRequest = { open = false; onDone() }) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Text("Who can see this", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             net.audiences.forEach { o ->
@@ -808,7 +872,7 @@ private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, on
 private fun audienceIcon(id: String?) = when (id) { "public" -> Ix.Global; "private" -> Ix.Lock; else -> Ix.People }
 
 @Composable
-private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
+private fun PollEditor(poll: PollDraft, locked: Boolean, onRemove: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -816,7 +880,7 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
         poll.options.forEachIndexed { i, o ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                    Plain(o, { poll.options[i] = it }, "Choice ${i + 1}", MaterialTheme.typography.bodyMedium)
+                    Plain(locked, o, { poll.options[i] = it }, "Choice ${i + 1}", MaterialTheme.typography.bodyMedium)
                 }
                 if (poll.options.size > 2) IconButton(onClick = { poll.options.removeAt(i) }) { Icon(Ix.Close, "Remove choice ${i + 1}", Modifier.size(18.dp)) }
             }
@@ -834,7 +898,7 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Allow several choices", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Switch(poll.multiple, { poll.multiple = it }, colors = switchColors())
+            AppSwitch(poll.multiple, { poll.multiple = it }, colors = switchColors())
         }
         TextButton(onClick = onRemove) { Text("Remove poll", color = MaterialTheme.colorScheme.error) }
     }

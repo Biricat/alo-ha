@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.AppField
+
 import androidx.compose.ui.draw.clip
 import app.marumaru.ui.components.PasswordField
 import app.marumaru.ui.components.NameField
@@ -41,7 +43,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import app.marumaru.ui.components.ActionDialog
 import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -49,7 +51,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
@@ -191,14 +192,15 @@ fun AccountsScreen(vm: FeedViewModel) {
     adding?.let { AddAccountDialog(vm, it, if (it == Network.Bluesky) "bsky.social" else "relays", onDismiss = { adding = null }) }
     keyFor?.let { a ->
         var nsec by remember { mutableStateOf("") }
-        AlertDialog(
+        ActionDialog(
             onDismissRequest = { keyFor = null },
+            form = true,
             icon = { Icon(Ix.Key, null) },
             title = { Text("Add your private key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("With your nsec, ${Brand.NAME} can post, react and message as ${a.handle}. The key is encrypted with your phone's keystore and never leaves the device.")
-                    OutlinedTextField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    AppField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = { TextButton(enabled = nsec.isNotBlank(), onClick = { if (vm.addNostrKey(a, nsec)) keyFor = null }) { Text("Add key") } },
@@ -209,7 +211,7 @@ fun AccountsScreen(vm: FeedViewModel) {
         var reveal by remember { mutableStateOf(false) }
         val nsec = remember(a) { a.secret?.let { bech32("nsec", it) } }
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-        AlertDialog(
+        ActionDialog(
             onDismissRequest = { backup = null },
             icon = { Icon(Ix.Lock, null) },
             title = { Text("Back up your key") },
@@ -279,8 +281,9 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
         else { vm.signIn(n, host, user, password, code.ifBlank { null }); Unit }
     }
 
-    AlertDialog(
+    ActionDialog(
         onDismissRequest = onDismiss,
+        form = !browser,
         icon = { NetworkMark(n, 32) },
         title = { Text(if (n == Network.Bluesky || n == Network.Nostr) "Sign in to ${n.label}" else "Sign in to $host") },
         text = {
@@ -288,14 +291,14 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                 when {
                     browser -> Hint("You'll sign in on $host's own page. ${Brand.NAME} never sees your password.")
                     n == Network.Nostr -> {
-                        OutlinedTextField(user, { user = it }, label = { Text("nsec, npub or public key") }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
+                        AppField(user, { user = it }, label = { Text("nsec, npub or public key") }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
                         Hint("An nsec lets you post, react and message; it's encrypted with your phone's keystore. An npub signs in read-only.")
                     }
                     else -> {
                         NameField(user, { user = it }, if (n == Network.Bluesky) "Handle or email" else "Username or email")
                         PasswordField(password, { password = it }, if (n == Network.Bluesky) "App password" else "Password", onDone = if (vm.needsCode) null else go)
                         if (vm.needsCode) {
-                            OutlinedTextField(code, { code = it }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                            AppField(code, { code = it }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                         }
                         if (n == Network.Bluesky) Hint("Create one in Bluesky under Settings › Privacy and security › App passwords, and turn on direct message access to use Messages. Accounts on other servers (PDSes) work too.")
                     }

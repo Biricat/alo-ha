@@ -177,7 +177,7 @@ sealed interface Route {
      * [photos]: opened to add a photo, so the picker comes up right away.
      */
     data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false) : Route
-    data class MediaOf(val post: Post, val index: Int) : Route
+    data class MediaOf(val post: Post, val index: Int, val coverSensitive: Boolean) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */
     data class GroupAdmin(val showcase: Showcase) : Route
@@ -1163,52 +1163,74 @@ class FeedViewModel : ViewModel() {
     var deleted by mutableStateOf(setOf<String>())
         private set
 
-    fun toggleLike(p0: Post) = also { if (!shown(p0).liked) learn(p0, ForYou.Action.Like) }.act(p0, { p ->
-        if (p.network == Network.Lemmy) lemmyVote(p, if (p.liked) 0 else 1) else p.copy(liked = !p.liked, appreciations = p.appreciations?.plus(if (p.liked) -1 else 1))
-    }) { a, p ->
-        Social.setLiked(a, p, !p.liked, renewed)
+    fun toggleLike(p0: Post) {
+        val on = !shown(p0).liked
+        if (on) learn(p0, ForYou.Action.Like)
+        act(p0, { p ->
+            when (p.network) {
+                Network.Lemmy -> p.withLemmyVote(if (on) 1 else 0)
+                Network.Misskey -> Social.withReaction(p, "❤", on)
+                else -> p.withLike(on)
+            }
+        }) { a, p -> Social.setLiked(a, p, on, renewed) }
     }
 
     /** Lemmy's downvote; For you takes it as "less like this". */
-    fun toggleDownvote(p0: Post) = also { if (!shown(p0).disliked) learn(p0, ForYou.Action.NotInterested) }.act(p0, { p -> lemmyVote(p, if (p.disliked) 0 else -1) }) { a, p ->
-        Social.setVote(a, p, if (p.disliked) 0 else -1, renewed)
-    }
-
-    /** [p] with your Lemmy vote set to up (1), down (-1) or none (0), its counts and score moving to match. */
-    private fun lemmyVote(p: Post, vote: Int): Post {
-        val was = if (p.liked) 1 else if (p.disliked) -1 else 0
-        fun Int?.moved(on: Boolean, before: Boolean) = this?.plus((if (on) 1 else 0) - (if (before) 1 else 0))?.coerceAtLeast(0)
-        return p.copy(
-            liked = vote == 1, disliked = vote == -1,
-            upvotes = p.upvotes.moved(vote == 1, was == 1), downvotes = p.downvotes.moved(vote == -1, was == -1),
-            appreciations = p.appreciations?.plus(vote - was),
-        )
+    fun toggleDownvote(p0: Post) {
+        val vote = if (shown(p0).disliked) 0 else -1
+        if (vote == -1) learn(p0, ForYou.Action.NotInterested)
+        act(p0, { it.withLemmyVote(vote) }) { a, p -> Social.setVote(a, p, vote, renewed) }
     }
 
     /** Reposts go out from an account whose network has them (a Lemmy post is boosted from Mastodon, say). */
     private val reposters = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
 
-    fun toggleRepost(p0: Post) = also { if (!shown(p0).reposted) learn(p0, ForYou.Action.Repost) }.act(p0, pick = { p -> Social.actors(p, accounts).firstOrNull { it.network in reposters } }, optimistic = { p -> p.copy(reposted = !p.reposted, forwards = p.forwards?.plus(if (p.reposted) -1 else 1)) }) { a, p ->
-        Social.setReposted(a, p, !p.reposted, renewed)
+    fun toggleRepost(p0: Post) {
+        val on = !shown(p0).reposted
+        if (on) learn(p0, ForYou.Action.Repost)
+        act(p0, { it.withRepost(on) }, pick = { p -> Social.actors(p, accounts).firstOrNull { it.network in reposters } }) { a, p ->
+            Social.setReposted(a, p, on, renewed)
+        }
     }
 
-    /** Shows the change at once, sends it, and rolls back with a message if the server says no. */
+    private val edits = mutableMapOf<String, PostEdits>()
+
+    /** Update immediately. Different posts can send in parallel, but an undo needs the first request's record ID. */
     private fun act(p0: Post, optimistic: (Post) -> Post, pick: (Post) -> Account? = { Social.accountFor(it, accounts) }, send: (Account, Post) -> Post) {
         val p = shown(p0)
         val a = pick(p) ?: run {
             needAccount = "Add a ${p.sourceName} account to do that."
             return
         }
-        val guess = optimistic(p)
-        overrides = overrides + (p.id to guess)
+        val queue = edits.getOrPut(p.id) { PostEdits(p) }
+        val idle = queue.next == null
+        queue.enqueue(PostEdits.Edit(a.key, optimistic, send))
+        overrides = overrides + (p.id to optimistic(p))
+        if (!idle) return
         viewModelScope.launch {
             try {
-                val confirmed = withContext(Dispatchers.IO) { send(a, p) }
-                overrides = overrides + (p.id to guess.copy(likeRef = confirmed.likeRef, repostRef = confirmed.repostRef, poll = confirmed.poll ?: guess.poll, reactions = confirmed.reactions))
-            } catch (e: Exception) {
-                overrides = overrides + (p.id to p)
-                if (e is HttpError && e.code == 401) needAccount = "${a.handle} is signed out. Sign in again."
-                else message = e.friendly
+                while (true) {
+                    val edit = queue.next ?: break
+                    val base = queue.confirmed
+                    val actor = account(edit.accountKey)
+                    val response = when {
+                        // A failed like followed by an unlike already leaves the post unliked.
+                        edit.apply(base) == base || actor == null -> null
+                        else -> try {
+                            withContext(Dispatchers.IO) { edit.send(actor, base) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (e is HttpError && e.code == 401) needAccount = "${actor.handle} is signed out. Sign in again."
+                            else message = e.friendly
+                            null
+                        }
+                    }
+                    queue.finish(response)
+                    overrides = overrides + (p.id to queue.visible)
+                }
+            } finally {
+                edits.remove(p.id)
             }
         }
     }
@@ -2384,20 +2406,21 @@ class FeedViewModel : ViewModel() {
         val p = shown(p0)
         val on = p.reactions.none { it.mine && it.emoji == emoji }
         if (on) learn(p, ForYou.Action.Like)
-        act(p, { it }, pick = { x -> accounts.firstOrNull { it.network == Network.Misskey && it.key == x.via } ?: accounts.firstOrNull { it.network == Network.Misskey } }) { a, x ->
+        act(p, { Social.withReaction(it, emoji, on) }, pick = { x -> accounts.firstOrNull { it.network == Network.Misskey && it.key == x.via } ?: accounts.firstOrNull { it.network == Network.Misskey } }) { a, x ->
             Social.react(a, x, emoji, on)
         }
     }
 
     fun toggleBookmark(p0: Post) {
         val p = shown(p0)
-        if (!p.bookmarked) learn(p, ForYou.Action.Bookmark)
-        act(p, { it.copy(bookmarked = !it.bookmarked) }) { a, x -> PostActions.setBookmarked(a, x, !x.bookmarked, renewed) }
+        val on = !p.bookmarked
+        if (on) learn(p, ForYou.Action.Bookmark)
+        act(p, { it.copy(bookmarked = on) }) { a, x -> PostActions.setBookmarked(a, x, on, renewed) }
     }
 
     fun vote(p0: Post, choices: Set<Int>) {
         val p = shown(p0)
-        act(p, { it }) { a, x -> PostActions.vote(a, x, choices, renewed) }
+        act(p, { it.copy(poll = it.poll?.copy(voted = choices)) }) { a, x -> PostActions.vote(a, x, choices, renewed) }
     }
 
     /** Bookmarks from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */

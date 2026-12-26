@@ -1,5 +1,9 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.ChoiceChip
+
+import app.marumaru.ui.components.AppField
+
 import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.features.Links
@@ -25,7 +29,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -160,7 +163,7 @@ private fun Chips(all: Map<String, String>, selected: Set<String>, enabled: Bool
     FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         all.forEach { (id, label) ->
             val on = id in selected
-            FilterChip(selected = on, enabled = enabled, onClick = { onChange(if (on) selected - id else selected + id) }, label = { Text(label) })
+            ChoiceChip(selected = on, enabled = enabled, onClick = { onChange(if (on) selected - id else selected + id) }, label = { Text(label) })
         }
     }
 }
@@ -201,7 +204,7 @@ fun TrustedScreen(vm: FeedViewModel) {
             }
             item {
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.OutlinedTextField(
+                    AppField(
                         adding, { adding = it }, singleLine = true, label = { Text("Add a server") }, placeholder = { Text("example.social") },
                         modifier = Modifier.weight(1f),
                     )

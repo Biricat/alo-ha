@@ -1,5 +1,15 @@
 package app.marumaru
 
+import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.platform.iosNavigation
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import app.marumaru.model.Account
 import app.marumaru.ui.components.Portrait
@@ -105,7 +115,6 @@ import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Typography
@@ -119,7 +128,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -128,7 +136,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.rounded.Refresh
@@ -164,7 +171,6 @@ import app.marumaru.ui.components.AppBar
 import app.marumaru.ui.components.EmptyScreen
 import app.marumaru.ui.components.EmptyScreenAction
 import app.marumaru.ui.components.TabText
-import app.marumaru.ui.components.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
 // The app's frame: theme, tabs, Home and the pushed screens. The Android activity (MainActivity) and the iOS
@@ -295,7 +301,6 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 dismissButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
             )
         }
-        BackHandler(enabled = top != null) { vm.pop() }
         BackHandler(enabled = top == null && tab != Tab.Home) { tab = Tab.Home }
 
         Box(Modifier.fillMaxSize()) {
@@ -333,14 +338,14 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             }
             }
 
-            RouteStack(vm.stack.toList()) { top ->
+            RouteStack(vm.stack.toList(), onBack = { if (vm.stack.lastOrNull() === top) vm.pop() }) { top ->
                 when (top) {
                     is Route.ThreadOf -> ThreadScreen(vm, top.post)
                     is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
                     is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos,
                         // Written from the tabs: to the feed, to see it.
                         onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
-                    is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
+                    is Route.MediaOf -> MediaViewer(vm, top.post, top.index, top.coverSensitive)
                     Route.You -> YouScreen(vm, profile) { profileKey = it }
                     Route.Accounts -> AccountsScreen(vm)
                     Route.Feeds -> FeedsScreen(vm)
@@ -407,48 +412,67 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
     }
 }
 
-/**
- * Material 3 navigation bar, drawn by hand because NavigationBarItem has no long-press.
- * Same metrics as the stock bar: 80dp tall, 64x32 indicator, filled icon when selected. [news]: the tab with a dot,
- * for something you haven't seen.
- */
+/** Post opens a composer. It never becomes the selected destination. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     val haptics = LocalHapticFeedback.current
-    Surface(color = MaterialTheme.colorScheme.background) {
-        Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).height(60.dp)) {
+    val c = MaterialTheme.colorScheme
+    val ios = iosNavigation
+    Column(Modifier.background(if (ios) c.background else c.surfaceContainerLow)) {
+        if (ios) HorizontalDivider(thickness = 0.5.dp, color = c.outline)
+        Row(
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).heightIn(min = if (ios) 54.dp else 72.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Tab.entries.filter { it != Tab.Discover || Has.discover }.forEach { t ->
-                val selected = t == current
+                val post = t == Tab.Compose
+                val active = t == current && !post
+                val menu = t == Tab.Home || t == Tab.Inbox
+                val source = remember(t) { MutableInteractionSource() }
+                val pressed by source.collectIsPressedAsState()
+                val tint = if (active) c.mainText else c.onSurfaceVariant
                 Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                    Modifier.weight(1f)
                         .semantics {
-                            role = Role.Tab
-                            this.selected = selected
+                            if (post) contentDescription = t.label else selected = active
                             if (t == news) stateDescription = "New"
                         }
                         .combinedClickable(
-                            onClickLabel = "Open ${t.label}",
-                            onLongClickLabel = t.longPress, // TalkBack lists this as an action
+                            interactionSource = source, indication = if (ios) null else LocalIndication.current,
+                            role = if (post) Role.Button else Role.Tab,
+                            onClickLabel = if (post) "New post" else "Open ${t.label}",
+                            onLongClickLabel = t.longPress.takeIf { menu },
                             onClick = { onTap(t) },
-                            onLongClick = {
+                            onLongClick = if (!menu) null else ({
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onLongPress(t)
-                            },
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                ) {
-                    Box {
-                        Icon(
-                            (if (selected) t.selectedIcon else t.icon),
-                            contentDescription = t.label,
-                            modifier = Modifier.size(26.dp),
-                            tint = if (selected) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurfaceVariant,
+                            }),
                         )
-                        if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(MaterialTheme.colorScheme.background, CircleShape).padding(1.5.dp).background(MaterialTheme.colorScheme.main, CircleShape))
+                        .heightIn(min = if (ios) 54.dp else 72.dp)
+                        .alpha(if (ios && pressed) .55f else 1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (ios) 1.dp else 3.dp, Alignment.CenterVertically),
+                ) {
+                    if (post) {
+                        Box(
+                            Modifier.size(if (ios) 38.dp else 48.dp).background(c.onSurface, if (ios) CircleShape else RoundedCornerShape(16.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Ix.Add, null, Modifier.size(26.dp), tint = c.surface) }
+                    } else {
+                        val indicator = if (ios) Modifier else Modifier.size(58.dp, 32.dp)
+                            .background(if (active) c.main.copy(alpha = .15f) else Color.Transparent, CircleShape)
+                        Box(indicator, contentAlignment = Alignment.Center) {
+                            Box {
+                                Icon(if (active) t.selectedIcon else t.icon, null, Modifier.size(if (ios) 25.dp else 24.dp), tint)
+                                if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(c.background, CircleShape).padding(1.5.dp).background(c.main, CircleShape))
+                            }
+                        }
+                        Text(
+                            t.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            fontSize = if (ios) 11.sp else 12.sp, lineHeight = if (ios) 13.sp else 16.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                        )
                     }
                 }
             }
@@ -461,6 +485,7 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
 fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     val tabs = vm.homeTabs
     // Remember the open tab across bottom-tab switches, which dispose this screen.
+    val still = reduceMotion()
     val pager = remember { androidx.compose.foundation.pager.PagerState(vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size } }
     LaunchedEffect(pager.currentPage) { vm.homePage = pager.currentPage }
     val scope = rememberCoroutineScope()
@@ -494,7 +519,7 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
                     tabs.forEachIndexed { i, t ->
                         Tab(
                             selected = pager.currentPage == i,
-                            onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                            onClick = { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } },
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     t.source?.takeIf { it.account != CustomFeed.CUSTOM }?.let { NetworkLogo(it.network, Modifier.size(16.dp)) }

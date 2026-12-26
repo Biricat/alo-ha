@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.ChoiceChip
+
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.marumaru.ui.components.hideKeyboardOnDrag
@@ -243,7 +245,7 @@ fun CommentControls(vm: FeedViewModel, replies: List<Pair<Post, Int>>, picked: S
             ) {
                 items(labels, key = { it.first }) { (id, n) ->
                     val on = id in picked
-                    androidx.compose.material3.FilterChip(
+                    ChoiceChip(
                         selected = on,
                         onClick = { onPick(if (on) picked - id else picked + id) },
                         label = { Text("${labelName(id)} · $n") },
@@ -325,7 +327,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     if (onCleared != null) {
                         Text("Replying to ${target.handle}", style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Box(
-                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Reply to the post instead", onClick = onCleared),
+                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !sending, onClickLabel = "Reply to the post instead", onClick = onCleared),
                             contentAlignment = androidx.compose.ui.Alignment.Center,
                         ) { androidx.compose.material3.Icon(Ix.Close, "Reply to the post instead", Modifier.size(16.dp), tint = muted) }
                     }
@@ -358,8 +360,15 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     scope.launch {
                         val failed = vm.publish(Draft(text.trim(), replyTo = target), listOf(account))
                         sending = false
-                        if (failed.isEmpty()) { vm.replyDrafts.remove(target.id); onCleared?.invoke(); focusManager.clearFocus(); vm.message = "Reply sent." }
-                        else vm.message = "Couldn't reply: ${failed.values.first()}"
+                        if (failed.isEmpty()) {
+                            // A later edit belongs to the next reply.
+                            if (vm.replyDrafts[target.id] == text) {
+                                vm.replyDrafts.remove(target.id)
+                                onCleared?.invoke()
+                                focusManager.clearFocus()
+                            }
+                            vm.message = "Reply sent."
+                        } else vm.message = "Couldn't reply: ${failed.values.first()}"
                     }
                 }) {
                     if (sending) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)

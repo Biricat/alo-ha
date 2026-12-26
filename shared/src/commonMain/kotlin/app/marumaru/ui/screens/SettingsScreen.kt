@@ -1,9 +1,11 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.iosNavigation
+import app.marumaru.ui.components.PreferencePicker
+import app.marumaru.ui.components.Preferences
 import app.marumaru.model.publicNetworks
 import app.marumaru.config.Has
 import app.marumaru.config.Brand
-import app.marumaru.ui.components.RadioMark
 import app.marumaru.ui.platform.appVersion
 import app.marumaru.ui.platform.rememberNotificationPermission
 import app.marumaru.ui.platform.rememberOpenExternally
@@ -26,64 +28,46 @@ import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.components.padding
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BlurOn
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.ManageAccounts
-import androidx.compose.material.icons.rounded.RssFeed
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.unit.dp
 import app.marumaru.ui.components.AppBar
-import app.marumaru.ui.components.EmptyScreen
-import app.marumaru.ui.components.LogoHeader
-import app.marumaru.ui.components.PreferenceGroupHeader
 import app.marumaru.ui.components.SwitchPreferenceWidget
 import app.marumaru.ui.components.TextPreferenceWidget
-import app.marumaru.ui.components.secondaryItemAlpha
 
 private fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 
-/** App settings: logo, switches, then destinations, split by dividers. */
+/** Accounts, display and content preferences shared by all feeds. */
 @Composable
 fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
     val version = appVersion()
     var showLicenses by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
     val openExternally = rememberOpenExternally()
-    Scaffold(Modifier.padding(bottom), topBar = { AppBar(title = "Settings") }) { pad ->
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            item { PreferenceGroupHeader("Accounts and feeds") }
+    Scaffold(Modifier.padding(bottom), topBar = { if (!iosNavigation) AppBar(title = "Settings") }) { pad ->
+        Preferences(pad, largeTitle = "Settings") {
+            section("Accounts and feeds")
             item {
                 TextPreferenceWidget(
                     title = "Accounts",
                     subtitle = if (vm.accounts.isEmpty()) "Not signed in" else vm.accounts.joinToString(", ") { it.handle },
                     icon = Ix.Accounts,
-                    onPreferenceClick = { vm.push(Route.Accounts) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.Accounts) },
                 )
             }
             if (Has.deviceFollows) item {
@@ -91,68 +75,55 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     title = "Following on this device",
                     subtitle = if (vm.localFollows.isEmpty()) "Follow anyone on any server, no account needed" else count(vm.localFollows.size, "person", "people"),
                     icon = Ix.UserAdd,
-                    onPreferenceClick = { vm.push(Route.LocalFollows) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.LocalFollows) },
                 )
             }
             item {
                 TextPreferenceWidget(
                     title = "Home feeds",
-                    subtitle = if (vm.pinned.isEmpty()) "Add and arrange Home tabs" else "${vm.pinned.size} pinned to Home",
+                    subtitle = if (iosNavigation && vm.pinned.isEmpty()) null else if (vm.pinned.isEmpty()) "Add and arrange Home tabs" else "${vm.pinned.size} pinned to Home",
                     icon = Ix.Feeds,
-                    onPreferenceClick = { vm.push(Route.Feeds) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.Feeds) },
                 )
             }
             if (Has.forYou) item {
                 TextPreferenceWidget(
                     title = "For you",
-                    subtitle = "See and change what it's based on",
+                    subtitle = if (iosNavigation) null else "See and change what it's based on",
                     icon = Ix.Magic,
-                    onPreferenceClick = { vm.push(Route.ForYouSettings) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.ForYouSettings) },
                 )
             }
             if (Has.publicNetworks) item {
                 TextPreferenceWidget(
                     title = "Browse without an account",
-                    subtitle = "Servers and relays for networks you haven't signed in to",
+                    subtitle = if (iosNavigation) null else "Servers and relays for networks you haven't signed in to",
                     icon = Ix.Server,
-                    onPreferenceClick = { vm.push(Route.BrowseServers) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.BrowseServers) },
                 )
             }
-            item { PreferenceGroupHeader("Display") }
+            section("Display")
             item {
                 val t = vm.view.display.theme
                 TextPreferenceWidget(
                     title = "Appearance",
-                    subtitle = when (t) { ThemeMode.System -> "Match system"; ThemeMode.Light -> "Light"; ThemeMode.Dark -> "Dark"; ThemeMode.AMOLED -> "Black (AMOLED)" } + " · text ${vm.view.display.textSize} sp",
+                    trailingValue = when (t) { ThemeMode.System -> "System"; ThemeMode.Light -> "Light"; ThemeMode.Dark -> "Dark"; ThemeMode.AMOLED -> "Black" },
+                    subtitle = if (iosNavigation) null else when (t) { ThemeMode.System -> "Match system"; ThemeMode.Light -> "Light"; ThemeMode.Dark -> "Dark"; ThemeMode.AMOLED -> "Black (AMOLED)" } + " · text ${vm.view.display.textSize} sp",
                     icon = Ix.Brush,
-                    onPreferenceClick = { vm.push(Route.Appearance) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.Appearance) },
                 )
             }
             item {
                 var open by remember { mutableStateOf(false) }
                 TextPreferenceWidget(
                     title = "Autoplay videos",
-                    subtitle = vm.autoplay.label + " · muted, in the feed",
+                    subtitle = if (iosNavigation) "Muted in the feed" else vm.autoplay.label + " · muted, in the feed",
+                    trailingValue = vm.autoplay.label,
                     icon = Ix.Video,
                     onPreferenceClick = { open = true },
                 )
-                if (open) androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { open = false },
-                    title = { Text("Autoplay videos") },
-                    text = {
-                        androidx.compose.foundation.layout.Column {
-                            AutoplayMode.entries.forEach { m ->
-                                androidx.compose.foundation.layout.Row(
-                                    Modifier.fillMaxWidth().selectable(m == vm.autoplay, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.changeAutoplay(m); open = false }.padding(vertical = 12.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                ) {
-                                    RadioMark(m == vm.autoplay)
-                                    Text(m.label, Modifier.padding(start = 12.dp))
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = { app.marumaru.ui.components.TextButton(onClick = { open = false }) { Text("Done") } },
+                if (open) PreferencePicker(
+                    "Autoplay videos", AutoplayMode.entries, vm.autoplay, { it.label }, { open = false }, vm::changeAutoplay,
                 )
             }
             if (Network.Misskey in publicNetworks) item {
@@ -164,7 +135,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     onCheckedChanged = vm::changeShowReactions,
                 )
             }
-            item { PreferenceGroupHeader("Content") }
+            section("Content")
             item {
                 SwitchPreferenceWidget(
                     title = "Show sensitive content",
@@ -188,24 +159,10 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                 var open by remember { mutableStateOf(false) }
                 val cw = vm.filter.cw
                 val label = { m: CwMode -> when (m) { CwMode.Collapse -> "Collapse behind a tap"; CwMode.Show -> "Show"; CwMode.Hide -> "Hide those posts" } }
-                TextPreferenceWidget(title = "Content warnings", subtitle = label(cw), icon = Ix.Danger, onPreferenceClick = { open = true })
-                if (open) androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { open = false },
-                    title = { Text("Content warnings") },
-                    text = {
-                        androidx.compose.foundation.layout.Column {
-                            CwMode.entries.forEach { m ->
-                                androidx.compose.foundation.layout.Row(
-                                    Modifier.fillMaxWidth().selectable(m == cw, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.updateFilter(vm.filter.copy(cw = m)); open = false }.padding(vertical = 12.dp),
-                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                ) {
-                                    RadioMark(m == cw)
-                                    Text(label(m), Modifier.padding(start = 12.dp))
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = { app.marumaru.ui.components.TextButton(onClick = { open = false }) { Text("Done") } },
+                TextPreferenceWidget(title = "Content warnings", subtitle = if (iosNavigation) null else label(cw),
+                    trailingValue = when (cw) { CwMode.Collapse -> "Collapse"; CwMode.Show -> "Show"; CwMode.Hide -> "Hide" }, icon = Ix.Danger, onPreferenceClick = { open = true })
+                if (open) PreferencePicker(
+                    "Content warnings", CwMode.entries, cw, label, { open = false }, { vm.updateFilter(vm.filter.copy(cw = it)) },
                 )
             }
             item {
@@ -213,7 +170,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     title = "Languages",
                     subtitle = if (vm.filter.hiddenLanguages.isEmpty()) "Hide posts by language" else "Hiding " + vm.filter.hiddenLanguages.joinToString(", ") { Lang.name(it) },
                     icon = Ix.Language,
-                    onPreferenceClick = { vm.push(Route.Languages) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.Languages) },
                 )
             }
             if (Brand.TOPICS || Brand.PICTURE_CHECKS) item {
@@ -226,7 +183,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                         else -> "Hide posts and comments by topic, emotion or picture"
                     },
                     icon = Ix.Magic,
-                    onPreferenceClick = { vm.push(Route.SmartFilters) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.SmartFilters) },
                 )
             }
             item {
@@ -238,7 +195,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                         vm.filter.blockedDomains.size.takeIf { it > 0 }?.let { count(it, "server", "servers") },
                     ).joinToString(", ").ifEmpty { "Muted words, people and servers" },
                     icon = Ix.Shield,
-                    onPreferenceClick = { vm.push(Route.Moderation) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.Moderation) },
                 )
             }
             if (Has.fediverse) item {
@@ -258,21 +215,21 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     title = "Comment rules",
                     subtitle = if (vm.commentRules.on) "Rules on · ${vm.commentRules.action.label.lowercase()}" else "No pictures, links, topics or emotions you don't want",
                     icon = Ix.Messages,
-                    onPreferenceClick = { vm.push(Route.CommentRules) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.CommentRules) },
                 )
             }
-            if (Brand.TRANSLATION) item { PreferenceGroupHeader("Translation") }
+            if (Brand.TRANSLATION) section("Translation")
             if (Brand.TRANSLATION) item {
                 TextPreferenceWidget(
                     title = "Translation",
                     subtitle = "Into ${Lang.name(vm.translateTo)} · auto-translate " + if (vm.autoTranslate) "on" else "off",
                     icon = Ix.Translate,
-                    onPreferenceClick = { vm.push(Route.Translation) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.Translation) },
                 )
             }
-            if (Brand.NOTIFICATIONS) item { PreferenceGroupHeader("Notifications") }
+            if (Brand.NOTIFICATIONS) section("Notifications")
             if (Brand.NOTIFICATIONS) item { NotificationsSwitch(vm) }
-            item { PreferenceGroupHeader("About") }
+            section("About")
             item { TextPreferenceWidget(title = "About", subtitle = "${Brand.NAME} $version", icon = Ix.Info) }
             if (Updates.supported) {
                 item {
@@ -360,11 +317,11 @@ fun BrowseServersScreen(vm: FeedViewModel) {
                     title = n.label,
                     subtitle = "From " + Browse.host(n) + if (vm.accounts.any { it.network == n }) " (your account's server is used instead)" else "",
                     icon = Ix.Server,
-                    onPreferenceClick = { vm.push(Route.Servers(n, signUp = false)) },
+                    disclosure = true, onPreferenceClick = { vm.push(Route.Servers(n, signUp = false)) },
                 )
             }
             if (Network.Nostr in publicNetworks) item {
-                TextPreferenceWidget(title = "Nostr relays", subtitle = vm.relays.joinToString(", ") { it.removePrefix("wss://") }, icon = Ix.Server, onPreferenceClick = { vm.push(Route.Relays) })
+                TextPreferenceWidget(title = "Nostr relays", subtitle = vm.relays.joinToString(", ") { it.removePrefix("wss://") }, icon = Ix.Server, disclosure = true, onPreferenceClick = { vm.push(Route.Relays) })
             }
         }
     }

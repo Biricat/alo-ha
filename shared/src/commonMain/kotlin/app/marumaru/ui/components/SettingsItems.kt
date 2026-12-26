@@ -2,11 +2,15 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import app.marumaru.ui.platform.iosNavigation
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.heightIn
 import app.marumaru.ui.theme.mainText
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -27,14 +31,10 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -104,6 +104,7 @@ fun BaseSortItem(label: String, icon: ImageVector?, onClick: () -> Unit) {
 fun CheckboxItem(label: String, checked: Boolean, onClick: () -> Unit) {
     BaseSettingsItem(
         label = label,
+        checked = checked,
         widget = {
             CheckMark(checked)
         },
@@ -115,6 +116,7 @@ fun CheckboxItem(label: String, checked: Boolean, onClick: () -> Unit) {
 fun RadioItem(label: String, selected: Boolean, onClick: () -> Unit) {
     BaseSettingsItem(
         label = label,
+        selected = selected,
         widget = {
             RadioMark(selected)
         },
@@ -219,7 +221,7 @@ fun SelectItem(
         expanded = expanded,
         onExpandedChange = { expanded = !expanded },
     ) {
-        OutlinedTextField(
+        AppField(
             modifier = Modifier
                 .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
@@ -310,7 +312,7 @@ fun TriStateItem(
 
 @Composable
 fun TextItem(label: String, value: String, onChange: (String) -> Unit) {
-    OutlinedTextField(
+    AppField(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = SettingsItemsPaddings.Horizontal, vertical = 4.dp),
@@ -360,23 +362,25 @@ fun SettingsIconGrid(label: String, content: LazyGridScope.() -> Unit) {
 private fun BaseSettingsItem(
     label: String,
     widget: @Composable RowScope.() -> Unit,
+    checked: Boolean? = null,
+    selected: Boolean? = null,
     onClick: () -> Unit,
 ) {
+    val action = when {
+        checked != null -> Modifier.toggleable(checked, role = Role.Checkbox) { onClick() }
+        selected != null -> Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick)
+        else -> Modifier.clickable(onClick = onClick)
+    }
     Row(
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .fillMaxWidth()
-            .padding(
-                horizontal = SettingsItemsPaddings.Horizontal,
-                vertical = SettingsItemsPaddings.Vertical,
-            ),
+        action.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = SettingsItemsPaddings.Horizontal, vertical = SettingsItemsPaddings.Vertical),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        widget(this)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-        )
+        if (!iosNavigation) widget()
+        Text(label, Modifier.weight(1f), style = if (iosNavigation) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
+        if (iosNavigation) {
+            if (checked == null && selected == null) widget()
+            else if (checked == true || selected == true) Icon(Ix.Tick, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText)
+        }
     }
 }

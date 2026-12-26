@@ -1,5 +1,9 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.ChoiceChip
+
+import app.marumaru.ui.components.AppField
+
 import app.marumaru.ui.components.RefreshBox
 import app.marumaru.ui.components.PickedPortrait
 import app.marumaru.ui.components.hideKeyboardOnDrag
@@ -63,7 +67,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
@@ -195,7 +198,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
             }
             HorizontalDivider(thickness = 0.5.dp)
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(text, { text = it }, placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
+                AppField(text, { text = it }, placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
                 IconButton(
                     enabled = text.isNotBlank() && !sending,
                     onClick = {
@@ -242,7 +245,7 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text("New list name") }, modifier = Modifier.weight(1f))
+                        AppField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text("New list name") }, modifier = Modifier.weight(1f))
                         TextButton(enabled = newTitle.isNotBlank(), onClick = { scope.launch { if (vm.createList(a, newTitle.trim())) { newTitle = ""; version++ } } }) { Text("Create") }
                     }
                     Text("Add people to a list from the ⋯ menu on their profile. Pin a list as a Home tab in Settings › Home feeds.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
@@ -357,12 +360,12 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                     }
                 }
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(bio, { bio = it }, label = { Text("Bio") }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                    AppField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    AppField(bio, { bio = it }, label = { Text("Bio") }, minLines = 4, modifier = Modifier.fillMaxWidth())
                     if (!upload) {
                         Text("Nostr pictures are links to images hosted elsewhere.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-                        OutlinedTextField(pictureUrl, { pictureUrl = it }, label = { Text("Picture URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(bannerUrl, { bannerUrl = it }, label = { Text("Banner URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        AppField(pictureUrl, { pictureUrl = it }, label = { Text("Picture URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        AppField(bannerUrl, { bannerUrl = it }, label = { Text("Banner URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     Button(
                         enabled = !saving,
@@ -402,7 +405,7 @@ fun ConnectionsScreen(vm: FeedViewModel, ref: ProfileRef, name: String, initial:
     Scaffold(topBar = { AppBar(title = name, subtitle = kind.label, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Connection.entries.forEach { k -> androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
+                Connection.entries.forEach { k -> ChoiceChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
             }
             androidx.compose.runtime.key(kind) { PeopleList(vm, ref, kind) }
         }

@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.AppField
+
 import app.marumaru.ui.components.whenDone
 import app.marumaru.ui.components.plainKeyboard
 import app.marumaru.ui.components.PasswordField
@@ -23,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -75,7 +76,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     "A private network is a social network someone runs for their own group. Ask them for its address or an invite link.",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),
                 )
-                OutlinedTextField(
+                AppField(
                     input, { input = it; PrivateNet.inviteIn(it)?.let { c -> invite = c; signUp = true } }, singleLine = true,
                     label = { Text("Address or invite link") }, placeholder = { Text("friends.example") },
                     keyboardOptions = plainKeyboard(KeyboardType.Uri) { look() }, keyboardActions = whenDone { look() }, modifier = Modifier.fillMaxWidth(),
@@ -104,7 +105,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 val go = { if (ready) vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }); Unit }
                 NameField(user, { user = it }, if (joining) "Username" else m.signInWith)
                 PasswordField(password, { password = it }, new = joining, onDone = if (asksInvite) null else go)
-                if (asksInvite) OutlinedTextField(
+                if (asksInvite) AppField(
                     invite, { invite = it }, singleLine = true, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = plainKeyboard(KeyboardType.Ascii, go), keyboardActions = whenDone(go),
                 )
@@ -149,7 +150,7 @@ fun ResetPasswordScreen(vm: FeedViewModel, host: String, user0: String) {
                     if (code.isNotBlank() && password.isNotBlank() && !vm.authBusy) scope.launch { if (vm.resetPassword(host, m, user, code, password)) { vm.pop(); vm.pop() } }
                     Unit
                 }
-                OutlinedTextField(code, { code = it }, singleLine = true, label = { Text("Code") }, keyboardOptions = plainKeyboard(KeyboardType.Number, null), modifier = Modifier.fillMaxWidth())
+                AppField(code, { code = it }, singleLine = true, label = { Text("Code") }, keyboardOptions = plainKeyboard(KeyboardType.Number, null), modifier = Modifier.fillMaxWidth())
                 PasswordField(password, { password = it }, "New password", new = true, onDone = go)
                 Button(
                     enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy,

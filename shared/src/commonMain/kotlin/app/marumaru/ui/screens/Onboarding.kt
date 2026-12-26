@@ -1,5 +1,14 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.reduceMotion
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import app.marumaru.ui.components.AppSwitch
+
+import app.marumaru.ui.components.AppField
+
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.autofill.ContentType
@@ -64,10 +73,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -165,8 +172,11 @@ fun OnboardingScreen(vm: FeedViewModel) {
     var step by remember { mutableStateOf<Ob>(Ob.Start) }
     val history = remember { mutableListOf<Ob>() }
     val after = remember { after(vm) }
-    val go = { s: Ob -> history += step; vm.authMessage = null; step = s }
-    val back = { step = history.removeLastOrNull() ?: Ob.Start; vm.authMessage = null }
+    val still = reduceMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var backwards by remember { mutableStateOf(false) }
+    val go = { s: Ob -> backwards = false; history += step; vm.authMessage = null; step = s }
+    val back = { backwards = true; step = history.removeLastOrNull() ?: Ob.Start; vm.authMessage = null }
     // What you pick in the last three steps, applied together at the end.
     var more by rememberSaveable { mutableStateOf(setOf<String>()) }
     var less by rememberSaveable { mutableStateOf(setOf<String>()) }
@@ -174,7 +184,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
     var feeds by rememberSaveable { mutableStateOf(setOf<String>()) }
     // Signed in or up: straight on to what runs on the phone.
     LaunchedEffect(vm.accounts.size) {
-        if (vm.accounts.isNotEmpty() && step.progress(after) < Ob.Phone.progress(after)) { history.clear(); step = Ob.Phone }
+        if (vm.accounts.isNotEmpty() && step.progress(after) < Ob.Phone.progress(after)) { history.clear(); backwards = false; step = Ob.Phone }
     }
     BackHandler(step != Ob.Start) { back() }
 
@@ -193,7 +203,13 @@ fun OnboardingScreen(vm: FeedViewModel) {
             }
             AnimatedContent(
                 step,
-                transitionSpec = { (slideInHorizontally { it / 6 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 6 } + fadeOut()) },
+                transitionSpec = {
+                    val sign = if (backwards != rtl) -1 else 1
+                    val ease = CubicBezierEasing(.23f, 1f, .32f, 1f)
+                    if (still) fadeIn(tween(100)) togetherWith fadeOut(tween(80))
+                    else (slideInHorizontally(tween(235, easing = ease)) { sign * it / 6 } + fadeIn(tween(160))) togetherWith
+                        (slideOutHorizontally(tween(185, easing = ease)) { -sign * it / 8 } + fadeOut(tween(120)))
+                },
                 label = "onboarding",
                 modifier = Modifier.weight(1f),
             ) { s ->
@@ -490,7 +506,7 @@ private fun Option(title: String, detail: String, on: Boolean, set: (Boolean) ->
         Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(detail, color = Muted, fontSize = 13.sp, lineHeight = 18.sp)
     }
-    Switch(on, null, colors = SwitchDefaults.colors(
+    AppSwitch(on, null, colors = SwitchDefaults.colors(
         checkedThumbColor = OnMain, checkedTrackColor = Main, checkedBorderColor = Main,
         uncheckedThumbColor = Muted, uncheckedTrackColor = Ink, uncheckedBorderColor = Muted,
     ))
@@ -625,7 +641,7 @@ private fun Field(value: String, onChange: (String) -> Unit, label: String, type
     )
     val shape = RoundedCornerShape(16.dp)
     if (secret) PasswordField(value, onChange, label, new, onDone, shape, colors)
-    else OutlinedTextField(
+    else AppField(
         value, onChange, singleLine = true, label = { Text(label) }, shape = shape, colors = colors,
         // [type] Text is a name people see, so it keeps the usual capitals.
         keyboardOptions = if (type == KeyboardType.Text) KeyboardOptions(imeAction = if (onDone == null) ImeAction.Next else ImeAction.Go) else plainKeyboard(type, onDone),

@@ -70,7 +70,11 @@ fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou:
         downvote = vm::toggleDownvote,
         repost = vm::toggleRepost,
         // Videos open the watch page; photos the full-screen viewer.
-        openMedia = { p, i -> vm.push(if (p.media.getOrNull(i)?.video == true) Route.Watch(p, i) else Route.MediaOf(p, i)) },
+        openMedia = { p, i ->
+            // Swiping from a public photo must not bypass a cover on the next attachment.
+            val hidden = p.media.any { p.hidesMedia(it, display.blurSensitive, revealed) }
+            vm.push(if (p.media.getOrNull(i)?.video == true) Route.Watch(p, i) else Route.MediaOf(p, i, hidden))
+        },
         share = { p ->
             vm.shared(p)
             p.url?.let { url -> share(url) }

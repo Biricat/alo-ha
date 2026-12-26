@@ -233,6 +233,12 @@ object Social {
         } else {
             post("$h/api/notes/reactions/delete", buildJsonObject { put("i", a.token); put("noteId", id) })
         }
+        return withReaction(p, emoji, on)
+    }
+
+    /** Apply one Misskey reaction locally, both for immediate feedback and after the request. */
+    fun withReaction(p: Post, emoji: String, on: Boolean): Post {
+        if (on && p.reactions.any { it.mine && it.emoji == emoji } || !on && !p.liked && p.reactions.none { it.mine }) return p
         val others = p.reactions.map { r ->
             when {
                 r.mine -> r.copy(count = r.count - 1, mine = false)
@@ -241,7 +247,9 @@ object Social {
             }
         }.filter { it.count > 0 }
         val added = if (on && others.none { it.emoji == emoji }) listOf(Reaction(emoji, 1, p.reactions.firstOrNull { it.emoji == emoji }?.url, true)) else emptyList()
-        return p.copy(reactions = (others + added).sortedByDescending { it.count }, liked = on)
+        val change = if (p.liked == on) 0 else if (on) 1 else -1
+        return p.copy(reactions = (others + added).sortedByDescending { it.count }, liked = on,
+            appreciations = p.appreciations?.plus(change)?.coerceAtLeast(0))
     }
 
     fun setReposted(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.platform.reduceMotion
 import androidx.compose.runtime.mutableIntStateOf
 import app.marumaru.features.PostActions
 import app.marumaru.Tab
@@ -54,6 +55,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun YouScreen(vm: FeedViewModel, initialAccount: Account?, onSelected: (String) -> Unit) {
     val accounts = vm.accounts
+    val still = reduceMotion()
     val pager = rememberPagerState(initialPage = accounts.indexOf(initialAccount).coerceAtLeast(0)) { vm.accounts.size }
     val selected = accounts.getOrNull(pager.settledPage)?.key
     LaunchedEffect(selected) { selected?.let(onSelected) }
@@ -84,7 +86,7 @@ fun YouScreen(vm: FeedViewModel, initialAccount: Account?, onSelected: (String) 
                         accounts.forEachIndexed { i, a ->
                             Tab(
                                 selected = pager.currentPage == i,
-                                onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                                onClick = { scope.launch { if (still) pager.scrollToPage(i) else pager.animateScrollToPage(i) } },
                                 text = {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         NetworkLogo(a.network, Modifier.size(16.dp))

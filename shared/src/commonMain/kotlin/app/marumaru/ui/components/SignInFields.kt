@@ -8,8 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -37,7 +36,7 @@ fun whenDone(onDone: (() -> Unit)?) = if (onDone == null) KeyboardActions.Defaul
 
 /** Who's signing in; a password manager can fill it. */
 @Composable
-fun NameField(value: String, onChange: (String) -> Unit, label: String, enabled: Boolean = true, onDone: (() -> Unit)? = null) = OutlinedTextField(
+fun NameField(value: String, onChange: (String) -> Unit, label: String, enabled: Boolean = true, onDone: (() -> Unit)? = null) = AppField(
     value, onChange, enabled = enabled, singleLine = true, label = { Text(label) },
     keyboardOptions = plainKeyboard(KeyboardType.Email, onDone), keyboardActions = whenDone(onDone),
     modifier = Modifier.fillMaxWidth().semantics { contentType = ContentType.Username },
@@ -47,10 +46,10 @@ fun NameField(value: String, onChange: (String) -> Unit, label: String, enabled:
 @Composable
 fun PasswordField(
     value: String, onChange: (String) -> Unit, label: String = "Password", new: Boolean = false, onDone: (() -> Unit)? = null,
-    shape: Shape = OutlinedTextFieldDefaults.shape, colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
+    shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), colors: TextFieldColors? = null,
 ) {
     var shown by remember { mutableStateOf(false) }
-    OutlinedTextField(
+    AppField(
         value, onChange, singleLine = true, label = { Text(label) },
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = { IconButton(onClick = { shown = !shown }) { Icon(if (shown) Ix.EyeSlash else Ix.Eye, if (shown) "Hide password" else "Show password") } },

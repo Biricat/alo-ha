@@ -1,7 +1,6 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.ui.components.hideKeyboardOnDrag
-import app.marumaru.ui.platform.BackHandler
 import app.marumaru.ui.platform.durationLabel
 import app.marumaru.features.Thread
 import app.marumaru.features.updated
@@ -108,7 +107,6 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         }
         return
     }
-    BackHandler { vm.pop() }
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
     var opened by remember(post.id) { mutableStateOf(setOf<String>()) }
     val env = rememberPostEnv(vm, display, vm.filter.cw, op = post, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })

@@ -12,7 +12,12 @@ actual fun smallestScreenWidthDp(): Int = LocalWindowInfo.current.containerSize.
     (minOf(s.width, s.height) / LocalDensity.current.density).toInt()
 }
 
-actual val sheetDialogProperties = DialogProperties(usePlatformDefaultWidth = false)
+// The sheet paints behind the home indicator and lets the dialog keep it above the keyboard.
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+actual val sheetDialogProperties = DialogProperties(
+    usePlatformDefaultWidth = false, usePlatformInsets = false, useSoftwareKeyboardInset = true,
+    animateTransition = false,
+)
 
 @Composable
 actual fun imeVisible(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
