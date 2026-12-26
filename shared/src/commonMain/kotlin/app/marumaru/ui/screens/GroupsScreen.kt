@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.MenuArrow
 import kotlinx.coroutines.IO
 import app.marumaru.Tab
 import app.marumaru.features.Discover
@@ -137,7 +138,7 @@ private fun NewCommunityDialog(vm: FeedViewModel, onDismiss: () -> Unit, onCreat
 private fun AccountChoice(accounts: List<Account>, chosen: Account, onChoose: (Account) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        OutlinedButton(onClick = { open = true }) { Text("As ${chosen.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        OutlinedButton(onClick = { open = true }) { Text("As ${chosen.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)); MenuArrow() }
         Menu(open, { open = false }) {
             accounts.forEach { a -> DropdownMenuItem(text = { Text(a.handle) }, leadingIcon = { NetworkLogo(a.network, Modifier.size(18.dp)) }, onClick = { open = false; onChoose(a) }) }
         }

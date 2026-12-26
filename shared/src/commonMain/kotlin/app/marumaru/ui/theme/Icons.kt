@@ -540,7 +540,6 @@ object Ix {
             group(rotate = 180f, pivotX = 12f, pivotY = 12f) { shape("M8.95 19.3L9 12.7C6.15 13.05 .65 13.45 4.75 8.8L9.65 3.35Q12 .75 14.45 3.5L19.7 9.25C23 13.5 17.3 12.9 15.2 12.75L15.15 19.3C15.1 22.7 8.95 22.9 8.95 19.3Z", fill = 0.13f, stroke = 1f, width = 2.1f) }
         }
     }
-    // The app doesn't use these two (no dropdown arrows); apps built from it may have them among their own icons.
     val ChevronDown: ImageVector by lazy {
         icon("ChevronDown") {
             group(rotate = 90f, pivotX = 12f, pivotY = 12f) { shape("M9.25 5.15C18.1 11.75 17.8 12.5 9.3 19.1", stroke = 1f, width = 2.55f) }

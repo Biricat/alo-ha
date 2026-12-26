@@ -214,6 +214,7 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
         Box {
             app.marumaru.ui.components.TextButton(onClick = { open = true }) {
                 Text(sort.label, color = MaterialTheme.colorScheme.onSurface)
+                app.marumaru.ui.components.MenuArrow()
             }
             app.marumaru.ui.components.Menu(open, { open = false }) {
                 ReplySort.entries.forEach { s ->

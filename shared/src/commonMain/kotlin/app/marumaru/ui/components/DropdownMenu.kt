@@ -2,6 +2,8 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
 import app.marumaru.ui.theme.mainText
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
@@ -65,6 +67,10 @@ fun Menu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = M
     border = androidx.compose.foundation.BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline),
     content = content,
 )
+
+/** After words that open a menu, so they don't read as a label. Pictures and icons that open one go without. */
+@Composable
+fun MenuArrow() = Icon(Ix.ChevronDown, null, Modifier.padding(start = 4.dp).size(16.dp))
 
 @Composable
 fun RadioMenuItem(

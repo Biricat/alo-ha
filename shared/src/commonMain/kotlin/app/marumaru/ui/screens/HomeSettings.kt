@@ -115,8 +115,8 @@ fun FeedsScreen(vm: FeedViewModel) {
                     },
                     builtIn = f == null,
                 ) {
-                    IconButton(onClick = { vm.moveTab(t.key, -1) }, enabled = i > 0) { Icon(Ix.ArrowUp, "Move ${t.title} left", Modifier.size(20.dp)) }
-                    IconButton(onClick = { vm.moveTab(t.key, 1) }, enabled = i < tabs.lastIndex) { Icon(Ix.ArrowDown, "Move ${t.title} right", Modifier.size(20.dp)) }
+                    IconButton(onClick = { vm.moveTab(t.key, -1) }, enabled = i > 0) { Icon(Ix.ChevronUp, "Move ${t.title} left", Modifier.size(20.dp)) }
+                    IconButton(onClick = { vm.moveTab(t.key, 1) }, enabled = i < tabs.lastIndex) { Icon(Ix.ChevronDown, "Move ${t.title} right", Modifier.size(20.dp)) }
                     when {
                         f == null -> IconButton(onClick = { vm.setTabHidden(t.key, !hidden) }) {
                             Icon(if (hidden) Ix.EyeSlash else Ix.Eye, if (hidden) "Show ${t.title}" else "Hide ${t.title}", Modifier.size(20.dp))
@@ -596,8 +596,8 @@ private fun StepCard(vm: FeedViewModel, draft: CustomFeed, i: Int, st: FeedStep,
                     )
                 }
             }
-            IconButton(onClick = { onMove(-1) }, enabled = i > 0) { Icon(Ix.ArrowUp, "Move step ${i + 1} up", Modifier.size(20.dp)) }
-            IconButton(onClick = { onMove(1) }, enabled = i < draft.steps.lastIndex) { Icon(Ix.ArrowDown, "Move step ${i + 1} down", Modifier.size(20.dp)) }
+            IconButton(onClick = { onMove(-1) }, enabled = i > 0) { Icon(Ix.ChevronUp, "Move step ${i + 1} up", Modifier.size(20.dp)) }
+            IconButton(onClick = { onMove(1) }, enabled = i < draft.steps.lastIndex) { Icon(Ix.ChevronDown, "Move step ${i + 1} down", Modifier.size(20.dp)) }
         }
         if (open) Column(Modifier.padding(bottom = 8.dp)) {
             when (st.type) {

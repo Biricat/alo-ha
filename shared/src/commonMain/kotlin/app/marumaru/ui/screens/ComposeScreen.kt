@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.MenuArrow
 import app.marumaru.ui.components.rememberTyped
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
@@ -818,7 +819,7 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
             Spacer(Modifier.weight(1f))
             var open by remember { mutableStateOf(false) }
             Box {
-                TextButton(onClick = { open = true }) { Text(if (poll.hours < 24) "${poll.hours} h" else "${poll.hours / 24} d") }
+                TextButton(onClick = { open = true }) { Text(if (poll.hours < 24) "${poll.hours} h" else "${poll.hours / 24} d"); MenuArrow() }
                 Menu(open, { open = false }) {
                     listOf(1, 6, 24, 72, 168).forEach { h -> DropdownMenuItem(text = { Text(if (h < 24) "$h hours" else "${h / 24} days") }, onClick = { poll.hours = h; open = false }) }
                 }

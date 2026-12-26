@@ -45,7 +45,7 @@ properties declared below an `init` that uses them crash it at launch.
 - **Networks can be missing.** Ask `publicNetworks` or `Has`; don't assume Mastodon or Bluesky is there.
 - **Private networks stay private:** their posts are never shared to other networks, sent to AI services, or offered as public
   links, and a person's token goes only to that network's own server, over https (`PrivateNet.imageToken`).
-- **Design:** flat, no shadows, and no dropdown arrows: what opens a menu is its own label or picture. Buttons and chosen pills are in the text color; the main color is for switches and what's active.
+- **Design:** flat, no shadows. Words that open a menu have a small arrow (`MenuArrow`); pictures and icons that open one never do. Buttons and chosen pills are in the text color; the main color is for switches and what's active.
 - **Words:** short and plain, and honest about what failed.
 - **Never commit** keys, keystores, passwords, notes or test scripts.
 
