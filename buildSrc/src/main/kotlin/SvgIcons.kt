@@ -5,6 +5,7 @@ import org.w3c.dom.Element
 /**
  * A fork's own icons, brand/icons/<Name>.svg, as the calls Icons.kt draws with. <Name> is the icon's name in Icons.kt
  * (Home, HomeBold, Heart…). Understands what icon sets use: paths and circles, groups, fills, strokes and opacity.
+ * Icons take the theme's color, except a logo (Mark) drawn in more than one: that keeps its own.
  */
 object SvgIcons {
     fun kotlin(folder: File, known: Set<String>): String {
@@ -22,25 +23,32 @@ object SvgIcons {
             |internal fun brandIcon(name: String): ImageVector? = when (name) {
             |${cases}    else -> null
             |}
+            |
+            |/** Whether the app's logo has colors of its own. */
+            |internal const val markHasColors = ${files.any { it.nameWithoutExtension == "Mark" && inColor(it) }}
             |""".trimMargin()
     }
+
+    private val hex = Regex("""(?:fill|stroke)="#([0-9a-fA-F]{6})"""")
+    private fun inColor(f: File) = hex.findAll(f.readText()).map { it.groupValues[1].uppercase() }.toSet().size > 1
 
     private fun icon(f: File): String {
         val svg = DocumentBuilderFactory.newInstance().apply { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }.newDocumentBuilder().parse(f).documentElement
         val box = svg.getAttribute("viewBox").trim().split(Regex("[ ,]+")).mapNotNull { it.toFloatOrNull() }
         check(box.size == 4 && box[0] == 0f && box[1] == 0f && box[2] == box[3]) { "${f.name}: needs a square viewBox starting at 0 0, like 0 0 24 24." }
         val out = StringBuilder()
-        walk(f.name, svg, Style(), out)
+        walk(f.name, svg, Style(colors = f.nameWithoutExtension == "Mark" && inColor(f)), out)
         return "drawIcon(\"${f.nameWithoutExtension}\", ${box[2]}f) {\n$out    }"
     }
 
-    private data class Style(val fill: Boolean = true, val stroke: Boolean = false, val width: Float = 1f, val fillAlpha: Float = 1f, val strokeAlpha: Float = 1f, val alpha: Float = 1f)
+    private data class Style(val fill: Boolean = true, val stroke: Boolean = false, val width: Float = 1f, val fillAlpha: Float = 1f, val strokeAlpha: Float = 1f, val alpha: Float = 1f, val colors: Boolean = false, val color: String? = null)
 
     private fun walk(file: String, e: Element, from: Style, out: StringBuilder) {
         fun a(n: String) = e.getAttribute(n).trim().ifEmpty { null }
         val s = Style(
             a("fill")?.let { it != "none" } ?: from.fill, a("stroke")?.let { it != "none" } ?: from.stroke, a("stroke-width")?.toFloat() ?: from.width,
             a("fill-opacity")?.toFloat() ?: from.fillAlpha, a("stroke-opacity")?.toFloat() ?: from.strokeAlpha, from.alpha * (a("opacity")?.toFloat() ?: 1f),
+            from.colors, listOfNotNull(a("fill"), a("stroke")).firstOrNull { it.startsWith("#") } ?: from.color,
         )
         val groups = a("transform")?.let { transform(file, it) }.orEmpty()
         groups.forEach { out.append("        group($it) {\n") }
@@ -59,7 +67,8 @@ object SvgIcons {
 
     private fun shape(d: String, s: Style, out: StringBuilder) {
         check('"' !in d && '$' !in d)
-        val args = listOfNotNull("\"${d.replace(Regex("\\s+"), " ")}\"", "fill = ${s.alpha * s.fillAlpha}f".takeIf { s.fill }, "stroke = ${s.alpha * s.strokeAlpha}f, width = ${s.width}f".takeIf { s.stroke })
+        val args = listOfNotNull("\"${d.replace(Regex("\\s+"), " ")}\"", "fill = ${s.alpha * s.fillAlpha}f".takeIf { s.fill }, "stroke = ${s.alpha * s.strokeAlpha}f, width = ${s.width}f".takeIf { s.stroke },
+            s.color?.takeIf { s.colors && it.length == 7 }?.let { "color = 0xFF${it.drop(1).uppercase()}" })
         out.append("        shape(${args.joinToString()})\n")
     }
 

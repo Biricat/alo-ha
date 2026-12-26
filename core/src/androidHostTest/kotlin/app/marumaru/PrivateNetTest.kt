@@ -40,6 +40,8 @@ class PrivateNetTest {
             seen += "${ex.requestMethod} $path auth=${ex.requestHeaders.getFirst("Authorization")}"
             val (code, body) = when {
                 path == "/login" -> 200 to """{"token":"t0k","user":$alice}"""
+                path == "/password/code" -> 204 to ""
+                path == "/password/reset" -> if ("\"code\":\"123456\"" in ex.requestBody.readBytes().decodeToString()) 204 to "" else 400 to """{"error":"That code is wrong or has expired."}"""
                 ex.requestHeaders.getFirst("Authorization") != "Bearer t0k" -> 401 to """{"error":"sign in first"}"""
                 path.startsWith("/feed") && "cursor=c2" in path -> 200 to """{"items":[${post("p2")}],"next":null}"""
                 path.startsWith("/feed") -> 200 to """{"items":[${post("p1")}],"next":"c2"}"""
@@ -69,6 +71,16 @@ class PrivateNetTest {
         assertTrue(seen.first().startsWith("POST /login auth=null"))
     }
 
+    @Test fun resetsAForgottenPassword() {
+        PrivateNet.sendCode(host, m, "@alice")
+        val e = runCatching { PrivateNet.resetPassword(host, m, "alice", "000000", "new-pass") }.exceptionOrNull()
+        assertEquals("That code is wrong or has expired.", e?.message)
+        PrivateNet.resetPassword(host, m, "alice", " 123456 ", "new-pass")
+        assertEquals(listOf("POST /password/code auth=null", "POST /password/reset auth=null", "POST /password/reset auth=null"), seen.toList())
+        assertEquals("Username", m.signInWith)
+        assertEquals("Username or email", m.copy(features = listOf("reset-password")).signInWith)
+    }
+
     @Test fun pagesTheFeedAndMapsPosts() {
         val a = account()
         val first = PrivateNet.feed(a, null)
@@ -96,6 +108,16 @@ class PrivateNetTest {
         val a = account()
         PrivateNet.setLiked(a, PrivateNet.feed(a, null).posts.single(), true)
         assertTrue(seen.any { it == "POST /posts/p1/like auth=Bearer t0k" })
+    }
+
+    @Test fun picturesGetTheTokenOnlyOnTheirOwnServerOverHttps() {
+        PrivateNet.useAccounts(listOf(account(), Account(Network.Mastodon, "mastodon.social", "@me", "secret")))
+        assertEquals("t0k", PrivateNet.imageToken(host, https = true))
+        assertNull(PrivateNet.imageToken(host, https = false))
+        assertNull(PrivateNet.imageToken("elsewhere.test", https = true))
+        assertNull(PrivateNet.imageToken("mastodon.social", https = true))
+        PrivateNet.useAccounts(emptyList())
+        assertNull(PrivateNet.imageToken(host, https = true))
     }
 
     @Test fun refusedRequestsShowTheServersMessage() {

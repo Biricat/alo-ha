@@ -58,12 +58,15 @@ data class NetManifest(
     val api: String = "",
     /** "open", "invite" (sign-up needs a code), or "closed" (accounts are made elsewhere). */
     val signup: String = "invite",
-    /** Optional features the server has: "media", "notifications", "remove-replies". */
+    /** Optional features the server has: "media", "notifications", "remove-replies", "edit", "reset-password". */
     val features: List<String> = emptyList(),
     /** Who a new post can be for, if the network has a choice; the person's default comes from GET /me. */
     val audiences: List<NetAudience> = emptyList(),
 ) {
     fun has(feature: String) = feature in features
+
+    /** A network that emails codes knows people's addresses, so they can sign in with them too. */
+    val signInWith get() = if (has("reset-password")) "Username or email" else "Username"
 }
 
 @Serializable
@@ -74,6 +77,9 @@ object PrivateNet {
 
     /** Your token per private-network host, sent with image requests there (their media may need signing in). */
     @Volatile var tokens: Map<String, String> = emptyMap()
+
+    /** Your token for a picture at [host]: only for a private network you're signed in to, and only over https. */
+    fun imageToken(host: String, https: Boolean): String? = tokens[host].takeIf { https }
 
     fun useAccounts(accounts: List<Account>) {
         tokens = accounts.filter { it.network == Network.Private }.associate { it.host to it.token }
@@ -285,6 +291,17 @@ object PrivateNet {
     // ---------- accounts ----------
 
     /** Signs in, or with [invite] non-null signs up; returns the account. */
+    /** Has the network email a code for [resetPassword] to [username]'s address. It doesn't say whether there is such an account. */
+    fun sendCode(host: String, m: NetManifest, username: String) {
+        post(base(m, host) + "/password/code", buildJsonObject { put("username", username.removePrefix("@").trim()) })
+    }
+
+    fun resetPassword(host: String, m: NetManifest, username: String, code: String, password: String) {
+        post(base(m, host) + "/password/reset", buildJsonObject {
+            put("username", username.removePrefix("@").trim()); put("code", code.trim()); put("password", password)
+        })
+    }
+
     fun authenticate(host: String, m: NetManifest, username: String, password: String, signUp: Boolean, invite: String?): Account {
         val body = buildJsonObject {
             put("username", username.removePrefix("@").trim()); put("password", password)

@@ -26,6 +26,7 @@ import app.marumaru.net.post
 import app.marumaru.net.time
 import app.marumaru.ui.screens.AccountsScreen
 import app.marumaru.ui.screens.AddNetworkScreen
+import app.marumaru.ui.screens.ResetPasswordScreen
 import app.marumaru.ui.screens.AppearanceScreen
 import app.marumaru.ui.screens.BookmarksScreen
 import app.marumaru.ui.screens.BrowseServersScreen
@@ -330,6 +331,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             Route.Appearance -> AppearanceScreen(vm)
                             Route.Trusted -> TrustedScreen(vm)
                             is Route.AddNetwork -> AddNetworkScreen(vm, top.input)
+                            is Route.ResetPassword -> ResetPasswordScreen(vm, top.host, top.user)
                             Route.BrowseServers -> BrowseServersScreen(vm)
                             Route.CommentRules -> CommentRulesScreen(vm)
                             Route.ForYouSettings -> ForYouScreen(vm)

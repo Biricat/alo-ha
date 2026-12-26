@@ -22,6 +22,7 @@ import app.marumaru.text.compact
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.platform.isSlowPhone
 import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.markHasColors
 import app.marumaru.ui.theme.tint
 import app.marumaru.ui.components.Pill
 import app.marumaru.ui.components.padding
@@ -109,6 +110,7 @@ private sealed interface Ob {
     data class Join(val host: String) : Ob
     /** [host]: the app's own network, or empty to ask for an address. */
     data class Private(val signUp: Boolean, val host: String = "") : Ob
+    data class Reset(val host: String, val user: String) : Ob
     data object NostrKey : Ob
     data object Phone : Ob
     data object Likes : Ob
@@ -131,6 +133,9 @@ private fun Ob.progress(after: List<Ob>) = when (this) {
 /** Private networks people can sign in to: the app's own, and any by address (empty). */
 private val privateHosts = listOf(Brand.PRIVATE_SERVER).filter { it.isNotEmpty() } + listOf("").filter { Brand.PRIVATE_NETWORKS }
 
+/** Those an account can be made on. */
+private val privateCreatable = privateHosts.filter { it.isEmpty() || Brand.PRIVATE_SIGN_UP }
+
 /** Networks an account can be made on from setup. */
 private val creatable = publicNetworks.filter { it == Network.Bluesky || it == Network.Mastodon || it == Network.Nostr }
 
@@ -144,8 +149,8 @@ private fun signIn(): Ob = when {
 private fun create(n: Network): Ob = when (n) { Network.Bluesky -> Ob.SignIn(n); Network.Nostr -> Ob.NostrKey; else -> Ob.Fediverse }
 
 private fun create(): Ob = when {
-    privateHosts.size + creatable.size > 1 -> Ob.CreatePick
-    creatable.isEmpty() -> Ob.Private(signUp = true, privateHosts.single())
+    privateCreatable.size + creatable.size > 1 -> Ob.CreatePick
+    creatable.isEmpty() -> Ob.Private(signUp = true, privateCreatable.single())
     else -> create(creatable.single())
 }
 
@@ -200,7 +205,8 @@ fun OnboardingScreen(vm: FeedViewModel) {
                     is Ob.SignIn -> SignInForm(vm, s.network)
                     Ob.Fediverse -> ServerPick(vm) { go(Ob.Join(it)) }
                     is Ob.Join -> JoinServer(vm, s.host)
-                    is Ob.Private -> PrivateForm(vm, s.signUp, s.host)
+                    is Ob.Private -> PrivateForm(vm, s.signUp, s.host) { host, user -> go(Ob.Reset(host, user)) }
+                    is Ob.Reset -> ResetForm(vm, s.host, s.user)
                     Ob.NostrKey -> NostrCreate(vm)
                     Ob.Phone -> OnThisPhone(vm, next)
                     Ob.Likes -> Likes(more, less, { more = it }, { less = it }, next)
@@ -218,13 +224,13 @@ fun OnboardingScreen(vm: FeedViewModel) {
 private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit) = Page(
     actions = {
         Primary("Sign in", onClick = onSignIn)
-        if (privateHosts.isNotEmpty() || creatable.isNotEmpty()) Secondary("Create account", onClick = onCreate)
+        if (privateCreatable.isNotEmpty() || creatable.isNotEmpty()) Secondary("Create account", onClick = onCreate)
         // Private networks show nothing until you're in.
         if (Has.publicNetworks) Quiet("Just look around", onClick = onLook)
     },
 ) {
     Spacer(Modifier.height(40.dp))
-    Icon(Ix.Mark, null, Modifier.size(88.dp), tint = Main)
+    Icon(Ix.Mark, null, Modifier.size(88.dp), tint = if (markHasColors) Color.Unspecified else Main)
     Spacer(Modifier.height(28.dp))
     Text(Brand.NAME, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
     Spacer(Modifier.height(16.dp))
@@ -240,13 +246,13 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
 
 @Composable
 private fun SignInPick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = "Sign in") {
-    PrivateRows(null, onPrivate)
+    PrivateRows(privateHosts, null, onPrivate)
     publicNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
 }
 
 @Composable
 private fun CreatePick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = "Create account") {
-    PrivateRows("Invite link or address", onPrivate)
+    PrivateRows(privateCreatable, "Invite link or address", onPrivate)
     creatable.forEach { n ->
         val (label, detail) = when (n) { Network.Bluesky -> "Bluesky" to "bsky.app"; Network.Nostr -> "Nostr" to "A key on this phone"; else -> "Fediverse" to "Pick a server" }
         NetworkRow(n, label, detail) { onPick(n) }
@@ -255,9 +261,9 @@ private fun CreatePick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) =
 
 /** The app's own private network by name, and any other by address. */
 @Composable
-private fun PrivateRows(detail: String?, onPick: (String) -> Unit) = privateHosts.forEach { h ->
+private fun PrivateRows(hosts: List<String>, detail: String?, onPick: (String) -> Unit) = hosts.forEach { h ->
     if (h.isNotEmpty()) NetworkRow(Network.Private, PrivateNet.ownName) { onPick(h) }
-    else NetworkRow(Network.Private, if (privateHosts.size > 1) "Other private network" else "Private network", detail) { onPick(h) }
+    else NetworkRow(Network.Private, if (hosts.size > 1) "Other private network" else "Private network", detail) { onPick(h) }
 }
 
 /** One network's sign-in, in place. */
@@ -371,7 +377,7 @@ private fun JoinServer(vm: FeedViewModel, host: String) {
 
 /** A private network: address or invite link, then sign in or sign up there. */
 @Composable
-private fun PrivateForm(vm: FeedViewModel, signUp: Boolean, host: String) {
+private fun PrivateForm(vm: FeedViewModel, signUp: Boolean, host: String, onForgot: (host: String, user: String) -> Unit) {
     val scope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf(host) }
     var found by remember { mutableStateOf<Pair<String, NetManifest>?>(null) }
@@ -393,14 +399,49 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean, host: String) {
                 enabled = user.isNotBlank() && password.isNotBlank() && (!joining || f.second.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
                 busy = vm.authBusy,
             ) { vm.joinPrivate(f.first, f.second, user, password, joining, invite.takeIf { joining }) }
+            if (f != null && !joining && f.second.has("reset-password")) Quiet("Forgot password?") { onForgot(f.first, user) }
         },
     ) {
         if (f == null) { if (host.isEmpty()) Field(input, { input = it }, "Address or invite link", KeyboardType.Uri) }
         else {
             if (signUp && !joining) Text("New accounts on ${f.second.name} are made by whoever runs it. Sign in if you have one.", color = Muted, fontSize = 15.sp)
-            Field(user, { user = it }, "Username", KeyboardType.Email)
+            Field(user, { user = it }, if (joining) "Username" else f.second.signInWith, KeyboardType.Email)
             Field(password, { password = it }, "Password", KeyboardType.Password, secret = true)
             if (joining && f.second.signup == "invite") Field(invite, { invite = it }, "Invite code", KeyboardType.Ascii)
+        }
+        Status(vm)
+    }
+}
+
+/** A new password: a code by email, then the password, which signs in. */
+@Composable
+private fun ResetForm(vm: FeedViewModel, host: String, user0: String) {
+    val scope = rememberCoroutineScope()
+    val m = PrivateNet.manifest(host) ?: return
+    var user by rememberSaveable { mutableStateOf(user0) }
+    var sent by rememberSaveable { mutableStateOf(false) }
+    var code by rememberSaveable { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    val send = { scope.launch { if (vm.sendResetCode(host, m, user)) sent = true }; Unit }
+    Page(
+        title = "Reset password",
+        actions = {
+            if (!sent) Primary("Send code", enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = send)
+            else {
+                // Signing in moves setup on by itself.
+                Primary("Save and sign in", enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
+                    scope.launch { vm.resetPassword(host, m, user, code, password) }
+                }
+                Quiet("Send another code") { if (!vm.authBusy) send() }
+            }
+        },
+    ) {
+        if (!sent) {
+            Text("${m.name} emails you a code to set a new password with.", color = Muted, fontSize = 15.sp)
+            Field(user, { user = it }, m.signInWith, KeyboardType.Email)
+        } else {
+            Field(code, { code = it }, "Code", KeyboardType.Number)
+            Field(password, { password = it }, "New password", KeyboardType.Password, secret = true)
         }
         Status(vm)
     }

@@ -186,6 +186,7 @@ sealed interface Route {
     data object Appearance : Route
     data object Trusted : Route
     data class AddNetwork(val input: String = "") : Route
+    data class ResetPassword(val host: String, val user: String) : Route
     data object BrowseServers : Route
     data object CommentRules : Route
     data object ForYouSettings : Route
@@ -2580,6 +2581,18 @@ class FeedViewModel : ViewModel() {
             pop()
         }
     }
+
+    /** Asks for a code by email; true once the network has taken the request. */
+    suspend fun sendResetCode(host: String, m: NetManifest, user: String): Boolean =
+        (auth("Sending a code…") { PrivateNet.sendCode(host, m, user); true } ?: false)
+            .also { if (it) authMessage = "If there's an account for ${user.trim()}, a code is on its way to its email. It can take a minute." }
+
+    /** Sets the new password and signs in with it. */
+    suspend fun resetPassword(host: String, m: NetManifest, user: String, code: String, password: String): Boolean =
+        auth("Saving your password…") {
+            PrivateNet.resetPassword(host, m, user, code, password)
+            PrivateNet.authenticate(host, m, user, password, signUp = false, invite = null)
+        }?.also(::addAccount) != null
 
     fun remove(a: Account) {
         accounts = accounts.filterNot { it.key == a.key }

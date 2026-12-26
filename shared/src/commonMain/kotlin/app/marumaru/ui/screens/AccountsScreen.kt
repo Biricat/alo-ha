@@ -129,7 +129,7 @@ fun AccountsScreen(vm: FeedViewModel) {
             if (Brand.PRIVATE_SERVER.isNotEmpty()) item {
                 ListItem(
                     headlineContent = { Text(PrivateNet.ownName) },
-                    supportingContent = { Text("Sign in or create an account") },
+                    supportingContent = { Text(if (Brand.PRIVATE_SIGN_UP) "Sign in or create an account" else Brand.PRIVATE_SERVER) },
                     leadingContent = { NetworkMark(Network.Private) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClickLabel = "Sign in to ${PrivateNet.ownName}") { vm.authMessage = null; vm.push(Route.AddNetwork(Brand.PRIVATE_SERVER)) }.padding(horizontal = 8.dp),
