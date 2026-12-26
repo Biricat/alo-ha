@@ -22,6 +22,7 @@ import app.marumaru.text.compact
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.platform.isSlowPhone
 import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.markHasColors
 import app.marumaru.ui.theme.tint
 import app.marumaru.ui.components.Pill
 import app.marumaru.ui.components.padding
@@ -229,7 +230,7 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
     },
 ) {
     Spacer(Modifier.height(40.dp))
-    Icon(Ix.Mark, null, Modifier.size(88.dp), tint = Main)
+    Icon(Ix.Mark, null, Modifier.size(88.dp), tint = if (markHasColors) Color.Unspecified else Main)
     Spacer(Modifier.height(28.dp))
     Text(Brand.NAME, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
     Spacer(Modifier.height(16.dp))

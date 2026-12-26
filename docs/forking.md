@@ -75,6 +75,7 @@ Add `private.signUp=false` if accounts are made elsewhere: the app then only off
 |---|---|
 | `brand/icon.png` | The app icon on Android and iPhone. Square, 1024 pixels or more, no transparency. |
 | `brand/icons/<Name>.svg` | One icon in the app, such as `Home.svg` and `HomeBold.svg`. The names are in [Icons.kt](../shared/src/commonMain/kotlin/app/marumaru/ui/theme/Icons.kt). Use a square `viewBox`, paths and circles. Icons take the theme's color; opacity is kept. |
+| `brand/icons/Mark.svg` | Your logo on the welcome screen, which is black. In one color it takes the theme's; in more it keeps its own. |
 | `brand/android/res/` | Any Android resource, replacing the app's file of the same name. |
 
 Colors come from `theme.*` in `brand/app.properties`. The welcome screens stay black.
