@@ -473,7 +473,7 @@ private fun OnThisPhone(vm: FeedViewModel, next: () -> Unit) = Page(title = "On 
         color = Muted, fontSize = 15.sp,
     )
     if (Brand.PICTURE_CHECKS) Option("Check pictures for nudity", "Posts with pictures wait until they're checked. Off, only what people mark as sensitive is hidden.", vm.understandImages) { vm.changeUnderstanding(images = it) }
-    if (Brand.TOPICS) Option("Sort posts by topic and tone", "For hiding politics or angry posts, and for a better For you.", vm.understandPosts) { vm.changeUnderstanding(posts = it) }
+    if (Brand.TOPICS) Option("Sort posts by topic and tone", "For hiding politics or angry posts" + if (Has.forYou) ", and for a better For you." else ".", vm.understandPosts) { vm.changeUnderstanding(posts = it) }
     if (Brand.TRANSLATION) Option("Translate posts", "Into your language. Downloads a language the first time it's needed.", vm.autoTranslate) { vm.changeAutoTranslate(it) }
     Option("Play videos by themselves", "Muted, as you scroll.", vm.autoplay != AutoplayMode.Never) { vm.changeAutoplay(if (it) AutoplayMode.Always else AutoplayMode.Never) }
     Text("All of this stays on your phone. Change it any time in Settings.", color = Muted, fontSize = 13.sp)

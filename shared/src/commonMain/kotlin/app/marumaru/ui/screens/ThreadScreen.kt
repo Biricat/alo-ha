@@ -335,8 +335,9 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
             }
             Row(Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 ReplyAs(vm, account, accounts) { vm.replyFrom(target, it) }
+                var typed by app.marumaru.ui.components.rememberTyped(text)
                 androidx.compose.foundation.text.BasicTextField(
-                    text, { if (it.isEmpty()) vm.replyDrafts.remove(target.id) else vm.replyDrafts[target.id] = it },
+                    typed, { typed = it; if (it.text.isEmpty()) vm.replyDrafts.remove(target.id) else vm.replyDrafts[target.id] = it.text },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),

@@ -2418,7 +2418,7 @@ class FeedViewModel : ViewModel() {
     // ---------- drafts ----------
 
     @kotlinx.serialization.Serializable
-    data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = nowMillis(), val parts: List<String> = emptyList())
+    data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = nowMillis(), val parts: List<String> = emptyList(), val audiences: Map<String, String> = emptyMap())
 
     var drafts by mutableStateOf(prefs.getString("drafts", null)?.let { runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull() }.orEmpty())
         private set
@@ -2696,8 +2696,9 @@ class FeedViewModel : ViewModel() {
         accounts = accounts.filterNot { it.key == a.key } + a
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
-        // A private network gets its own Home tab with everything posted there.
-        if (a.network == Network.Private) runCatching {
+        // A private network gets its own Home tab with everything posted there; a second account on it doesn't need another.
+        val hasTab = pinned.any { p -> p.network == Network.Private && p.account != a.key && account(p.account)?.host == a.host }
+        if (a.network == Network.Private && !hasTab) runCatching {
             // Its own tab, first by default (you can still reorder it in Home feeds).
             val src = Feeds.available(a, renewed).first()
             setPinned(src, true)
@@ -2709,6 +2710,7 @@ class FeedViewModel : ViewModel() {
         store.save(accounts)
         authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."
         refresh(FollowingTab)
+        refreshInbox()
         if (a.network == Network.Lemmy) loadModerates()
     }
 

@@ -1,5 +1,6 @@
 package app.marumaru
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.marumaru.ui.theme.main
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.clickable
@@ -295,6 +296,8 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
             // While a screen covers the tabs, their videos stop (or you'd hear two at once).
             if (vm.onboarding) OnboardingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null)) {
             Scaffold(
+                // What's covered isn't read out, or offered to a screen reader, under the screen over it.
+                modifier = if (top != null) Modifier.clearAndSetSemantics { } else Modifier,
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
                     NavBar(
@@ -331,7 +334,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 // A YouTube page can't be told to stay quiet, so it's rebuilt when you come back to it.
                 if (!covered || top !is Route.YouTube) key(i, top) { androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides covered) {
                 // imePadding: screens opened over the tabs shrink above the keyboard, so the focused field stays visible.
-                Surface(Modifier.fillMaxSize().imePadding().then(if (covered) Modifier.graphicsLayer { alpha = 0f } else Modifier)) {
+                Surface(Modifier.fillMaxSize().imePadding().then(if (covered) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { } else Modifier)) {
                         when (top) {
                             is Route.ThreadOf -> ThreadScreen(vm, top.post)
                             is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
@@ -499,7 +502,9 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     t.source?.takeIf { it.account != CustomFeed.CUSTOM }?.let { NetworkLogo(it.network, Modifier.size(16.dp)) }
-                                    TabText(t.title)
+                                    // The same feed from two accounts: whose it is tells them apart.
+                                    val whose = t.source?.let { s -> vm.account(s.account)?.handle }?.takeIf { tabs.count { o -> o.title == t.title } > 1 }
+                                    TabText(if (whose != null) "${t.title} $whose" else t.title)
                                 }
                             },
                             unselectedContentColor = MaterialTheme.colorScheme.onSurface,

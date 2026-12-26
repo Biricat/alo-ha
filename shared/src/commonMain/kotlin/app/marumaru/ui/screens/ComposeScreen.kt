@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.rememberTyped
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.selected
@@ -184,10 +185,14 @@ fun ComposeScreen(
                 .map { same -> (same.firstOrNull { it.preferred } ?: same.first()).key }.toSet()
         }.ifEmpty { choices.take(1).map { it.key }.toSet() }
     }
-    var selected by rememberSaveable {
-        // A reply goes out from one account; a quote starts with one (the best match).
-        mutableStateOf(if (replyTo != null) setOfNotNull(vm.replier(replyTo)?.key) else if (quote != null || editing != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere)
+    // A reply goes out from one account; a quote starts with one (the best match).
+    val first = {
+        if (replyTo != null) setOfNotNull(vm.replier(replyTo)?.key)
+        else if (quote != null || editing != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere
     }
+    var selected by rememberSaveable { mutableStateOf(first()) }
+    // Opened without an account, then added one from here.
+    LaunchedEffect(choices.isEmpty()) { if (selected.isEmpty()) selected = first() }
     // The group it's posted in, picked here: a Lemmy community, or a Friendica group or Hubzilla forum it mentions.
     var group by remember { mutableStateOf<Showcase?>(null) }
     var pickingGroup by remember { mutableStateOf(false) }
@@ -275,7 +280,7 @@ fun ComposeScreen(
         when {
             sent || editing != null -> Unit
             replyTo != null -> if (text.isBlank()) vm.replyDrafts.remove(replyTo.id) else vm.replyDrafts[replyTo.id] = text
-            hasContent -> vm.saveDraft(FeedViewModel.SavedDraft(text, cw, title, community, parts = parts.filter { it.isNotBlank() }))
+            hasContent -> vm.saveDraft(FeedViewModel.SavedDraft(text, cw, title, community, parts = parts.filter { it.isNotBlank() }, audiences = audiences.toMap()))
         }
         Unit
     }
@@ -432,9 +437,10 @@ fun ComposeScreen(
                             Plain(cw, { cw = it }, "Content warning", MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    var typed by rememberTyped(text)
                     BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
+                        value = typed,
+                        onValueChange = { typed = it; text = it.text },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
                         modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Post text" },
@@ -562,7 +568,7 @@ fun ComposeScreen(
                 audienceTargets.forEach { a ->
                     AudienceButton(
                         PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
-                        onOpen = { focusManager.clearFocus() },
+                        onOpen = { focusManager.clearFocus() }, onDone = { runCatching { focus.requestFocus() } },
                     ) { audiences[a.key] = it }
                 }
             }
@@ -630,6 +636,7 @@ fun ComposeScreen(
                                 keep()
                                 text = d.text; cw = d.cw; cwOn = d.cw.isNotBlank(); title = d.title; community = d.community
                                 parts.clear(); parts.addAll(d.parts)
+                                audiences.putAll(d.audiences) // still only for who it was written for
                                 vm.deleteDraft(d)
                                 showDrafts = false
                             }.padding(vertical = 10.dp),
@@ -762,7 +769,7 @@ private fun grouped(n: Int) = n.toString().reversed().chunked(3).joinToString(",
 
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable
-private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit, onPick: (String) -> Unit) {
+private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit, onDone: () -> Unit, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val label = net.audiences.firstOrNull { it.id == chosen }?.label ?: "…"
     Row(
@@ -772,12 +779,12 @@ private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, on
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
         Text((if (named) net.name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
-    if (open) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { open = false }) {
+    if (open) androidx.compose.material3.ModalBottomSheet(onDismissRequest = { open = false; onDone() }) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
             Text("Who can see this", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             net.audiences.forEach { o ->
                 Row(
-                    Modifier.fillMaxWidth().selectable(o.id == chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id); open = false }.padding(horizontal = 24.dp, vertical = 14.dp),
+                    Modifier.fillMaxWidth().selectable(o.id == chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id); open = false; onDone() }.padding(horizontal = 24.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Icon(audienceIcon(o.id), null, Modifier.size(22.dp))

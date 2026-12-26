@@ -1,5 +1,8 @@
 package app.marumaru.ui.components
 
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,4 +57,15 @@ fun PasswordField(
         keyboardOptions = plainKeyboard(KeyboardType.Password, onDone), keyboardActions = whenDone(onDone), shape = shape, colors = colors,
         modifier = Modifier.fillMaxWidth().semantics { contentType = if (new) ContentType.NewPassword else ContentType.Password },
     )
+}
+
+/**
+ * What a text field shows for a [text] kept elsewhere. The cursor starts at the end, and goes there when the text is
+ * changed from outside (a draft opened, a post to edit), so typing goes on from what's there.
+ */
+@Composable
+fun rememberTyped(text: String): MutableState<TextFieldValue> {
+    val typed = remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
+    if (typed.value.text != text) typed.value = TextFieldValue(text, TextRange(text.length))
+    return typed
 }
