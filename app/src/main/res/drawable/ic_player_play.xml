@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconsax "Play" (Bold), from iconsax-react 0.0.8, MIT licensed. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M17.49 9.6 5.6 16.77c-.7.42-1.6-.08-1.6-.9v-8c0-3.49 3.77-5.67 6.8-3.93l4.59 2.64 2.09 1.2c.69.41.7 1.41.01 1.82ZM18.089 15.46l-4.05 2.34-4.04 2.33c-1.45.83-3.09.66-4.28-.18-.58-.4-.51-1.29.1-1.65l12.71-7.62c.6-.36 1.39-.02 1.5.67.25 1.55-.39 3.22-1.94 4.11Z" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M5.2 5.4C5.15 2.55 7.2 1.8 10.2 3.65L19.55 9.4Q23.25 12 19.55 14.6L10.15 20.45C6.25 22.55 5.05 20.9 5.05 18.1Q4.7 12 5.2 5.4Z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF" />
+    <path android:pathData="M5.2 5.4C5.15 2.55 7.2 1.8 10.2 3.65L19.55 9.4Q23.25 12 19.55 14.6L10.15 20.45C6.25 22.55 5.05 20.9 5.05 18.1Q4.7 12 5.2 5.4Z" android:fillType="evenOdd" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>

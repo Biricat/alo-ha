@@ -63,7 +63,7 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = UIKitView(
         WKWebView(frame = platform.CoreGraphics.CGRectMake(0.0, 0.0, 0.0, 0.0), configuration = config).apply {
             // YouTube refuses embeds without a referrer (error 153), so the player is asked for with one.
             val request = NSMutableURLRequest(uRL = NSURL.URLWithString("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0")!!)
-            request.addValue("https://marumaru.app/", forHTTPHeaderField = "Referer")
+            request.addValue("https://com.aloha.app/", forHTTPHeaderField = "Referer")
             loadRequest(request)
         }
     },

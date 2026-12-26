@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Hiroba"
+rootProject.name = "Alo-ha"
 include(":app")
 include(":core")
 include(":shared")

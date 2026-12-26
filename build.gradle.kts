@@ -12,7 +12,7 @@ plugins {
     id("org.jetbrains.compose") version "1.13.0-beta02" apply false
 }
 
-// MediaPipe reports its usage to Google through these two libraries. Hiroba leaves them out; the few classes MediaPipe
+// MediaPipe reports its usage to Google through these two libraries. Alo-ha leaves them out; the few classes MediaPipe
 // still calls are do-nothing stand-ins in core (com.google.android.datatransport).
 subprojects {
     configurations.configureEach {

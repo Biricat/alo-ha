@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconsax "ArrowLeft2" (Linear), from iconsax-react 0.0.8, MIT licensed. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M15 19.92L8.48 13.4c-.77-.77-.77-2.03 0-2.8L15 4.08" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <group android:scaleX="-1" android:translateX="24"><path android:pathData="M9.25 5.15C18.1 11.75 17.8 12.5 9.3 19.1" android:fillType="evenOdd" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.55" android:strokeLineCap="round" android:strokeLineJoin="round" /></group>
 </vector>

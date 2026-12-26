@@ -1,12 +1,20 @@
-# Hiroba
+# Alo-ha
 
 An Android app for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr from one place. You can sign in to any of them, or browse without an account.
 
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_welcome.png" width="19%" alt="Welcome screen with the networks Alo-ha supports">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_for_you.png" width="19%" alt="Picking topics for the For you feed">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_hide.png" width="19%" alt="Choosing what to hide">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_topics.png" width="19%" alt="Filters for topics and emotions">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_appearance.png" width="19%" alt="Appearance settings">
+</p>
+
 ## Install
 
-Download the APK for your phone from [Releases](https://github.com/alekoii/hiroba/releases). Most phones need `arm64-v8a`.
+Download the APK for your phone from [Releases](https://github.com/alekoii/alo-ha/releases). Most phones need `arm64-v8a`.
 
-Hiroba looks for a new version once a day and shows it in Settings, under About. To have updates installed for you, add `https://github.com/alekoii/hiroba` to [Obtainium](https://github.com/ImranR98/Obtainium).
+Alo-ha looks for a new version once a day and shows it in Settings, under About. To have updates installed for you, add `https://github.com/alekoii/alo-ha` to [Obtainium](https://github.com/ImranR98/Obtainium).
 
 Requires Android 8.0 or later. Translation needs a 64-bit phone. No Google Play Services needed.
 
@@ -24,13 +32,13 @@ Translation (Mozilla's Bergamot) and language detection (fastText) are native li
 
 ## Docs
 
-- [Private networks](docs/private-networks.md): run your own network and use it from Hiroba.
+- [Private networks](docs/private-networks.md): run your own network and use it from Alo-ha.
 - [Privacy policy](PRIVACY.md)
 - [Terms](TERMS.md)
 
 ## Contributing
 
-Report bugs in [Issues](https://github.com/alekoii/hiroba/issues). See the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report bugs in [Issues](https://github.com/alekoii/alo-ha/issues). See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

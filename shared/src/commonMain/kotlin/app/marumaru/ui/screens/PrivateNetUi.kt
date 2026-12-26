@@ -103,7 +103,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 ) { Text(if (joining) "Create account" else "Sign in") }
                 if (!canSignUp) Text("New accounts on ${m.name} are made by whoever runs it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Text(
-                    "Posts from ${m.name} stay private: Hiroba never shares them to other networks, lists them anywhere or sends them to AI.",
+                    "Posts from ${m.name} stay private: Alo-ha never shares them to other networks, lists them anywhere or sends them to AI.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),
                 )
             }

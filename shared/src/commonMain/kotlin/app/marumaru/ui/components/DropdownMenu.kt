@@ -1,13 +1,10 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
-// Modified for Hiroba: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
+// Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.tint
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowRight
-import androidx.compose.material.icons.rounded.RadioButtonChecked
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
@@ -65,13 +62,13 @@ fun RadioMenuItem(
         trailingIcon = {
             if (isChecked) {
                 Icon(
-                    imageVector = Icons.Rounded.RadioButtonChecked,
+                    imageVector = Ix.RadioOn,
                     contentDescription = "selected",
                     tint = MaterialTheme.colorScheme.primary,
                 )
             } else {
                 Icon(
-                    imageVector = Icons.Rounded.RadioButtonUnchecked,
+                    imageVector = Ix.RadioOff,
                     contentDescription = "not_selected",
                 )
             }

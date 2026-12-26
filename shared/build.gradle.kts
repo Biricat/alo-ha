@@ -1,4 +1,4 @@
-// Hiroba's screens (Compose Multiplatform) for Android and iOS, on top of `core`. Moved from the app file by file.
+// Alo-ha's screens (Compose Multiplatform) for Android and iOS, on top of `core`. Moved from the app file by file.
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")

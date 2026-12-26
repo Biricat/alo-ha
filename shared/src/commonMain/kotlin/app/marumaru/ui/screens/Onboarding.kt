@@ -184,10 +184,9 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
     },
 ) {
     Spacer(Modifier.height(40.dp))
-    // The app icon's mark: a white circle.
-    Box(Modifier.size(72.dp).clip(CircleShape).background(Color.White))
+    Icon(Ix.Mark, null, Modifier.size(72.dp), tint = Color.White)
     Spacer(Modifier.height(28.dp))
-    Text("Hiroba", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+    Text("Alo-ha", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
     Spacer(Modifier.height(16.dp))
     // Every network it speaks, as a row of their marks.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

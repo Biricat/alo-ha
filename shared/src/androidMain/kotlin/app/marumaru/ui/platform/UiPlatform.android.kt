@@ -63,7 +63,7 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = androidx.compose.ui.v
             webChromeClient = android.webkit.WebChromeClient()
             setBackgroundColor(android.graphics.Color.BLACK)
             // YouTube refuses embeds without a referrer (error 153), so the player is asked for with one.
-            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://marumaru.app/"))
+            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://com.aloha.app/"))
         }
     },
     onRelease = { it.destroy() },

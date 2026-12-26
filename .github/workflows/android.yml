@@ -1,10 +1,8 @@
 # Checks that the Android app builds from source and passes its tests. Publishes nothing.
 name: Android
 
-# On push, not on pull_request: GitHub skips pull request runs while a branch conflicts with its base.
 on:
   push:
-    branches: [main, fdroid]
   workflow_dispatch:
 
 permissions:

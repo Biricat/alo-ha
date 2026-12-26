@@ -17,7 +17,7 @@ fun openUrl(url: String) { links.tryEmit(url) }
 
 /** What the iOS app shows: the shared Compose UI in a UIKit view controller, as MainActivity hosts it on Android. */
 fun MainViewController() = ComposeUIViewController {
-    // The background checks, as HirobaApp sets them on Android.
+    // The background checks, as AlohaApp sets them on Android.
     remember {
         Background.scheduleInbox = { on -> if (on) IosBackground.schedule() else if (CommentGuard.rules() == null) IosBackground.cancel() }
         Background.scheduleGuard = { if (CommentGuard.rules() != null) IosBackground.schedule() }
@@ -33,8 +33,8 @@ fun MainViewController() = ComposeUIViewController {
         links.collect { url ->
             val u = parseUrl(url) ?: return@collect
             // The same links MainActivity handles: browser sign-ins, and invites to a private network.
-            if (url.startsWith("marumaru://auth")) vm.handleRedirect(url)
-            if (url.startsWith("marumaru://join")) u.queryParameter("network")?.let { n ->
+            if (url.startsWith("alo-ha://auth")) vm.handleRedirect(url)
+            if (url.startsWith("alo-ha://join") || url.startsWith("marumaru://join")) u.queryParameter("network")?.let { n ->
                 vm.push(Route.AddNetwork(n + (u.queryParameter("code")?.let { "?code=$it" } ?: "")))
             }
         }

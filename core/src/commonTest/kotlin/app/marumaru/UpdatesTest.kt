@@ -9,7 +9,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class UpdatesTest {
-    private val base = "https://github.com/alekoii/hiroba/releases/download/v0.5.0/hiroba-0.5.0"
+    private val base = "https://github.com/alekoii/alo-ha/releases/download/v0.5.0/alo-ha-0.5.0"
     private fun release(vararg urls: String) =
         json.parseToJsonElement("""{"tag_name":"v0.5.0","assets":[${urls.joinToString(",") { """{"browser_download_url":"$it"}""" }}]}""")
 
@@ -27,7 +27,7 @@ class UpdatesTest {
     }
 
     @Test fun ignoresFilesFromElsewhere() {
-        assertNull(Updates.pick(release("https://example.com/hiroba-0.5.0-arm64-v8a.apk"), listOf("arm64-v8a")))
+        assertNull(Updates.pick(release("https://example.com/alo-ha-0.5.0-arm64-v8a.apk"), listOf("arm64-v8a")))
         assertNull(Updates.pick(null, listOf("arm64-v8a")))
     }
 }

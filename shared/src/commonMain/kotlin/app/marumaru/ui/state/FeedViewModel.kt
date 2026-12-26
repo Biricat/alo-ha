@@ -1617,7 +1617,7 @@ class FeedViewModel : ViewModel() {
 
     // ---------- links ----------
 
-    /** Opens Hiroba's own screen for [url] (a tag, a profile, a post); false means the browser should have it. */
+    /** Opens Alo-ha's own screen for [url] (a tag, a profile, a post); false means the browser should have it. */
     fun openInApp(url: String): Boolean {
         Web.youtubeId(url)?.let { push(Route.YouTube(it)); return true }
         val target = Links.parse(url) ?: return false
@@ -2013,7 +2013,7 @@ class FeedViewModel : ViewModel() {
                 update = found?.takeIf { Updates.isNewer(it.version, installed) }
                 val new = update
                 // Said once per version on its own; Settings keeps showing it.
-                if (new != null && (asked || new.version != known?.version)) message = "Hiroba ${new.version} is out. Get it in Settings, under About."
+                if (new != null && (asked || new.version != known?.version)) message = "Alo-ha ${new.version} is out. Get it in Settings, under About."
                 else if (asked) message = "You have the latest version."
             }.onFailure { if (asked) message = "Couldn't check for updates: ${it.friendly}" }
         }
@@ -2456,7 +2456,7 @@ class FeedViewModel : ViewModel() {
         }
     }?.also { authMessage = "Finish signing in in your browser." }
 
-    /** Called when the browser redirects back to marumaru://auth. */
+    /** Called when the browser redirects back to alo-ha://auth. */
     fun handleRedirect(uri: String) {
         val pending = store.pending ?: return
         viewModelScope.launch {

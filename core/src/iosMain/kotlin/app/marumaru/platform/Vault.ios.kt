@@ -39,7 +39,7 @@ import platform.Security.kSecValueData
  * the sealed text is the IV and ciphertext in Base64, as on Android.
  */
 actual object Vault {
-    private const val SERVICE = "app.marumaru.accounts"
+    private const val SERVICE = "com.aloha.app.accounts"
     private const val KEY = "vault-key"
 
     private fun query(vararg pairs: Pair<Any?, Any?>): CFMutableDictionaryRef? =

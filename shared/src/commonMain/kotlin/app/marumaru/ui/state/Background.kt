@@ -1,7 +1,7 @@
 package app.marumaru.ui.state
 
 /**
- * Background checks the platform schedules: Android sets these in HirobaApp (WorkManager), iOS in stage C.
+ * Background checks the platform schedules: Android sets these in AlohaApp (WorkManager), iOS in stage C.
  * Plain hooks, so the view model needs nothing from the platform to turn them on or off.
  */
 object Background {

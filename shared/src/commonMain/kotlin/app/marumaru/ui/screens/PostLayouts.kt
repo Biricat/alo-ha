@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.CheckMark
 import app.marumaru.ui.platform.YoutubePlayer
 import app.marumaru.ui.platform.durationLabel
 import app.marumaru.ui.platform.dayLabel
@@ -90,7 +91,6 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -394,7 +394,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             d == "delete" -> ConfirmDialog("Delete this post?", "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
                 "Block ${p.handle}?",
-                "You won't see their posts anywhere in Hiroba." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
+                "You won't see their posts anywhere in Alo-ha." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
                 "Block", { dialog = null },
             ) { vm.block(p.target(), mute = false) }
             d.startsWith("server:") -> d.removePrefix("server:").let { domain ->
@@ -617,7 +617,7 @@ private fun PollBlock(p: Post) {
             ) {
                 if (showResults) Box(Modifier.fillMaxHeight().fillMaxWidth(share).background(MaterialTheme.colorScheme.surfaceContainerHighest))
                 Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (!showResults && poll.multiple) Checkbox(i in picked, null, Modifier.size(20.dp).padding(end = 8.dp))
+                    if (!showResults && poll.multiple) CheckMark(i in picked, Modifier.padding(end = 8.dp).size(20.dp))
                     Text(o.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (i in poll.voted) FontWeight.SemiBold else null)
                     if (showResults) Text("${(share * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
                 }

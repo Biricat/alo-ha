@@ -9,7 +9,7 @@ import kotlin.time.Instant
 @Composable
 expect fun rememberShare(): (String) -> Unit
 
-/** Hands a link straight to the system (an app or the browser), bypassing Hiroba's own link handling. */
+/** Hands a link straight to the system (an app or the browser), bypassing Alo-ha's own link handling. */
 @Composable
 expect fun rememberOpenExternally(): (String) -> Unit
 

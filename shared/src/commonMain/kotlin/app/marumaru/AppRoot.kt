@@ -39,6 +39,7 @@ import app.marumaru.ui.screens.GroupAdminScreen
 import app.marumaru.ui.screens.InboxScreen
 import app.marumaru.ui.screens.LanguagesScreen
 import app.marumaru.ui.screens.ListsScreen
+import app.marumaru.ui.screens.LateLoading
 import app.marumaru.ui.screens.Loading
 import app.marumaru.ui.screens.LocalCovered
 import app.marumaru.ui.screens.LocalFollowsScreen
@@ -190,7 +191,7 @@ private fun premiumType(): Typography {
 }
 
 @Composable
-fun HirobaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     val dark = when (mode) {
         ThemeMode.System -> isSystemInDarkTheme()
         ThemeMode.Light -> false
@@ -206,7 +207,7 @@ fun HirobaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 
 @Composable
 fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
-    // Every link in the app goes through here: tags, mentions and post links open in Hiroba, the rest in the browser.
+    // Every link in the app goes through here: tags, mentions and post links open in Alo-ha, the rest in the browser.
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
     val handler = remember(vm, browser) {
         object : androidx.compose.ui.platform.UriHandler {
@@ -218,7 +219,7 @@ fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit
 
 @Composable
 private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () -> Unit) {
-    HirobaTheme(vm.view.display.theme) {
+    AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
         var sheetPage by rememberSaveable { mutableStateOf(SheetPage.Display) }
@@ -418,7 +419,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
-                        "Hiroba",
+                        "Alo-ha",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
@@ -483,7 +484,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     "Follow people from their profile (no account needed) or sign in, and their posts show up here.",
                     actions = listOf(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading -> Unit // the first posts land within about a second
+                state.posts.isEmpty() && state.loading -> LateLoading() // the first posts usually land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
@@ -493,8 +494,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, scrollToTop: Int, onOpenSh
                     },
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
-                // Posts that match but whose pictures are still being checked: they appear in a moment.
-                posts.isEmpty() && matching.isNotEmpty() -> Unit
+                // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
+                posts.isEmpty() && matching.isNotEmpty() -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),

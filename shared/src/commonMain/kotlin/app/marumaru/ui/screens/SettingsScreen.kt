@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.RadioMark
 import app.marumaru.ui.platform.appVersion
 import app.marumaru.ui.platform.rememberNotificationPermission
 import app.marumaru.ui.platform.rememberOpenExternally
@@ -140,7 +141,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                                     Modifier.fillMaxWidth().selectable(m == vm.autoplay, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.changeAutoplay(m); open = false }.padding(vertical = 12.dp),
                                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                 ) {
-                                    androidx.compose.material3.RadioButton(m == vm.autoplay, null)
+                                    RadioMark(m == vm.autoplay)
                                     Text(m.label, Modifier.padding(start = 12.dp))
                                 }
                             }
@@ -193,7 +194,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                                     Modifier.fillMaxWidth().selectable(m == cw, role = androidx.compose.ui.semantics.Role.RadioButton) { vm.updateFilter(vm.filter.copy(cw = m)); open = false }.padding(vertical = 12.dp),
                                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                                 ) {
-                                    androidx.compose.material3.RadioButton(m == cw, null)
+                                    RadioMark(m == cw)
                                     Text(label(m), Modifier.padding(start = 12.dp))
                                 }
                             }
@@ -267,7 +268,7 @@ fun SettingsScreen(vm: FeedViewModel) {
             item { PreferenceGroupHeader("Notifications") }
             item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
-            item { TextPreferenceWidget(title = "About", subtitle = "Hiroba $version", icon = Ix.Info) }
+            item { TextPreferenceWidget(title = "About", subtitle = "Alo-ha $version", icon = Ix.Info) }
             if (Updates.supported) {
                 item {
                     val new = vm.update
@@ -295,9 +296,9 @@ fun SettingsScreen(vm: FeedViewModel) {
             item {
                 TextPreferenceWidget(
                     title = "Source code",
-                    subtitle = "github.com/alekoii/hiroba",
+                    subtitle = "github.com/alekoii/alo-ha",
                     icon = Ix.Link,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha") } },
                 )
             }
             item {
@@ -305,7 +306,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                     title = "Report a bug",
                     subtitle = "Open an issue on GitHub",
                     icon = Ix.Flag,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/issues/new") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/issues/new") } },
                 )
             }
             item {
@@ -313,19 +314,19 @@ fun SettingsScreen(vm: FeedViewModel) {
                     title = "Privacy policy",
                     subtitle = "No analytics, no ads; what the app sends and where",
                     icon = Ix.Shield,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/blob/main/PRIVACY.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/blob/main/PRIVACY.md") } },
                 )
             }
             item {
                 TextPreferenceWidget(
                     title = "Terms",
                     icon = Ix.Note,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/blob/main/TERMS.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/blob/main/TERMS.md") } },
                 )
             }
             item {
                 TextPreferenceWidget(
-                    title = "Support Hiroba",
+                    title = "Support Alo-ha",
                     subtitle = "ko-fi.com/2d2cat",
                     icon = Ix.Heart,
                     onPreferenceClick = { runCatching { uri.openUri("https://ko-fi.com/2d2cat") } },
@@ -334,7 +335,7 @@ fun SettingsScreen(vm: FeedViewModel) {
             item {
                 TextPreferenceWidget(
                     title = "Open source licenses",
-                    subtitle = if (showLicenses) "UI components from Mihon (Apache 2.0). Icons from Iconsax (MIT). Network logos from Simple Icons (CC0); trademarks belong to their owners. On-device ML: Bergamot with Firefox Translations models (MPL 2.0), fastText with lid.176 (MIT, CC BY-SA 3.0), EfficientNet-Lite (Apache 2.0), LiteRT and MediaPipe with Universal Sentence Encoder (Apache 2.0), NSFW model by GantMan (MIT). secp256k1-kmp (Apache 2.0)." else null,
+                    subtitle = if (showLicenses) "UI components from Mihon (Apache 2.0). Network logos from Simple Icons (CC0); trademarks belong to their owners. On-device ML: Bergamot with Firefox Translations models (MPL 2.0), fastText with lid.176 (MIT, CC BY-SA 3.0), EfficientNet-Lite (Apache 2.0), LiteRT and MediaPipe with Universal Sentence Encoder (Apache 2.0), NSFW model by GantMan (MIT). secp256k1-kmp (Apache 2.0)." else null,
                     icon = Ix.Document,
                     onPreferenceClick = { showLicenses = !showLicenses },
                 )
@@ -347,7 +348,7 @@ fun SettingsScreen(vm: FeedViewModel) {
 @Composable
 private fun NotificationsSwitch(vm: FeedViewModel) {
     val ask = rememberNotificationPermission { granted ->
-        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for Hiroba in Android settings to turn this on."
+        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for Alo-ha in Android settings to turn this on."
     }
     SwitchPreferenceWidget(
         title = "Notifications",
@@ -360,7 +361,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
     )
 }
 
-/** Where Hiroba reads networks you haven't signed in to: a server per network, and Nostr's relays. */
+/** Where Alo-ha reads networks you haven't signed in to: a server per network, and Nostr's relays. */
 @Composable
 fun BrowseServersScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Browse without an account", navigateUp = { vm.pop() }) }) { pad ->

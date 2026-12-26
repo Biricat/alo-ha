@@ -200,7 +200,7 @@ object Moderation {
 
     // ---------- muted words ----------
 
-    /** Whether [a]'s network keeps muted words that Hiroba can set. */
+    /** Whether [a]'s network keeps muted words that Alo-ha can set. */
     fun canMuteWords(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
 
     /** Mutes (or unmutes) [word] on [a]'s server, so that network's own apps and timelines hide it too. */

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.RadioMark
 import app.marumaru.features.Links
 import app.marumaru.features.Servers
 import app.marumaru.features.Topic
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +48,7 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Hiroba reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
+                    "Alo-ha reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
@@ -133,7 +133,7 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                             Modifier.fillMaxWidth().selectable(r.action == a, role = Role.RadioButton) { set(r.copy(action = a)) }.padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(r.action == a, null)
+                            RadioMark(r.action == a)
                             androidx.compose.foundation.layout.Column(Modifier.padding(start = 16.dp)) {
                                 Text(a.label, style = MaterialTheme.typography.bodyLarge)
                                 Text(a.detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
@@ -143,7 +143,7 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                 }
                 item {
                     Text(
-                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while Hiroba is open and every 15 minutes in the background. Your own replies are never touched.",
+                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while Alo-ha is open and every 15 minutes in the background. Your own replies are never touched.",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }

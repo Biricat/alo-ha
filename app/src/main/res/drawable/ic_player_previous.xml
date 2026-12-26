@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconsax "Previous" (Bold), from iconsax-react 0.0.8, MIT licensed. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M20.24 7.22v9.57c0 1.96-2.13 3.19-3.83 2.21l-4.15-2.39-4.15-2.4c-1.7-.98-1.7-3.43 0-4.41l4.15-2.4 4.15-2.39c1.7-.98 3.83.24 3.83 2.21ZM3.762 18.93c-.41 0-.75-.34-.75-.75V5.82c0-.41.34-.75.75-.75s.75.34.75.75v12.36c0 .41-.34.75-.75.75Z" android:fillColor="#FFFFFFFF" />
+    <group android:scaleX="-1" android:translateX="24"><group android:scaleX="0.82" android:scaleY="0.82" android:translateY="2.16"><path android:pathData="M5.2 5.4C5.15 2.55 7.2 1.8 10.2 3.65L19.55 9.4Q23.25 12 19.55 14.6L10.15 20.45C6.25 22.55 5.05 20.9 5.05 18.1Q4.7 12 5.2 5.4Z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF" /></group></group>
+    <group android:scaleX="-1" android:translateX="24"><group android:scaleX="0.82" android:scaleY="0.82" android:translateY="2.16"><path android:pathData="M5.2 5.4C5.15 2.55 7.2 1.8 10.2 3.65L19.55 9.4Q23.25 12 19.55 14.6L10.15 20.45C6.25 22.55 5.05 20.9 5.05 18.1Q4.7 12 5.2 5.4Z" android:fillType="evenOdd" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" /></group></group>
+    <group android:scaleX="-1" android:translateX="24"><path android:pathData="M20 5.7Q19.85 12 20.15 18.35" android:fillType="evenOdd" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.95" android:strokeLineCap="round" android:strokeLineJoin="round" /></group>
 </vector>

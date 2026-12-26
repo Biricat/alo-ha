@@ -22,7 +22,7 @@ import platform.UserNotifications.UNUserNotificationCenter
  * the inbox check shown as local notifications, and the comment rules.
  */
 object IosBackground {
-    const val TASK = "app.marumaru.inbox"
+    const val TASK = "com.aloha.app.inbox"
     private const val EVERY_SECONDS = 15.0 * 60
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 

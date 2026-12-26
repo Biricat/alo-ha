@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconsax "RepeateOne" (Linear), from iconsax-react 0.0.8, MIT licensed. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="m14 3 2.44 2.34-7.95-.02c-3.57 0-6.5 2.93-6.5 6.52 0 1.79.73 3.42 1.91 4.6M10 21l-2.44-2.34 7.95.02c3.57 0 6.5-2.93 6.5-6.52 0-1.79-.73-3.42-1.91-4.6" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M12.25 14.67V9.33L10.75 11" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M2.65 10.3C2.65 5.35 5.9 5.45 10 5.45H19.45M16.55 2.25Q21.35 5.3 19.85 6.25L16.7 9" android:fillType="evenOdd" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <group android:rotation="180" android:pivotX="12" android:pivotY="12"><path android:pathData="M2.65 10.3C2.65 5.35 5.9 5.45 10 5.45H19.45M16.55 2.25Q21.35 5.3 19.85 6.25L16.7 9" android:fillType="evenOdd" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" /></group>
+    <path android:pathData="M10.55 10.85L12.55 9.25V14.55" android:fillType="evenOdd" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.85" android:strokeLineCap="round" android:strokeLineJoin="round" />
 </vector>

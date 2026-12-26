@@ -21,7 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** Runs Hiroba's private-network client against a tiny local server that follows docs/private-networks.md. */
+/** Runs Alo-ha's private-network client against a tiny local server that follows docs/private-networks.md. */
 class PrivateNetTest {
     private lateinit var server: HttpServer
     private val seen = mutableListOf<String>()
@@ -35,8 +35,8 @@ class PrivateNetTest {
 
     @Before fun start() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/marumaru/v1") { ex ->
-            val path = ex.requestURI.toString().removePrefix("/marumaru/v1")
+        server.createContext("/alo-ha/v1") { ex ->
+            val path = ex.requestURI.toString().removePrefix("/alo-ha/v1")
             seen += "${ex.requestMethod} $path auth=${ex.requestHeaders.getFirst("Authorization")}"
             val (code, body) = when {
                 path == "/login" -> 200 to """{"token":"t0k","user":$alice}"""
@@ -52,7 +52,7 @@ class PrivateNetTest {
             if (code != 204) ex.responseBody.use { it.write(bytes) } else ex.close()
         }
         server.start()
-        m = PrivateNet.parse("""{"marumaru":1,"name":"Friends","api":"http://127.0.0.1:${server.address.port}/marumaru/v1","features":["notifications"]}""")
+        m = PrivateNet.parse("""{"alo-ha":1,"name":"Friends","api":"http://127.0.0.1:${server.address.port}/alo-ha/v1","features":["notifications"]}""")
         PrivateNet.remember(host, m)
     }
 
@@ -102,6 +102,17 @@ class PrivateNetTest {
         val a = account().copy(token = "wrong")
         val e = runCatching { PrivateNet.feed(a, null) }.exceptionOrNull()
         assertEquals("sign in first", e?.message)
+    }
+
+    @Test fun findsTheApiUnderTheNewAndOldName() {
+        val new = PrivateNet.parse("""{"alo-ha":1,"name":"F"}""", api = "/alo-ha/v1") // from alo-ha.json
+        assertEquals("https://$host/alo-ha/v1", PrivateNet.base(new, host))
+        // Saved with an account, the address is kept, so it isn't taken for an old one.
+        val saved = kotlinx.serialization.json.Json.encodeToString(NetManifest.serializer(), new)
+        assertEquals("https://$host/alo-ha/v1", PrivateNet.base(PrivateNet.parse(saved), host))
+        // Accounts saved before the rename don't say which version or address they use.
+        assertEquals("https://$host/marumaru/v1", PrivateNet.base(PrivateNet.parse("""{"name":"F"}"""), host))
+        assertEquals("https://api.test/v2", PrivateNet.base(PrivateNet.parse("""{"name":"F","api":"https://api.test/v2"}"""), host))
     }
 
     @Test fun invitesAndAddresses() {
