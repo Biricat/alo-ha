@@ -1,5 +1,8 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.plainKeyboard
+import app.marumaru.ui.components.PasswordField
+import app.marumaru.ui.components.NameField
 import app.marumaru.ui.platform.decodeImage
 import app.marumaru.features.Browse
 import app.marumaru.features.Captcha
@@ -62,7 +65,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.marumaru.ui.components.AppBar
@@ -239,11 +241,10 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                 OutlinedTextField(answer, { answer = it }, label = { Text("About you (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text("Create key") }
             } else {
-                OutlinedTextField(user, { user = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                NameField(user, { user = it }, "Username")
                 OutlinedTextField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) "Email" else "Email (optional)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
+                    keyboardOptions = plainKeyboard(KeyboardType.Email, null), modifier = Modifier.fillMaxWidth())
+                PasswordField(password, { password = it }, "Password, at least 8 characters", new = true)
                 details?.question?.let { q ->
                     Text(q, style = MaterialTheme.typography.bodyMedium)
                     OutlinedTextField(answer, { answer = it }, label = { Text("Your answer") }, minLines = 3, modifier = Modifier.fillMaxWidth())
@@ -257,7 +258,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                         bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
                         IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh, "New captcha") }
                     }
-                    OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text("Letters in the image") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(captchaAnswer, { captchaAnswer = it }, label = { Text("Letters in the image") }, singleLine = true, keyboardOptions = plainKeyboard(KeyboardType.Ascii, null), modifier = Modifier.fillMaxWidth())
                 }
                 if (details?.rules?.isNotEmpty() == true) Text("By joining you agree to $host's rules.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Button(
@@ -272,9 +273,8 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Create account") }
-                Text("Passwords need at least 8 characters.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
             }
-            vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (vm.authFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

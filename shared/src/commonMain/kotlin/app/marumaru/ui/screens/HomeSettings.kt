@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.whenDone
+import app.marumaru.ui.components.plainKeyboard
 import app.marumaru.config.Has
 import app.marumaru.ui.theme.mainText
 import app.marumaru.model.networks
@@ -415,8 +417,7 @@ fun LocalFollowsScreen(vm: FeedViewModel) {
                         handle, { handle = it; error = null }, Modifier.weight(1f), singleLine = true,
                         placeholder = { Text("@user@server, a Bluesky handle or an npub") },
                         isError = error != null, supportingText = error?.let { { Text(it) } },
-                        keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
+                        keyboardOptions = plainKeyboard(androidx.compose.ui.text.input.KeyboardType.Email, ::add), keyboardActions = whenDone(::add),
                     )
                     androidx.compose.material3.Button(onClick = ::add, enabled = handle.isNotBlank() && !busy) { Text("Follow") }
                 }
