@@ -1,7 +1,12 @@
 package app.marumaru.avatar
 
 import app.marumaru.platform.composed
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.sin
 
 /** A drawing on a 100 × 100 square. */
 sealed interface PalPart
@@ -21,20 +26,20 @@ class Pal(val background: Int, val parts: List<PalPart>)
  * A character for someone without a profile picture, always the same one for the same [username]. Drawn on the phone, with
  * nothing looked up or sent.
  *
- * Version 1 of the "Pals" style of Continue avatars, number for number. The order of the draws is the design: moving, adding
- * or removing one gives everybody another face.
+ * The "Pals" of Continue avatars, version 2, with the colors it assigns, number for number. The order of the draws is the
+ * design: moving, adding or removing one gives everybody another face.
  */
 fun palOf(username: String): Pal = PalMaker(username.trim().removePrefix("@").let { composed(composed(it).lowercase()) }).make()
 
-private class PalMaker(name: String) {
+private class PalMaker(private val name: String) {
     // ---------- repeatable numbers: four mixers seed an sfc32 stream ----------
 
-    private var a = mix(name, 0x6b0325ac)
-    private var b = mix(name, 0x45eac913)
-    private var c = mix(name, 0xf108def7.toInt())
-    private var d = mix(name, 0x19aa803b)
+    private var a = mix(0x6b0325ac)
+    private var b = mix(0x45eac913)
+    private var c = mix(0xf108def7.toInt())
+    private var d = mix(0x19aa803b)
 
-    private fun mix(name: String, seed: Int): Int {
+    private fun mix(seed: Int): Int {
         var h = seed
         for (ch in name) h = ((h xor ch.code) * 0x01000193).rotateLeft(13)
         h = (h xor (h ushr 16)) * 0x85ebca6b.toInt()
@@ -48,9 +53,10 @@ private class PalMaker(name: String) {
         a = b xor (b ushr 9)
         b = c + (c shl 3)
         c = c.rotateLeft(21) + q
-        return (q.toLong() and 0xffffffffL) / 4294967296.0
+        return fraction(q)
     }
 
+    private fun fraction(bits: Int) = (bits.toLong() and 0xffffffffL) / 4294967296.0
     private fun n(max: Int) = floor(random() * max).toInt()
     private fun between(lo: Double, hi: Double) = floor((lo + random() * (hi - lo)) * 100 + 0.5) / 100
 
@@ -70,18 +76,65 @@ private class PalMaker(name: String) {
         return PalGroup(List(5) { at(0.0, 0.0, 72.0 * it, 1.0, dot(0.0, -5.0, 4.6, color)) } + dot(0.0, 0.0, 3.4, middle), x, y, turn, scale)
     }
 
+    // ---------- colors: from the name alone, apart from the draws above, so a change here moves nothing ----------
+
+    private class Colors(val background: Int, val face: Int, val trim: Int, val accent: Int)
+
+    private fun colors(): Colors {
+        fun tone(i: Int) = fraction(mix(i * 0x9e3779b1.toInt()))
+        /** Dark yellows and greens look muddy, so those hues turn blue. */
+        fun cool(h: Double) = if (h > 32 && h < 145) 185 + (h - 32) * 1.4 else h
+        fun deep(h: Double) = oklch(.42 + tone(6) * .16, .10 + tone(7) * .11, cool(h))
+        val hue = (fraction(mix(0xf6aa578a.toInt())) * 360 + 109) % 360
+        val sunny = hue > 63 && hue < 145
+        val light = !sunny && tone(1) < .48
+        val direction = if (tone(2) < .5) 1 else -1
+        val backdrop = (360 + hue + direction * (if (tone(3) < .4) 32 + tone(4) * 40 else 118 + tone(4) * 79)) % 360
+        val detail = (360 + hue - direction * (15 + tone(5) * 70)) % 360
+        val gap = abs(cool(detail) - cool(backdrop))
+        // Clothes that would vanish into a dark background get another color.
+        val trim = if (!light && (gap < 55 || gap > 305)) (if (hue > 40 && hue < 220) 345.0 else 275.0) else cool(detail)
+        return Colors(
+            background = if (light) oklch(.89 + tone(6) * .065, .07 + tone(7) * .075, backdrop) else deep(backdrop),
+            face = oklch((if (light) .70 else if (sunny) .835 else .79) + tone(8) * .085, (if (sunny) .14 else if (hue > 158 && hue < 256) .078 else .115) + tone(9) * .068, hue),
+            trim = oklch((if (light) .45 else .55) + tone(10) * .08, .14 + tone(11) * .065, trim),
+            accent = oklch(.90 + tone(12) * .06, .07 + tone(13) * .06, hue + 160 + tone(14) * 40),
+        )
+    }
+
+    /** OKLCH as 0xRRGGBB; what a screen can't show is clipped. */
+    private fun oklch(lightness: Double, chroma: Double, hue: Double): Int {
+        val angle = hue * PI / 180
+        val x = chroma * cos(angle)
+        val y = chroma * sin(angle)
+        val l = (lightness + .396337778 * x + .215803757 * y).pow(3.0)
+        val m = (lightness - .105561346 * x - .063854173 * y).pow(3.0)
+        val s = (lightness - .089484178 * x - 1.291485548 * y).pow(3.0)
+        fun channel(v: Double): Int {
+            val c = if (v <= .0031308) 12.92 * v else 1.055 * v.pow(1 / 2.4) - .055
+            return floor(255 * c.coerceIn(0.0, 1.0) + 0.5).toInt()
+        }
+        return (channel(4.076741662 * l - 3.307711591 * m + .230969929 * s) shl 16) or
+            (channel(-1.268438005 * l + 2.609757401 * m - .341319397 * s) shl 8) or
+            channel(-.004196086 * l - .703418615 * m + 1.707614701 * s)
+    }
+
+    /** How far apart two colors are, all channels added up. */
+    private fun apart(a: Int, b: Int) = listOf(16, 8, 0).sumOf { abs((a shr it and 0xff) - (b shr it and 0xff)) }
+
     fun make(): Pal {
-        val (background, body, trim, accent) = PALETTES[n(PALETTES.size)]
+        n(24) // version 1 picked one of 24 palettes here; the characters stay who they were
+        val colors = colors()
         val turn = between(-19.0, 19.0)
         val scale = between(.93, 1.15)
         val x = between(41.0, 59.0)
         val y = between(48.0, 61.0)
-        val parts = mutableListOf<PalPart>(PalGroup(critter(body, trim, accent), x, y, turn, scale))
+        val parts = mutableListOf<PalPart>(PalGroup(critter(colors.face, colors.trim, colors.accent), x, y, turn, scale))
         if (n(3) == 0) {
             val starY = between(21.0, 33.0)
             parts += at(if (x > 50) 17.0 else 83.0, starY, 0.0, between(.66, 1.0), path("M0 -7Q1 -1 6 0Q1 1 0 7Q-1 1 -6 0Q-1 -1 0 -7", CREAM))
         }
-        return Pal(background, parts)
+        return Pal(colors.background, parts)
     }
 
     private fun critter(skin: Int, detail: Int, accent: Int): List<PalPart> {
@@ -121,7 +174,7 @@ private class PalMaker(name: String) {
         if (texture == 1 && shape != 5) front += at(-side * 26, -11.0, 16.0, 1.0, dot(0.0, 0.0, 3.5, detail), dot(5.0, 5.0, 2.4, detail), dot(6.0, -3.0, 1.65, detail))
 
         // Face
-        val apart = between(10.2, 16.4)
+        val distance = between(10.2, 16.4)
         val kind = n(10)
         val mouth = n(9)
         val smile = between(3.6, 6.4)
@@ -140,19 +193,20 @@ private class PalMaker(name: String) {
                 kind == 8 -> listOf(dot(gaze, 0.0, 2.5, DARK), line("M-8 0A8 8 0 1 0 8 0A8 8 0 1 0 -8 0Z", DARK, 2.7)) // glasses
                 else -> listOf(line("M0 -2.6V2.6", DARK, thick))
             }
-            face += PalGroup(eye, dir * apart, eyeY)
+            face += PalGroup(eye, dir * distance, eyeY)
         }
-        if (kind == 8) face += line("M${8 - apart} ${eyeY}h${apart * 2 - 16}", DARK, 2.5)
+        if (kind == 8) face += line("M${8 - distance} ${eyeY}h${distance * 2 - 16}", DARK, 2.5)
         face += PalGroup(mouth(mouth), 0.0, eyeY + (if (kind == 8) 10.0 else smile + 2.6))
         val cheek = n(6)
         if (cheek < 4) for (dir in listOf(-1.0, 1.0)) {
-            val blush = when (cheek) { 0 -> 0xff7779; 2 -> 0xff9390; else -> detail }
+            val pink = when (cheek) { 0 -> 0xff7779; 2 -> 0xff9390; else -> null }
+            val blush = when { pink == null -> detail; apart(pink, skin) < 95 -> 0xd73462; else -> pink }
             val spots = when (cheek) {
                 3 -> listOf(dot(-2.5, 0.0, 1.35, blush), dot(2.5, 0.0, 1.35, blush), dot(0.0, -3.0, 1.35, blush))
                 2 -> listOf(oval(0.0, 0.0, 4.0, 4.0, blush))
                 else -> listOf(oval(0.0, 0.0, 5.35, 2.95, blush))
             }
-            face += PalGroup(spots, dir * (apart + 6.35), eyeY + (if (kind == 8) 10.0 else 7.65))
+            face += PalGroup(spots, dir * (distance + 6.35), eyeY + (if (kind == 8) 10.0 else 7.65))
         }
 
         // Clothes, cut to the body
@@ -187,18 +241,6 @@ private class PalMaker(name: String) {
     private companion object {
         const val DARK = 0x231b32
         const val CREAM = 0xfff9eb
-
-        /** Background, body, trim, accent. */
-        val PALETTES = listOf(
-            "ffb9ca fa504e 792457 ffe483", "5542bc bca6ff ff8161 ffe481", "ffc326 fff3cf ef5b37 227b66",
-            "4167de 90dfff 293b91 ffe28a", "fb744d ffd758 b9234b fff5dc", "043f54 68dec5 337dd8 ffb0bc",
-            "b5ed9e 15b38b 06574e ffe586", "8e285e f9a3b0 ff5b57 ffea99", "ffdf7d fa8868 ef4754 5943bb",
-            "30478e ffc965 ff8055 fff5e7", "d7beff a07aef 492d94 ffd171", "f24c55 ffbfc4 b32859 fffeef",
-            "acebea 59bbef 2057bf ffea76", "efb7fb fff0bf f37387 8146b4", "26655f c6eb79 48bb82 fff4cc",
-            "423454 e3a8f5 ff8ba0 fdea98", "ff9269 ffe1be df4445 10876f", "8fb5fa f8f5dd 5077ec fe766f",
-            "274773 a1e8be 53a8dd ffcb62", "fcdda3 f09ae0 b73b8b ff5b49", "6142ae ffb561 ed6275 ffe8fa",
-            "ffbaac b49bff 794ad6 ffeb82", "bce86b fff9e2 42a575 ff804a", "834061 fdc483 d85b61 ffebe5",
-        ).map { p -> p.split(' ').map { it.toInt(16) } }
 
         val SHAPES = listOf(
             "M-39 70V12C-39 -21 -21 -34 0 -34C23 -34 39 -18 39 11V70Z",

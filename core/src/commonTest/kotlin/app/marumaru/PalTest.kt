@@ -30,19 +30,19 @@ class PalTest {
     private fun cents(v: Double) = floor(v * 100 + 0.5).toLong().toString()
     private fun path(d: String) = Regex("""[A-Za-z]|-?(?:\d+\.?\d*|\.\d+)""").findAll(d).joinToString(" ") { m -> m.value.toDoubleOrNull()?.let(::cents) ?: m.value }
 
-    /** Hashes of what the original JavaScript (Continue avatars, version 1) draws. If one changes, people's faces change. */
+    /** Hashes of what the original JavaScript (Continue avatars, version 2) draws. If one changes, people's faces change. */
     @Test fun everyoneKeepsTheirFace() {
         mapOf(
-            "alok" to -31454590,
-            "jun" to -1688243068,
-            "kira" to 2013967089,
-            "sage" to 1317618794,
-            "Kama3" to -1343005456,
-            "ALÓK" to 507008523,
-            "नदी" to -1298760764,
-            "🐨" to -799452641,
-            "mira@a.example" to -492242996,
-            "mira@b.example" to 661201212,
+            "alok" to -1599124839,
+            "jun" to -1784339786,
+            "kira" to -50701036,
+            "sage" to -979107388,
+            "Kama3" to 1067979712,
+            "ALÓK" to 524826469,
+            "नदी" to 662847098,
+            "🐨" to 1549661009,
+            "mira@a.example" to 449417815,
+            "mira@b.example" to -666588714,
         ).forEach { (name, hash) -> assertEquals(hash, drawing(name).hashCode(), name) }
     }
 
