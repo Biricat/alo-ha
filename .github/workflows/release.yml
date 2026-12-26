@@ -1,4 +1,4 @@
-# A version tag makes a draft release with signed APKs. See docs/releasing.md.
+# A version tag makes a draft release with signed APKs.
 name: Release
 
 on:
@@ -26,7 +26,7 @@ jobs:
           code=$(sed -nE 's/^ *versionCode = ([0-9]+)/\1/p' app/build.gradle.kts)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME doesn't match versionName $version"; exit 1; }
           # Without the key Gradle signs with a throwaway one, and no one could ever update from that APK.
-          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] || { echo "::error::Signing key missing, see docs/releasing.md"; exit 1; }
+          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] || { echo "::error::Signing key missing: set HIROBA_KEYSTORE and HIROBA_KEYSTORE_PASSWORD"; exit 1; }
           printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/hiroba.p12"
           printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=hiroba\nkeyPassword=%s\n' "$RUNNER_TEMP/hiroba.p12" "$PASSWORD" "$PASSWORD" > keystore.properties
           echo "VERSION=$version" >> "$GITHUB_ENV"; echo "CODE=$code" >> "$GITHUB_ENV"
