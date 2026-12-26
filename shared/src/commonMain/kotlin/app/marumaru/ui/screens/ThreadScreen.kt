@@ -5,7 +5,6 @@ import androidx.compose.ui.semantics.semantics
 import app.marumaru.ui.components.hideKeyboardOnDrag
 import app.marumaru.networks.private.networkName
 import app.marumaru.model.Account
-import app.marumaru.model.authorAddress
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
 import app.marumaru.features.Draft
@@ -377,7 +376,7 @@ private fun ReplyAs(vm: FeedViewModel, account: Account, all: List<Account>, onP
     var open by remember { mutableStateOf(false) }
     @Composable
     fun face(a: Account, size: Int) = Box {
-        Portrait(vm.avatars[a.key], authorAddress(a.network, a.handle, a.host), Modifier.size(size.dp).clip(androidx.compose.foundation.shape.CircleShape))
+        Portrait(a, Modifier.size(size.dp).clip(androidx.compose.foundation.shape.CircleShape))
     }
     if (all.size < 2) return Box(Modifier.padding(start = 6.dp, end = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" }) { face(account, 32) }
     Box {
@@ -468,7 +467,7 @@ private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
     ) {
         Box(Modifier.width(36.dp)) {
             hidden.distinctBy { it.handle }.take(2).forEachIndexed { i, p ->
-                Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), Modifier.padding(start = (i * 12).dp).size(22.dp).clip(androidx.compose.foundation.shape.CircleShape))
+                Portrait(p, Modifier.padding(start = (i * 12).dp).size(22.dp).clip(androidx.compose.foundation.shape.CircleShape))
             }
         }
         Text(

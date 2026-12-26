@@ -4,7 +4,6 @@ import androidx.compose.ui.draw.clip
 import app.marumaru.ui.components.PasswordField
 import app.marumaru.ui.components.NameField
 import app.marumaru.ui.components.Portrait
-import app.marumaru.model.authorAddress
 import app.marumaru.networks.private.networkName
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.config.Has
@@ -127,7 +126,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     },
                     leadingContent = {
                         Box {
-                            Portrait(vm.avatars[a.key], authorAddress(a.network, a.handle, a.host), Modifier.size(40.dp).clip(CircleShape))
+                            Portrait(a, Modifier.size(40.dp).clip(CircleShape))
                             NetworkBadge(a.network, Modifier.align(Alignment.BottomEnd))
                         }
                     },

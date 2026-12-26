@@ -87,3 +87,7 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = androidx.compose.ui.v
 
 actual fun htmlAnnotated(html: String, linkStyles: androidx.compose.ui.text.TextLinkStyles?): androidx.compose.ui.text.AnnotatedString =
     AnnotatedString.fromHtml(html, linkStyles = linkStyles)
+
+@Composable
+actual fun reduceMotion(): Boolean =
+    android.provider.Settings.Global.getFloat(androidx.compose.ui.platform.LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f

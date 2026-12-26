@@ -531,15 +531,23 @@ class FeedViewModel : ViewModel() {
     var notificationsOn by mutableStateOf(Brand.NOTIFICATIONS && settings.getBoolean("notifications", false))
         private set
 
-    /** Your own profile pictures, by Account.key; remembered between launches and refreshed in the background. */
-    var avatars by mutableStateOf(settings.getString("avatars", null)?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty())
-        private set
-
-    fun refreshAvatars() = accounts.forEach { a ->
+    /** Keep offline pictures in step with the feed, profile edits and sign-outs. */
+    private fun rememberMyPictures() {
+        val saved = settings.getString("avatars", null)?.let { runCatching { json.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty()
+        accounts.forEach { a -> saved[a.key]?.let { Pictures.heard(a.network, a.handle, a.host, it) } }
         viewModelScope.launch {
-            val url = runCatching { withContext(Dispatchers.IO) { Social.profile(Feeds.ownProfile(a), a, renewed).person.avatar } }.getOrNull() ?: return@launch
-            avatars = avatars + (a.key to url)
-            settings.edit { putString("avatars", json.encodeToString(avatars)) }
+            androidx.compose.runtime.snapshotFlow { Pictures.saved(accounts) }.collect { pictures ->
+                settings.edit { putString("avatars", json.encodeToString(pictures)) }
+            }
+        }
+    }
+
+    /** Asks each account's server what its picture is now. */
+    private fun refreshMyPictures() = accounts.forEach { a ->
+        viewModelScope.launch {
+            // Couldn't ask: the last one stays.
+            val me = runCatching { person(ownProfile(a)) }.getOrNull() ?: return@launch
+            Pictures.heard(a.network, a.handle, a.host, me.avatar)
         }
     }
 
@@ -601,9 +609,10 @@ class FeedViewModel : ViewModel() {
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) Background.scheduleInbox(true)
+        rememberMyPictures()
         if (Has.publicNetworks) refresh(AllTab)
         if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
-        refreshAvatars()
+        refreshMyPictures()
     }
 
     /** Loads [tab]. An automatic load waits for one already running; a pull ([force]) starts over. */
@@ -836,6 +845,7 @@ class FeedViewModel : ViewModel() {
      * post with media counts as sensitive, so with sensitive content off it waits instead of flashing up unchecked.
      */
     private suspend fun Page.tagged(): Page {
+        Pictures.heard(posts)
         val tagged = withContext(Dispatchers.Default) { Lang.tag(posts) }
         if (tagged.isEmpty()) return this
         val f = filter
@@ -1283,7 +1293,7 @@ class FeedViewModel : ViewModel() {
     suspend fun profile(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed)
-    }.let { it.copy(posts = quickLabels(it.posts)) }
+    }.let { it.copy(posts = quickLabels(it.posts)) }.also { Pictures.heard(it.person) }
 
     /** [profile]'s next page of posts, labelled like any feed (see [Social.profilePosts]). */
     suspend fun profileMore(ref: ProfileRef, profile: Profile): Page {
@@ -1299,7 +1309,7 @@ class FeedViewModel : ViewModel() {
     suspend fun person(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed, withPosts = false).person
-    }
+    }.also(Pictures::heard)
 
     /**
      * Search, network by network: [show] gets the results so far each time they grow, with the same labels as feeds
@@ -1314,6 +1324,7 @@ class FeedViewModel : ViewModel() {
 
         private fun add(scope: kotlinx.coroutines.CoroutineScope, parts: List<SearchResults>) {
             val knownPosts = cur.posts.mapTo(HashSet()) { it.id }
+            parts.forEach { Pictures.heardPeople(it.people) }
             val knownPeople = cur.people.mapTo(HashSet()) { "${it.network}:${it.host}:${it.id}" }
             val knownFeeds = cur.feeds.mapTo(HashSet()) { "${it.network}:${it.kind}:${it.param}" }
             val posts = parts.flatMap { it.posts }.distinctBy { it.id }.filter { it.id !in knownPosts }.sortedByDescending { it.createdAt }
@@ -1405,7 +1416,7 @@ class FeedViewModel : ViewModel() {
                     val pg = latest ?: return
                     shownPage = DiscoverPage(
                         topics = grow(shownPage.topics, pg.topics, 15) { it.name.lowercase() },
-                        people = grow(shownPage.people, pg.people, 20) { "${it.network}:${it.id}" },
+                        people = grow(shownPage.people, pg.people.also(Pictures::heardPeople), 20) { "${it.network}:${it.id}" },
                         showcases = grow(shownPage.showcases, pg.showcases, 20) { "${it.network}:${it.kind}:${it.param}" },
                         links = grow(shownPage.links, pg.links, 12) { it.url },
                         posts = order.mapNotNull { done[it] },
@@ -1565,6 +1576,7 @@ class FeedViewModel : ViewModel() {
      * place), the rest below, each part newest first. Notifications already shown stay where they are.
      */
     private fun mergeNotices(found: List<Notice>) {
+        Pictures.heardPeople(found.mapNotNull { it.who })
         val known = notices.mapTo(HashSet()) { it.id }
         val fresh = found.distinctBy { it.id }.filter { it.id !in known }.sortedByDescending { it.at }
         if (fresh.isEmpty()) return
@@ -2463,7 +2475,7 @@ class FeedViewModel : ViewModel() {
     /** Conversations from every account at once, newest first, kept current through [show] (see [gradually]). Returns the errors. */
     suspend fun conversations(show: (List<Conversation>) -> Unit): List<String> = gradually(
         accounts.filter { Messages.supported(it.network) && (it.network != Network.Nostr || it.secret != null) }, { it.handle },
-        { it.account + it.ref }, { l -> l.sortedByDescending { it.at } }, { a -> Messages.conversations(a, renewed) }, show,
+        { it.account + it.ref }, { l -> l.sortedByDescending { it.at } }, { a -> Messages.conversations(a, renewed).also { l -> Pictures.heardPeople(l.flatMap { it.people }) } }, show,
     )
 
     suspend fun messages(c: Conversation) = withContext(Dispatchers.IO) { Messages.messages(account(c.account)!!, c, renewed) }
@@ -2479,27 +2491,27 @@ class FeedViewModel : ViewModel() {
     suspend fun lists(a: Account) = withContext(Dispatchers.IO) { Lists.lists(a, renewed) }
     suspend fun createList(a: Account, title: String) = io { Lists.create(a, title, renewed) } != null
     suspend fun deleteList(a: Account, l: UserList) = io { Lists.delete(a, l, renewed) } != null
-    suspend fun listMembers(a: Account, l: UserList) = withContext(Dispatchers.IO) { Lists.members(a, l, renewed) }
+    suspend fun listMembers(a: Account, l: UserList) = withContext(Dispatchers.IO) { Lists.members(a, l, renewed) }.also { m -> Pictures.heardPeople(m.map { it.first }) }
     suspend fun removeFromList(a: Account, l: UserList, ref: String) = io { Lists.remove(a, l, ref, renewed) } != null
     suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person, renewed) }?.let { message = "Added to ${l.title}."; true } } ?: false
     suspend fun listsFor(person: Person) = accountOn(person.network)?.takeIf { Lists.supported(it.network) }?.let { io { Lists.lists(it, renewed) } }
         ?: run { needAccount = "Lists need a ${networkName(person.network, person.host)} account."; null }
 
-    suspend fun followRequests(a: Account) = withContext(Dispatchers.IO) { AccountTools.followRequests(a, renewed) }
+    suspend fun followRequests(a: Account) = withContext(Dispatchers.IO) { AccountTools.followRequests(a, renewed) }.also(Pictures::heardPeople)
     suspend fun answerRequest(a: Account, p: Person, accept: Boolean) = io { AccountTools.answer(a, p, accept, renewed) } != null
     suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) =
-        io { AccountTools.updateImages(a, avatar, banner, renewed) }?.also { refreshAvatars() } != null
+        io { AccountTools.updateImages(a, avatar, banner, renewed) }?.also { refreshMyPictures() } != null
 
-    suspend fun setNostrImages(a: Account, picture: String, banner: String) = io { AccountTools.setNostrImages(a, picture, banner) } != null
+    suspend fun setNostrImages(a: Account, picture: String, banner: String) = io { AccountTools.setNostrImages(a, picture, banner) }?.also { Pictures.heard(a.network, a.handle, a.host, picture) } != null
 
     private fun connectionAccount(ref: ProfileRef) = accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
         ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
 
     suspend fun connections(ref: ProfileRef, kind: Connection, cursor: String?) =
-        withContext(Dispatchers.IO) { Connections.page(ref, kind, connectionAccount(ref), renewed, cursor) }
+        withContext(Dispatchers.IO) { Connections.page(ref, kind, connectionAccount(ref), renewed, cursor) }.also { Pictures.heardPeople(it.first) }
 
     suspend fun mutuals(ref: ProfileRef, show: (List<Person>) -> Unit = {}) =
-        Connections.mutuals(ref, connectionAccount(ref), renewed) { found -> withContext(Dispatchers.Main) { show(found) } }
+        Connections.mutuals(ref, connectionAccount(ref), renewed) { found -> Pictures.heardPeople(found); withContext(Dispatchers.Main) { show(found) } }
 
     suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = "Profile saved."; true } ?: false
 
@@ -2719,7 +2731,7 @@ class FeedViewModel : ViewModel() {
             prefs.edit { putString("tabOrder", tabOrder.joinToString("\n")) }
             homePage = 0
         }.onFailure { message = "Signed in, but couldn't add its Home tab: ${it.friendly}" }
-        refreshAvatars()
+        refreshMyPictures()
         store.save(accounts)
         authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."
         refresh(FollowingTab)

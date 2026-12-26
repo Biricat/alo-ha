@@ -5,6 +5,7 @@ import app.marumaru.ui.components.plainKeyboard
 import app.marumaru.config.Has
 import app.marumaru.ui.theme.mainText
 import app.marumaru.model.networks
+import app.marumaru.networks.private.networkName
 import app.marumaru.Tab
 import app.marumaru.ai.ForYou
 import app.marumaru.features.CustomFeed
@@ -168,7 +169,7 @@ fun FeedsScreen(vm: FeedViewModel) {
                         NetworkMark(a.network, 32)
                         Column(Modifier.weight(1f)) {
                             Text(a.handle, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(a.network.label + if (count > 0) " · $count on Home" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(networkName(a.network, a.host) + if (count > 0) " · $count on Home" else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(if (expanded) Ix.Minus else Ix.Add, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

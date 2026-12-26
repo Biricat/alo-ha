@@ -115,10 +115,17 @@ Add `private.signUp=false` if accounts are made elsewhere: the app then only off
 |---|---|
 | `brand/icon.png` | The app icon on Android and iPhone. Square, 1024 pixels or more, no transparency. |
 | `brand/icons/<Name>.svg` | One icon in the app, such as `Home.svg` and `HomeBold.svg`. The names are in [Icons.kt](../shared/src/commonMain/kotlin/app/marumaru/ui/theme/Icons.kt). Use a square `viewBox`, paths and circles. Icons take the theme's color; opacity is kept. |
-| `brand/icons/Mark.svg` | Your logo on the welcome screen, which is black. In one color it takes the theme's; in more it keeps its own. |
+| `brand/icons/Mark.svg` | Your logo on the black welcome screen and in the Home header. A single color follows the theme. A multicolor logo keeps its colors. |
+| `brand/refresh/Refresh.kt` | Your pull-to-refresh animation. Without it, the app gently moves your `Mark.svg`. Without either file, it uses the blue flower. |
 | `brand/android/res/` | Any Android resource, replacing the app's file of the same name. |
 
 Colors come from `theme.*` in `brand/app.properties`. The welcome screens stay black.
+
+To make an animation, copy [Logo.kt](../shared/src/refresh/Logo.kt) to `brand/refresh/Refresh.kt`.
+Keep its package, `REFRESH_ROUND` (milliseconds per loop) and `RefreshMark` signature. Draw in the supplied modifier.
+Read `pull()` while drawing for the drag distance (1 at release threshold, sometimes higher), and `round()` for the
+loop from 0 to 1 while refreshing. Match the resting logo at zero pull. For reduced motion, the app supplies
+a full pull and holds the loop at zero. [Flower.kt](../shared/src/refresh/Flower.kt) shows how to draw in a 100-unit square.
 
 ## 4. Build it
 

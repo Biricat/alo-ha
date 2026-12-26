@@ -2,7 +2,6 @@ package app.marumaru.ui.screens
 
 import app.marumaru.config.Has
 import app.marumaru.model.Person
-import app.marumaru.model.authorAddress
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.main
 import app.marumaru.ui.theme.mainText
@@ -193,7 +192,7 @@ fun Avatar(p: Post, size: Int = 40) {
     val env = LocalPostEnv.current
     val shape = if (env.display.avatar == AvatarShape.Circle) CircleShape else RoundedCornerShape(28)
     Box(Modifier.size(size.dp).clickable(onClickLabel = "Open profile") { env.openProfile(p) }) {
-        Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), Modifier.fillMaxSize().clip(shape), "${p.author}, ${p.sourceName}")
+        Portrait(p, Modifier.fillMaxSize().clip(shape), "${p.author}, ${p.sourceName}")
         if (env.display.marker == Marker.Badge) {
             if (p.fromThreads) ThreadsBadge(Modifier.align(Alignment.BottomEnd)) else NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd))
         }
@@ -202,7 +201,7 @@ fun Avatar(p: Post, size: Int = 40) {
 
 /** A round profile picture ([Portrait]). */
 @Composable
-fun PersonPicture(p: Person, modifier: Modifier) = Portrait(p.avatar, authorAddress(p.network, p.handle, p.host), modifier.clip(CircleShape))
+fun PersonPicture(p: Person, modifier: Modifier) = Portrait(p, modifier.clip(CircleShape))
 
 @Composable
 fun NetworkBadge(n: Network, modifier: Modifier = Modifier) {
@@ -549,7 +548,7 @@ private fun QuotedPost(q: Post) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Portrait(q.avatar, authorAddress(q.network, q.handle, q.host), Modifier.size(20.dp).clip(CircleShape))
+            Portrait(q, Modifier.size(20.dp).clip(CircleShape))
             RichName(q.author, q, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
             Text(q.handle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             Text(timeLabel(q.createdAt, env.display.time), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

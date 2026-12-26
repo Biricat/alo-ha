@@ -121,6 +121,6 @@ private fun OwnProfile(vm: FeedViewModel, a: Account) {
         r == null -> Loading()
         r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { ref = null; attempt++ }))
         // Your handle and saved avatar show at once; the rest of the profile loads underneath.
-        else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, vm.avatars[a.key], me.host, via = a.key)) }
+        else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, app.marumaru.ui.state.Pictures.of(a), me.host, via = a.key)) }
     }
 }

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.RefreshBox
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.marumaru.ui.theme.main
@@ -60,7 +61,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -142,16 +142,16 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
             when {
                 vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd, onAddAccount)))
                 else -> {
-                    if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
+                    if (!pulled && vm.inboxLoading && vm.notices.isEmpty()) Loading()
                     if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
                         Text("Couldn't load " + vm.inboxErrors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
                     }
                     // Nothing from people or servers you've blocked or muted.
                     val shown = vm.notices.filter { it.kind in vm.inboxKinds && !vm.filter.hidesNotice(it) }
-                    PullToRefreshBox(isRefreshing = pulled, onRefresh = { vm.refreshInbox(); pulled = true }, modifier = Modifier.fillMaxSize()) {
-                        if (vm.notices.isEmpty() && !vm.inboxLoading && vm.inboxErrors.isNotEmpty()) {
+                    RefreshBox(isRefreshing = pulled, onRefresh = { vm.refreshInbox(); pulled = true }, modifier = Modifier.fillMaxSize()) {
+                        if (vm.notices.isEmpty() && (!vm.inboxLoading || pulled) && vm.inboxErrors.isNotEmpty()) {
                             NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
-                        } else if (shown.isEmpty() && !vm.inboxLoading) {
+                        } else if (shown.isEmpty() && (!vm.inboxLoading || pulled)) {
                             EmptyScreen(if (filtered) "Nothing matches the inbox filter." else "No notifications yet.")
                         } else {
                             val list = androidx.compose.foundation.lazy.rememberLazyListState()

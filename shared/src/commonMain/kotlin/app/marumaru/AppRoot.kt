@@ -1,5 +1,8 @@
 package app.marumaru
 
+import app.marumaru.ui.components.LogoName
+import app.marumaru.ui.components.HeaderRefresh
+import app.marumaru.ui.components.RefreshBox
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import app.marumaru.ui.theme.main
@@ -140,7 +143,6 @@ import app.marumaru.ui.components.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -469,6 +471,8 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
     val pager = remember { androidx.compose.foundation.pager.PagerState(vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size } }
     LaunchedEffect(pager.currentPage) { vm.homePage = pager.currentPage }
     val scope = rememberCoroutineScope()
+    val refresh = remember(tabs.map { it.key }) { tabs.associate { it.key to HeaderRefresh() } }
+    val currentTab = tabs[pager.currentPage.coerceIn(tabs.indices)]
     // Only what this button's sheet changes: blocks and hidden languages have their own places in Settings.
     val filtered = vm.filter.let { f -> FilterSpec().let { d -> f.networks != d.networks || f.reposts != d.reposts || f.replies != d.replies || f.mediaOnly != d.mediaOnly } }
 
@@ -483,12 +487,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                     IconButton(onClick = onOpenSheet) {
                         Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
                     }
-                    Text(
-                        Brand.NAME,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f),
-                    )
+                    LogoName(refresh.getValue(currentTab.key), Modifier.weight(1f))
                     IconButton(onClick = { vm.push(Route.You) }) { Icon(Ix.User, "You") }
                 }
                 PrimaryScrollableTabRow(
@@ -516,15 +515,15 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
             }
         },
     ) { pad ->
-        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1, key = { vm.homeTabs.getOrNull(it)?.key ?: it }) { page ->
-            val t = vm.homeTabs.getOrNull(page) ?: return@HorizontalPager
-            FeedPage(vm, t, scrollToTop, page == pager.currentPage, onOpenSheet, onAddAccount)
+        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1, key = { tabs.getOrNull(it)?.key ?: it }) { page ->
+            val t = tabs.getOrNull(page) ?: return@HorizontalPager
+            FeedPage(vm, t, scrollToTop, page == pager.currentPage, refresh.getValue(t.key), onOpenSheet, onAddAccount)
         }
     }
 }
 
 @Composable
-private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Boolean, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Boolean, refresh: HeaderRefresh, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     // Up to the top when Home is tapped while this page is showing; not when you only come back to it.
     var scrollToTop by remember { mutableIntStateOf(0) }
     var lastTap by remember { mutableIntStateOf(homeTaps) }
@@ -533,12 +532,21 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     // Pinned feeds load the first time their tab is shown.
     LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {
-        // The spinner only answers a pull: it shows from the pull until fresh posts are on screen (or nothing comes).
-        // Loading that carries on underneath, and the automatic first load, don't show it.
+        // A pull ends when new posts arrive or the request finishes. Background loads leave the header alone.
         var pulled by remember(tab.key) { mutableStateOf(false) }
         var postsAtPull by remember(tab.key) { mutableStateOf<List<Post>?>(null) }
-        LaunchedEffect(state.posts, state.loading) { if (pulled && (state.posts !== postsAtPull || !state.loading)) pulled = false }
-        PullToRefreshBox(isRefreshing = pulled, onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) }, modifier = Modifier.fillMaxSize()) {
+        LaunchedEffect(pulled, state.posts, state.loading) {
+            if (pulled && (state.posts !== postsAtPull || !state.loading)) {
+                pulled = false
+                postsAtPull = null
+            }
+        }
+        RefreshBox(
+            isRefreshing = pulled,
+            onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) },
+            modifier = Modifier.fillMaxSize(),
+            header = refresh,
+        ) {
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
@@ -548,7 +556,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     if (Has.deviceFollows) "Follow people from their profile (no account needed) or sign in, and their posts show up here." else "Sign in, and posts from people you follow show up here.",
                     actions = listOfNotNull(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading -> LateLoading() // the first posts usually land within about a second
+                state.posts.isEmpty() && state.loading && !pulled -> LateLoading() // the first posts usually land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
@@ -559,7 +567,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
-                posts.isEmpty() && (matching.isNotEmpty() || state.loading) -> LateLoading()
+                posts.isEmpty() && (matching.isNotEmpty() || state.loading && !pulled) -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     "Nothing matches your filters.",
                     actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),

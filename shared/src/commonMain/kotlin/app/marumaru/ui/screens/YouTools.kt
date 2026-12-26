@@ -1,7 +1,8 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.ui.components.RefreshBox
+import app.marumaru.ui.components.PickedPortrait
 import app.marumaru.ui.components.hideKeyboardOnDrag
-import app.marumaru.model.authorAddress
 import app.marumaru.ui.components.Portrait
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.prepareImage
@@ -66,7 +67,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,7 +124,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
 }
 
 @Composable
-private fun PersonAvatar(p: Person?, size: Int = 44) = if (p != null) PersonPicture(p, Modifier.size(size.dp)) else Portrait(null, "", Modifier.size(size.dp).clip(CircleShape))
+private fun PersonAvatar(p: Person?, size: Int = 44) = if (p != null) PersonPicture(p, Modifier.size(size.dp)) else Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
 
 // ---------------- messages ----------------
 
@@ -136,9 +136,9 @@ fun MessagesScreen(vm: FeedViewModel) {
             return@Scaffold
         }
         Gradual<Conversation>({ show -> vm.conversations(show) }) { convs, errors, done, retry ->
-            if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Gradual }
             var pulled by remember { mutableStateOf(false) }
-            PullToRefreshBox(isRefreshing = pulled && !done, onRefresh = { pulled = true; retry() }, modifier = Modifier.fillMaxSize().padding(pad)) {
+            if (convs.isEmpty() && !done && !pulled) { Box(Modifier.padding(pad)) { Loading() }; return@Gradual }
+            RefreshBox(isRefreshing = pulled && !done, onRefresh = { pulled = true; retry() }, modifier = Modifier.fillMaxSize().padding(pad)) {
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (errors.isNotEmpty()) item { Text("Couldn't load " + errors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                     if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem("No conversations yet. Start one from someone's profile.") }
@@ -352,7 +352,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                         Modifier.padding(start = 16.dp, top = 96.dp).size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).clip(CircleShape)
                             .then(if (upload) Modifier.clickable(onClickLabel = "Change profile picture") { pickAvatar() } else Modifier),
                     ) {
-                        Portrait(avatar?.ref ?: person.avatar, authorAddress(person.network, person.handle, person.host), Modifier.fillMaxSize().clip(CircleShape))
+                        avatar?.let { PickedPortrait(it.ref, Modifier.fillMaxSize().clip(CircleShape)) } ?: Portrait(person, Modifier.fillMaxSize().clip(CircleShape))
                         if (upload) Edit(Modifier.align(Alignment.Center))
                     }
                 }

@@ -11,7 +11,6 @@ import app.marumaru.ui.components.RadioMark
 import app.marumaru.model.publicNetworks
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.features.Limits
-import app.marumaru.model.authorAddress
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
 import kotlinx.coroutines.IO
@@ -842,7 +841,7 @@ private fun AccountStack(vm: FeedViewModel, accounts: List<Account>) {
     }) {
         shown.forEachIndexed { i, a ->
             Box(Modifier.padding(start = (16 * i).dp).size(36.dp)) {
-                Portrait(vm.avatars[a.key], authorAddress(a.network, a.handle, a.host), Modifier.fillMaxSize().clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.background, CircleShape))
+                Portrait(a, Modifier.fillMaxSize().clip(CircleShape).border(2.dp, MaterialTheme.colorScheme.background, CircleShape))
                 NetworkBadge(a.network, Modifier.align(Alignment.BottomEnd))
             }
         }
