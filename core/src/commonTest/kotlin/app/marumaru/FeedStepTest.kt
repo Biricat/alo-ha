@@ -43,4 +43,15 @@ class FeedStepTest {
         assertEquals(CustomSource.Kind.Keyword, r.first().kind)
         assertEquals(listOf("cat", "kitten", "kitty"), r.first().words)
     }
+
+    @Test fun aHashtagIsAskedOfEachNetworkOnItsOwn() {
+        val tag = app.marumaru.features.CustomSource(app.marumaru.features.CustomSource.Kind.Tag, "nature, birds")
+        val parts = app.marumaru.features.CustomFeeds.perNetwork(tag)
+        kotlin.test.assertEquals(app.marumaru.model.publicNetworks.map { setOf(it) }, parts.map { it.networks })
+        val some = app.marumaru.model.publicNetworks.take(2).toSet()
+        kotlin.test.assertEquals(some, app.marumaru.features.CustomFeeds.perNetwork(tag.copy(networks = some)).flatMap { it.networks }.toSet())
+        // Chosen servers stay one request, as do people and communities.
+        kotlin.test.assertEquals(1, app.marumaru.features.CustomFeeds.perNetwork(tag.copy(servers = listOf("a.example"))).size)
+        kotlin.test.assertEquals(1, app.marumaru.features.CustomFeeds.perNetwork(app.marumaru.features.CustomSource(app.marumaru.features.CustomSource.Kind.Person, "@a@b.example")).size)
+    }
 }

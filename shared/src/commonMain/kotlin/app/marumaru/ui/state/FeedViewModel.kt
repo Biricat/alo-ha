@@ -632,7 +632,8 @@ class FeedViewModel : ViewModel() {
                 }
             }
             kotlinx.coroutines.withTimeoutOrNull(Timing.GATHER_MS) { running.joinAll() }
-            while (arrived.isEmpty() && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
+            // A network with nothing to say isn't an answer worth showing yet.
+            while (arrived.all { it.posts.isEmpty() } && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
             shown = true
             if (arrived.isNotEmpty() && empty) {
                 val all = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id }, sortOf(tab))

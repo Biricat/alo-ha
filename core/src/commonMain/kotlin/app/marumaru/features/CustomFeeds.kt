@@ -286,9 +286,20 @@ object CustomFeeds {
         }
     }
 
-    /** One paged job per source, labelled for errors. */
-    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
-        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) } }
+    /**
+     * The paged jobs behind [feed], labelled for errors: one per source, or for a hashtag or keyword looked up
+     * everywhere one per network, so a network that's slow to answer doesn't hold up the others.
+     */
+    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.flatMap { s -> perNetwork(s).map { s to it } }.map { (s, part) ->
+        job(part.title + part.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor ->
+            load(part, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
+        }
+    }
+
+    /** [s] split by network where it's looked up on several. */
+    fun perNetwork(s: CustomSource): List<CustomSource> = when {
+        s.servers.isNotEmpty() || (s.kind != CustomSource.Kind.Tag && s.kind != CustomSource.Kind.Keyword) -> listOf(s)
+        else -> publicNetworks.filter { s.networks.isEmpty() || it in s.networks }.map { s.copy(networks = setOf(it)) }
     }
 
     /** The first page of [s] as [feed] would show it: for the editor, to say at once whether a source works. */
