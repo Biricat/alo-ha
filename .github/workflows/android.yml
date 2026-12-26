@@ -61,8 +61,10 @@ jobs:
             fi
           done
 
-  # The settings a fork can change (docs/forking.md) have to keep working.
+  # The settings a fork can change (docs/forking.md) have to keep working. Not in private repositories, which pay for their
+  # minutes: Alo-ha has checked it already.
   fork:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -118,6 +120,7 @@ jobs:
 
   # An app for one private network and nothing else.
   private-fork:
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

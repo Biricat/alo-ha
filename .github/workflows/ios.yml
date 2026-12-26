@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   build:
+    # Macs cost private repositories ten times as much, so there it only runs when asked (Actions > iPhone > Run workflow).
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-26
     timeout-minutes: 90
     defaults:
