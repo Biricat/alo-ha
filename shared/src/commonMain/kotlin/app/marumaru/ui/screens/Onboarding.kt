@@ -470,11 +470,12 @@ private fun Hide(vm: FeedViewModel, hide: Set<String>, set: (Set<String>) -> Uni
     Page(title = "Hide", actions = { Primary(action, onClick = next) }) {
         Text("Tap what you don't want to see.", color = Muted, fontSize = 15.sp)
         val toggle = { id: String -> set(if (id in hide) hide - id else hide + id) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(
-                // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
-                "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
-            ).filter { if (it.first == "threads") Has.fediverse else vm.understandPosts }.forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
+        val kinds = listOf(
+            // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
+            "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
+        ).filter { if (it.first == "threads") Has.fediverse else vm.understandPosts }
+        if (kinds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            kinds.forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
         }
         Text("Hide languages", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
         if (vm.autoTranslate) Text("Other languages get translated. Turn it off in Settings.", color = Muted, fontSize = 13.sp)
