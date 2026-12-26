@@ -635,8 +635,9 @@ class FeedViewModel : ViewModel() {
             kotlinx.coroutines.withTimeoutOrNull(Timing.GATHER_MS) { running.joinAll() }
             // A network with nothing to say isn't an answer worth showing yet.
             while (arrived.all { it.posts.isEmpty() } && running.any { it.isActive }) kotlinx.coroutines.delay(Timing.FIRST_ANSWER_POLL_MS)
-            // The quickest isn't the newest: the others get a moment more, so the top of the feed is recent.
-            if (empty && running.any { it.isActive }) kotlinx.coroutines.withTimeoutOrNull(Timing.CATCH_UP_MS) { running.joinAll() }
+            // The quickest isn't the newest: the others get a moment more, so the top of the feed is recent. (An old list
+            // stays on screen meanwhile.)
+            if (running.any { it.isActive }) kotlinx.coroutines.withTimeoutOrNull(Timing.CATCH_UP_MS) { running.joinAll() }
             shown = true
             if (arrived.isNotEmpty() && empty) {
                 val all = inOrder(arrived.flatMap { p -> p.posts }.distinctBy { p -> p.id }, sortOf(tab))
