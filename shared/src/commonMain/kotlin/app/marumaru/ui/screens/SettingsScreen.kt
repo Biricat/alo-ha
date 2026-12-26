@@ -288,17 +288,17 @@ fun SettingsScreen(vm: FeedViewModel) {
             item {
                 TextPreferenceWidget(
                     title = "Source code",
-                    subtitle = "gitlab.com/2d2cat/marumaru",
+                    subtitle = "github.com/alekoii/hiroba",
                     icon = Ix.Link,
-                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba") } },
                 )
             }
             item {
                 TextPreferenceWidget(
                     title = "Report a bug",
-                    subtitle = "Open an issue on GitLab",
+                    subtitle = "Open an issue on GitHub",
                     icon = Ix.Flag,
-                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/issues/new") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/issues/new") } },
                 )
             }
             item {
@@ -306,14 +306,14 @@ fun SettingsScreen(vm: FeedViewModel) {
                     title = "Privacy policy",
                     subtitle = "No analytics, no ads; what the app sends and where",
                     icon = Ix.Shield,
-                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/blob/main/PRIVACY.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/blob/main/PRIVACY.md") } },
                 )
             }
             item {
                 TextPreferenceWidget(
                     title = "Terms",
                     icon = Ix.Note,
-                    onPreferenceClick = { runCatching { uri.openUri("https://gitlab.com/2d2cat/marumaru/-/blob/main/TERMS.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/hiroba/blob/main/TERMS.md") } },
                 )
             }
             item {

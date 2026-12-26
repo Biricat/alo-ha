@@ -29,7 +29,7 @@ Translation (Mozilla's Bergamot) and language detection (fastText) are native li
 
 ## Contributing
 
-Report bugs in [Issues](https://gitlab.com/2d2cat/marumaru/-/issues). See the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report bugs in [Issues](https://github.com/alekoii/hiroba/issues). See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

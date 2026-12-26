@@ -28,4 +28,4 @@ Posts from a private network are only exchanged with that network's own server. 
 
 ## Contact
 
-Ask questions or report problems in [Issues](https://gitlab.com/2d2cat/marumaru/-/issues).
+Ask questions or report problems in [Issues](https://github.com/alekoii/hiroba/issues).
