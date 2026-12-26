@@ -1,6 +1,5 @@
 package app.marumaru.ui.screens
 
-import app.marumaru.ui.theme.primaryText
 import app.marumaru.config.Brand
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Discover
@@ -282,7 +281,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                         if (n == Network.Bluesky) Hint("Create one in Bluesky under Settings › Privacy and security › App passwords, and turn on direct message access to use Messages. Accounts on other servers (PDSes) work too.")
                     }
                 }
-                vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primaryText) }
+                vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface) }
             }
         },
         confirmButton = {

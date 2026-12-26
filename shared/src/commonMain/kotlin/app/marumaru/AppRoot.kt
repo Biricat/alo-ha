@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.ui.platform.SystemBars
 import app.marumaru.ui.theme.readableText
 import app.marumaru.ui.theme.primaryText
 import androidx.compose.ui.graphics.lerp
@@ -123,7 +124,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
+import app.marumaru.ui.components.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -243,6 +244,8 @@ fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit
 
 @Composable
 private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () -> Unit) {
+    // Setup is always on black.
+    SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         var sheetOpen by rememberSaveable { mutableStateOf(false) }

@@ -72,7 +72,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
+import app.marumaru.ui.components.Tab
 import androidx.compose.material3.Text
 import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable

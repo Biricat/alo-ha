@@ -510,7 +510,7 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
             )
             androidx.compose.material3.PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = MaterialTheme.colorScheme.background) {
                 listOf("Steps", "Preview" + (state?.posts?.size?.takeIf { it > 0 }?.let { " · $it" } ?: "")).forEachIndexed { i, t ->
-                    androidx.compose.material3.Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
+                    app.marumaru.ui.components.Tab(selected = pager.currentPage == i, onClick = { scope.launch { pager.animateScrollToPage(i) } }, text = { Text(t) })
                 }
             }
         }

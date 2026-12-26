@@ -17,6 +17,10 @@ expect fun rememberOpenExternally(): (String) -> Unit
 @Composable
 expect fun rememberNotificationPermission(onResult: (Boolean) -> Unit): () -> Unit
 
+/** Keeps the clock and signal icons readable: light on a dark app, dark on a light one, whatever the phone itself is set to. */
+@Composable
+expect fun SystemBars(mode: app.marumaru.model.ThemeMode)
+
 /** The app's version name. */
 @Composable
 expect fun appVersion(): String

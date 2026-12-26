@@ -43,6 +43,19 @@ actual fun rememberNotificationPermission(onResult: (Boolean) -> Unit): () -> Un
 }
 
 @Composable
+actual fun SystemBars(mode: app.marumaru.model.ThemeMode) {
+    // The whole window takes the style, so the keyboard and system sheets match too.
+    val style = when (mode) {
+        app.marumaru.model.ThemeMode.System -> platform.UIKit.UIUserInterfaceStyle.UIUserInterfaceStyleUnspecified
+        app.marumaru.model.ThemeMode.Light -> platform.UIKit.UIUserInterfaceStyle.UIUserInterfaceStyleLight
+        else -> platform.UIKit.UIUserInterfaceStyle.UIUserInterfaceStyleDark
+    }
+    androidx.compose.runtime.LaunchedEffect(style) {
+        platform.UIKit.UIApplication.sharedApplication.windows.forEach { (it as? platform.UIKit.UIWindow)?.overrideUserInterfaceStyle = style }
+    }
+}
+
+@Composable
 actual fun appVersion(): String = NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String ?: ""
 
 actual fun durationLabel(seconds: Long): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"

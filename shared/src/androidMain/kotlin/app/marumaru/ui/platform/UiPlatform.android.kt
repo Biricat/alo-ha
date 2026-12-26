@@ -37,6 +37,20 @@ actual fun rememberNotificationPermission(onResult: (Boolean) -> Unit): () -> Un
 }
 
 @Composable
+actual fun SystemBars(mode: app.marumaru.model.ThemeMode) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val dark = when (mode) {
+        app.marumaru.model.ThemeMode.System -> androidx.compose.foundation.isSystemInDarkTheme()
+        app.marumaru.model.ThemeMode.Light -> false
+        else -> true
+    }
+    androidx.compose.runtime.LaunchedEffect(view, dark) {
+        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, view).run { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
+}
+
+@Composable
 actual fun appVersion(): String {
     val ctx = LocalContext.current
     return remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
