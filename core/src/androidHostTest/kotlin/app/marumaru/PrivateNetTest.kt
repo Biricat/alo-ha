@@ -110,6 +110,16 @@ class PrivateNetTest {
         assertTrue(seen.any { it == "POST /posts/p1/like auth=Bearer t0k" })
     }
 
+    @Test fun picturesGetTheTokenOnlyOnTheirOwnServerOverHttps() {
+        PrivateNet.useAccounts(listOf(account(), Account(Network.Mastodon, "mastodon.social", "@me", "secret")))
+        assertEquals("t0k", PrivateNet.imageToken(host, https = true))
+        assertNull(PrivateNet.imageToken(host, https = false))
+        assertNull(PrivateNet.imageToken("elsewhere.test", https = true))
+        assertNull(PrivateNet.imageToken("mastodon.social", https = true))
+        PrivateNet.useAccounts(emptyList())
+        assertNull(PrivateNet.imageToken(host, https = true))
+    }
+
     @Test fun refusedRequestsShowTheServersMessage() {
         val a = account().copy(token = "wrong")
         val e = runCatching { PrivateNet.feed(a, null) }.exceptionOrNull()

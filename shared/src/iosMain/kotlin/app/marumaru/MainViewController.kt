@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.networks.private.ImageAuth
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.config.Brand
 import app.marumaru.ui.state.Background
@@ -24,10 +25,11 @@ fun MainViewController() = ComposeUIViewController {
         Background.scheduleInbox = { on -> if (on) IosBackground.schedule() else if (CommentGuard.rules() == null) IosBackground.cancel() }
         Background.scheduleGuard = { if (CommentGuard.rules() != null) IosBackground.schedule() }
     }
-    // Pictures come through Ktor on URLSession, as the app's own requests do.
+    // Pictures come through Ktor on URLSession, as the app's own requests do. Private networks may only serve them to
+    // signed-in members.
     remember {
         coil3.SingletonImageLoader.setSafe { ctx ->
-            coil3.ImageLoader.Builder(ctx).components { add(coil3.network.ktor3.KtorNetworkFetcherFactory(httpClient = { io.ktor.client.HttpClient(io.ktor.client.engine.darwin.Darwin) })) }.build()
+            coil3.ImageLoader.Builder(ctx).components { add(coil3.network.ktor3.KtorNetworkFetcherFactory(httpClient = { io.ktor.client.HttpClient(io.ktor.client.engine.darwin.Darwin) { install(ImageAuth) } })) }.build()
         }
     }
     val vm = viewModel { FeedViewModel() }

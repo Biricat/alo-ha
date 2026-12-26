@@ -78,6 +78,9 @@ object PrivateNet {
     /** Your token per private-network host, sent with image requests there (their media may need signing in). */
     @Volatile var tokens: Map<String, String> = emptyMap()
 
+    /** Your token for a picture at [host]: only for a private network you're signed in to, and only over https. */
+    fun imageToken(host: String, https: Boolean): String? = tokens[host].takeIf { https }
+
     fun useAccounts(accounts: List<Account>) {
         tokens = accounts.filter { it.network == Network.Private }.associate { it.host to it.token }
         // Names for headers and labels before any request has been made.
