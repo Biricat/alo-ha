@@ -303,7 +303,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                         Tab.Discover -> DiscoverScreen(vm, pad)
                         Tab.Compose -> ComposeScreen(vm, replyTo = null, bottom = pad, onClose = null, onAddAccount = { vm.push(Route.Accounts) }, onPosted = { tab = Tab.Home })
                         Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
-                        Tab.You -> YouScreen(vm, pad)
+                        Tab.Settings -> SettingsScreen(vm, pad)
                     }
                 }
             }
@@ -322,7 +322,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                             is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
                             is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only)
                             is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
-                            Route.Settings -> SettingsScreen(vm)
+                            Route.You -> YouScreen(vm)
                             Route.Accounts -> AccountsScreen(vm)
                             Route.Feeds -> FeedsScreen(vm)
                             is Route.ShowcaseOf -> ShowcaseScreen(vm, top.showcase)
@@ -431,7 +431,6 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
     val pager = rememberPagerState(initialPage = vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size }
     LaunchedEffect(pager.currentPage) { vm.homePage = pager.currentPage }
     val scope = rememberCoroutineScope()
-    val tab = tabs[pager.currentPage.coerceAtMost(tabs.lastIndex)]
     val filtered = vm.filter != FilterSpec()
 
     Scaffold(
@@ -451,7 +450,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(onClick = { vm.refresh(tab, force = true) }) { Icon(Ix.Refresh, "Refresh") }
+                    IconButton(onClick = { vm.push(Route.You) }) { Icon(Ix.User, "You") }
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,

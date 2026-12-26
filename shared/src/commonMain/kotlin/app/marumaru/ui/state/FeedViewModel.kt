@@ -175,7 +175,8 @@ sealed interface Route {
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */
     data class GroupAdmin(val showcase: Showcase) : Route
-    data object Settings : Route
+    /** Your profiles. */
+    data object You : Route
     data object Accounts : Route
     data object Feeds : Route
     data object Moderation : Route

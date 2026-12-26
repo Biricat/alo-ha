@@ -67,12 +67,12 @@ import app.marumaru.ui.components.secondaryItemAlpha
 
 /** App settings: logo, switches, then destinations, split by dividers. */
 @Composable
-fun SettingsScreen(vm: FeedViewModel) {
+fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
     val version = appVersion()
     var showLicenses by remember { mutableStateOf(false) }
     val uri = LocalUriHandler.current
     val openExternally = rememberOpenExternally()
-    Scaffold(topBar = { AppBar(title = "Settings", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(Modifier.padding(bottom), topBar = { AppBar(title = "Settings") }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item { PreferenceGroupHeader("Accounts and feeds") }
             item {
