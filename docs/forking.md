@@ -64,6 +64,8 @@ private.name=Friends
 feature.privateNetworks=false
 ```
 
+Add `private.signUp=false` if accounts are made elsewhere: the app then only offers signing in.
+
 `private.server` is your backend's address. It has to serve the description and API in
 [private-networks.md](private-networks.md), over https. If the API is at another address, the description says where.
 
@@ -103,7 +105,15 @@ setting that isn't there, a pull request adding it helps every fork.
 ## 5. Before you release
 
 - Write your own README, privacy policy and terms, and the store texts in `fastlane/`. They describe Alo-ha.
-- Use your own signing key. Pushing a tag such as `v1.0.0` makes a signed draft release once your repository has the
-  secrets `HIROBA_KEYSTORE` (your key file in base64, with the alias `hiroba`) and `HIROBA_KEYSTORE_PASSWORD`.
+- Use your own signing key, always the same one: phones refuse an update signed with another. Pushing a tag such as
+  `v1.0.0` makes a signed draft release, with `brand/changelogs/<app.versionCode>.txt` as its notes, once your repository
+  has these secrets (Settings > Secrets and variables > Actions):
+
+  | Secret | What it is |
+  |---|---|
+  | `KEYSTORE` | Your key file in base64: `base64 -i my.jks`. A `.jks` or `.p12` both work. |
+  | `KEYSTORE_PASSWORD` | Its password. |
+  | `KEY_ALIAS` | The key's name in it. |
+  | `KEY_PASSWORD` | The key's own password, if it differs. |
 - Keep the [license](../LICENSE): Apache 2.0 lets you change and sell the app, and asks you to keep its notices.
 - Use your own name and app icon, so people can tell your app from Alo-ha.

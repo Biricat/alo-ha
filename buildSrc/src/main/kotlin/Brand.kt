@@ -3,7 +3,8 @@ import java.util.Properties
 
 /** The app's settings: config/app.properties, with a fork's brand/app.properties on top. Wrong ones stop the build and say why. */
 class Brand(root: File) {
-    val folder = root.resolve("brand")
+    /** BRAND_FOLDER=none leaves a fork's settings out: the app's own tests expect Alo-ha's. */
+    val folder = root.resolve(System.getenv("BRAND_FOLDER")?.ifEmpty { null } ?: "brand")
     /** What the generated code depends on, so a change is picked up. */
     val files = listOf(root.resolve("config/app.properties"), folder.resolve("app.properties")).filter { it.exists() }
 
@@ -87,6 +88,7 @@ class Brand(root: File) {
             |    /** The app's own private network, or empty. */
             |    const val PRIVATE_SERVER = ${q(privateServer)}
             |    const val PRIVATE_NAME = ${q(text("private.name").ifEmpty { privateServer })}
+            |    const val PRIVATE_SIGN_UP = ${on("private.signUp")}
             |    const val PRIVATE_NETWORKS = ${on("feature.privateNetworks")}
             |    const val DISCOVER = ${on("feature.discover")}
             |    const val FOR_YOU = ${on("feature.forYou")}

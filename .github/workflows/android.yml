@@ -20,7 +20,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 17, cache: gradle }
-      - run: ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest --continue
+      # These expect Alo-ha's settings; in a fork, what holds for any is checked with its own too.
+      - run: BRAND_FOLDER=none ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest --continue
+      - if: hashFiles('brand/app.properties') != ''
+        run: ./gradlew :core:testAndroidHostTest --tests "app.marumaru.ForkTest"
 
   build:
     runs-on: ubuntu-24.04
@@ -51,7 +54,7 @@ jobs:
             echo "== $apk"
             dir=$(mktemp -d); unzip -q "$apk" -d "$dir"
             find "$dir/lib" -name 'libmarumaru_*.so' | grep -q libmarumaru_lid.so || { echo "::error::Language detection library missing"; exit 1; }
-            case $apk in *armeabi*) ;; *) find "$dir/lib" -name libmarumaru_bergamot.so | grep -q . || { echo "::error::Translation library missing"; exit 1; } ;; esac
+            case $apk$(config/get.sh feature.translation) in *armeabi*|*false) ;; *) find "$dir/lib" -name libmarumaru_bergamot.so | grep -q . || { echo "::error::Translation library missing"; exit 1; } ;; esac
             # Classes and addresses of Google's log uploader, and the removed AI providers.
             if grep -alE 'firebaselogging|CctBackendFactory|CctTransportBackend|datatransport/runtime/backends|api\.openai\.com|api\.anthropic\.com' "$dir"/classes*.dex; then
               echo "::error::Google's log uploader or an AI provider is in the APK"; exit 1
@@ -68,7 +71,7 @@ jobs:
         with: { distribution: temurin, java-version: 17, cache: gradle }
       - name: Make a pretend fork
         run: |
-          mkdir -p brand/icons
+          rm -rf brand && mkdir -p brand/icons
           cat > brand/app.properties <<'EOF'
           app.name=Bird & "Café" $5
           app.id=org.example.birds
@@ -123,8 +126,8 @@ jobs:
         with: { distribution: temurin, java-version: 17, cache: gradle }
       - name: Make a pretend fork
         run: |
-          mkdir brand
-          printf '%s\n' app.name=Friends app.id=org.example.friends networks= private.server=friends.example private.name=Friends feature.privateNetworks=false feature.translation=false > brand/app.properties
+          rm -rf brand && mkdir brand
+          printf '%s\n' app.name=Friends app.id=org.example.friends networks= private.server=friends.example private.name=Friends private.signUp=false feature.privateNetworks=false feature.translation=false > brand/app.properties
       - run: ./gradlew :app:assembleDebug :core:testAndroidHostTest --tests "app.marumaru.ForkTest"
       - name: Wrong settings stop the build and say why
         run: |

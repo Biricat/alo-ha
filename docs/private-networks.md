@@ -31,7 +31,7 @@ Serve this file at `https://<your-domain>/.well-known/alo-ha.json`:
 | `api` | Optional. Where the API below lives. Default: `https://<your-domain>/alo-ha/v1`. |
 | `signup` | `"open"`: anyone can sign up. `"invite"` (default): sign-up needs an invite code. `"closed"`: you create accounts yourself, people only sign in. |
 | `audiences` | Optional. Who a new post can be for, e.g. `[{"id": "following", "label": "People who follow me"}, {"id": "public", "label": "Everyone"}]`. Alo-ha shows the choice in the composer, starting on the `audience` from `GET /me`. |
-| `features` | Optional extras: `"media"` (photo and video posts), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; Alo-ha's comment rules use it), `"edit"` (people can edit their own posts). |
+| `features` | Optional extras: `"reset-password"` (people who forgot theirs get a code by email), `"media"` (photo and video posts), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; Alo-ha's comment rules use it), `"edit"` (people can edit their own posts). |
 
 Networks set up when the app was called MaruMaru keep working: Alo-ha also reads `/.well-known/marumaru.json`, and expects
 the API of a network that has only that file at `/marumaru/v1`. To move, serve the new file with `"alo-ha": 1` and set `api`
@@ -39,7 +39,7 @@ to wherever your API is.
 
 ## 2. Implement the API
 
-All requests and responses are JSON. Everything except `/login` and `/signup` needs
+All requests and responses are JSON. Everything except `/login`, `/signup` and `/password/…` needs
 `Authorization: Bearer <token>`, and must be refused without one. Errors are any non-2xx status with
 `{"error": "message shown to the person"}`.
 
@@ -49,9 +49,14 @@ All requests and responses are JSON. Everything except `/login` and `/signup` ne
 |---|---|---|
 | `POST /signup` | `{"username", "password", "invite"?}` | `{"token", "user": Person}` |
 | `POST /login` | `{"username", "password"}` | `{"token", "user": Person}` |
+| `POST /password/code` | `{"username"}` | `204`, whether or not there is such an account. Emails the person a code. Only with `reset-password`. |
+| `POST /password/reset` | `{"username", "code", "password"}` | `204`. Only with `reset-password`. |
 | `GET /me` | | `Person` |
 | `PATCH /me` | `{"name"?, "bio"?}` | `Person` |
 | `POST /me/avatar` | multipart: `file` (JPEG) | `Person` |
+
+With `reset-password`, `username` can also be the person's email address, in `/login` and both `/password` requests. Limit
+how often codes are sent and tried, and let them expire.
 
 ### Reading
 
