@@ -29,6 +29,7 @@
 			<string>app.marumaru.auth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>hiroba</string>
 				<string>marumaru</string>
 				<string>io.gitlab.2d2cat</string>
 			</array>

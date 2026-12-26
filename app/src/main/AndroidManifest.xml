@@ -30,11 +30,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="marumaru" android:host="auth" />
             </intent-filter>
-            <!-- Invite links to private networks: marumaru://join?network=friends.example&code=ABC -->
+            <!-- Invite links to private networks: hiroba://join?network=friends.example&code=ABC (marumaru:// in older ones) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hiroba" android:host="join" />
                 <data android:scheme="marumaru" android:host="join" />
             </intent-filter>
         </activity>

@@ -8,11 +8,11 @@ networks, offers reposts or share links for them, or sends them to AI.
 
 ## 1. Describe your network
 
-Serve this file at `https://<your-domain>/.well-known/marumaru.json`:
+Serve this file at `https://<your-domain>/.well-known/hiroba.json`:
 
 ```json
 {
-  "marumaru": 1,
+  "hiroba": 1,
   "name": "Friends",
   "icon": "/icon.png",
   "signup": "invite",
@@ -22,13 +22,17 @@ Serve this file at `https://<your-domain>/.well-known/marumaru.json`:
 
 | Field | Meaning |
 |---|---|
-| `MaruMaru` | Version of this spec. Always `1` for now. |
+| `hiroba` | Version of this spec. Always `1` for now. |
 | `name` | Shown in Hiroba. |
 | `icon` | Optional. A URL, or a path on your domain. |
-| `api` | Optional. Where the API below lives. Default: `https://<your-domain>/marumaru/v1`. |
+| `api` | Optional. Where the API below lives. Default: `https://<your-domain>/hiroba/v1`. |
 | `signup` | `"open"`: anyone can sign up. `"invite"` (default): sign-up needs an invite code. `"closed"`: you create accounts yourself, people only sign in. |
 | `audiences` | Optional. Who a new post can be for, e.g. `[{"id": "following", "label": "People who follow me"}, {"id": "public", "label": "Everyone"}]`. Hiroba shows the choice in the composer, starting on the `audience` from `GET /me`. |
 | `features` | Optional extras: `"media"` (photo and video posts), `"notifications"`, `"remove-replies"` (a post's author can delete replies under their post; Hiroba's comment rules use it), `"edit"` (people can edit their own posts). |
+
+Networks set up when the app was called MaruMaru keep working: Hiroba also reads `/.well-known/marumaru.json`, and expects
+the API of a network that has only that file at `/marumaru/v1`. To move, serve the new file with `"hiroba": 1` and set `api`
+to wherever your API is.
 
 ## 2. Implement the API
 
@@ -101,7 +105,7 @@ requests to your domain (and only there), so media can stay behind sign-in.
 Share your address, or a link Hiroba opens directly:
 
 ```
-marumaru://join?network=friends.example&code=ABC123
+hiroba://join?network=friends.example&code=ABC123
 ```
 
 Typing `https://friends.example/join?code=ABC123` into Hiroba's "Private network" screen works too: the

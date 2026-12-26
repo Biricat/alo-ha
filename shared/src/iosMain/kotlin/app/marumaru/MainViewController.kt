@@ -34,7 +34,7 @@ fun MainViewController() = ComposeUIViewController {
             val u = parseUrl(url) ?: return@collect
             // The same links MainActivity handles: browser sign-ins, and invites to a private network.
             if (url.startsWith("marumaru://auth")) vm.handleRedirect(url)
-            if (url.startsWith("marumaru://join")) u.queryParameter("network")?.let { n ->
+            if (url.startsWith("hiroba://join") || url.startsWith("marumaru://join")) u.queryParameter("network")?.let { n ->
                 vm.push(Route.AddNetwork(n + (u.queryParameter("code")?.let { "?code=$it" } ?: "")))
             }
         }

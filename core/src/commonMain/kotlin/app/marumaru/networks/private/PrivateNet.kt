@@ -44,16 +44,16 @@ import kotlinx.serialization.json.putJsonArray
 
 /**
  * Private networks: anyone's own social network, added in Hiroba by its address. The server implements
- * Hiroba's small open API (docs/private-networks.md) and describes itself at `/.well-known/marumaru.json`.
+ * Hiroba's small open API (docs/private-networks.md) and describes itself at `/.well-known/hiroba.json`.
  *
  * Nothing from a private network is federated, listed in a directory, shared to other networks or sent to AI.
  */
 @Serializable
 data class NetManifest(
-    @SerialName("marumaru") val version: Int = 1,
+    @SerialName("hiroba") val version: Int = 1,
     val name: String,
     val icon: String? = null,
-    /** Where the API lives; defaults to https://<domain>/marumaru/v1. */
+    /** Where the API lives; defaults to https://<domain>/hiroba/v1. */
     val api: String = "",
     /** "open", "invite" (sign-up needs a code), or "closed" (accounts are made elsewhere). */
     val signup: String = "invite",
@@ -82,20 +82,24 @@ object PrivateNet {
 
     private val jsonType = "application/json".toMediaType()
 
-    fun parse(text: String): NetManifest = json.decodeFromString(NetManifest.serializer(), text)
+    /** [api]: where the API is when [text] doesn't say; accounts saved before the app was renamed mean the old address. */
+    fun parse(text: String, api: String = "/marumaru/v1"): NetManifest =
+        json.decodeFromString(NetManifest.serializer(), text).let { if (it.api.isBlank()) it.copy(api = api) else it }
 
     fun remember(host: String, m: NetManifest) = synchronized(manifests) { manifests[host] = m }
     fun manifest(host: String): NetManifest? = synchronized(manifests) { manifests[host] }
     fun of(a: Account): NetManifest = manifest(a.host) ?: parse(a.extra ?: error("No description for ${a.host}.")).also { remember(a.host, it) }
 
-    /** Reads `/.well-known/marumaru.json` from [input]: a domain, a URL or an invite link. */
+    /** Reads `/.well-known/hiroba.json` (or marumaru.json, its old name) from [input]: a domain, a URL or an invite link. */
     fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
-        val body = execute(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", AppConfig.USER_AGENT).build()).use {
-            if (!it.isSuccessful) error("$host isn't set up for Hiroba.")
-            it.body.string()
-        }
-        return host to parse(body).also { remember(host, it) }
+        val m = listOf("hiroba", "marumaru").firstNotNullOfOrNull { name ->
+            execute(Request.Builder().url("https://$host/.well-known/$name.json").header("User-Agent", AppConfig.USER_AGENT).build()).use {
+                // Some servers answer any address with a web page, so what comes back has to read as a description.
+                if (it.isSuccessful) runCatching { parse(it.body.string(), api = "/$name/v1") }.getOrNull() else null
+            }
+        } ?: error("$host isn't set up for Hiroba.")
+        return host to m.also { remember(host, it) }
     }
 
     fun hostOf(input: String) = input.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').lowercase()
@@ -105,7 +109,7 @@ object PrivateNet {
         Regex("""[?&](?:code|invite)=([^&#\s]+)""").find(input)?.groupValues?.get(1)
             ?: Regex("""/(?:join|invite)/([^/?#\s]+)""").find(input)?.groupValues?.get(1)
 
-    fun base(m: NetManifest, host: String) = m.api.ifBlank { "/marumaru/v1" }.let { if (it.startsWith("/")) "https://$host$it" else it }.trimEnd('/')
+    fun base(m: NetManifest, host: String) = m.api.let { if (it.startsWith("/")) "https://$host$it" else it }.trimEnd('/')
 
     private fun url(a: Account, path: String) = base(of(a), a.host) + path
 

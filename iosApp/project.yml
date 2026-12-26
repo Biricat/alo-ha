@@ -25,10 +25,10 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        # Browser sign-ins come back on marumaru://auth.
+        # Browser sign-ins come back on marumaru://auth; invites to private networks are hiroba://join.
         CFBundleURLTypes:
           - CFBundleURLName: app.marumaru.auth
-            CFBundleURLSchemes: [marumaru, io.gitlab.2d2cat]
+            CFBundleURLSchemes: [hiroba, marumaru, io.gitlab.2d2cat]
         # The timed notification check (stage C4).
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [app.marumaru.inbox]
