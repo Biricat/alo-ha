@@ -41,9 +41,12 @@ fun Portrait(p: Person, modifier: Modifier) = Portrait(p.network, p.handle, p.ho
 @Composable
 fun Portrait(p: Post, modifier: Modifier, description: String? = null) = Portrait(p.network, p.handle, p.host, p.avatar, modifier, description)
 
-/** Yours. */
+/** Yours, or a guest Pal before signing in. */
 @Composable
-fun Portrait(a: Account, modifier: Modifier) = Portrait(a.network, a.handle, a.host, null, modifier)
+fun Portrait(a: Account?, modifier: Modifier, description: String? = null) {
+    if (a == null) Picture(null, "guest", modifier, description)
+    else Portrait(a.network, a.handle, a.host, null, modifier, description)
+}
 
 /** A picture you've just picked for yourself, before it's saved. */
 @Composable

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.selection.selectable
+import app.marumaru.ui.components.LocalRouteEntering
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.model.publicNetworks
@@ -127,6 +128,7 @@ import app.marumaru.ui.components.EmptyScreenAction
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -227,7 +229,13 @@ fun ComposeScreen(
     var showDrafts by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    LaunchedEffect(Unit) { if (!photos) runCatching { focus.requestFocus() } }
+    val canFocus by rememberUpdatedState(!LocalRouteEntering.current && !LocalCovered.current)
+    LaunchedEffect(Unit) {
+        if (!photos) {
+            androidx.compose.runtime.snapshotFlow { canFocus }.first { it }
+            runCatching { focus.requestFocus() }
+        }
+    }
 
     // Detect the language as you type, so posts are tagged correctly without asking.
     LaunchedEffect(text) {

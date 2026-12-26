@@ -79,7 +79,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int) {
     ) {
         HorizontalPager(pager, Modifier.fillMaxSize().graphicsLayer { translationY = drag.value }, userScrollEnabled = !zoomed) { i ->
             val m = post.media[i]
-            if (m.video) VideoPage(vm, post, m, playing = pager.currentPage == i) else ZoomableImage(m) { zoomed = it }
+            if (m.video) VideoPage(vm, post, m, playing = !LocalCovered.current && pager.currentPage == i) else ZoomableImage(m) { zoomed = it }
         }
         if (drag.value != 0f) return@Box // hide the controls while dragging
         Row(

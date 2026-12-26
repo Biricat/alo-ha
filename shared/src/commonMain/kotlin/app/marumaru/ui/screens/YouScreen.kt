@@ -52,9 +52,11 @@ import kotlinx.coroutines.launch
 
 /** Your profile on each network you've signed in to, one tab per account. */
 @Composable
-fun YouScreen(vm: FeedViewModel) {
+fun YouScreen(vm: FeedViewModel, initialAccount: Account?, onSelected: (String) -> Unit) {
     val accounts = vm.accounts
-    val pager = rememberPagerState { vm.accounts.size }
+    val pager = rememberPagerState(initialPage = accounts.indexOf(initialAccount).coerceAtLeast(0)) { vm.accounts.size }
+    val selected = accounts.getOrNull(pager.settledPage)?.key
+    LaunchedEffect(selected) { selected?.let(onSelected) }
     val scope = rememberCoroutineScope()
 
     Scaffold(

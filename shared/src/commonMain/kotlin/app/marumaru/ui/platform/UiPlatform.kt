@@ -47,3 +47,5 @@ expect fun htmlAnnotated(html: String, linkStyles: androidx.compose.ui.text.Text
 /** Whether the person has asked their phone for less motion. */
 @Composable
 expect fun reduceMotion(): Boolean
+
+expect val iosNavigation: Boolean

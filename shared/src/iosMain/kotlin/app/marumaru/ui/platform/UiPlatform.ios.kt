@@ -86,3 +86,5 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = UIKitView(
 
 @Composable
 actual fun reduceMotion(): Boolean = platform.UIKit.UIAccessibilityIsReduceMotionEnabled()
+
+actual val iosNavigation = true

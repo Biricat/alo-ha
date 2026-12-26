@@ -91,3 +91,5 @@ actual fun htmlAnnotated(html: String, linkStyles: androidx.compose.ui.text.Text
 @Composable
 actual fun reduceMotion(): Boolean =
     android.provider.Settings.Global.getFloat(androidx.compose.ui.platform.LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+actual val iosNavigation = false

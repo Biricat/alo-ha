@@ -1,5 +1,9 @@
 package app.marumaru
 
+import androidx.compose.ui.draw.clip
+import app.marumaru.model.Account
+import app.marumaru.ui.components.Portrait
+import app.marumaru.ui.components.RouteStack
 import app.marumaru.ui.components.LogoName
 import app.marumaru.ui.components.HeaderRefresh
 import app.marumaru.ui.components.RefreshBox
@@ -105,15 +109,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Typography
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -122,7 +123,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -145,7 +145,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -260,6 +259,9 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
     SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+        // Keep the header and You on the same profile, independent of posting preferences.
+        var profileKey by rememberSaveable { mutableStateOf<String?>(null) }
+        val profile = vm.accounts.firstOrNull { it.key == profileKey } ?: vm.accounts.firstOrNull()
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
         var sheetPage by rememberSaveable { mutableStateOf(SheetPage.Display) }
         var inboxFilterOpen by rememberSaveable { mutableStateOf(false) }
@@ -319,72 +321,63 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                     )
                 },
             ) { pad ->
-                Crossfade(tab, animationSpec = tween(200), label = "tab") { t ->
-                    places.SaveableStateProvider(t.name) { when (t) {
-                        Tab.Home -> HomeScreen(vm, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
+                places.SaveableStateProvider(tab.name) {
+                    when (tab) {
+                        Tab.Home -> HomeScreen(vm, profile, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
                         Tab.Discover -> DiscoverScreen(vm, pad)
                         Tab.Compose -> Unit // opens over the tabs
                         Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
                         Tab.Settings -> SettingsScreen(vm, pad)
-                    } }
+                    }
                 }
             }
             }
 
-            // Pushed screens cover the tabs.
-            // Screens under the top one stay alive (hidden, nothing plays), so coming back keeps their posts and scroll.
-            vm.stack.toList().forEachIndexed { i, top ->
-                val covered = i < vm.stack.lastIndex
-                // A YouTube page can't be told to stay quiet, so it's rebuilt when you come back to it.
-                if (!covered || top !is Route.YouTube) key(i, top) { androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides covered) {
-                // imePadding: screens opened over the tabs shrink above the keyboard, so the focused field stays visible.
-                Surface(Modifier.fillMaxSize().imePadding().then(if (covered) Modifier.graphicsLayer { alpha = 0f }.clearAndSetSemantics { } else Modifier)) {
-                        when (top) {
-                            is Route.ThreadOf -> ThreadScreen(vm, top.post)
-                            is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
-                            is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos,
-                                // Written from the tabs: to the feed, to see it.
-                                onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
-                            is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
-                            Route.You -> YouScreen(vm)
-                            Route.Accounts -> AccountsScreen(vm)
-                            Route.Feeds -> FeedsScreen(vm)
-                            is Route.ShowcaseOf -> ShowcaseScreen(vm, top.showcase)
-                            is Route.GroupAdmin -> GroupAdminScreen(vm, top.showcase)
-                            Route.Moderation -> ModerationScreen(vm)
-                            Route.SmartFilters -> SmartFiltersScreen(vm)
-                            Route.Appearance -> AppearanceScreen(vm)
-                            Route.Trusted -> TrustedScreen(vm)
-                            is Route.AddNetwork -> AddNetworkScreen(vm, top.input)
-                            is Route.ResetPassword -> ResetPasswordScreen(vm, top.host, top.user)
-                            Route.BrowseServers -> BrowseServersScreen(vm)
-                            Route.CommentRules -> CommentRulesScreen(vm)
-                            Route.ForYouSettings -> ForYouScreen(vm)
-                            is Route.ForYouPart -> ForYouPartScreen(vm, top.part)
-                            Route.LocalFollows -> LocalFollowsScreen(vm)
-                            Route.Translation -> TranslationScreen(vm)
-                            is Route.Tag -> TagScreen(vm, top.tag, top.network)
-                            is Route.ConnectionsOf -> ConnectionsScreen(vm, top.ref, top.name, top.kind)
-                            is Route.Reader -> ReaderScreen(vm, top.url, top.feed)
-                            is Route.Wiki -> WikiScreen(vm, top.host, top.title)
-                            is Route.OpenLink -> OpenLinkScreen(vm, top)
-                            is Route.YouTube -> YoutubeScreen(vm, top.id)
-                            is Route.Watch -> WatchScreen(vm, top.post, top.index)
-                            is Route.EditCustomFeed -> CustomFeedEditor(vm, top.id)
-                            Route.Languages -> LanguagesScreen(vm)
-                            Route.Relays -> RelaysScreen(vm)
-                            Route.Messages -> MessagesScreen(vm)
-                            is Route.ChatOf -> ChatScreen(vm, top.conversation)
-                            Route.Bookmarks -> BookmarksScreen(vm)
-                            is Route.ListsOf -> ListsScreen(vm, top.account)
-                            is Route.FollowRequests -> FollowRequestsScreen(vm, top.account)
-                            is Route.EditProfile -> EditProfileScreen(vm, top.account)
-                            is Route.Servers -> ServersScreen(vm, top.network, top.signUp)
-                            is Route.ServerOf -> ServerScreen(vm, top.network, top.host)
-                            is Route.SignUp -> SignUpScreen(vm, top.network, top.host)
-                        }
+            RouteStack(vm.stack.toList()) { top ->
+                when (top) {
+                    is Route.ThreadOf -> ThreadScreen(vm, top.post)
+                    is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
+                    is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos,
+                        // Written from the tabs: to the feed, to see it.
+                        onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
+                    is Route.MediaOf -> MediaViewer(vm, top.post, top.index)
+                    Route.You -> YouScreen(vm, profile) { profileKey = it }
+                    Route.Accounts -> AccountsScreen(vm)
+                    Route.Feeds -> FeedsScreen(vm)
+                    is Route.ShowcaseOf -> ShowcaseScreen(vm, top.showcase)
+                    is Route.GroupAdmin -> GroupAdminScreen(vm, top.showcase)
+                    Route.Moderation -> ModerationScreen(vm)
+                    Route.SmartFilters -> SmartFiltersScreen(vm)
+                    Route.Appearance -> AppearanceScreen(vm)
+                    Route.Trusted -> TrustedScreen(vm)
+                    is Route.AddNetwork -> AddNetworkScreen(vm, top.input)
+                    is Route.ResetPassword -> ResetPasswordScreen(vm, top.host, top.user)
+                    Route.BrowseServers -> BrowseServersScreen(vm)
+                    Route.CommentRules -> CommentRulesScreen(vm)
+                    Route.ForYouSettings -> ForYouScreen(vm)
+                    is Route.ForYouPart -> ForYouPartScreen(vm, top.part)
+                    Route.LocalFollows -> LocalFollowsScreen(vm)
+                    Route.Translation -> TranslationScreen(vm)
+                    is Route.Tag -> TagScreen(vm, top.tag, top.network)
+                    is Route.ConnectionsOf -> ConnectionsScreen(vm, top.ref, top.name, top.kind)
+                    is Route.Reader -> ReaderScreen(vm, top.url, top.feed)
+                    is Route.Wiki -> WikiScreen(vm, top.host, top.title)
+                    is Route.OpenLink -> OpenLinkScreen(vm, top)
+                    is Route.YouTube -> YoutubeScreen(vm, top.id)
+                    is Route.Watch -> WatchScreen(vm, top.post, top.index)
+                    is Route.EditCustomFeed -> CustomFeedEditor(vm, top.id)
+                    Route.Languages -> LanguagesScreen(vm)
+                    Route.Relays -> RelaysScreen(vm)
+                    Route.Messages -> MessagesScreen(vm)
+                    is Route.ChatOf -> ChatScreen(vm, top.conversation)
+                    Route.Bookmarks -> BookmarksScreen(vm)
+                    is Route.ListsOf -> ListsScreen(vm, top.account)
+                    is Route.FollowRequests -> FollowRequestsScreen(vm, top.account)
+                    is Route.EditProfile -> EditProfileScreen(vm, top.account)
+                    is Route.Servers -> ServersScreen(vm, top.network, top.signUp)
+                    is Route.ServerOf -> ServerScreen(vm, top.network, top.host)
+                    is Route.SignUp -> SignUpScreen(vm, top.network, top.host)
                 }
-                } }
             }
 
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = 88.dp)) { m ->
@@ -465,7 +458,7 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
 
 /** Home: the app bar, then Following / All tabs that swipe sideways. */
 @Composable
-fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     val tabs = vm.homeTabs
     // Remember the open tab across bottom-tab switches, which dispose this screen.
     val pager = remember { androidx.compose.foundation.pager.PagerState(vm.homePage.coerceAtMost(tabs.lastIndex)) { vm.homeTabs.size } }
@@ -488,7 +481,9 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
                     }
                     LogoName(refresh.getValue(currentTab.key), Modifier.weight(1f))
-                    IconButton(onClick = { vm.push(Route.You) }) { Icon(Ix.User, "You") }
+                    IconButton(onClick = { vm.push(Route.You) }) {
+                        Portrait(profile, Modifier.size(32.dp).clip(CircleShape), profile?.let { "You, ${it.handle}" } ?: "You")
+                    }
                 }
                 PrimaryScrollableTabRow(
                     selectedTabIndex = pager.currentPage,
