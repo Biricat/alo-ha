@@ -360,7 +360,12 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 } }
             }
 
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 88.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 88.dp)) { m ->
+                // Flat: Material's own message has a shadow.
+                Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface) {
+                    Text(m.visuals.message, Modifier.padding(horizontal = 16.dp, vertical = 14.dp), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
 
         if (sheetOpen) {
