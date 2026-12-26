@@ -140,6 +140,13 @@ val FollowingTab = HomeTab("following", "Following")
 val ForYouTab = HomeTab("foryou", "For you")
 val AllTab = HomeTab("all", "All")
 
+/** Posts understood before an empty feed first shows, and at a time after that. */
+private const val FIRST_BATCH = 12
+private const val REST_BATCH = 40
+
+/** Priority of naming what's in a picture: behind every picture waiting to be checked. */
+private const val LATER = 1_000_000
+
 /** A Home feed: its posts, and for each source the cursor of its next page (sources that ran out are dropped). */
 data class FeedState(
     val posts: List<Post> = emptyList(),
@@ -490,6 +497,13 @@ class FeedViewModel : ViewModel() {
 
     private val renewed: Renewed = { a -> viewModelScope.launch(Dispatchers.Main) { replaceAccount(a) } }
 
+    // The first init below already loads a feed, so what loading uses has to be declared above it.
+    /** While the phone takes it easy ([shouldEaseOff]), how many posts from the top of each tab have their pictures checked. */
+    private val checkUpTo = mutableMapOf<String, Int>()
+
+    /** Checked posts on their way into a tab, by id: they land together a few times a second, not one redraw each. */
+    private val landing = mutableMapOf<String, MutableMap<String, Post>>()
+
     private val settings = keyValues("settings")
 
     /** The on-device ranking model behind For you. */
@@ -641,10 +655,6 @@ class FeedViewModel : ViewModel() {
             setFeed(tab) { it.copy(posts = if (arrived.isEmpty() && it.errors.isEmpty()) emptyList() else it.posts, loading = false, loaded = true) }
         }
     }
-
-    /** Posts understood before an empty feed first shows, and at a time after that. */
-    private val FIRST_BATCH = 12
-    private val REST_BATCH = 40
 
     /** The first screenful of [posts] with pictures checked (a second and a half at most), by id. */
     private suspend fun topChecked(posts: List<Post>): Map<String, Post> {
@@ -835,12 +845,6 @@ class FeedViewModel : ViewModel() {
         } }
     }
 
-    /** Behind every picture waiting to be checked. */
-    private val LATER = 1_000_000
-
-    /** Checked posts on their way into a tab, by id: they land together a few times a second, not one redraw each. */
-    private val landing = mutableMapOf<String, MutableMap<String, Post>>()
-
     private fun land(tab: HomeTab, done: Post) {
         landing[tab.key]?.let { it[done.id] = done; return }
         landing[tab.key] = mutableMapOf(done.id to done)
@@ -855,9 +859,6 @@ class FeedViewModel : ViewModel() {
             if (near.none { it.picturesPending } && near.filtered(filter, keepOrder = true).size < 6) checkFurther(tab)
         }
     }
-
-    /** While the phone takes it easy ([shouldEaseOff]), how many posts from the top of each tab have their pictures checked. */
-    private val checkUpTo = mutableMapOf<String, Int>()
 
     /** Checks the next posts' pictures; false when there's nothing left waiting. */
     private fun checkFurther(tab: HomeTab): Boolean {
