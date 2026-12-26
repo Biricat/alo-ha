@@ -3,10 +3,10 @@ package app.marumaru.config
 /** Values the app's logic relies on, in one place. Changing one changes behaviour everywhere it's used. */
 object AppConfig {
     // ---------- how the app names itself to servers ----------
-    const val USER_AGENT = "Alo-ha/0.1 (Android)"
-    const val LINK_PREVIEW_USER_AGENT = "Alo-ha/0.1 (Android; link preview)"
+    const val USER_AGENT = "${Brand.AGENT}/0.1 (Android)"
+    const val LINK_PREVIEW_USER_AGENT = "${Brand.AGENT}/0.1 (Android; link preview)"
     // shortcut: Wikimedia's User-Agent policy wants a contact (site or email) here; add Alo-ha's once it has one.
-    const val WIKI_USER_AGENT = "Alo-ha/0.1 (Android app)"
+    const val WIKI_USER_AGENT = "${Brand.AGENT}/0.1 (Android app)"
 
     // ---------- network ----------
     /** Longest any one request may take. */

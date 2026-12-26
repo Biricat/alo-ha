@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.networks
+import app.marumaru.config.Brand
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.features.Browse
 import app.marumaru.features.Lang
@@ -194,26 +196,26 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
     Spacer(Modifier.height(40.dp))
     Icon(Ix.Mark, null, Modifier.size(72.dp), tint = Color.White)
     Spacer(Modifier.height(28.dp))
-    Text("Alo-ha", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+    Text(Brand.NAME, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
     Spacer(Modifier.height(16.dp))
     // Every network it speaks, as a row of their marks.
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        (publicNetworks + Network.Private).forEach { NetworkMark(it, 36) }
+        networks.forEach { NetworkMark(it, 36) }
     }
 }
 
 @Composable
 private fun SignInPick(onPick: (Network?) -> Unit) = Page(title = "Sign in") {
-    NetworkRow(Network.Private, "Private network") { onPick(null) }
+    if (Brand.PRIVATE_NETWORKS) NetworkRow(Network.Private, "Private network") { onPick(null) }
     publicNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
 }
 
 @Composable
 private fun CreatePick(onPrivate: () -> Unit, onBluesky: () -> Unit, onFediverse: () -> Unit, onNostr: () -> Unit) = Page(title = "Create account") {
-    NetworkRow(Network.Private, "Private network", "Invite link or address", onPrivate)
-    NetworkRow(Network.Bluesky, "Bluesky", "bsky.app", onBluesky)
-    NetworkRow(Network.Mastodon, "Fediverse", "Pick a server", onFediverse)
-    NetworkRow(Network.Nostr, "Nostr", "A key on this phone", onNostr)
+    if (Brand.PRIVATE_NETWORKS) NetworkRow(Network.Private, "Private network", "Invite link or address", onPrivate)
+    if (Network.Bluesky in publicNetworks) NetworkRow(Network.Bluesky, "Bluesky", "bsky.app", onBluesky)
+    if (Network.Mastodon in publicNetworks) NetworkRow(Network.Mastodon, "Fediverse", "Pick a server", onFediverse)
+    if (Network.Nostr in publicNetworks) NetworkRow(Network.Nostr, "Nostr", "A key on this phone", onNostr)
 }
 
 /** One network's sign-in, in place. */
@@ -362,16 +364,16 @@ private fun NostrCreate(vm: FeedViewModel) {
     }
 }
 
-/** What Alo-ha does on the phone itself, as switches: each costs some speed, so people choose before their first feed. */
+/** What the app does on the phone itself, as switches: each costs some speed, so people choose before their first feed. */
 @Composable
 private fun OnThisPhone(vm: FeedViewModel, next: () -> Unit) = Page(title = "On this phone", actions = { Primary("Next", onClick = next) }) {
     Text(
         if (isSlowPhone()) "Turn off what you don't need. On this phone, feeds load faster with less on." else "Turn off what you don't need. Feeds load faster with less on.",
         color = Muted, fontSize = 15.sp,
     )
-    Option("Check pictures for nudity", "Posts with pictures wait until they're checked. Off, only what people mark as sensitive is hidden.", vm.understandImages) { vm.changeUnderstanding(images = it) }
-    Option("Sort posts by topic and tone", "For hiding politics or angry posts, and for a better For you.", vm.understandPosts) { vm.changeUnderstanding(posts = it) }
-    Option("Translate posts", "Into your language. Downloads a language the first time it's needed.", vm.autoTranslate) { vm.changeAutoTranslate(it) }
+    if (Brand.PICTURE_CHECKS) Option("Check pictures for nudity", "Posts with pictures wait until they're checked. Off, only what people mark as sensitive is hidden.", vm.understandImages) { vm.changeUnderstanding(images = it) }
+    if (Brand.TOPICS) Option("Sort posts by topic and tone", "For hiding politics or angry posts, and for a better For you.", vm.understandPosts) { vm.changeUnderstanding(posts = it) }
+    if (Brand.TRANSLATION) Option("Translate posts", "Into your language. Downloads a language the first time it's needed.", vm.autoTranslate) { vm.changeAutoTranslate(it) }
     Option("Play videos by themselves", "Muted, as you scroll.", vm.autoplay != AutoplayMode.Never) { vm.changeAutoplay(if (it) AutoplayMode.Always else AutoplayMode.Never) }
     Text("All of this stays on your phone. Change it any time in Settings.", color = Muted, fontSize = 13.sp)
 }

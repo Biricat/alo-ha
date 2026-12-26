@@ -57,3 +57,45 @@ jobs:
               echo "::error::Google's log uploader or an AI provider is in the APK"; exit 1
             fi
           done
+
+  # The settings a fork can change (docs/forking.md) have to keep working.
+  fork:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - name: Make a pretend fork
+        run: |
+          mkdir -p brand/icons
+          cat > brand/app.properties <<'EOF'
+          app.name=Bird & "Café" $5
+          app.id=org.example.birds
+          app.scheme=birds
+          app.repo=
+          app.support=
+          networks=Mastodon, Bluesky
+          feature.privateNetworks=false
+          feature.messages=false
+          feature.translation=false
+          feature.topics=false
+          feature.pictureChecks=false
+          feature.youtube=false
+          feature.updates=false
+          theme.accent=#ff8800
+          theme.dark.background=#101820
+          EOF
+          sed -i 's/^ *//' brand/app.properties
+          cp fastlane/metadata/android/en-US/images/icon.png brand/icon.png
+          echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g transform="scale(0.9)" fill="none" stroke="#000" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></g></svg>' > brand/icons/Home.svg
+      - run: ./gradlew :app:assembleDebug
+      - name: Check its name, ID, links and icon
+        run: |
+          apk=app/build/outputs/apk/debug/app-x86_64-debug.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt2" dump badging "$apk" | tee badging.txt | grep -E "^package|^application:"
+          grep -q "package: name='org.example.birds'" badging.txt
+          grep -qF 'label='"'"'Bird & \"Café\" $5'"'"'' badging.txt
+          grep -q "icon='res/mipmap-anydpi-v26/brand_launcher.xml'" badging.txt
+          "$tools/aapt2" dump xmltree "$apk" --file AndroidManifest.xml | grep -q '"birds"'

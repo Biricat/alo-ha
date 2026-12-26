@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Brand
 import app.marumaru.model.Network
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
@@ -103,7 +104,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 ) { Text(if (joining) "Create account" else "Sign in") }
                 if (!canSignUp) Text("New accounts on ${m.name} are made by whoever runs it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Text(
-                    "Posts from ${m.name} stay private: Alo-ha never shares them to other networks, lists them anywhere or sends them to AI.",
+                    "Posts from ${m.name} stay private: ${Brand.NAME} never shares them to other networks, lists them anywhere or sends them to AI.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),
                 )
             }

@@ -30,8 +30,7 @@ jobs:
       - name: Generate the Xcode project
         run: |
           command -v xcodegen || brew install xcodegen
-          xcodegen
-          pod install
+          ./generate.sh
       - name: Build
         run: |
           set -o pipefail

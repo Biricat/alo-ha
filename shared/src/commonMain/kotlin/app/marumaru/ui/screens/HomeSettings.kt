@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.networks
 import app.marumaru.Tab
 import app.marumaru.ai.ForYou
 import app.marumaru.features.CustomFeed
@@ -315,7 +316,7 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
                 }
                 "sources" -> {
                     item { PreferenceGroupHeader("Networks") }
-                    Network.entries.forEach { n ->
+                    networks.forEach { n ->
                         item(key = "n:${n.name}") {
                             val learned = s.networks[n] ?: 0.0
                             Tuner(n.label, s.networkBias[n] ?: 0.0, note = if (learned > 0) "${learned.toInt()} interactions" else null, network = n) { v -> vm.tuneForYou { setNetworkBias(n, v) } }

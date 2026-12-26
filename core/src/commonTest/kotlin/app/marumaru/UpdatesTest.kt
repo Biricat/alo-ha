@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Brand
 import app.marumaru.features.Updates
 import app.marumaru.net.json
 import kotlin.test.Test
@@ -9,7 +10,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class UpdatesTest {
-    private val base = "https://github.com/alekoii/alo-ha/releases/download/v0.5.0/alo-ha-0.5.0"
+    private val base = "https://github.com/${Brand.REPO}/releases/download/v0.5.0/alo-ha-0.5.0"
     private fun release(vararg urls: String) =
         json.parseToJsonElement("""{"tag_name":"v0.5.0","assets":[${urls.joinToString(",") { """{"browser_download_url":"$it"}""" }}]}""")
 

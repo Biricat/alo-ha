@@ -1,5 +1,6 @@
 package app.marumaru.ui.state
 
+import app.marumaru.config.Brand
 import app.marumaru.platform.interruptible
 import app.marumaru.platform.nowMillis
 import app.marumaru.platform.shouldEaseOff
@@ -2082,7 +2083,7 @@ class FeedViewModel : ViewModel() {
                 update = found?.takeIf { Updates.isNewer(it.version, installed) }
                 val new = update
                 // Said once per version on its own; Settings keeps showing it.
-                if (new != null && (asked || new.version != known?.version)) message = "Alo-ha ${new.version} is out. Get it in Settings, under About."
+                if (new != null && (asked || new.version != known?.version)) message = "${Brand.NAME} ${new.version} is out. Get it in Settings, under About."
                 else if (asked) message = "You have the latest version."
             }.onFailure { if (asked) message = "Couldn't check for updates: ${it.friendly}" }
         }
@@ -2108,7 +2109,7 @@ class FeedViewModel : ViewModel() {
         settings.edit { putStringSet("noAutoTranslate", noAutoTranslate) }
     }
 
-    var autoTranslate by mutableStateOf(settings.getBoolean("autoTranslate", true)) // on by default; every language shown, translated into yours
+    var autoTranslate by mutableStateOf(Brand.TRANSLATION && settings.getBoolean("autoTranslate", true)) // on by default; every language shown, translated into yours
         private set
 
     fun changeAutoTranslate(on: Boolean) {
@@ -2171,9 +2172,9 @@ class FeedViewModel : ViewModel() {
     // ---------- understanding posts (on the device) ----------
 
     /** Topics and emotion from the text; [understandImages] also looks at pictures (contents and nudity). */
-    var understandPosts by mutableStateOf(settings.getBoolean("understandPosts", true))
+    var understandPosts by mutableStateOf(Brand.TOPICS && settings.getBoolean("understandPosts", true))
         private set
-    var understandImages by mutableStateOf(settings.getBoolean("understandImages", true))
+    var understandImages by mutableStateOf(Brand.PICTURE_CHECKS && settings.getBoolean("understandImages", true))
         private set
 
     /** Topic and emotion chips above every post's comments. */

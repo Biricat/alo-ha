@@ -1,5 +1,6 @@
 package app.marumaru.ui.platform
 
+import app.marumaru.config.Brand
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -63,7 +64,7 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = androidx.compose.ui.v
             webChromeClient = android.webkit.WebChromeClient()
             setBackgroundColor(android.graphics.Color.BLACK)
             // YouTube refuses embeds without a referrer (error 153), so the player is asked for with one.
-            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://com.aloha.app/"))
+            loadUrl("https://www.youtube.com/embed/$id?autoplay=1&playsinline=1&rel=0", mapOf("Referer" to "https://${Brand.ID}/"))
         }
     },
     onRelease = { it.destroy() },

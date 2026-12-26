@@ -12,11 +12,14 @@ import androidx.compose.ui.unit.dp
 
 private val ink = SolidColor(Color.Black)
 
-private fun icon(name: String, size: Float = 24f, draw: ImageVector.Builder.() -> Unit) =
+/** The icon called [name]: the app's own (brand/icons, see docs/forking.md) if it has one, else drawn here. */
+private fun icon(name: String, size: Float = 24f, draw: ImageVector.Builder.() -> Unit) = brandIcon(name) ?: drawIcon(name, size, draw)
+
+internal fun drawIcon(name: String, size: Float, draw: ImageVector.Builder.() -> Unit) =
     ImageVector.Builder(name, 24.dp, 24.dp, size, size).apply(draw).build()
 
 /** One SVG path; [fill] and [stroke] are how opaque each is (0 leaves it out), so an icon keeps its tones in any tint. */
-private fun ImageVector.Builder.shape(d: String, fill: Float = 0f, stroke: Float = 0f, width: Float = 0f) {
+internal fun ImageVector.Builder.shape(d: String, fill: Float = 0f, stroke: Float = 0f, width: Float = 0f) {
     addPath(
         addPathNodes(d), PathFillType.EvenOdd,
         fill = ink.takeIf { fill > 0f }, fillAlpha = fill,

@@ -2,3 +2,5 @@ build/
 Pods/
 *.xcodeproj/
 *.xcworkspace/
+Aloha/Info.plist
+Brand.xcassets/

@@ -8,9 +8,9 @@
         android:name=".AlohaApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:label="Alo-ha"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="${appName}"
+        android:icon="${appIcon}"
+        android:roundIcon="${appIcon}"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
@@ -28,14 +28,14 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="alo-ha" android:host="auth" />
+                <data android:scheme="${appScheme}" android:host="auth" />
             </intent-filter>
             <!-- Invite links to private networks: alo-ha://join?network=friends.example&code=ABC (marumaru:// in older ones) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="alo-ha" android:host="join" />
+                <data android:scheme="${appScheme}" android:host="join" />
                 <data android:scheme="marumaru" android:host="join" />
             </intent-filter>
         </activity>

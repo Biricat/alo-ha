@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.net.RequestBody
 import app.marumaru.net.Request
@@ -183,7 +184,7 @@ object Sources {
     fun mastodonAuthorizeUrl(n: Network, host: String, store: AccountStore): String {
         val app = postForm(
             "https://$host/api/v1/apps",
-            "client_name" to "Alo-ha", "redirect_uris" to REDIRECT_URI, "scopes" to "read write follow",
+            "client_name" to Brand.NAME, "redirect_uris" to REDIRECT_URI, "scopes" to "read write follow",
         )
         val state = newState()
         store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
@@ -196,7 +197,7 @@ object Sources {
     /** Loops: Laravel Passport OAuth. Apps register with a JSON list of redirect addresses. */
     fun loopsAuthorizeUrl(host: String, store: AccountStore): String {
         val app = post("https://$host/api/v1/apps", buildJsonObject {
-            put("client_name", "Alo-ha")
+            put("client_name", Brand.NAME)
             put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(REDIRECT_URI)) })
         })
         val state = newState()
@@ -211,7 +212,7 @@ object Sources {
         val session = newState()
         store.pending = PendingAuth(Network.Misskey, host, session)
         return "https://$host/miauth/$session?" + query(
-            "name" to "Alo-ha", "callback" to REDIRECT_URI,
+            "name" to Brand.NAME, "callback" to REDIRECT_URI,
             "permission" to listOf(
                 "read:account", "write:account", "write:notes", "read:notifications", "write:reactions", "read:following", "write:following",
                 "write:drive", "read:blocks", "write:blocks", "read:mutes", "write:mutes", "write:report-abuse", "read:favorites", "write:favorites",

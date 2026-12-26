@@ -1,5 +1,8 @@
 package app.marumaru
 
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.material3.ColorScheme
+import app.marumaru.config.Brand
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.ui.platform.appVersion
 import androidx.compose.runtime.setValue
@@ -177,6 +180,23 @@ private val LightScheme = lightColorScheme(
     tertiary = Color(0xFF0095F6), outline = Color(0xFFE0E0E0), outlineVariant = Color(0xFFF0F0F0), surfaceTint = Color.Transparent,
 )
 
+/** This scheme in an app's own colors ([Brand]); what it leaves out stays, and the shades between are mixed from the ones it has. */
+private fun ColorScheme.branded(background: Long?, text: Long?, muted: Long?): ColorScheme {
+    val accent = Brand.accent?.let { Color(it) } ?: tertiary
+    if (background == null && text == null && muted == null) return copy(tertiary = accent)
+    val bg = background?.let { Color(it) } ?: this.background
+    val ink = text?.let { Color(it) } ?: onBackground
+    fun shade(amount: Float) = lerp(bg, ink, amount)
+    return copy(
+        background = bg, surface = bg, surfaceDim = bg, surfaceBright = shade(0.05f), surfaceContainerLowest = bg, surfaceContainerLow = shade(0.025f),
+        surfaceContainer = bg, surfaceContainerHigh = shade(0.04f), surfaceContainerHighest = shade(0.09f), surfaceVariant = shade(0.06f),
+        onBackground = ink, onSurface = ink, onSurfaceVariant = muted?.let { Color(it) } ?: shade(0.62f),
+        primary = ink, onPrimary = bg, primaryContainer = shade(0.09f), onPrimaryContainer = ink,
+        secondary = ink, onSecondary = bg, secondaryContainer = shade(0.09f), onSecondaryContainer = ink,
+        tertiary = accent, outline = shade(0.12f), outlineVariant = shade(0.06f),
+    )
+}
+
 /** Tighter, slightly heavier type than the Material defaults: 15sp body, semibold names. */
 private fun premiumType(): Typography {
     val t = Typography()
@@ -198,9 +218,9 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         ThemeMode.Dark, ThemeMode.AMOLED -> true
     }
     val scheme = when {
-        mode == ThemeMode.AMOLED -> DarkScheme.copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceDim = Color.Black)
-        dark -> DarkScheme
-        else -> LightScheme
+        mode == ThemeMode.AMOLED -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted).copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceDim = Color.Black)
+        dark -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
+        else -> LightScheme.branded(Brand.lightBackground, Brand.lightText, Brand.lightMuted)
     }
     MaterialTheme(colorScheme = scheme, typography = premiumType(), content = content)
 }
@@ -419,7 +439,7 @@ fun HomeScreen(vm: FeedViewModel, bottom: PaddingValues, scrollToTop: Int, onOpe
                         Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
-                        "Alo-ha",
+                        Brand.NAME,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f),

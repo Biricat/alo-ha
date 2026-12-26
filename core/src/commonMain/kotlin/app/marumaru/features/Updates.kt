@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.Brand
 import app.marumaru.net.HttpError
 import app.marumaru.net.get
 import app.marumaru.net.list
@@ -14,10 +15,10 @@ object Updates {
     @Serializable
     data class Release(val version: String, val url: String)
 
-    private const val LATEST = "https://api.github.com/repos/alekoii/alo-ha/releases/latest"
-    private const val DOWNLOADS = "https://github.com/alekoii/alo-ha/releases/download/"
+    private const val LATEST = "https://api.github.com/repos/${Brand.REPO}/releases/latest"
+    private const val DOWNLOADS = "https://github.com/${Brand.REPO}/releases/download/"
 
-    val supported get() = deviceAbis().isNotEmpty()
+    val supported get() = Brand.UPDATES && Brand.REPO.isNotEmpty() && deviceAbis().isNotEmpty()
 
     /** The newest published release (GitHub leaves out drafts and pre-releases), or null when there's none for this phone. */
     fun latest(): Release? = try {

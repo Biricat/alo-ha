@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.urlResolve
 import app.marumaru.config.AppConfig
@@ -92,7 +93,7 @@ object Web {
     private val youtube = Regex("""(?:youtube\.com/(?:watch\?(?:.*&)?v=|shorts/|live/|embed/)|youtu\.be/)([A-Za-z0-9_-]{11})""")
 
     /** The video id of a YouTube link, or null. */
-    fun youtubeId(url: String): String? = youtube.find(url)?.groupValues?.get(1)
+    fun youtubeId(url: String): String? = if (Brand.YOUTUBE) youtube.find(url)?.groupValues?.get(1) else null
 
     /** The first YouTube link in [p]. */
     fun firstYoutube(p: Post): String? =
@@ -195,7 +196,7 @@ object Web {
     fun firstWebLink(p: Post): String? =
         (p.links.map { it.url } + Regex("""https?://[^\s<>"')\]]+""").findAll(p.body.ifEmpty { p.text }).map { it.value.trimEnd('.', ',', ';', ':', '!', '?') }.toList())
             .firstOrNull { u ->
-                Links.parse(u) == null && !u.startsWith("alo-ha://") && u != p.url &&
+                Links.parse(u) == null && !u.startsWith("${Brand.SCHEME}://") && u != p.url &&
                     !Regex("""\.(jpe?g|png|gif|webp|mp4|webm)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(u) &&
                     !(p.host.isNotEmpty() && cleanHost(u) == p.host && ("/tags/" in u || "/@" in u))
             }

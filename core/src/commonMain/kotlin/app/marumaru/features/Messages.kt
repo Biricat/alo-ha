@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.net.Request
 import app.marumaru.model.Account
@@ -44,7 +45,7 @@ data class Message(val id: String, val mine: Boolean, val text: String, val at: 
 
 /** Direct messages on every network that has them. Blocking; run on Dispatchers.IO. */
 object Messages {
-    fun supported(n: Network) = n != Network.PeerTube && n != Network.Loops
+    fun supported(n: Network) = Brand.MESSAGES && n != Network.PeerTube && n != Network.Loops
 
     private const val BSKY_CHAT = "did:web:api.bsky.chat#bsky_chat"
 
@@ -151,7 +152,7 @@ object Messages {
                 post("$h/api/chat/messages/create-to-user", buildJsonObject { put("i", t); put("toUserId", c.ref); put("text", text) })
             }.getOrElse { post("$h/api/messaging/messages/create", buildJsonObject { put("i", t); put("userId", c.ref); put("text", text) }) }
             Network.Lemmy -> post("$h/api/v3/private_message", buildJsonObject { put("content", text); put("recipient_id", c.ref.toInt()) }, t)
-            Network.Private -> error("Private networks don't have messages in Alo-ha yet.")
+            Network.Private -> error("Private networks don't have messages in ${Brand.NAME} yet.")
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
                 NostrSign.publish(NostrSign.event(key, 4, NostrSign.encrypt(key, c.ref, text), listOf(listOf("p", c.ref))))
@@ -172,7 +173,7 @@ object Messages {
                 post("https://${a.host}/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.takeIf { it != a.host }?.let { put("host", it) } })["id"].str
             }
             Network.Lemmy -> get("https://${a.host}/api/v3/user?${query("username" to person.handle.removePrefix("@"))}", t)["person_view"]["person"]["id"].str
-            Network.Private -> error("Private networks don't have messages in Alo-ha yet.")
+            Network.Private -> error("Private networks don't have messages in ${Brand.NAME} yet.")
             Network.Nostr -> person.id
             Network.PeerTube, Network.Hubzilla, Network.Loops -> null
         } ?: error("Can't message ${person.handle} from ${a.host}.")

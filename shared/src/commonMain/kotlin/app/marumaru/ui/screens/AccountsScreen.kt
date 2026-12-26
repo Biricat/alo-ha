@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Brand
 import app.marumaru.features.AccountTools
 import app.marumaru.features.Discover
 import app.marumaru.features.Lists
@@ -135,7 +136,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     }.padding(horizontal = 8.dp),
                 )
             }
-            item {
+            if (Brand.PRIVATE_NETWORKS) item {
                 ListItem(
                     headlineContent = { Text("Private network") },
                     supportingContent = { Text("Add one by its address or an invite link") },
@@ -175,7 +176,7 @@ fun AccountsScreen(vm: FeedViewModel) {
             title = { Text("Add your private key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("With your nsec, Alo-ha can post, react and message as ${a.handle}. The key is encrypted with your phone's keystore and never leaves the device.")
+                    Text("With your nsec, ${Brand.NAME} can post, react and message as ${a.handle}. The key is encrypted with your phone's keystore and never leaves the device.")
                     OutlinedTextField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
@@ -259,7 +260,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
-                    browser -> Hint("You'll sign in on $host's own page. Alo-ha never sees your password.")
+                    browser -> Hint("You'll sign in on $host's own page. ${Brand.NAME} never sees your password.")
                     n == Network.Nostr -> {
                         OutlinedTextField(user, { user = it }, label = { Text("nsec, npub or public key") }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
                         Hint("An nsec lets you post, react and message; it's encrypted with your phone's keystore. An npub signs in read-only.")

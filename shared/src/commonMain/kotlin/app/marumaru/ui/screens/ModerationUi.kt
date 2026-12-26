@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.marumaru.features.BlockEntry
@@ -241,7 +242,7 @@ fun LanguagesScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Posts in languages you switch off are hidden everywhere. When a network doesn't say a post's language, Alo-ha detects it on your device; nothing is sent anywhere.\n\nTo read a post in another language, choose Translate from its ⋯ menu. Translation also runs on your device into ${Lang.name(Lang.device)}; the first time for each language it downloads a model of about 40 MB.",
+                    "Posts in languages you switch off are hidden everywhere. When a network doesn't say a post's language, ${Brand.NAME} detects it on your device; nothing is sent anywhere.\n\nTo read a post in another language, choose Translate from its ⋯ menu. Translation also runs on your device into ${Lang.name(Lang.device)}; the first time for each language it downloads a model of about 40 MB.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }

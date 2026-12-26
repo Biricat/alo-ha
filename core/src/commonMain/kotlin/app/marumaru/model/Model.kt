@@ -1,5 +1,6 @@
 package app.marumaru.model
 
+import app.marumaru.config.Brand
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
@@ -32,7 +33,10 @@ enum class Network(
 
 
 /** Networks with public servers: Discover, All, sign-in lists. Private networks are added by address instead. */
-val publicNetworks = Network.entries.filter { it != Network.Private }
+val publicNetworks = Brand.networks.map { Network.valueOf(it) }
+
+/** Those and, where the app has them, private networks: every kind of account and server people can add. */
+val networks = publicNetworks + listOfNotNull(Network.Private.takeIf { Brand.PRIVATE_NETWORKS })
 
 @Serializable
 data class Media(

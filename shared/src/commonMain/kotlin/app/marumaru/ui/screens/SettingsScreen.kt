@@ -1,5 +1,7 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.model.networks
+import app.marumaru.config.Brand
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.ui.platform.appVersion
 import app.marumaru.ui.platform.rememberNotificationPermission
@@ -211,7 +213,7 @@ fun SettingsScreen(vm: FeedViewModel) {
                     onPreferenceClick = { vm.push(Route.Languages) },
                 )
             }
-            item {
+            if (Brand.TOPICS || Brand.PICTURE_CHECKS) item {
                 val hidden = vm.filter.hiddenTopics.size + vm.filter.hiddenEmotions.size
                 TextPreferenceWidget(
                     title = "Topics and emotions",
@@ -256,8 +258,8 @@ fun SettingsScreen(vm: FeedViewModel) {
                     onPreferenceClick = { vm.push(Route.CommentRules) },
                 )
             }
-            item { PreferenceGroupHeader("Translation") }
-            item {
+            if (Brand.TRANSLATION) item { PreferenceGroupHeader("Translation") }
+            if (Brand.TRANSLATION) item {
                 TextPreferenceWidget(
                     title = "Translation",
                     subtitle = "Into ${Lang.name(vm.translateTo)} · auto-translate " + if (vm.autoTranslate) "on" else "off",
@@ -268,7 +270,7 @@ fun SettingsScreen(vm: FeedViewModel) {
             item { PreferenceGroupHeader("Notifications") }
             item { NotificationsSwitch(vm) }
             item { PreferenceGroupHeader("About") }
-            item { TextPreferenceWidget(title = "About", subtitle = "Alo-ha $version", icon = Ix.Info) }
+            item { TextPreferenceWidget(title = "About", subtitle = "${Brand.NAME} $version", icon = Ix.Info) }
             if (Updates.supported) {
                 item {
                     val new = vm.update
@@ -293,43 +295,43 @@ fun SettingsScreen(vm: FeedViewModel) {
                     )
                 }
             }
-            item {
+            if (Brand.REPO.isNotEmpty()) item {
                 TextPreferenceWidget(
                     title = "Source code",
-                    subtitle = "github.com/alekoii/alo-ha",
+                    subtitle = "github.com/${Brand.REPO}",
                     icon = Ix.Link,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}") } },
                 )
             }
-            item {
+            if (Brand.REPO.isNotEmpty()) item {
                 TextPreferenceWidget(
                     title = "Report a bug",
                     subtitle = "Open an issue on GitHub",
                     icon = Ix.Flag,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/issues/new") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}/issues/new") } },
                 )
             }
-            item {
+            if (Brand.REPO.isNotEmpty()) item {
                 TextPreferenceWidget(
                     title = "Privacy policy",
                     subtitle = "No analytics, no ads; what the app sends and where",
                     icon = Ix.Shield,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/blob/main/PRIVACY.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}/blob/main/PRIVACY.md") } },
                 )
             }
-            item {
+            if (Brand.REPO.isNotEmpty()) item {
                 TextPreferenceWidget(
                     title = "Terms",
                     icon = Ix.Note,
-                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/alekoii/alo-ha/blob/main/TERMS.md") } },
+                    onPreferenceClick = { runCatching { uri.openUri("https://github.com/${Brand.REPO}/blob/main/TERMS.md") } },
                 )
             }
-            item {
+            if (Brand.SUPPORT.isNotEmpty()) item {
                 TextPreferenceWidget(
-                    title = "Support Alo-ha",
-                    subtitle = "ko-fi.com/2d2cat",
+                    title = "Support ${Brand.NAME}",
+                    subtitle = Brand.SUPPORT.removePrefix("https://"),
                     icon = Ix.Heart,
-                    onPreferenceClick = { runCatching { uri.openUri("https://ko-fi.com/2d2cat") } },
+                    onPreferenceClick = { runCatching { uri.openUri(Brand.SUPPORT) } },
                 )
             }
             item {
@@ -348,7 +350,7 @@ fun SettingsScreen(vm: FeedViewModel) {
 @Composable
 private fun NotificationsSwitch(vm: FeedViewModel) {
     val ask = rememberNotificationPermission { granted ->
-        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for Alo-ha in Android settings to turn this on."
+        if (granted) vm.setNotifications(true) else vm.message = "Allow notifications for ${Brand.NAME} in Android settings to turn this on."
     }
     SwitchPreferenceWidget(
         title = "Notifications",
@@ -366,7 +368,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
 fun BrowseServersScreen(vm: FeedViewModel) {
     Scaffold(topBar = { AppBar(title = "Browse without an account", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            items(Network.entries.filter { it != Network.Bluesky && it != Network.Nostr }) { n ->
+            items(networks.filter { it != Network.Bluesky && it != Network.Nostr }) { n ->
                 TextPreferenceWidget(
                     title = n.label,
                     subtitle = "From " + Browse.host(n) + if (vm.accounts.any { it.network == n }) " (your account's server is used instead)" else "",

@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Brand
 import app.marumaru.ui.state.Background
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -33,8 +34,8 @@ fun MainViewController() = ComposeUIViewController {
         links.collect { url ->
             val u = parseUrl(url) ?: return@collect
             // The same links MainActivity handles: browser sign-ins, and invites to a private network.
-            if (url.startsWith("alo-ha://auth")) vm.handleRedirect(url)
-            if (url.startsWith("alo-ha://join") || url.startsWith("marumaru://join")) u.queryParameter("network")?.let { n ->
+            if (url.startsWith("${Brand.SCHEME}://auth")) vm.handleRedirect(url)
+            if (Brand.PRIVATE_NETWORKS && (url.startsWith("${Brand.SCHEME}://join") || url.startsWith("marumaru://join"))) u.queryParameter("network")?.let { n ->
                 vm.push(Route.AddNetwork(n + (u.queryParameter("code")?.let { "?code=$it" } ?: "")))
             }
         }

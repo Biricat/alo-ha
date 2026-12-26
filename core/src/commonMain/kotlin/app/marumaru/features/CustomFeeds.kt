@@ -1,5 +1,7 @@
 package app.marumaru.features
 
+import app.marumaru.model.publicNetworks
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.model.Account
@@ -266,7 +268,7 @@ object CustomFeeds {
             name == "friendica" -> Network.Friendica
             name == "hubzilla" -> Network.Hubzilla
             name in setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "snac") -> Network.Mastodon
-            else -> error("$host runs ${name.ifBlank { "something" }} Alo-ha can't read yet.")
+            else -> error("$host runs ${name.ifBlank { "something" }} ${Brand.NAME} can't read yet.")
         }
     }
 
@@ -306,7 +308,7 @@ object CustomFeeds {
         }
         // Networks a step below drops (or doesn't keep) aren't asked at all.
         val nets2 = feed.filtersFor(s).filter { it.field == FeedStep.Field.Networks && it.values.isNotEmpty() }
-        return nets.filter { n -> (s.networks.isEmpty() || n in s.networks) && nets2.all { f -> (n.name in f.values) == (f.type == FeedStep.Type.Keep) } }
+        return nets.filter { n -> n in publicNetworks && (s.networks.isEmpty() || n in s.networks) && nets2.all { f -> (n.name in f.values) == (f.type == FeedStep.Type.Keep) } }
     }
 
     /** One page of [s] from one server, [host] running [n], already filtered as [feed] shows it. */
@@ -416,7 +418,7 @@ object CustomFeeds {
                 Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
                 Network.Lemmy -> Paged.lemmy(host, "type_=Local&sort=New", null, null, cursor)
                 Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)
-                else -> error("$host isn't a server Alo-ha can read a timeline from.")
+                else -> error("$host isn't a server ${Brand.NAME} can read a timeline from.")
             }
         }
     }

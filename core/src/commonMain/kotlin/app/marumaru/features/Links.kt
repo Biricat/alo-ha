@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.ConcurrentLinkedQueue
 import app.marumaru.platform.urlDecode
@@ -67,12 +68,12 @@ object Links {
 
     /** What an in-app link points at, or null to let the browser have it. */
     fun parse(url: String): Target? {
-        if (url.startsWith("alo-ha://tag/")) return Target.Tag(urlDecode(url.removePrefix("alo-ha://tag/")))
-        if (url.startsWith("alo-ha://user/")) {
-            val (net, host, handle) = url.removePrefix("alo-ha://user/").split('/', limit = 3).map { urlDecode(it) }
+        if (url.startsWith("${Brand.SCHEME}://tag/")) return Target.Tag(urlDecode(url.removePrefix("${Brand.SCHEME}://tag/")))
+        if (url.startsWith("${Brand.SCHEME}://user/")) {
+            val (net, host, handle) = url.removePrefix("${Brand.SCHEME}://user/").split('/', limit = 3).map { urlDecode(it) }
             return Target.User(runCatching { Network.valueOf(net) }.getOrNull(), host, handle)
         }
-        if (url == "alo-ha://raw") return null
+        if (url == "${Brand.SCHEME}://raw") return null
         wikipedia.find(url)?.let { m -> return Target.Wiki(m.groupValues[1] + "wikipedia.org", urlDecode(m.groupValues[3]).substringBefore('#')) }
         bskyTag.find(url)?.let { return Target.Tag(urlDecode(it.groupValues[1])) }
         if (isPostLink(url)) return Target.PostAt(url)

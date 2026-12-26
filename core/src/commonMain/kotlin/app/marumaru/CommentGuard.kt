@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Brand
 import app.marumaru.ai.Classify
 import app.marumaru.features.PostActions
 import app.marumaru.features.Renewed
@@ -84,7 +85,7 @@ object CommentGuard {
             ?.let { runCatching { json.decodeFromString(FilterSpec.serializer(), it) }.getOrNull() } ?: FilterSpec()
         val todo = replies.filter { it.id !in done && !trust.trusts(it) }
         if (todo.isEmpty()) return emptySet()
-        val labelled = if (p.getBoolean("understandPosts", true)) Classify.tag(todo, p.getBoolean("understandImages", true)) else todo
+        val labelled = if (Brand.TOPICS && p.getBoolean("understandPosts", true)) Classify.tag(todo, Brand.PICTURE_CHECKS && p.getBoolean("understandImages", true)) else todo
         val removed = labelled.filter { rules.broken(it) != null }
             .filter { r -> runCatching { withContext(Dispatchers.IO) { remove(r) } }.getOrDefault(false) }.map { it.id }.toSet()
         if (removed.isNotEmpty()) p.edit { putStringSet("guardRemoved", (done + removed).toList().takeLast(3000).toSet()) }

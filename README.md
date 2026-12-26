@@ -33,6 +33,7 @@ Translation (Mozilla's Bergamot) and language detection (fastText) are native li
 ## Docs
 
 - [Private networks](docs/private-networks.md): run your own network and use it from Alo-ha.
+- [Build your own app on Alo-ha](docs/forking.md): your name, icons, colors, networks and features, with updates from here.
 - [Privacy policy](PRIVACY.md)
 - [Terms](TERMS.md)
 
