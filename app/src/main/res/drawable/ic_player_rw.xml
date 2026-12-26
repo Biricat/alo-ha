@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Iconsax "Backward" (Linear), from iconsax-react 0.0.8, MIT licensed. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M22 8.34v7.32c0 1.5-1.63 2.44-2.93 1.69l-3.17-1.82-3.17-1.83c-.2-.12-.36-.25-.49-.41v-2.56c.13-.16.29-.29.49-.41l3.17-1.83 3.17-1.82c1.3-.77 2.93.17 2.93 1.67ZM12.24 8.34v7.32c0 1.5-1.63 2.44-2.93 1.69l-3.17-1.82-3.17-1.83c-1.3-.75-1.3-2.62 0-3.38l3.17-1.83 3.17-1.82c1.3-.77 2.93.17 2.93 1.67Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <group android:scaleX="-1" android:translateX="24"><path android:pathData="M2.05 7Q1.85 4.35 4.2 5.8L11.15 11Q12.15 12 11.05 13.05L4.1 18.25Q2.05 19.65 2.05 17Z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:fillAlpha="0.13" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" /></group>
+    <group android:scaleX="-1" android:translateX="24"><group android:translateX="10.4"><path android:pathData="M2.05 7Q1.85 4.35 4.2 5.8L11.15 11Q12.15 12 11.05 13.05L4.1 18.25Q2.05 19.65 2.05 17Z" android:fillType="evenOdd" android:fillColor="#FFFFFFFF" android:fillAlpha="0.13" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.1" android:strokeLineCap="round" android:strokeLineJoin="round" /></group></group>
 </vector>

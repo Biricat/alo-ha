@@ -334,7 +334,7 @@ fun SettingsScreen(vm: FeedViewModel) {
             item {
                 TextPreferenceWidget(
                     title = "Open source licenses",
-                    subtitle = if (showLicenses) "UI components from Mihon (Apache 2.0). Icons from Iconsax (MIT). Network logos from Simple Icons (CC0); trademarks belong to their owners. On-device ML: Bergamot with Firefox Translations models (MPL 2.0), fastText with lid.176 (MIT, CC BY-SA 3.0), EfficientNet-Lite (Apache 2.0), LiteRT and MediaPipe with Universal Sentence Encoder (Apache 2.0), NSFW model by GantMan (MIT). secp256k1-kmp (Apache 2.0)." else null,
+                    subtitle = if (showLicenses) "UI components from Mihon (Apache 2.0). Network logos from Simple Icons (CC0); trademarks belong to their owners. On-device ML: Bergamot with Firefox Translations models (MPL 2.0), fastText with lid.176 (MIT, CC BY-SA 3.0), EfficientNet-Lite (Apache 2.0), LiteRT and MediaPipe with Universal Sentence Encoder (Apache 2.0), NSFW model by GantMan (MIT). secp256k1-kmp (Apache 2.0)." else null,
                     icon = Ix.Document,
                     onPreferenceClick = { showLicenses = !showLicenses },
                 )

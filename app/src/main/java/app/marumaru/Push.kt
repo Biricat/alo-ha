@@ -51,7 +51,7 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         NotificationManagerCompat.from(ctx).notify(
             n.id.hashCode(),
             NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(R.drawable.ic_ix_notification_bold)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(n.text.ifBlank { a.handle })
                 .setSubText(a.handle)
