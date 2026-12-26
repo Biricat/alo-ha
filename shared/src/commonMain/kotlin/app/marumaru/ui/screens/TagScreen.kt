@@ -1,9 +1,19 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-
-import org.jetbrains.compose.resources.stringResource
-
+import app.marumaru.features.CustomSource
+import app.marumaru.features.Feeds
+import app.marumaru.model.Layout
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.Sort
+import app.marumaru.model.filtered
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.networks.loops.Loops
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.components.AppBarActions
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -15,9 +25,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
 import kotlinx.coroutines.launch
 
 /** Everything recent with a hashtag, from every network that can look tags up. */
@@ -42,15 +52,15 @@ fun TagScreen(vm: FeedViewModel, tag: String, only: Network? = null) {
     Scaffold(
         topBar = {
             AppBar(
-                title = "#$tag", subtitle = only?.label ?: stringResource(Res.string.across_your_networks), navigateUp = { vm.pop() },
-                actions = { app.marumaru.mihon.AppBarActions(listOf(app.marumaru.mihon.AppBar.Action(stringResource(Res.string.add_to_custom_feed), Ix.Feeds.vec(), onClick = { adding = true }))) },
+                title = "#$tag", subtitle = only?.label ?: "Across your networks", navigateUp = { vm.pop() },
+                actions = { app.marumaru.ui.components.AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Add to custom feed", Ix.Feeds, onClick = { adding = true }))) },
             )
         },
     ) { pad ->
         when {
             posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
             posts.isEmpty() -> Box(Modifier.padding(pad)) {
-                NothingHere(vm, stringResource(Res.string.no_recent_posts_with, (tag).toString()), errors) { attempt++ }
+                NothingHere(vm, "No recent posts with #$tag.", errors) { attempt++ }
             }
             // A tag on Loops is short vertical video: it opens as the full-screen Shorts swiper.
             else -> Box(if (only == Network.Loops) Modifier.padding(pad) else Modifier) { PostFeed(

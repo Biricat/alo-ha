@@ -1,15 +1,15 @@
-# Generates MaruMaru.xcodeproj: `cd iosApp && xcodegen`. The project itself isn't committed.
-name: MaruMaru
+# Generates Hiroba.xcodeproj: `cd iosApp && xcodegen`. The project itself isn't committed.
+name: Hiroba
 options:
   bundleIdPrefix: app.marumaru
   deploymentTarget:
     iOS: "18.5"
 targets:
-  MaruMaru:
+  Hiroba:
     type: application
     platform: iOS
     sources:
-      - MaruMaru
+      - Hiroba
       # The same model files the Android app ships (one copy in app/src/main/assets).
       - path: ../app/src/main/assets/universal_sentence_encoder.tflite
         buildPhase: resources
@@ -17,31 +17,28 @@ targets:
         buildPhase: resources
       - path: ../app/src/main/assets/classifiers.json
         buildPhase: resources
-    # llama.cpp for open models, built from source by native/llama/build.sh ios.
-    dependencies:
-      - framework: Frameworks/llama.xcframework
-        embed: true
-      - target: NotificationService
-        embed: true
-    # Keys Xcode can't set from build settings; merged with the generated ones.
+    # Keys Xcode can't set from build settings; xcodegen writes them into the plist.
     info:
-      path: MaruMaru/Info.plist
+      path: Hiroba/Info.plist
       properties:
+        # Compose Multiplatform needs ProMotion frame rates allowed (it checks this at launch).
         CADisableMinimumFrameDurationOnPhone: true
-        # Browser sign-ins come back on these: marumaru://auth, and Matrix's reversed-domain scheme (RFC 8252).
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Browser sign-ins come back on marumaru://auth.
         CFBundleURLTypes:
           - CFBundleURLName: app.marumaru.auth
             CFBundleURLSchemes: [marumaru, io.gitlab.2d2cat]
-        # The timed notification check (IosBackground) and push wake-ups.
-        UIBackgroundModes: [fetch, remote-notification]
+        # The timed notification check (stage C4).
+        UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [app.marumaru.inbox]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.marumaru
-        PRODUCT_NAME: MaruMaru
-        CODE_SIGN_ENTITLEMENTS: MaruMaru/MaruMaru.entitlements
-        MARKETING_VERSION: "0.4.1"
-        CURRENT_PROJECT_VERSION: "17"
+        PRODUCT_NAME: Hiroba
+        CODE_SIGN_ENTITLEMENTS: Hiroba/Hiroba.entitlements
+        MARKETING_VERSION: "0.3.2"
+        CURRENT_PROJECT_VERSION: "15"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Hiroba
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -49,7 +46,7 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         # The shared Kotlin code, built by Gradle into a framework for whichever device or simulator is chosen.
         FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]
-        OTHER_LDFLAGS: ["$(inherited)", -framework, Shared, -lsqlite3]
+        OTHER_LDFLAGS: ["$(inherited)", -framework, Shared]
         ENABLE_USER_SCRIPT_SANDBOXING: NO
     preBuildScripts:
       - name: Build shared Kotlin
@@ -58,34 +55,3 @@ targets:
           export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
           cd "$SRCROOT/.."
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
-
-  # Shows push wake-ups: runs the account's notification check (Core, the shared code without UI) and shows what's new.
-  NotificationService:
-    type: app-extension
-    platform: iOS
-    sources:
-      - NotificationService
-    info:
-      path: NotificationService/Info.plist
-      properties:
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.usernotifications.service
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.marumaru.NotificationService
-        CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Hiroba
-        MARKETING_VERSION: "0.4.1"
-        CURRENT_PROJECT_VERSION: "17"
-        FRAMEWORK_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/../core/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"]
-        OTHER_LDFLAGS: ["$(inherited)", -framework, Core, -lsqlite3, -lc++]
-        ENABLE_USER_SCRIPT_SANDBOXING: NO
-    preBuildScripts:
-      - name: Build Core Kotlin
-        basedOnDependencyAnalysis: false
-        script: |
-          export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
-          cd "$SRCROOT/.."
-          ./gradlew :core:embedAndSignAppleFrameworkForXcode

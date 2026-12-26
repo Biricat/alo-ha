@@ -1,7 +1,8 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
-// Modified for Hiroba: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
-package app.marumaru.mihon
+// Modified for Hiroba: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
+package app.marumaru.ui.components
 
+import androidx.annotation.IntRange
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderColors
@@ -21,7 +22,7 @@ fun Slider(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     valueRange: IntProgression = 0..1,
-    steps: Int = with(valueRange) { (last - first) - 1 },
+    @IntRange(from = 0) steps: Int = with(valueRange) { (last - first) - 1 },
     onValueChangeFinished: (() -> Unit)? = null,
     colors: SliderColors = SliderDefaults.colors(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -36,14 +37,19 @@ fun Slider(
         SliderDefaults.Track(colors = colors, enabled = enabled, sliderState = sliderState)
     },
 ) {
-    // The value-based Slider: the state-based one's signature differs between Compose versions.
+    val state = key(steps, valueRange) {
+        rememberSliderState(
+            value = value.toFloat(),
+            steps = steps,
+            trackRange = with(valueRange) { first.toFloat()..last.toFloat() },
+        )
+    }
+    state.value = value.toFloat()
     Slider(
-        value = value.toFloat(),
-        onValueChange = { onValueChange(it.roundToInt()) },
+        state = state,
         modifier = modifier,
         enabled = enabled,
-        valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
-        steps = steps,
+        onValueChange = { onValueChange(it.roundToInt()) },
         onValueChangeFinished = onValueChangeFinished,
         colors = colors,
         interactionSource = interactionSource,

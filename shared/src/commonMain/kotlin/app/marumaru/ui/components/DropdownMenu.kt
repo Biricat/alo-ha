@@ -1,13 +1,9 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
-// Modified for Hiroba: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
-package app.marumaru.mihon
+// Modified for Hiroba: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
+package app.marumaru.ui.components
 
-import app.marumaru.res.*
-
-import org.jetbrains.compose.resources.stringResource
-
-import app.marumaru.Ix
-import app.marumaru.vec
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowRight
 import androidx.compose.material.icons.rounded.RadioButtonChecked
@@ -70,13 +66,13 @@ fun RadioMenuItem(
             if (isChecked) {
                 Icon(
                     imageVector = Icons.Rounded.RadioButtonChecked,
-                    contentDescription = stringResource(Res.string.selected),
+                    contentDescription = "selected",
                     tint = MaterialTheme.colorScheme.primary,
                 )
             } else {
                 Icon(
                     imageVector = Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = stringResource(Res.string.not_selected),
+                    contentDescription = "not_selected",
                 )
             }
         },
@@ -99,7 +95,7 @@ fun NestedMenuItem(
             onClick = { nestedExpanded = true },
             trailingIcon = {
                 Icon(
-                    imageVector = Ix.ArrowRight.vec(),
+                    imageVector = Ix.ArrowRight,
                     contentDescription = null,
                 )
             },

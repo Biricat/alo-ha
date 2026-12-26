@@ -1,13 +1,8 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
-// Modified for Hiroba: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
-package app.marumaru.mihon
+// Modified for Hiroba: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
+package app.marumaru.ui.components
 
-import app.marumaru.res.*
-
-import org.jetbrains.compose.resources.stringResource
-
-import app.marumaru.Ix
-import app.marumaru.vec
+import app.marumaru.ui.theme.Ix
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.animation.animateContentSize
@@ -94,8 +89,8 @@ private fun MoreMenu(
     Box(modifier = Modifier.wrapContentSize(Alignment.TopStart)) {
         IconButton(onClick = { expanded = true }) {
             Icon(
-                imageVector = Ix.More.vec(),
-                contentDescription = stringResource(Res.string.more_2),
+                imageVector = Ix.More,
+                contentDescription = "More",
             )
         }
         DropdownMenu(

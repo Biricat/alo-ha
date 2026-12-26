@@ -1,9 +1,53 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import org.jetbrains.compose.resources.stringResource
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.DrawableResource
-
+import app.marumaru.ui.platform.YoutubePlayer
+import app.marumaru.ui.platform.durationLabel
+import app.marumaru.ui.platform.dayLabel
+import app.marumaru.ui.platform.clockLabel
+import app.marumaru.features.HomeSoftware
+import app.marumaru.features.Lang
+import app.marumaru.features.Links
+import app.marumaru.features.Message
+import app.marumaru.features.PostActions
+import app.marumaru.features.Social
+import app.marumaru.features.target
+import app.marumaru.model.AvatarShape
+import app.marumaru.model.CwMode
+import app.marumaru.model.DisplaySpec
+import app.marumaru.model.Layout
+import app.marumaru.model.LinkCard
+import app.marumaru.model.Marker
+import app.marumaru.model.Media
+import app.marumaru.model.MediaMode
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.Spacing
+import app.marumaru.model.TimeStyle
+import app.marumaru.model.cleanHost
+import app.marumaru.model.fromThreads
+import app.marumaru.networks.private.networkName
+import app.marumaru.model.personKey
+import app.marumaru.networks.private.sourceName
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.Web
+import app.marumaru.net.delete
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.time
+import app.marumaru.networks.hubzilla.Hubzilla
+import app.marumaru.networks.loops.Loops
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.text.compact
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.text.PostBody
+import app.marumaru.ui.text.RichName
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.NetIcons
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.DropdownMenu
+import app.marumaru.ui.components.padding
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -12,7 +56,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.secondaryItemAlpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -125,7 +169,7 @@ fun timeLabel(t: Instant, style: TimeStyle, now: Instant = kotlin.time.Clock.Sys
             ago.inWholeDays < 1 -> "${ago.inWholeHours}h"
             else -> "${ago.inWholeDays}d"
         }
-        TimeStyle.Absolute -> t.toEpochMilliseconds().let { if (ago.inWholeDays < 1) clockLabel(it) else dayLabel(it) }
+        TimeStyle.Absolute -> if (ago.inWholeDays < 1) clockLabel(t) else dayLabel(t)
     }
 }
 
@@ -142,7 +186,7 @@ private fun Modifier.originStripe(p: Post): Modifier {
 fun Avatar(p: Post, size: Int = 40) {
     val env = LocalPostEnv.current
     val shape = if (env.display.avatar == AvatarShape.Circle) CircleShape else RoundedCornerShape(28)
-    Box(Modifier.size(size.dp).clickable(onClickLabel = stringResource(Res.string.open_profile)) { env.openProfile(p) }) {
+    Box(Modifier.size(size.dp).clickable(onClickLabel = "Open profile") { env.openProfile(p) }) {
         LetterAvatar(p.author, p.handle, Modifier.fillMaxSize().clip(shape))
         if (p.avatar != null) AsyncImage(
             model = p.avatar,
@@ -156,6 +200,67 @@ fun Avatar(p: Post, size: Int = 40) {
     }
 }
 
+/** A round profile picture, with the letter stand-in underneath for when there's none (or it hasn't loaded). */
+@Composable
+fun PersonPicture(url: Any?, name: String, key: String, modifier: Modifier) {
+    Box(modifier.clip(CircleShape)) {
+        LetterAvatar(name, key, Modifier.fillMaxSize())
+        if (url != null) AsyncImage(url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** Stand-in for a missing (or not yet loaded) profile picture: the name's first letter on a colour picked from the handle. */
+@Composable
+fun LetterAvatar(name: String, key: String, modifier: Modifier = Modifier) {
+    val hue = ((key.hashCode() % 360) + 360) % 360
+    Box(modifier.background(Color.hsl(hue.toFloat(), 0.45f, 0.42f)), contentAlignment = Alignment.Center) {
+        val letter = name.trim().removePrefix("@").firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
+        androidx.compose.foundation.layout.BoxWithConstraints(contentAlignment = Alignment.Center) {
+            Text(letter, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (maxWidth.value * 0.42f).sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun NetworkBadge(n: Network, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(16.dp)
+            .border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape)
+            .background(n.tint, CircleShape)
+            .semantics { contentDescription = n.label },
+        contentAlignment = Alignment.Center,
+    ) { NetworkLogo(n, Modifier.size(10.dp), Color.White) }
+}
+
+/** Posts from Threads accounts, which reach the fediverse through ActivityPub. */
+@Composable
+fun ThreadsBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(16.dp).border(1.5.dp, MaterialTheme.colorScheme.surface, CircleShape).background(Color.Black, CircleShape)
+            .semantics { contentDescription = "Threads" },
+        contentAlignment = Alignment.Center,
+    ) { Icon(NetIcons.Threads, null, Modifier.size(10.dp), Color.White) }
+}
+
+/** The network's logo (Simple Icons, CC0). Nostr has no logo in any open icon set, so it gets the zap bolt. */
+@Composable
+fun NetworkLogo(n: Network, modifier: Modifier = Modifier, tint: Color = n.tint) {
+    val res = when (n) {
+        Network.Bluesky -> NetIcons.Bluesky
+        Network.Mastodon -> NetIcons.Mastodon
+        Network.Misskey -> NetIcons.Misskey
+        Network.Pixelfed -> NetIcons.Pixelfed
+        Network.Lemmy -> NetIcons.Lemmy
+        Network.PeerTube -> NetIcons.PeerTube
+        Network.Loops -> NetIcons.Loops
+        Network.Private -> Ix.Lock
+        Network.Nostr -> null
+        Network.Friendica -> NetIcons.Friendica
+        Network.Hubzilla -> NetIcons.Hubzilla
+    }
+    if (res == null) Icon(Ix.FlashBold, n.label, modifier, tint) else Icon(res, n.label, modifier, tint)
+}
 
 @Composable
 private fun Meta(p: Post, showHandle: Boolean = true) {
@@ -170,14 +275,14 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                 RichName(p.author, p, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
                 env.op?.takeIf { it.id != p.id && it.network == p.network && it.authorId == p.authorId }?.let {
                     Text(
-                        stringResource(Res.string.author),
+                        "Author",
                         style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary,
                         modifier = Modifier.background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
-                            .describedAs(stringResource(Res.string.author_of_the_post)),
+                            .semantics { contentDescription = "Author of the post" },
                     )
                 }
                 p.community?.let { c ->
-                    Icon(Ix.ArrowRight.vec(), null, Modifier.size(12.dp), tint = muted)
+                    Icon(Ix.ArrowRight, null, Modifier.size(12.dp), tint = muted)
                     // The full name: community@server, the server part muted. Tapping opens the community.
                     val full = c.removePrefix("c/")
                     Text(
@@ -186,7 +291,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                             if ('@' in full) withStyle(androidx.compose.ui.text.SpanStyle(color = muted, fontWeight = FontWeight.Normal)) { append("@" + full.substringAfter('@')) }
                         },
                         style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = stringResource(Res.string.open, (full).toString())) { env.vm?.openGroupOf(p) },
+                        modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "Open $full") { env.vm?.openGroupOf(p) },
                     )
                 }
                 if (env.display.marker == Marker.Name) Text(HomeSoftware.of(p).let { networkName(it, if (it == p.network) p.host else p.authorDomain) }, color = HomeSoftware.of(p).tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -196,8 +301,8 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
             if (showHandle) Text(p.handle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             // Replies say who they answer, so they don't read as new posts.
             if (p.replyingTo != null && p.replyingTo != p.handle) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Ix.Message.vec(), null, Modifier.size(12.dp), tint = muted)
-                Text(stringResource(Res.string.replying_to, (p.replyingTo).toString()), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Icon(Ix.Message, null, Modifier.size(12.dp), tint = muted)
+                Text("Replying to ${p.replyingTo}", color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
         // Pulled up and right so the dots line up with the name and the post's edge.
@@ -212,18 +317,16 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    // A right-click on the post opens this menu.
-    if (vm?.contextMenuFor == p.id) LaunchedEffect(Unit) { open = true; vm.contextMenuFor = null }
     Box(
-        modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = stringResource(Res.string.more_options_for_this_post)) { open = true },
+        modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = "More options for this post") { open = true },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Ix.More.vec(), stringResource(Res.string.more_options), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ix.More, "More options", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            fun item(label: String, icon: DrawableResource, danger: Boolean = false, action: () -> Unit) = @Composable {
+            fun item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) = @Composable {
                 DropdownMenuItem(
                     text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                    leadingIcon = { Icon(icon.vec(), null, Modifier.size(20.dp), tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
+                    leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
                     onClick = { open = false; action() },
                 )
             }
@@ -232,52 +335,52 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             val signedIn = actors.isNotEmpty()
             if (vm != null) {
                 when {
-                    vm.translations.containsKey(p.id) -> item(stringResource(Res.string.show_original), Ix.Translate) { vm.showOriginal(p) }()
+                    vm.translations.containsKey(p.id) -> item("Show original", Ix.Translate) { vm.showOriginal(p) }()
                     // Offered whenever the language isn't yours; unknown languages are detected when you tap it.
                     vm.langOf(p).let { it == null || Lang.canTranslate(it) } && Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" ")) ->
-                        item(vm.langOf(p)?.let { stringResource(Res.string.translate_from, (Lang.name(it)).toString()) } ?: stringResource(Res.string.translate), Ix.Translate) { vm.translate(p) }()
+                        item(vm.langOf(p)?.let { "Translate from ${Lang.name(it)}" } ?: "Translate", Ix.Translate) { vm.translate(p) }()
                 }
                 // Always offered: without an account that can, tapping says which one to add.
-                item(if (p.bookmarked) stringResource(Res.string.remove_bookmark) else stringResource(Res.string.bookmark), Ix.Bookmark) {
-                    if (actors.any { PostActions.canBookmark(it.network) }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
+                item(if (p.bookmarked) "Remove bookmark" else "Bookmark", Ix.Bookmark) {
+                    if (actors.any { it.network in PostActions.canBookmark }) vm.toggleBookmark(p) else vm.needAccount = "Bookmark with a ${p.sourceName} account."
                 }()
-                item(stringResource(Res.string.quote), Ix.QuoteUp) {
+                item("Quote", Ix.QuoteUp) {
                     if (vm.accounts.any { Social.canQuote(it, p) }) vm.push(Route.Compose(null, quote = p)) else vm.needAccount = "Quote with a ${p.sourceName} account."
                 }()
             }
-            if (p.network.client.federation != Federation.None) item(stringResource(Res.string.share), Ix.Send) { env.share(p) }()
-            p.url?.let { url -> item(stringResource(Res.string.copy_link), Ix.Link) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }() }
-            p.url?.let { item(stringResource(Res.string.open_on, (p.sourceName).toString()), Ix.Open) { env.openUrl(it) }() }
-            item(stringResource(Res.string.view_profile), Ix.User) { env.openProfile(p) }()
+            if (p.network != Network.Private) item("Share", Ix.Send) { env.share(p) }()
+            p.url?.let { url -> item("Copy link", Ix.Link) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)) }() }
+            p.url?.let { item("Open on ${p.sourceName}", Ix.Open) { env.openUrl(it) }() }
+            item("View profile", Ix.User) { env.openProfile(p) }()
             if (vm != null) {
                 if (own != null) {
                     HorizontalDivider(thickness = 0.5.dp)
-                    if (p.network.client.capabilities(own).edits) item(stringResource(Res.string.edit_2), Ix.Edit) { vm.push(Route.Compose(null, editing = p)) }()
-                    item(stringResource(Res.string.delete), Ix.Trash, danger = true) { dialog = "delete" }()
+                    if (p.network in setOf(Network.Mastodon, Network.Misskey, Network.Lemmy) || (p.network == Network.Private && PrivateNet.manifest(p.host)?.has("edit") == true)) item("Edit", Ix.Edit) { vm.push(Route.Compose(null, editing = p)) }()
+                    item("Delete", Ix.Trash, danger = true) { dialog = "delete" }()
                 } else {
                     HorizontalDivider(thickness = 0.5.dp)
                     val trusted = personKey(p.network, p.handle) in vm.filter.trustedPeople
-                    item(if (trusted) stringResource(Res.string.stop_trusting, (p.handle).toString()) else stringResource(Res.string.trust, (p.handle).toString()), Ix.Shield) { vm.setTrusted(p, !trusted) }()
-                    item(stringResource(Res.string.not_interested), Ix.EyeSlash) { vm.showLess(p) }()
-                    item(stringResource(Res.string.don_t_recommend, (p.handle).toString()), Ix.Minus) { vm.dontRecommend(p) }()
-                    item(stringResource(Res.string.mute_2, (p.handle).toString()), Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
-                    item(stringResource(Res.string.block_2, (p.handle).toString()), Ix.Forbidden, danger = true) { dialog = "block" }()
-                    p.authorDomain.takeIf { '.' in it && p.network.client.needsServer }?.let { d ->
-                        item(stringResource(Res.string.block_2, (d).toString()), Ix.Global, danger = true) { dialog = "server:$d" }()
+                    item(if (trusted) "Stop trusting ${p.handle}" else "Trust ${p.handle}", Ix.Shield) { vm.setTrusted(p, !trusted) }()
+                    item("Not interested", Ix.EyeSlash) { vm.showLess(p) }()
+                    item("Don't recommend ${p.handle}", Ix.Minus) { vm.dontRecommend(p) }()
+                    item("Mute ${p.handle}", Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
+                    item("Block ${p.handle}", Ix.Forbidden, danger = true) { dialog = "block" }()
+                    p.authorDomain.takeIf { '.' in it && p.network != Network.Bluesky && p.network != Network.Nostr }?.let { d ->
+                        item("Block $d", Ix.Global, danger = true) { dialog = "server:$d" }()
                     }
                     vm.moderating(p)?.let { m ->
                         HorizontalDivider(thickness = 0.5.dp)
                         val name = m.name.substringBefore('@')
                         if (!p.id.startsWith("lemmy-c:")) {
-                            item(if (p.featured) stringResource(Res.string.unpin_in, (name).toString()) else stringResource(Res.string.pin_in, (name).toString()), Ix.Star) { vm.modFeature(p, !p.featured) }()
-                            item(if (p.locked) stringResource(Res.string.unlock_comments) else stringResource(Res.string.lock_comments), Ix.Lock) { vm.modLock(p, !p.locked) }()
+                            item(if (p.featured) "Unpin in $name" else "Pin in $name", Ix.Star) { vm.modFeature(p, !p.featured) }()
+                            item(if (p.locked) "Unlock comments" else "Lock comments", Ix.Lock) { vm.modLock(p, !p.locked) }()
                         }
-                        item(stringResource(Res.string.remove_from, (name).toString()), Ix.Trash, danger = true) { dialog = "modremove" }()
-                        item(stringResource(Res.string.ban_from, (p.handle).toString(), (name).toString()), Ix.Forbidden, danger = true) { dialog = "modban" }()
+                        item("Remove from $name", Ix.Trash, danger = true) { dialog = "modremove" }()
+                        item("Ban ${p.handle} from $name", Ix.Forbidden, danger = true) { dialog = "modban" }()
                     }
-                    if (vm.groupOwner(p) != null) item(stringResource(Res.string.remove_from_group), Ix.Trash, danger = true) { vm.unshare(p) }()
-                    if (p.network.client.moderation?.canBlockCommunity == true && p.community != null) item("Block ${p.community!!.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
-                    item(stringResource(Res.string.report), Ix.Flag, danger = true) { dialog = "report" }()
+                    if (vm.groupOwner(p) != null) item("Remove from group", Ix.Trash, danger = true) { vm.unshare(p) }()
+                    if (p.network == Network.Lemmy && p.community != null) item("Block ${p.community!!.removePrefix("c/").substringBefore('@')}", Ix.Forbidden, danger = true) { vm.blockCommunity(p) }()
+                    item("Report", Ix.Flag, danger = true) { dialog = "report" }()
                 }
             }
         }
@@ -286,19 +389,19 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     if (vm != null && d != null) {
         when {
             d == "report" -> ReportDialog(vm, p.target()) { dialog = null }
-            d == "modremove" -> ConfirmDialog(stringResource(Res.string.remove_this_from_the_community), stringResource(Res.string.members_won_t_see_it_any_more), stringResource(Res.string.remove), { dialog = null }) { vm.modRemove(p, true) }
-            d == "modban" -> ConfirmDialog(stringResource(Res.string.ban_2, (p.handle).toString()), stringResource(Res.string.they_can_t_post_or_comment_in_the_commun), stringResource(Res.string.ban), { dialog = null }) { vm.modBan(p, removeData = true) }
-            d == "delete" -> ConfirmDialog(stringResource(Res.string.delete_this_post), stringResource(Res.string.it_s_removed_from_copies_other_servers_a, (p.sourceName).toString()), stringResource(Res.string.delete), { dialog = null }) { vm.deletePost(p) }
+            d == "modremove" -> ConfirmDialog("Remove this from the community?", "Members won't see it any more.", "Remove", { dialog = null }) { vm.modRemove(p, true) }
+            d == "modban" -> ConfirmDialog("Ban ${p.handle}?", "They can't post or comment in the community any more, and what they posted there is removed.", "Ban", { dialog = null }) { vm.modBan(p, removeData = true) }
+            d == "delete" -> ConfirmDialog("Delete this post?", "It's removed from ${p.sourceName}. Copies other servers already have may take a while to disappear.", "Delete", { dialog = null }) { vm.deletePost(p) }
             d == "block" -> ConfirmDialog(
-                stringResource(Res.string.block_3, (p.handle).toString()),
-                stringResource(Res.string.you_won_t_see_their_posts_anywhere_in_hi) + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
-                stringResource(Res.string.block), { dialog = null },
+                "Block ${p.handle}?",
+                "You won't see their posts anywhere in Hiroba." + if (vm.accounts.any { it.network == p.network }) " They'll also be blocked on your ${p.sourceName} account." else "",
+                "Block", { dialog = null },
             ) { vm.block(p.target(), mute = false) }
             d.startsWith("server:") -> d.removePrefix("server:").let { domain ->
                 ConfirmDialog(
-                    stringResource(Res.string.block_3, (domain).toString()),
-                    stringResource(Res.string.hides_everyone_on_across_all_your_feeds, (domain).toString()),
-                    stringResource(Res.string.block_server), { dialog = null },
+                    "Block $domain?",
+                    "Hides everyone on $domain across all your feeds, and blocks the server on each of your accounts that supports it. People there won't be able to follow you.",
+                    "Block server", { dialog = null },
                 ) { vm.blockServer(domain) }
             }
         }
@@ -316,7 +419,7 @@ private val TALL_VIDEO = 520.dp
 fun VideoCard(p: Post) {
     val env = LocalPostEnv.current
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).padding(bottom = env.display.spacing.vertical + 4.dp)) {
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).padding(bottom = env.display.spacing.vertical + 4.dp)) {
         val first = p.media.firstOrNull()
         // Each video in its own shape (known before it loads, so nothing jumps): an upright one stays upright, centred
         // on black and no taller than [TALL_VIDEO], instead of being cropped to a wide frame.
@@ -338,7 +441,7 @@ fun VideoCard(p: Post) {
                 Text(
                     listOfNotNull(
                         p.author,
-                        p.views?.let { stringResource(Res.string.views, (compact(it)).toString()) } ?: p.appreciations?.takeIf { env.display.counts }?.let { "${compact(it)} ${p.network.appreciations}" },
+                        p.views?.let { "${compact(it)} views" } ?: p.appreciations?.takeIf { env.display.counts }?.let { "${compact(it)} ${p.network.appreciations}" },
                         timeLabel(p.createdAt, TimeStyle.Relative) + if (env.display.time == TimeStyle.Relative) " ago" else "",
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -363,7 +466,7 @@ private fun Reactions(p: Post) {
                 Modifier.clip(RoundedCornerShape(50))
                     .background(if (r.mine) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                    .clickable(onClickLabel = if (r.mine) stringResource(Res.string.remove_your_reaction, (label).toString()) else stringResource(Res.string.react_with, (label).toString())) { vm.react(p, r.emoji) }
+                    .clickable(onClickLabel = if (r.mine) "Remove your $label reaction" else "React with $label") { vm.react(p, r.emoji) }
                     .semantics(mergeDescendants = true) { contentDescription = "$label, ${r.count}" + if (r.mine) ", yours" else "" }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -414,17 +517,17 @@ private fun YoutubeCard(id: String) {
     var playing by remember(id) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(enabled = !playing, onClickLabel = stringResource(Res.string.play_video)) { playing = true },
+            .clickable(enabled = !playing, onClickLabel = "Play video") { playing = true },
     ) {
         if (playing) YoutubePlayer(id, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         else Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
             AsyncImage("https://i.ytimg.com/vi/$id/hqdefault.jpg", null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.Center).size(56.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Ix.PlayBold.vec(), stringResource(Res.string.play), tint = Color.White)
+                Icon(Ix.PlayBold, "Play", tint = Color.White)
             }
         }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(stringResource(Res.string.youtube) + (info?.channel?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("YouTube" + (info?.channel?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             info?.title?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
     }
@@ -438,7 +541,7 @@ private fun LinkCardView(c: LinkCard) {
     val feed = c.feed ?: vm?.previews?.get(c.url)?.feed
     Column(
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClickLabel = if (feed != null) stringResource(Res.string.read_in_app) else stringResource(Res.string.open_link)) { if (vm != null) vm.openCard(c.url, env.openUrl) else env.openUrl(c.url) },
+            .clickable(onClickLabel = if (feed != null) "Read in app" else "Open link") { if (vm != null) vm.openCard(c.url, env.openUrl) else env.openUrl(c.url) },
     ) {
         // A picture that doesn't load leaves no empty box: the card keeps just its words.
         var failed by remember(c.image) { mutableStateOf(false) }
@@ -458,7 +561,7 @@ private fun QuotedPost(q: Post) {
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier.fillMaxWidth().padding(top = 4.dp).clip(shape).border(0.5.dp, MaterialTheme.colorScheme.outline, shape)
-            .clickable(onClickLabel = stringResource(Res.string.open_quoted_post)) { env.open(q) }.padding(12.dp),
+            .clickable(onClickLabel = "Open quoted post") { env.open(q) }.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -481,11 +584,11 @@ private fun Modifier.postActions(p: Post): Modifier {
     val env = LocalPostEnv.current
     val actions = buildList {
         add(CustomAccessibilityAction(if (p.liked) "Undo ${p.network.appreciations.removeSuffix("s")}" else p.network.appreciations.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.like(p); true })
-        add(CustomAccessibilityAction(stringResource(Res.string.reply)) { env.reply(p); true })
-        if (p.network.client.capabilities(null).reposts) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
-        env.vm?.takeIf { PostActions.canBookmark(p.network) }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) stringResource(Res.string.remove_bookmark) else stringResource(Res.string.bookmark)) { vm.toggleBookmark(p); true }) }
-        add(CustomAccessibilityAction(stringResource(Res.string.open_profile)) { env.openProfile(p); true })
-        if (p.network.client.federation != Federation.None) add(CustomAccessibilityAction(stringResource(Res.string.share)) { env.share(p); true })
+        add(CustomAccessibilityAction("Reply") { env.reply(p); true })
+        if (p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey)) add(CustomAccessibilityAction(if (p.reposted) "Undo ${p.network.forwards.removeSuffix("s")}" else p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }) { env.repost(p); true })
+        env.vm?.takeIf { p.network in PostActions.canBookmark }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) "Remove bookmark" else "Bookmark") { vm.toggleBookmark(p); true }) }
+        add(CustomAccessibilityAction("Open profile") { env.openProfile(p); true })
+        if (p.network != Network.Private) add(CustomAccessibilityAction("Share") { env.share(p); true })
     }
     return semantics { customActions = actions }
 }
@@ -505,7 +608,7 @@ private fun PollBlock(p: Post) {
                 Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp))
                     .border(0.5.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(10.dp))
                     .then(
-                        if (showResults) Modifier.describedAs(stringResource(Res.string.percent, (o.title).toString(), ((share * 100).toInt()).toString()) + if (i in poll.voted) ", your vote" else "", merge = true)
+                        if (showResults) Modifier.semantics(mergeDescendants = true) { contentDescription = "${o.title}, ${(share * 100).toInt()} percent" + if (i in poll.voted) ", your vote" else "" }
                         else Modifier.toggleable(value = i in picked, role = if (poll.multiple) Role.Checkbox else Role.RadioButton) {
                             picked = if (poll.multiple) (if (i in picked) picked - i else picked + i) else setOf(i)
                             if (!poll.multiple) env.vm?.vote(p, picked)
@@ -522,14 +625,14 @@ private fun PollBlock(p: Post) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                listOfNotNull(poll.voters?.let { stringResource(Res.string.votes, (it).toString()) }, when {
-                    poll.expired -> stringResource(Res.string.closed)
-                    poll.expiresAt != null -> stringResource(Res.string.ends_in) + timeLabel(kotlin.time.Clock.System.now(), TimeStyle.Relative, poll.expiresAt!!)
+                listOfNotNull(poll.voters?.let { "$it votes" }, when {
+                    poll.expired -> "Closed"
+                    poll.expiresAt != null -> "Ends in " + timeLabel(kotlin.time.Clock.System.now(), TimeStyle.Relative, poll.expiresAt!!)
                     else -> null
                 }).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
             )
-            if (!showResults && poll.multiple && picked.isNotEmpty()) TextButton(onClick = { env.vm?.vote(p, picked) }) { Text(stringResource(Res.string.vote)) }
+            if (!showResults && poll.multiple && picked.isNotEmpty()) TextButton(onClick = { env.vm?.vote(p, picked) }) { Text("Vote") }
         }
     }
 }
@@ -538,7 +641,7 @@ private fun PollBlock(p: Post) {
 private fun RepostLine(p: Post) {
     p.repostBy?.let {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.secondaryItemAlpha()) {
-            Icon(Ix.Repeat.vec(), null, Modifier.size(14.dp))
+            Icon(Ix.Repeat, null, Modifier.size(14.dp))
             Text("$it ${p.network.forwardedVerb}", style = MaterialTheme.typography.labelMedium)
         }
     }
@@ -551,65 +654,64 @@ private val Network.forwardedVerb get() = when (this) {
 }
 
 val Network.appreciatedIcon: ImageVector @Composable get() = when (this) {
-    Network.Mastodon -> Ix.StarBold.vec()
-    Network.Lemmy -> Ix.ArrowUpBold.vec()
-    Network.Nostr -> Ix.FlashBold.vec()
-    Network.Misskey -> Ix.EmojiBold.vec()
-    else -> Ix.HeartBold.vec()
+    Network.Mastodon -> Ix.StarBold
+    Network.Lemmy -> Ix.ArrowUpBold
+    Network.Nostr -> Ix.FlashBold
+    Network.Misskey -> Ix.EmojiBold
+    else -> Ix.HeartBold
 }
 
 val Network.appreciateIcon: ImageVector @Composable get() = when (this) {
-    Network.Mastodon -> Ix.Star.vec()
-    Network.Lemmy -> Ix.ArrowUp.vec()
-    Network.Nostr -> Ix.Flash.vec()
-    Network.Misskey -> Ix.Emoji.vec()
-    else -> Ix.Heart.vec()
+    Network.Mastodon -> Ix.Star
+    Network.Lemmy -> Ix.ArrowUp
+    Network.Nostr -> Ix.Flash
+    Network.Misskey -> Ix.Emoji
+    else -> Ix.Heart
 }
-
 
 /** Reply / forward / appreciate, each with that network's own icon and words for TalkBack. */
 @Composable
-internal fun Counts(p: Post) {
+fun Counts(p: Post) {
     if (!LocalPostEnv.current.display.counts) return
     val env = LocalPostEnv.current
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.offset(x = (-8).dp)) {
         if (p.network == Network.Lemmy) {
             // Lemmy: up and down votes, each with its count, and what share of the votes are up.
-            Stat(Ix.ArrowUp.vec(), p.upvotes ?: p.appreciations, "upvotes", p.liked, stringResource(Res.string.upvote), upvoteColor) { env.like(p) }
-            Stat(Ix.ArrowDown.vec(), p.downvotes, "downvotes", p.disliked, stringResource(Res.string.downvote), downvoteColor) { env.downvote(p) }
+            Stat(Ix.ArrowUp, p.upvotes ?: p.appreciations, "upvotes", p.liked, "Upvote", upvoteColor) { env.like(p) }
+            Stat(Ix.ArrowDown, p.downvotes, "downvotes", p.disliked, "Downvote", downvoteColor) { env.downvote(p) }
             val up = p.upvotes ?: 0
             val total = up + (p.downvotes ?: 0)
             if (total > 0) Text(
                 "${(up * 100f / total).roundToInt()}%",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp)
-                    .describedAs(stringResource(Res.string.percent_upvoted, ((up * 100f / total).roundToInt()).toString())),
+                    .semantics { contentDescription = "${(up * 100f / total).roundToInt()} percent upvoted" },
             )
-        } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, stringResource(Res.string.like), likeColor) { env.like(p) }
-        Stat(Ix.Message.vec(), p.replies, "replies", false, stringResource(Res.string.reply)) { env.reply(p) }
+        } else Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, "Like", likeColor) { env.like(p) }
+        Stat(Ix.Message, p.replies, "replies", false, "Reply") { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
-        val boostable = p.network.client.capabilities(null).reposts ||
-            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network.client.reachRank != null } == true)
-        val quotable = p.network.client.federation != Federation.None && env.vm != null
+        val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
+            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
+        val quotable = p.network != Network.Private && env.vm != null
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwards.removeSuffix("s").replaceFirstChar { it.uppercase() }
-            Stat(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, p.network.forwards, p.reposted, stringResource(Res.string.or_quote, (verb).toString())) { menu = true }
+            Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, p.network.forwards, p.reposted, "$verb or quote") { menu = true }
             DropdownMenu(menu, { menu = false }) {
                 if (boostable) DropdownMenuItem(
-                    text = { Text(if (p.reposted) stringResource(Res.string.undo_2, (verb.lowercase()).toString()) else verb) },
-                    leadingIcon = { Icon(Ix.Repeat.vec(), null, Modifier.size(20.dp)) },
+                    text = { Text(if (p.reposted) "Undo ${verb.lowercase()}" else verb) },
+                    leadingIcon = { Icon(Ix.Repeat, null, Modifier.size(20.dp)) },
                     onClick = { menu = false; env.repost(p) },
                 )
                 if (quotable) DropdownMenuItem(
-                    text = { Text(stringResource(Res.string.quote)) },
-                    leadingIcon = { Icon(Ix.QuoteUp.vec(), null, Modifier.size(20.dp)) },
+                    text = { Text("Quote") },
+                    leadingIcon = { Icon(Ix.QuoteUp, null, Modifier.size(20.dp)) },
                     onClick = { menu = false; env.vm?.push(Route.Compose(null, quote = p)) },
                 )
             }
         }
         // Private posts don't travel: no reposts (not boostable) and no sharing out.
-        if (p.network.client.federation != Federation.None) Stat(Ix.Send.vec(), null, "", false, stringResource(Res.string.share)) { env.share(p) }
+        if (p.network != Network.Private) Stat(Ix.Send, null, "", false, "Share") { env.share(p) }
     }
 }
 
@@ -645,8 +747,8 @@ private fun CwGate(p: Post, content: @Composable () -> Unit) {
     val open = env.cwMode == CwMode.Show || key in env.revealed
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
         Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.cw, (p.cw).toString()), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-            if (!open) TextButton(onClick = { env.reveal(key) }) { Text(stringResource(Res.string.show)) }
+            Text("CW: ${p.cw}", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            if (!open) TextButton(onClick = { env.reveal(key) }) { Text("Show") }
         }
     }
     if (open) content()
@@ -666,7 +768,7 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
     val index = p.media.indexOf(m).coerceAtLeast(0)
     Box(
         modifier.clip(RoundedCornerShape(0.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(if (opensViewer && !hidden) Modifier.clickable(onClickLabel = if (m.video) stringResource(Res.string.play_video) else stringResource(Res.string.view_image)) { env.openMedia(p, index) } else Modifier),
+            .then(if (opensViewer && !hidden) Modifier.clickable(onClickLabel = if (m.video) "Play video" else "View image") { env.openMedia(p, index) } else Modifier),
     ) {
         AsyncImage(
             // A GIF's thumbnail is a still frame; the original animates.
@@ -681,9 +783,9 @@ fun MediaImage(p: Post, m: Media, modifier: Modifier, crop: Boolean = true, open
         if (hidden) {
             // The dark scrim keeps sensitive media covered on Android < 12, where blur() does nothing.
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = stringResource(Res.string.show_sensitive_media)) { env.reveal(key) },
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Show sensitive media") { env.reveal(key) },
                 contentAlignment = Alignment.Center,
-            ) { Text(stringResource(Res.string.sensitive_tap_to_show), color = Color.White, style = MaterialTheme.typography.labelLarge) }
+            ) { Text("Sensitive · tap to show", color = Color.White, style = MaterialTheme.typography.labelLarge) }
         } else if (m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.
@@ -707,19 +809,19 @@ private fun AltBadge(alt: String, modifier: Modifier) {
         style = MaterialTheme.typography.labelSmall,
         fontWeight = FontWeight.Bold,
         modifier = modifier.padding(6.dp).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.7f))
-            .clickable(onClickLabel = stringResource(Res.string.read_image_description)) { show = true }.padding(horizontal = 6.dp, vertical = 2.dp),
+            .clickable(onClickLabel = "Read image description") { show = true }.padding(horizontal = 6.dp, vertical = 2.dp),
     )
-    if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text(stringResource(Res.string.image_description)) }, text = { Text(alt) }, confirmButton = { TextButton(onClick = { show = false }) { Text(stringResource(Res.string.done)) } })
+    if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text("Image description") }, text = { Text(alt) }, confirmButton = { TextButton(onClick = { show = false }) { Text("Done") } })
 }
 
 @Composable
 private fun BoxScope.VideoMarks(m: Media) {
     Box(Modifier.align(Alignment.Center).size(44.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
-        Icon(Ix.PlayBold.vec(), stringResource(Res.string.video), tint = Color.White)
+        Icon(Ix.PlayBold, "Video", tint = Color.White)
     }
     m.durationSec?.let {
         Text(
-            "${it / 60}:${(it % 60).toString().padStart(2, '0')}",
+            durationLabel(it.toLong()),
             color = Color.White,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp),
@@ -739,7 +841,7 @@ private fun MediaBlock(p: Post) {
     when (LocalPostEnv.current.display.media) {
         MediaMode.Thumbnails -> Unit // drawn beside the text instead
         MediaMode.Hidden -> Text(
-            if (p.media.first().video) stringResource(Res.string.video_hidden) else "${p.media.size} photo${if (p.media.size > 1) "s" else ""} hidden",
+            if (p.media.first().video) "Video hidden" else "${p.media.size} photo${if (p.media.size > 1) "s" else ""} hidden",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -782,17 +884,14 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
     val env = LocalPostEnv.current
     // A reply in a feed comes with the post it answers: that first, joined by a thread line (an opened thread shows it anyway).
     if (p.parent != null && env.op == null) {
-        // One column, so the pair stacks wherever it's placed (a list item, a box, a pane).
-        Column {
-            TimelinePost(p.parent!!, divider = false, lineDown = true)
-            TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = true)
-        }
+        TimelinePost(p.parent!!, divider = false, lineDown = true)
+        TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = true)
         return
     }
     val line = MaterialTheme.colorScheme.outlineVariant
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).originStripe(p)
+            Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p)
                 .drawBehind {
                     val x = 32.dp.toPx() // the avatar's centre: 14 dp padding + half of 36
                     val top = env.display.spacing.vertical.toPx()
@@ -844,7 +943,7 @@ fun QuoteCard(p: Post, modifier: Modifier = Modifier) {
 fun GalleryPost(p: Post) {
     val env = LocalPostEnv.current
     // Tapping anywhere but the photo opens the post and its comments; the photo opens full screen.
-    Column(Modifier.clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).originStripe(p).padding(bottom = env.display.spacing.vertical)) {
+    Column(Modifier.clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p).padding(bottom = env.display.spacing.vertical)) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Avatar(p, 30)
             Box(Modifier.weight(1f)) { Meta(p, showHandle = false) }
@@ -879,7 +978,7 @@ fun GalleryPost(p: Post) {
 @Composable
 fun GridTile(p: Post) {
     val env = LocalPostEnv.current
-    Box(Modifier.aspectRatio(1f).clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p)) {
+    Box(Modifier.aspectRatio(1f).clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p)) {
         val first = p.media.firstOrNull()
         if (first == null) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant).padding(8.dp)) {
@@ -887,7 +986,7 @@ fun GridTile(p: Post) {
             }
         } else {
             MediaImage(p, first, Modifier.fillMaxSize(), opensViewer = false)
-            if (p.media.size > 1) Icon(Ix.Gallery.vec(), stringResource(Res.string.photos, (p.media.size).toString()), Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = Color.White)
+            if (p.media.size > 1) Icon(Ix.Gallery, "${p.media.size} photos", Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp), tint = Color.White)
         }
         if (env.display.marker != Marker.None) NetworkBadge(HomeSoftware.of(p), Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
@@ -906,10 +1005,10 @@ fun CardPost(p: Post) {
                 // The score column is the upvote button, as on Lemmy.
                 val tint = if (p.liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 Column(
-                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (p.liked) stringResource(Res.string.remove_upvote) else stringResource(Res.string.upvote)) { env.like(p) }.padding(4.dp),
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (p.liked) "Remove upvote" else "Upvote") { env.like(p) }.padding(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(if (p.liked) Ix.ArrowUpBold.vec() else Ix.ArrowUp.vec(), "points", tint = tint, modifier = Modifier.size(18.dp))
+                    Icon(if (p.liked) Ix.ArrowUpBold else Ix.ArrowUp, "points", tint = tint, modifier = Modifier.size(18.dp))
                     Text(p.appreciations?.let(::compact) ?: "–", style = MaterialTheme.typography.labelMedium, color = tint)
                 }
             }
@@ -931,7 +1030,7 @@ fun CardPost(p: Post) {
                     PollBlock(p)
                     Attachments(p)
                 }
-                Stat(Ix.Message.vec(), p.replies.takeIf { env.display.counts }, "comments", false, stringResource(Res.string.reply)) { env.reply(p) }
+                Stat(Ix.Message, p.replies.takeIf { env.display.counts }, "comments", false, "Reply") { env.reply(p) }
             }
             if (env.display.media != MediaMode.Hidden) Thumb(p, 72)
         }
@@ -943,7 +1042,7 @@ fun CompactPost(p: Post) {
     val env = LocalPostEnv.current
     Column {
         Row(
-            Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }.postActions(p).originStripe(p).padding(horizontal = 12.dp, vertical = env.display.spacing.vertical * 0.7f),
+            Modifier.fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }.postActions(p).originStripe(p).padding(horizontal = 12.dp, vertical = env.display.spacing.vertical * 0.7f),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Avatar(p, 26)
@@ -951,7 +1050,7 @@ fun CompactPost(p: Post) {
                 Meta(p, showHandle = false)
                 val collapsed = p.cw != null && env.cwMode != CwMode.Show && "cw:${p.id}" !in env.revealed
                 when {
-                    collapsed -> Text(stringResource(Res.string.cw, (p.cw).toString()), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    collapsed -> Text("CW: ${p.cw}", maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     p.title != null -> Text(p.title!!, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                     else -> PostBody(p, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -965,7 +1064,7 @@ fun CompactPost(p: Post) {
 @Composable
 fun VideoPost(p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
-    Box(modifier.background(Color.Black).clickable(onClickLabel = stringResource(Res.string.open_2)) { env.open(p) }.postActions(p)) {
+    Box(modifier.background(Color.Black).clickable(onClickLabel = "Open") { env.open(p) }.postActions(p)) {
         val first = p.media.firstOrNull()
         if (first != null) {
             MediaImage(p, first, Modifier.fillMaxSize(), crop = first.aspect?.let { it < 1f } ?: true)
@@ -973,7 +1072,7 @@ fun VideoPost(p: Post, modifier: Modifier) {
             QuoteCard(p, Modifier.fillMaxSize())
         }
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.open_post)) { env.open(p) }
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().clickable(onClickLabel = "Open post") { env.open(p) }
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

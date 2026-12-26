@@ -1,0 +1,78 @@
+package app.marumaru.net
+
+import app.marumaru.config.AppConfig
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.util.concurrent.TimeUnit
+
+// Many requests at once, many to the same server (OkHttp's default is 5 per server): feeds ask servers in parallel.
+val http: OkHttpClient = OkHttpClient.Builder().callTimeout(AppConfig.REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    .dispatcher(okhttp3.Dispatcher().apply { maxRequests = AppConfig.MAX_REQUESTS; maxRequestsPerHost = AppConfig.MAX_REQUESTS_PER_SERVER }).build()
+
+private fun RequestBody.toOkHttp(): okhttp3.RequestBody = native as? okhttp3.RequestBody
+    ?: form?.let { f -> okhttp3.FormBody.Builder().apply { f.forEach { (k, v) -> add(k, v) } }.build() }
+    ?: parts?.let { ps ->
+        okhttp3.MultipartBody.Builder().setType(contentType!!.toMediaTypeOrNull()!!).apply {
+            ps.forEach { p -> if (p.body != null) addFormDataPart(p.name, p.fileName, p.body.toOkHttp()) else addFormDataPart(p.name, p.value.orEmpty()) }
+        }.build()
+    }
+    ?: bytes!!.toRequestBody(contentType?.toMediaTypeOrNull())
+
+private fun Request.toOkHttp(): okhttp3.Request = okhttp3.Request.Builder().url(url).apply {
+    headers.forEach { (k, v) -> header(k, v) }
+    method(method, body?.toOkHttp())
+}.build()
+
+private fun OkHttpClient.send(r: Request, maxBytes: Long?): Response {
+    val client = r.callTimeoutSeconds?.let { newBuilder().callTimeout(it, TimeUnit.SECONDS).build() } ?: this
+    client.newCall(r.toOkHttp()).execute().use { res ->
+        val text = if (maxBytes == null) res.body.string() else {
+            val src = res.body.source()
+            src.request(maxBytes)
+            val bytes = src.buffer.snapshot().toByteArray().let { if (it.size > maxBytes) it.copyOf(maxBytes.toInt()) else it }
+            String(bytes, Charsets.UTF_8)
+        }
+        val headers = res.headers
+        return Response(res.code, FinalRequest(res.request.url.toString()), ResponseBody(text)) { headers[it] }
+    }
+}
+
+actual fun execute(r: Request, maxBytes: Long?): Response = http.send(r, maxBytes)
+
+actual fun cookieSession(): HttpSession {
+    val jar = object : CookieJar {
+        val kept = mutableListOf<Cookie>()
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(kept) { kept.removeAll { k -> cookies.any { it.name == k.name } }; kept += cookies; Unit }
+        override fun loadForRequest(url: HttpUrl) = synchronized(kept) { kept.toList() }
+    }
+    val client = http.newBuilder().cookieJar(jar).build()
+    return object : HttpSession {
+        override fun execute(r: Request): Response = client.send(r, null)
+    }
+}
+
+private fun WebSocket.relay() = object : RelaySocket {
+    override fun send(text: String) = this@relay.send(text)
+    override fun close() { this@relay.close(1000, null) }
+}
+
+actual fun relaySocket(url: String, onOpen: (RelaySocket) -> Unit, onMessage: (String) -> Unit, onFailure: (Throwable) -> Unit): RelaySocket =
+    http.newWebSocket(okhttp3.Request.Builder().url(url).build(), object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) = onOpen(webSocket.relay())
+        override fun onMessage(webSocket: WebSocket, text: String) = onMessage(text)
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) = onFailure(t)
+    }).relay()
+
+actual fun Throwable.networkProblem(): String? = when (this) {
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Couldn't reach the server. Check your connection."
+    is java.io.InterruptedIOException -> "The server took too long to answer."
+    is javax.net.ssl.SSLException -> "Couldn't connect to the server securely."
+    is java.io.IOException -> "Couldn't reach the server."
+    else -> null
+}

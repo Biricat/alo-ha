@@ -1,7 +1,26 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.ui.platform.BackHandler
+import app.marumaru.ui.platform.durationLabel
+import app.marumaru.features.Thread
+import app.marumaru.features.updated
+import app.marumaru.model.Comments
+import app.marumaru.model.Layout
+import app.marumaru.model.MediaMode
+import app.marumaru.model.Post
+import app.marumaru.model.TimeStyle
+import app.marumaru.model.pickComments
+import app.marumaru.model.sortReplies
+import app.marumaru.net.friendly
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.text.compact
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.text.PostBody
+import app.marumaru.ui.text.RichName
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.secondaryItemAlpha
 
 /**
  * A video post as YouTube shows one: the player pinned at the top (with controls), then the title,
@@ -65,7 +84,7 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val choice = rememberCommentChoice(vm, thread?.getOrNull())
     val aspect = (m?.aspect ?: (16f / 9f)).coerceIn(1f, 2.39f)
-    val video = m?.let { rememberVideoPlayback(vm, post, it, loop = false) }
+    val video = m?.let { rememberWatchVideo(vm, post, it) }
     // Leaving the app while watching shrinks the video into a floating window; it stops when that window closes.
     val covered = LocalCovered.current
     DisposableEffect(aspect, covered) {
@@ -73,17 +92,17 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         onDispose { Pip.aspect = null }
     }
     // Under a picture you opened from here: stay quiet until you come back.
-    LaunchedEffect(covered, video) { if (covered) video?.play(false) }
+    LaunchedEffect(covered, video) { if (covered) video?.pause() }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, video) {
-        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) video?.play(false) }
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) video?.pause() }
         lifecycle.addObserver(o)
         onDispose { lifecycle.removeObserver(o) }
     }
     if (Pip.active && video != null) {
         // In the floating window: only the picture.
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            VideoSurface(video, Modifier.fillMaxSize(), controls = false)
+            WatchVideoSurface(video, Modifier.fillMaxSize(), controls = false)
         }
         return
     }
@@ -96,23 +115,24 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
         Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
             Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
                 if (video != null) {
+                    val url = video.url
                     val failed = video.failed
                     if (failed != null) Text(failed, color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp))
-                    else if (video.ready) VideoSurface(video, Modifier.fillMaxSize(), controls = true)
-                    else coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    else if (url != null) WatchVideoSurface(video, Modifier.fillMaxSize(), controls = true)
+                    else Loading(Modifier.align(Alignment.Center))
                     androidx.compose.foundation.layout.Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (Pip.supported()) Box(
-                            Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = stringResource(Res.string.picture_in_picture)) { Pip.enter() },
+                            Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = "Picture in picture") { Pip.enter() },
                             contentAlignment = Alignment.Center,
-                        ) { Icon(Ix.PictureFrame.vec(), stringResource(Res.string.picture_in_picture), Modifier.size(18.dp), tint = Color.White) }
+                        ) { Icon(Ix.PictureFrame, "Picture in picture", Modifier.size(18.dp), tint = Color.White) }
                         MuteButton(vm)
                     }
                 }
                 Box(
                     Modifier.align(Alignment.TopStart).padding(8.dp).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f))
-                        .clickable(onClickLabel = stringResource(Res.string.close)) { vm.pop() },
+                        .clickable(onClickLabel = "Close") { vm.pop() },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Ix.ArrowLeft.vec(), stringResource(Res.string.back), Modifier.size(18.dp), tint = Color.White) }
+                ) { Icon(Ix.ArrowLeft, "Back", Modifier.size(18.dp), tint = Color.White) }
             }
         }
         ScaledText(display) {
@@ -123,14 +143,14 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             Text(post.title ?: post.text.lineSequence().firstOrNull().orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Text(
                                 listOfNotNull(
-                                    post.views?.let { stringResource(Res.string.views, (compact(it)).toString()) },
+                                    post.views?.let { "${compact(it)} views" },
                                     timeLabel(post.createdAt, TimeStyle.Relative) + " ago",
-                                    m?.durationSec?.let { "${it / 60}:${(it % 60).toString().padStart(2, '0')}" },
+                                    m?.durationSec?.let { durationLabel(it.toLong()) },
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Row(
-                                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClickLabel = stringResource(Res.string.open_channel)) { vm.openProfile(post) },
+                                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(onClickLabel = "Open channel") { vm.openProfile(post) },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
@@ -144,10 +164,10 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             if (post.text.isNotBlank() && post.title != null) {
                                 Column(
                                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                        .clickable(onClickLabel = if (expanded) stringResource(Res.string.show_less) else stringResource(Res.string.show_more)) { expanded = !expanded }.padding(12.dp),
+                                        .clickable(onClickLabel = if (expanded) "Show less" else "Show more") { expanded = !expanded }.padding(12.dp),
                                 ) {
                                     PostBody(post, maxLines = if (expanded) Int.MAX_VALUE else 3, style = MaterialTheme.typography.bodyMedium)
-                                    if (!expanded) Text(stringResource(Res.string.more), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    if (!expanded) Text("more", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -155,20 +175,20 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                     }
                     val t = thread
                     when {
-                        t == null -> Unit
-                        t.isFailure -> item { Text(stringResource(Res.string.couldn_t_load_comments, (t.exceptionOrNull()?.friendly).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
+                        t == null -> item { Loading() }
+                        t.isFailure -> item { Text("Couldn't load comments: ${t.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
                         else -> {
                             val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
                             val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             // The same replies layout as every other thread.
                             if (all.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                             if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
-                            if (all.isEmpty()) item { Text(stringResource(Res.string.no_replies_yet), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
+                            if (all.isEmpty()) item { Text("No replies yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
                             comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                             val loaded = t.getOrNull()
                             if (loaded?.next != null) item(key = "more:${loaded.next}") {
                                 LaunchedEffect(loaded.next) { val more = vm.moreReplies(loaded); if (thread?.getOrNull()?.next == loaded.next) thread = Result.success(more) }
-                                Box(Modifier.size(1.dp))
+                                Loading()
                             }
                         }
                     }

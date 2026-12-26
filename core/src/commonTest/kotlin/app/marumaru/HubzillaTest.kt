@@ -1,18 +1,23 @@
 package app.marumaru
 
-
+import app.marumaru.net.HttpError
+import app.marumaru.net.friendly
+import app.marumaru.net.html
+import app.marumaru.net.json
+import app.marumaru.networks.activitypub.Ap
+import app.marumaru.networks.hubzilla.Hubzilla
 import kotlin.test.assertEquals
 import kotlin.test.Test
 
 class HubzillaTest {
     @Test fun bbcodeBecomesHtmlAndMedia() {
-        val (html, media) = HubzillaClient.bbcode("[b]Hi[/b] <x> & [url=https://a.b]link[/url]\n[img]https://p.q/1.jpg[/img][quote]said[/quote]")
+        val (html, media) = Hubzilla.bbcode("[b]Hi[/b] <x> & [url=https://a.b]link[/url]\n[img]https://p.q/1.jpg[/img][quote]said[/quote]")
         assertEquals("<b>Hi</b> &lt;x&gt; &amp; <a href=\"https://a.b\">link</a><br><blockquote>said</blockquote>", html)
         assertEquals(listOf("https://p.q/1.jpg"), media.map { it.url })
     }
 
     @Test fun listsAndVideos() {
-        val (html, media) = HubzillaClient.bbcode("[list][*]one[*]two[/list][video]https://v.w/a.mp4[/video]")
+        val (html, media) = Hubzilla.bbcode("[list][*]one[*]two[/list][video]https://v.w/a.mp4[/video]")
         assertEquals("<ul><li>one<li>two</ul>", html)
         assertEquals(true, media.single().video)
     }
@@ -39,9 +44,9 @@ class HubzillaTest {
     }
 
     @Test fun friendlyErrors() {
-        assertEquals(UserText.Str(Msg.Unreadable), runCatching { json.parseToJsonElement("<!DOCTYPE html >") }.exceptionOrNull()!!.userText)
-        assertEquals(UserText.Str(Msg.Gone), HttpError(404, "", "HTTP 404").userText)
+        assertEquals("The server answered with something Hiroba can't read.", runCatching { json.parseToJsonElement("<!DOCTYPE html >") }.exceptionOrNull()!!.friendly)
+        assertEquals("This isn't there anymore.", HttpError(404, "", "HTTP 404").friendly)
         assertEquals("Only members can read this.", IllegalStateException("Only members can read this.").friendly)
-        assertEquals(UserText.Str(Msg.Generic), NullPointerException("x").userText)
+        assertEquals("Something went wrong.", NullPointerException("x").friendly)
     }
 }

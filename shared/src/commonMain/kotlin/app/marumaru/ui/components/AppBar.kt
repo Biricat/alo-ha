@@ -1,12 +1,11 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
-// Modified for Hiroba: package moved, Mihon resource strings inlined, MaterialSymbols swapped for Material icons.
-package app.marumaru.mihon
+// Modified for Hiroba: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
+package app.marumaru.ui.components
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
-
-import app.marumaru.Ix
-import app.marumaru.vec
+import app.marumaru.net.get
+import app.marumaru.net.query
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -140,8 +139,8 @@ fun AppBar(
                 if (isActionMode) {
                     IconButton(onClick = onCancelActionMode) {
                         Icon(
-                            imageVector = Ix.Close.vec(),
-                            contentDescription = stringResource(Res.string.cancel),
+                            imageVector = Ix.Close,
+                            contentDescription = "Cancel",
                         )
                     }
                 } else {
@@ -228,7 +227,7 @@ fun AppBarActions(
             positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
             tooltip = {
                 PlainTooltip {
-                    Text(stringResource(Res.string.more_options))
+                    Text("More options")
                 }
             },
             state = rememberTooltipState(),
@@ -238,8 +237,8 @@ fun AppBarActions(
                 onClick = { showMenu = !showMenu },
             ) {
                 Icon(
-                    Ix.More.vec(),
-                    contentDescription = stringResource(Res.string.more_options),
+                    Ix.More,
+                    contentDescription = "More options",
                 )
             }
         }
@@ -344,7 +343,7 @@ fun SearchToolbar(
                     placeholder = {
                         Text(
                             modifier = Modifier.secondaryItemAlpha(),
-                            text = (placeholderText ?: stringResource(Res.string.search_2)),
+                            text = (placeholderText ?: "Search…"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -369,7 +368,7 @@ fun SearchToolbar(
                         positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
                             PlainTooltip {
-                                Text(stringResource(Res.string.search))
+                                Text("Search")
                             }
                         },
                         state = rememberTooltipState(),
@@ -379,8 +378,8 @@ fun SearchToolbar(
                             onClick = onClick,
                         ) {
                             Icon(
-                                Ix.Search.vec(),
-                                contentDescription = stringResource(Res.string.search),
+                                Ix.Search,
+                                contentDescription = "Search",
                             )
                         }
                     }
@@ -389,7 +388,7 @@ fun SearchToolbar(
                         positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
                             PlainTooltip {
-                                Text(stringResource(Res.string.reset))
+                                Text("Reset")
                             }
                         },
                         state = rememberTooltipState(),
@@ -403,8 +402,8 @@ fun SearchToolbar(
                             },
                         ) {
                             Icon(
-                                Ix.Close.vec(),
-                                contentDescription = stringResource(Res.string.reset),
+                                Ix.Close,
+                                contentDescription = "Reset",
                             )
                         }
                     }
@@ -424,10 +423,10 @@ fun UpIcon(
     navigationIcon: ImageVector? = null,
 ) {
     val icon = navigationIcon
-        ?: Ix.ArrowLeft.vec()
+        ?: Ix.ArrowLeft
     Icon(
         imageVector = icon,
-        contentDescription = stringResource(Res.string.navigate_up),
+        contentDescription = "Navigate up",
         modifier = modifier,
     )
 }

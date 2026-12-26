@@ -1,9 +1,14 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-
-import org.jetbrains.compose.resources.stringResource
-
+import app.marumaru.model.Media
+import app.marumaru.model.Post
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.post
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -80,11 +85,11 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int) {
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.pop() }) { Icon(Ix.Close.vec(), stringResource(Res.string.close), tint = Color.White) }
+            IconButton(onClick = { vm.pop() }) { Icon(Ix.Close, "Close", tint = Color.White) }
             if (post.media.size > 1) Text("${pager.currentPage + 1} / ${post.media.size}", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Box(Modifier.weight(1f))
             post.media.getOrNull(pager.currentPage)?.url?.let { u ->
-                IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open.vec(), stringResource(Res.string.open_original), tint = Color.White) }
+                IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, "Open original", tint = Color.White) }
             }
         }
         post.media.getOrNull(pager.currentPage)?.alt?.takeIf { it.isNotBlank() }?.let { alt ->
@@ -126,19 +131,4 @@ private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
             }
             .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y),
     )
-}
-
-@Composable
-private fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean) {
-    val v = rememberVideoPlayback(vm, post, m, loop = false, followMute = false, resume = false)
-    LaunchedEffect(playing, v.ready) { v.play(playing && v.ready) }
-
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val failed = v.failed
-        when {
-            failed != null -> Text(failed, color = Color.White)
-            v.ready -> VideoSurface(v, Modifier.fillMaxSize(), controls = true)
-            else -> coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        }
-    }
 }

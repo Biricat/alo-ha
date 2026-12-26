@@ -1,7 +1,20 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.platform.nowMillis
+import app.marumaru.features.Message
+import app.marumaru.model.Comments
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.net.get
+import app.marumaru.net.post
+import app.marumaru.text.compact
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.DropdownMenu
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,7 +57,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Taller than wide: what the Shorts view shows. Videos whose shape the network doesn't give are left out. */
-fun Media.isVertical() = video && (aspect ?: 1f) < 0.9f
+fun Media.isVertical() = video && aspect != null && aspect!! < 0.9f
 
 /** The vertical video a post would play in Shorts, if it has one. */
 fun Post.shortVideo() = media.firstOrNull { it.isVertical() }
@@ -86,7 +97,7 @@ fun ShortsFeed(
     }
     if (posts.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (loadingMore) Loading() else Text(stringResource(Res.string.no_vertical_videos_here), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
+            if (loadingMore) Loading() else Text("No vertical videos here.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
         }
         return
     }
@@ -94,18 +105,14 @@ fun ShortsFeed(
     // or their first videos would play underneath with sound.
     var onScreen by remember { mutableStateOf(false) }
     val covered = LocalCovered.current
-    // Phone-shaped on wide windows: a 9:16 column in the middle, black either side, rather than a stretched video.
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, maxHeight * 9f / 16f)
-        VerticalPager(
-            pager,
-            Modifier.fillMaxHeight().width(width).onGloballyPositioned { c ->
-                onScreen = c.size.width > 0 && c.boundsInWindow().width >= c.size.width * 0.6f
-            },
-            beyondViewportPageCount = 1, key = { posts[it].id },
-        ) { i ->
-            ShortPage(vm, posts[i], playing = onScreen && !covered && i == pager.settledPage)
-        }
+    VerticalPager(
+        pager,
+        Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { c ->
+            onScreen = c.size.width > 0 && c.boundsInWindow().width >= c.size.width * 0.6f
+        },
+        beyondViewportPageCount = 1, key = { posts[it].id },
+    ) { i ->
+        ShortPage(vm, posts[i], playing = onScreen && !covered && i == pager.settledPage)
     }
 }
 
@@ -121,8 +128,8 @@ private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
         // The picture fills the screen, cropped, like the video over it; it stays until the first frame is drawn.
         MediaImage(p, m, Modifier.fillMaxSize())
         if (playing && resumed && !covered) ShortVideo(vm, p, m, paused)
-        if (!covered) Box(Modifier.fillMaxSize().clickable(onClickLabel = if (paused) stringResource(Res.string.play) else stringResource(Res.string.pause)) { paused = !paused })
-        if (paused) Icon(Ix.PlayBold.vec(), null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White.copy(alpha = 0.8f))
+        if (!covered) Box(Modifier.fillMaxSize().clickable(onClickLabel = if (paused) "Play" else "Pause") { paused = !paused })
+        if (paused) Icon(Ix.PlayBold, null, Modifier.align(Alignment.Center).size(64.dp), tint = Color.White.copy(alpha = 0.8f))
         // Words over the bottom of the picture stay readable on a dark fade.
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))).padding(top = 120.dp))
         ShortInfo(p, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 88.dp, bottom = 20.dp))
@@ -130,23 +137,16 @@ private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
     }
 }
 
+/** The short's video, filling the page, playing unless [paused]. */
 @Composable
-private fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boolean) {
-    val v = rememberVideoPlayback(vm, p, m, loop = true)
-    LaunchedEffect(paused, v.ready) { if (v.ready) v.play(!paused) }
-    Box(Modifier.fillMaxSize()) {
-        if (v.ready) VideoSurface(v, Modifier.fillMaxSize(), controls = false, fill = true)
-        if (!v.firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        v.failed?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.Center).padding(32.dp)) }
-    }
-}
+internal expect fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boolean)
 
 @Composable
 private fun ShortInfo(p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
     var open by remember(p.id) { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.clickable(onClickLabel = stringResource(Res.string.view_profile)) { env.openProfile(p) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.clickable(onClickLabel = "View profile") { env.openProfile(p) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Avatar(p, 36)
             Column {
                 Text(p.author, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -157,7 +157,7 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
         if (words.isNotBlank()) Text(
             words, color = Color.White, style = MaterialTheme.typography.bodyMedium,
             maxLines = if (open) 12 else 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable(onClickLabel = if (open) stringResource(Res.string.show_less) else stringResource(Res.string.show_more)) { open = !open },
+            modifier = Modifier.clickable(onClickLabel = if (open) "Show less" else "Show more") { open = !open },
         )
     }
 }
@@ -166,18 +166,18 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
 private fun ShortActions(vm: FeedViewModel, p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ShortAction(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, stringResource(Res.string.like), if (p.liked) Color(0xFFFF3040) else Color.White) { env.like(p) }
-        ShortAction(Ix.Message.vec(), p.replies, stringResource(Res.string.comments), Color.White) { env.open(p) }
+        ShortAction(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, "Like", if (p.liked) Color(0xFFFF3040) else Color.White) { env.like(p) }
+        ShortAction(Ix.Message, p.replies, "Comments", Color.White) { env.open(p) }
         if (p.network != Network.Private) {
             Box {
                 var menu by remember { mutableStateOf(false) }
-                ShortAction(if (p.reposted) Ix.RepeatBold.vec() else Ix.Repeat.vec(), p.forwards, stringResource(Res.string.boost_or_quote), if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
+                ShortAction(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (p.reposted) stringResource(Res.string.undo) else stringResource(Res.string.boost)) }, onClick = { menu = false; env.repost(p) })
-                    DropdownMenuItem(text = { Text(stringResource(Res.string.quote)) }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
+                    DropdownMenuItem(text = { Text(if (p.reposted) "Undo" else "Boost") }, onClick = { menu = false; env.repost(p) })
+                    DropdownMenuItem(text = { Text("Quote") }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
                 }
             }
-            ShortAction(Ix.Send.vec(), null, stringResource(Res.string.share), Color.White) { env.share(p) }
+            ShortAction(Ix.Send, null, "Share", Color.White) { env.share(p) }
         }
         MuteButton(vm)
     }

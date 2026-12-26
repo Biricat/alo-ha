@@ -1,7 +1,30 @@
-package app.marumaru
+package app.marumaru.networks.activitypub
 
 import kotlinx.coroutines.IO
-
+import app.marumaru.net.execute
+import app.marumaru.net.Request
+import app.marumaru.platform.ConcurrentHashMap
+import app.marumaru.platform.interruptible
+import app.marumaru.platform.urlHost
+import app.marumaru.config.AppConfig
+import app.marumaru.model.Showcase
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.TextFormat
+import app.marumaru.net.Page
+import app.marumaru.net.bool
+import app.marumaru.net.call
+import app.marumaru.net.get
+import app.marumaru.net.html
+import app.marumaru.net.int
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.ratio
+import app.marumaru.net.str
+import app.marumaru.net.time
+import app.marumaru.networks.hubzilla.Hubzilla
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -14,17 +37,17 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Public ActivityPub, read without an account: group actors (Friendica groups, Hubzilla forums) and their outboxes,
- * which servers serve to anyone. 
+ * which servers serve to anyone. Blocking unless suspend; run on Dispatchers.IO.
  */
 object Ap {
-    suspend fun fetch(url: String): JsonElement = call(Req(url).header("Accept", "application/activity+json"), null)
+    fun fetch(url: String): JsonElement = call(Request.Builder().url(url).header("Accept", "application/activity+json"), null)
 
     /** Actors seen recently (authors in an outbox write many of its posts), so each is asked for once. */
-    private val actors = SafeMap<String, JsonElement>()
+    private val actors = ConcurrentHashMap<String, JsonElement>()
 
-    suspend fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > 500) actors.clear(); actors[url] = it }
+    fun actor(url: String): JsonElement = actors[url] ?: fetch(url).also { if (actors.size > AppConfig.ACTORS_KEEP) actors.clear(); actors[url] = it }
 
-    fun host(url: String) = runCatching { io.ktor.http.Url(url).host }.getOrNull().orEmpty()
+    fun host(url: String) = urlHost(url).orEmpty()
 
     /** A link in any of ActivityPub's shapes: a string, a Link or Image object, or a list of them. */
     fun href(e: JsonElement?): String? = when (e) {
@@ -39,7 +62,7 @@ object Ap {
     fun handle(a: JsonElement?, url: String) = "@${a["preferredUsername"].str ?: url.trimEnd('/').substringAfterLast('/')}@${host(url)}"
 
     /** A group (or any actor) as something to browse, join and pin. */
-    suspend fun group(url: String, n: Network): Showcase {
+    fun group(url: String, n: Network): Showcase {
         val a = actor(url)
         val handle = handle(a, url)
         return Showcase(n, "group", url, host(url), a["name"].str?.ifBlank { null } ?: handle.removePrefix("@").substringBefore('@'), handle, href(a["icon"]), handle.removePrefix("@"),
@@ -61,7 +84,7 @@ object Ap {
         }
         val items = (page["orderedItems"] ?: page["items"]).list
         val posts = items.map { act ->
-            async(Dispatchers.IO) { withTimeoutOrNull(8_000) { runCatching { post(act, n) }.getOrNull() } }
+            async(Dispatchers.IO) { withTimeoutOrNull(AppConfig.FORUM_TIMEOUT_MS) { interruptible { runCatching { post(act, n) }.getOrNull() } } }
         }.awaitAll().filterNotNull().filter { !topOnly || !it.isReply }.distinctBy { it.id }
             // In a group's feed each post shows the group it was posted in.
             .let { list -> if (actor(actorUrl)["type"].str != "Group") list else handle(actor(actorUrl), actorUrl).removePrefix("@").let { g -> list.map { it.copy(community = g, groupUrl = actorUrl) } } }
@@ -74,7 +97,7 @@ object Ap {
     private val postTypes = setOf("Note", "Article", "Page", "Question", "Event", "Video", "Image")
 
     /** A Create or Announce from an outbox (or a bare object) as a post; null for likes, follows and the like. */
-    suspend fun post(act: JsonElement, n: Network): Post? {
+    fun post(act: JsonElement, n: Network): Post? {
         var o: JsonElement? = when (act["type"].str) {
             "Create", "Announce" -> act["object"]
             in postTypes -> act
@@ -122,20 +145,30 @@ object Ap {
         )
     }
 
+    /**
+     * A Friendica group's posts. Its outbox lists only what the group wrote itself; what members post there is in its
+     * public Atom feed (the latest few dozen, no older pages). Both, newest first.
+     */
+    suspend fun friendicaGroup(actorUrl: String): Page = coroutineScope {
+        val own = async(Dispatchers.IO) { runCatching { outbox(actorUrl, Network.Friendica, null).posts }.getOrDefault(emptyList()) }
+        val shared = atomPosts("https://${host(actorUrl)}/feed/${nick(actorUrl)}/activity", actorUrl, Network.Friendica, handle(actor(actorUrl), actorUrl).removePrefix("@"))
+        Page((own.await() + shared).distinctBy { it.nativeId }.sortedByDescending { it.createdAt }, null)
+    }
+
     /** A Hubzilla forum: its ActivityPub outbox when the hub speaks it, else its public Atom feed. */
     suspend fun hubzillaForum(actorUrl: String, cursor: String?): Page =
         runCatching { outbox(actorUrl, Network.Hubzilla, cursor) }.getOrNull()?.takeIf { it.posts.isNotEmpty() || cursor != null }
             ?: Page(atomPosts("https://${host(actorUrl)}/feed/${nick(actorUrl)}", actorUrl, Network.Hubzilla, "${nick(actorUrl)}@${host(actorUrl)}").filter { !it.isReply }, null)
                 .also { if (it.posts.isEmpty()) error("Members only.") }
 
-    internal fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
+    private fun nick(actorUrl: String) = actorUrl.trimEnd('/').substringAfterLast('/')
 
-    internal suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
-        val xml = fetchText(Req(feedUrl))
+    private suspend fun atomPosts(feedUrl: String, actorUrl: String, n: Network, group: String): List<Post> = coroutineScope {
+        val xml = interruptible(Dispatchers.IO) { execute(Request.Builder().url(feedUrl).header("User-Agent", AppConfig.USER_AGENT).build()).use { it.body.string() } }
         atomEntries(xml).map { e ->
             async(Dispatchers.IO) {
                 // Atom has no pictures or handles; the author's ActivityPub profile does (asked once per author).
-                val a = e.author?.let { u -> withTimeoutOrNull(5_000) { runCatching { actor(u) }.getOrNull() } }
+                val a = e.author?.let { u -> withTimeoutOrNull(AppConfig.AUTHOR_TIMEOUT_MS) { interruptible { runCatching { actor(u) }.getOrNull() } } }
                 val handle = e.author?.let { handle(a, it) } ?: "@$group"
                 Post(
                     id = "${n.name}:${e.id}", network = n,
@@ -172,7 +205,7 @@ object Ap {
     }.toList()
 
     /** The first page of replies to the post [id], where its server lists them. */
-    suspend fun replies(id: String, n: Network): List<Post> {
+    fun replies(id: String, n: Network): List<Post> {
         var c = fetch(id)["replies"] ?: return emptyList()
         if (c is JsonPrimitive) c = fetch(c.str ?: return emptyList())
         c["first"]?.let { f -> c = if (f is JsonPrimitive) fetch(f.str ?: return emptyList()) else f }

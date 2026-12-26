@@ -1,10 +1,29 @@
-package app.marumaru
+package app.marumaru.ai
 
+import kotlin.math.sqrt
+import kotlin.math.cos
+import kotlin.math.PI
+import app.marumaru.platform.writeFileText
+import app.marumaru.platform.readFileText
+import app.marumaru.platform.filesDir
+import app.marumaru.platform.joinPath
+import app.marumaru.platform.nowMillis
+import app.marumaru.features.Profile
+import app.marumaru.features.Servers
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.Topics
+import app.marumaru.model.personKey
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.time
 import kotlin.time.Instant
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.pow
-import kotlin.math.sqrt
 import kotlin.math.tanh
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -119,21 +138,16 @@ class ForYou {
 
     private val file = joinPath(filesDir(), "foryou.json")
     private val codec = Json { ignoreUnknownKeys = true }
-    private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)!!) }.getOrNull() ?: State()).let(::aligned)
+    private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)) }.getOrNull() ?: State()).let(::aligned)
     private val lock = Mutex()
-    private val random = kotlin.random.Random.Default
+    /** A standard normal draw (Box–Muller), as java.util.Random.nextGaussian gives. */
+    private fun gaussian(): Double = sqrt(-2.0 * ln(1.0 - kotlin.random.Random.nextDouble())) * cos(2.0 * PI * kotlin.random.Random.nextDouble())
     private val vectors = HashMap<String, FloatArray?>()
 
-    /** A standard normal draw (Box-Muller). */
-    private fun gaussian() = sqrt(-2 * ln(1 - random.nextDouble())) * kotlin.math.cos(2 * kotlin.math.PI * random.nextDouble())
 
     val trainedOn get() = state.updates
 
-    /**
-     * What [p] means, as a vector: the embedding model's where it has read the post (it tells a careful analysis from
-     * outrage on the same subject), else the small sentence encoder's.
-     */
-    private fun embed(p: Post): FloatArray? = Classify.meaningOf(p.id) ?: vectors.getOrPut(p.id) {
+    private fun embed(p: Post): FloatArray? = vectors.getOrPut(p.id) {
         val text = listOfNotNull(p.title, p.text, p.community).joinToString("\n").take(400)
         if (text.length < 8) null else Classify.embed(text)
     }.also { if (vectors.size > 4000) vectors.clear() }
@@ -346,6 +360,15 @@ class ForYou {
         serverBias = state.serverBias,
     )
 
+    /**
+     * What you said in setup: topics you want [more] or [less] of start with the weight of about three likes (or
+     * "not interested"s) each, so the first For you already leans that way; real use reshapes it from there.
+     */
+    suspend fun seed(more: Set<String>, less: Set<String>) = lock.withLock {
+        state = state.copy(topics = state.topics + more.associateWith { SEED } + less.associateWith { -SEED })
+        save()
+    }
+
     suspend fun forgetObject(name: String) = lock.withLock { state = state.copy(objects = state.objects - name); save() }
 
     suspend fun setServerBias(server: String, v: Double) = lock.withLock { state = state.copy(serverBias = state.serverBias + (server to v.coerceIn(-1.0, 1.0))); save() }
@@ -413,6 +436,8 @@ class ForYou {
         const val FEATURES = 18
 
         private const val OON_FACTOR = 0.75
+        /** A topic picked in setup: about three likes' worth. */
+        private const val SEED = 3.0
         private const val IN_NETWORK_REPLY_FACTOR = 0.9
         private const val NEW_AUTHOR_FACTOR = 1.15
         private const val AUTHOR_DECAY = 0.55
@@ -424,7 +449,7 @@ class ForYou {
          * Before anything is learned, each model starts from a sensible guess: a rare base rate (the bias), drawn
          * toward posts like ones you engaged with and from authors you like, away from ones you rejected.
          */
-        internal fun prior(a: Action): List<Double> = DoubleArray(FEATURES).also { w ->
+        fun prior(a: Action): List<Double> = DoubleArray(FEATURES).also { w ->
             w[F_BIAS] = when (a) { Action.Open, Action.Dwell -> -2.0; Action.Skip -> -0.5; Action.NotInterested -> -5.0; else -> -3.5 }
             val sign = if (a.positive) 1.0 else -1.0
             w[F_LIKE_SIM] = 3.0 * sign
@@ -447,16 +472,14 @@ class ForYou {
          * Similarity of [v] to the closest of [set] (all L2-normalised): the mean of the three best matches, each
          * scaled by how strong that action was ([weights]) and how recent ([at], halving every two weeks).
          */
-        internal fun similarity(v: FloatArray, set: List<List<Float>>, weights: List<Double>?, at: List<Long>, now: Long): Double {
+        fun similarity(v: FloatArray, set: List<List<Float>>, weights: List<Double>?, at: List<Long>, now: Long): Double {
             if (set.isEmpty()) return 0.0
-            // Memories from another model (a different length) can't be compared and are left out.
-            return set.mapIndexedNotNull { j, s ->
-                if (s.size != v.size) return@mapIndexedNotNull null
+            return set.mapIndexed { j, s ->
                 var d = 0.0
                 for (i in v.indices) d += v[i] * s.getOrElse(i) { 0f }
                 val age = (now - (at.getOrNull(j) ?: now)).coerceAtLeast(0)
                 d * (weights?.getOrNull(j) ?: 1.0).coerceAtMost(1.5) * 0.5.pow(age / HALF_LIFE_MS)
-            }.sortedDescending().take(3).takeIf { it.isNotEmpty() }?.average() ?: 0.0
+            }.sortedDescending().take(3).average()
         }
 
         /**

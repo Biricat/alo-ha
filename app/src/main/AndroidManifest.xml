@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
-        android:name=".MaruMaruApp"
+        android:name=".HirobaApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:label="Hiroba"
@@ -30,13 +30,6 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="marumaru" android:host="auth" />
             </intent-filter>
-            <!-- Matrix sign-in services only send native apps back to the app page's domain reversed (RFC 8252). -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="io.gitlab.2d2cat" />
-            </intent-filter>
             <!-- Invite links to private networks: marumaru://join?network=friends.example&code=ABC -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -45,11 +38,5 @@
                 <data android:scheme="marumaru" android:host="join" />
             </intent-filter>
         </activity>
-        <!-- UnifiedPush: the distributor's endpoint and wake-ups (Push.kt). -->
-        <service android:name=".UpService" android:exported="false">
-            <intent-filter>
-                <action android:name="org.unifiedpush.android.connector.PUSH_EVENT" />
-            </intent-filter>
-        </service>
     </application>
 </manifest>

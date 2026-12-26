@@ -1,7 +1,24 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.model.AvatarShape
+import app.marumaru.model.DisplaySpec
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Layout
+import app.marumaru.model.Marker
+import app.marumaru.model.Media
+import app.marumaru.model.MediaMode
+import app.marumaru.model.Network
+import app.marumaru.model.Sort
+import app.marumaru.model.Spacing
+import app.marumaru.model.ThemeMode
+import app.marumaru.model.TimeStyle
+import app.marumaru.model.ViewSpec
+import app.marumaru.model.publicNetworks
+import app.marumaru.net.get
+import app.marumaru.net.time
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -28,20 +45,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.CheckboxItem
-import app.marumaru.mihon.HeadingItem
-import app.marumaru.mihon.RadioItem
-import app.marumaru.mihon.SettingsChipRow
-import app.marumaru.mihon.SettingsItemsPaddings
-import app.marumaru.mihon.SliderItem
-import app.marumaru.mihon.SortItem
-import app.marumaru.mihon.TabbedDialog
-import app.marumaru.mihon.TabbedDialogPaddings
+import app.marumaru.ui.components.CheckboxItem
+import app.marumaru.ui.components.HeadingItem
+import app.marumaru.ui.components.RadioItem
+import app.marumaru.ui.components.SettingsChipRow
+import app.marumaru.ui.components.SettingsItemsPaddings
+import app.marumaru.ui.components.SliderItem
+import app.marumaru.ui.components.SortItem
+import app.marumaru.ui.components.TabbedDialog
+import app.marumaru.ui.components.TabbedDialogPaddings
 
 enum class SheetPage { Filter, Sort, Display }
 
 /**
- * Long-press Home (or the filter action) opens this: Mihon's library settings dialog.
+ * Long-press Home (or the filter action) opens this: the filter and display settings dialog.
  * Filter and Sort apply to every feed; Display only changes how Home looks.
  */
 @Composable
@@ -70,30 +87,30 @@ fun FilterDisplaySheet(
 
 @Composable
 private fun FilterPage(f: FilterSpec, set: (FilterSpec) -> Unit) {
-    HeadingItem(stringResource(Res.string.networks))
+    HeadingItem("Networks")
     publicNetworks.forEach { n ->
         val on = n in f.networks
         CheckboxItem(n.label, on) { set(f.copy(networks = if (on) f.networks - n else f.networks + n)) }
     }
-    HeadingItem(stringResource(Res.string.show))
-    CheckboxItem(stringResource(Res.string.reposts_and_boosts), f.reposts) { set(f.copy(reposts = !f.reposts)) }
-    CheckboxItem(stringResource(Res.string.kind_replies), f.replies) { set(f.copy(replies = !f.replies)) }
-    CheckboxItem(stringResource(Res.string.only_posts_with_media), f.mediaOnly) { set(f.copy(mediaOnly = !f.mediaOnly)) }
+    HeadingItem("Show")
+    CheckboxItem("Reposts and boosts", f.reposts) { set(f.copy(reposts = !f.reposts)) }
+    CheckboxItem("Replies", f.replies) { set(f.copy(replies = !f.replies)) }
+    CheckboxItem("Only posts with media", f.mediaOnly) { set(f.copy(mediaOnly = !f.mediaOnly)) }
     // Content warnings and muted words are set-once: Settings (Content warnings, Muted and blocked).
 }
 
 @Composable
 private fun SortPage(f: FilterSpec, set: (FilterSpec) -> Unit) {
-    SortItem(stringResource(Res.string.latest), sortDescending = true.takeIf { f.sort == Sort.Latest }) { set(f.copy(sort = Sort.Latest)) }
-    SortItem(stringResource(Res.string.sort_liked), sortDescending = true.takeIf { f.sort == Sort.Top }) { set(f.copy(sort = Sort.Top)) }
+    SortItem("Latest", sortDescending = true.takeIf { f.sort == Sort.Latest }) { set(f.copy(sort = Sort.Latest)) }
+    SortItem("Most liked", sortDescending = true.takeIf { f.sort == Sort.Top }) { set(f.copy(sort = Sort.Top)) }
 }
 
 @Composable
 private fun DisplayPage(d: DisplaySpec, set: (DisplaySpec) -> Unit) {
-    SettingsChipRow(stringResource(Res.string.layout)) {
+    SettingsChipRow("Layout") {
         Layout.entries.forEach { l -> FilterChip(selected = d.layout == l, onClick = { set(d.copy(layout = l)) }, label = { Text(l.name) }) }
     }
-    Chips(stringResource(Res.string.media), MediaMode.entries, d.media) { set(d.copy(media = it)) }
+    Chips("Media", MediaMode.entries, d.media) { set(d.copy(media = it)) }
     // The rest are set-once preferences: Settings → Appearance.
 }
 
@@ -102,16 +119,16 @@ private fun DisplayPage(d: DisplaySpec, set: (DisplaySpec) -> Unit) {
 fun AppearanceScreen(vm: FeedViewModel) {
     val d = vm.view.display
     val set = { n: DisplaySpec -> vm.updateView(vm.view.copy(display = n, baseDisplay = n)) }
-    androidx.compose.material3.Scaffold(topBar = { app.marumaru.mihon.AppBar(title = stringResource(Res.string.appearance), navigateUp = { vm.pop() }) }) { pad ->
+    androidx.compose.material3.Scaffold(topBar = { app.marumaru.ui.components.AppBar(title = "Appearance", navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-            Chips(stringResource(Res.string.theme), ThemeMode.entries, d.theme, { if (it == ThemeMode.System) "Match system" else if (it == ThemeMode.AMOLED) "Black (AMOLED)" else it.name }) { vm.setThemeEverywhere(it) }
-            SliderItem(value = d.textSize, valueRange = 12..22, label = stringResource(Res.string.text_size), valueString = stringResource(Res.string.sp, (d.textSize).toString()), onChange = { set(d.copy(textSize = it)) })
-            Chips(stringResource(Res.string.density), Spacing.entries, d.spacing) { set(d.copy(spacing = it)) }
-            Chips(stringResource(Res.string.network_marker), Marker.entries, d.marker) { set(d.copy(marker = it)) }
-            Chips(stringResource(Res.string.timestamps), TimeStyle.entries, d.time) { set(d.copy(time = it)) }
-            Chips(stringResource(Res.string.avatars), AvatarShape.entries, d.avatar) { set(d.copy(avatar = it)) }
-            HeadingItem(stringResource(Res.string.posts_2))
-            CheckboxItem(stringResource(Res.string.show_counts), d.counts) { set(d.copy(counts = !d.counts)) }
+            Chips("Theme", ThemeMode.entries, d.theme, { if (it == ThemeMode.System) "Match system" else if (it == ThemeMode.AMOLED) "Black (AMOLED)" else it.name }) { vm.setThemeEverywhere(it) }
+            SliderItem(value = d.textSize, valueRange = 12..22, label = "Text size", valueString = "${d.textSize} sp", onChange = { set(d.copy(textSize = it)) })
+            Chips("Density", Spacing.entries, d.spacing) { set(d.copy(spacing = it)) }
+            Chips("Network marker", Marker.entries, d.marker) { set(d.copy(marker = it)) }
+            Chips("Timestamps", TimeStyle.entries, d.time) { set(d.copy(time = it)) }
+            Chips("Avatars", AvatarShape.entries, d.avatar) { set(d.copy(avatar = it)) }
+            HeadingItem("Posts")
+            CheckboxItem("Show counts", d.counts) { set(d.copy(counts = !d.counts)) }
         }
     }
 }

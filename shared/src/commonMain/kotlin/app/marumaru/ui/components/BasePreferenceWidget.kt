@@ -1,7 +1,8 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
 // Modified for Hiroba: package moved, previews removed, MaterialSymbols swapped for Material icons.
-package app.marumaru.mihon
+package app.marumaru.ui.components
 
+import app.marumaru.net.time
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset

@@ -1,7 +1,19 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.features.Links
+import app.marumaru.features.Servers
+import app.marumaru.features.Topic
+import app.marumaru.model.Emotions
+import app.marumaru.model.Network
+import app.marumaru.model.RuleAction
+import app.marumaru.model.Topics
+import app.marumaru.net.post
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.components.TextPreferenceWidget
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.FilterChip
@@ -24,55 +35,55 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.PreferenceGroupHeader
-import app.marumaru.mihon.SwitchPreferenceWidget
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.PreferenceGroupHeader
+import app.marumaru.ui.components.SwitchPreferenceWidget
+import app.marumaru.ui.components.secondaryItemAlpha
 
 /** Hiding posts and comments by what they're about or how they feel, worked out on the device. */
 @Composable
 fun SmartFiltersScreen(vm: FeedViewModel) {
     val f = vm.filter
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.topics_and_emotions), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Topics and emotions", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    stringResource(Res.string.hiroba_reads_posts_and_comments_on_your),
+                    "Hiroba reads posts and comments on your device to tell what they're about and how they come across. Nothing is sent anywhere. It's a small model, so it will sometimes guess wrong.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
             item {
                 SwitchPreferenceWidget(
-                    title = stringResource(Res.string.understand_posts), subtitle = stringResource(Res.string.topics_and_emotions_from_the_text),
-                    icon = Ix.Magic.vec(), checked = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(posts = it) },
+                    title = "Understand posts", subtitle = "Topics and emotions from the text",
+                    icon = Ix.Magic, checked = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(posts = it) },
                 )
             }
             item {
                 SwitchPreferenceWidget(
-                    title = stringResource(Res.string.look_at_pictures), subtitle = stringResource(Res.string.what_s_in_them_counts_toward_topics_and),
-                    icon = Ix.Gallery.vec(), checked = vm.understandImages, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(images = it) },
+                    title = "Look at pictures", subtitle = "What's in them counts toward topics, and nudity is treated as sensitive",
+                    icon = Ix.Gallery, checked = vm.understandImages, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(images = it) },
                 )
             }
             item {
                 SwitchPreferenceWidget(
-                    title = stringResource(Res.string.comment_filters), subtitle = stringResource(Res.string.topic_and_emotion_chips_above_every_post),
-                    icon = Ix.Filter.vec(), checked = vm.commentFilters, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(comments = it) },
+                    title = "Comment filters", subtitle = "Topic and emotion chips above every post's comments",
+                    icon = Ix.Filter, checked = vm.commentFilters, enabled = vm.understandPosts, onCheckedChanged = { vm.changeUnderstanding(comments = it) },
                 )
             }
             if (vm.understandPosts) {
-                item { PreferenceGroupHeader(stringResource(Res.string.hide_emotions)) }
+                item { PreferenceGroupHeader("Hide emotions") }
                 item { Chips(Emotions, f.hiddenEmotions) { vm.updateFilter(f.copy(hiddenEmotions = it)) } }
-                item { PreferenceGroupHeader(stringResource(Res.string.hide_posts_about)) }
-                item { TopicFilters(f.hiddenTopics) { vm.updateFilter(f.copy(hiddenTopics = it)) } }
+                item { PreferenceGroupHeader("Hide topics") }
+                item { Chips(Topics, f.hiddenTopics) { vm.updateFilter(f.copy(hiddenTopics = it)) } }
                 item {
-                    app.marumaru.mihon.TextPreferenceWidget(
-                        title = stringResource(Res.string.trusted), subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) stringResource(Res.string.people_and_servers_these_filters_skip) else stringResource(Res.string.trusted_2, (n).toString()) },
-                        icon = Ix.Shield.vec(), onPreferenceClick = { vm.push(Route.Trusted) },
+                    app.marumaru.ui.components.TextPreferenceWidget(
+                        title = "Trusted", subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
+                        icon = Ix.Shield, onPreferenceClick = { vm.push(Route.Trusted) },
                     )
                 }
                 item {
                     Text(
-                        stringResource(Res.string.hidden_posts_and_comments_disappear_from),
+                        "Hidden posts and comments disappear from every feed and thread. A hidden comment takes its replies with it.",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }
@@ -86,36 +97,36 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
 fun CommentRulesScreen(vm: FeedViewModel) {
     val r = vm.commentRules
     val set = vm::updateCommentRules
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.comment_rules), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Comment rules", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 SwitchPreferenceWidget(
-                    title = stringResource(Res.string.comment_rules), subtitle = stringResource(Res.string.keep_unwelcome_replies_off_your_posts),
-                    icon = Ix.Shield.vec(), checked = r.on, onCheckedChanged = { set(r.copy(on = it)) },
+                    title = "Comment rules", subtitle = "Keep unwelcome replies off your posts",
+                    icon = Ix.Shield, checked = r.on, onCheckedChanged = { set(r.copy(on = it)) },
                 )
             }
             if (r.on) item {
                 SwitchPreferenceWidget(
-                    title = stringResource(Res.string.on_everyone_s_posts), subtitle = stringResource(Res.string.also_hide_these_comments_under_other_peo),
-                    icon = Ix.EyeSlash.vec(), checked = r.everywhere, onCheckedChanged = { set(r.copy(everywhere = it)) },
+                    title = "On everyone's posts", subtitle = "Also hide these comments under other people's posts, just for you",
+                    icon = Ix.EyeSlash, checked = r.everywhere, onCheckedChanged = { set(r.copy(everywhere = it)) },
                 )
             }
             if (r.on) {
-                item { PreferenceGroupHeader(stringResource(Res.string.not_allowed)) }
+                item { PreferenceGroupHeader("Not allowed") }
                 item {
-                    SwitchPreferenceWidget(title = stringResource(Res.string.pictures_and_videos), icon = Ix.Gallery.vec(), checked = r.noImages, onCheckedChanged = { set(r.copy(noImages = it)) })
+                    SwitchPreferenceWidget(title = "Pictures and videos", icon = Ix.Gallery, checked = r.noImages, onCheckedChanged = { set(r.copy(noImages = it)) })
                 }
                 item {
-                    SwitchPreferenceWidget(title = stringResource(Res.string.links), icon = Ix.Link.vec(), checked = r.noLinks, onCheckedChanged = { set(r.copy(noLinks = it)) })
+                    SwitchPreferenceWidget(title = "Links", icon = Ix.Link, checked = r.noLinks, onCheckedChanged = { set(r.copy(noLinks = it)) })
                 }
-                item { PreferenceGroupHeader(stringResource(Res.string.emotions)) }
+                item { PreferenceGroupHeader("Emotions") }
                 item { Chips(Emotions, r.emotions, enabled = vm.understandPosts) { set(r.copy(emotions = it)) } }
-                item { PreferenceGroupHeader(stringResource(Res.string.topics)) }
+                item { PreferenceGroupHeader("Topics") }
                 item { Chips(Topics, r.topics, enabled = vm.understandPosts) { set(r.copy(topics = it)) } }
                 if (!vm.understandPosts) item {
-                    Text(stringResource(Res.string.turn_on_understand_posts_in_topics_and_e), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+                    Text("Turn on Understand posts in Topics and emotions to use these.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
                 }
-                item { PreferenceGroupHeader(stringResource(Res.string.ui_when_a_reply_breaks_them)) }
+                item { PreferenceGroupHeader("When a reply breaks them") }
                 RuleAction.entries.forEach { a ->
                     item {
                         androidx.compose.foundation.layout.Row(
@@ -132,7 +143,7 @@ fun CommentRulesScreen(vm: FeedViewModel) {
                 }
                 item {
                     Text(
-                        stringResource(Res.string.with_remove_new_replies_to_your_posts_ar),
+                        "With Remove, new replies to your posts are checked on their own: every 2 minutes while Hiroba is open and every 15 minutes in the background. Your own replies are never touched.",
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }
@@ -159,74 +170,54 @@ fun TrustedScreen(vm: FeedViewModel) {
     val f = vm.filter
     var adding by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val privateHosts = vm.accounts.filter { it.network == Network.Private }.map { it.host }.distinct()
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.trusted), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Trusted", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    stringResource(Res.string.posts_and_comments_from_these_are_shown),
+                    "Posts and comments from these are shown as they are: no sensitive-content hiding, nudity detection, topic or emotion filters, and your comment rules leave them alone. Trust someone from a post's ⋯ menu.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
             if (privateHosts.isNotEmpty()) {
-                item { PreferenceGroupHeader(stringResource(Res.string.your_private_networks)) }
+                item { PreferenceGroupHeader("Your private networks") }
                 privateHosts.forEach { h ->
                     item(key = "pn:$h") {
                         SwitchPreferenceWidget(
-                            title = PrivateNet.manifest(h)?.name ?: h, subtitle = h, icon = Ix.Lock.vec(),
+                            title = PrivateNet.manifest(h)?.name ?: h, subtitle = h, icon = Ix.Lock,
                             checked = h in f.trustedServers, onCheckedChanged = { vm.setTrustedServer(h, it) },
                         )
                     }
                 }
             }
-            item { PreferenceGroupHeader(stringResource(Res.string.servers_2)) }
+            item { PreferenceGroupHeader("Servers") }
             f.trustedServers.filterNot { it in privateHosts }.sorted().forEach { d ->
                 item(key = "s:$d") {
-                    app.marumaru.mihon.TextPreferenceWidget(
-                        title = d, icon = Ix.Server.vec(),
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text(stringResource(Res.string.remove)) } },
+                    app.marumaru.ui.components.TextPreferenceWidget(
+                        title = d, icon = Ix.Server,
+                        widget = { androidx.compose.material3.TextButton(onClick = { vm.setTrustedServer(d, false) }) { Text("Remove") } },
                     )
                 }
             }
             item {
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.OutlinedTextField(
-                        adding, { adding = it }, singleLine = true, label = { Text(stringResource(Res.string.add_a_server)) }, placeholder = { Text(stringResource(Res.string.example_social)) },
+                        adding, { adding = it }, singleLine = true, label = { Text("Add a server") }, placeholder = { Text("example.social") },
                         modifier = Modifier.weight(1f),
                     )
-                    androidx.compose.material3.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text(stringResource(Res.string.add)) }
+                    androidx.compose.material3.TextButton(enabled = adding.isNotBlank(), onClick = { vm.setTrustedServer(adding, true); adding = "" }) { Text("Add") }
                 }
             }
-            item { PreferenceGroupHeader(stringResource(Res.string.people_2)) }
+            item { PreferenceGroupHeader("People") }
             if (f.trustedPeople.isEmpty()) item {
-                Text(stringResource(Res.string.no_one_yet), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
+                Text("No one yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha())
             }
             f.trustedPeople.sorted().forEach { k ->
                 item(key = "p:$k") {
-                    app.marumaru.mihon.TextPreferenceWidget(
-                        title = k.substringAfter(':'), subtitle = k.substringBefore(':'), icon = Ix.User.vec(),
-                        widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text(stringResource(Res.string.remove)) } },
+                    app.marumaru.ui.components.TextPreferenceWidget(
+                        title = k.substringAfter(':'), subtitle = k.substringBefore(':'), icon = Ix.User,
+                        widget = { androidx.compose.material3.TextButton(onClick = { vm.untrustPerson(k) }) { Text("Remove") } },
                     )
                 }
-            }
-        }
-    }
-}
-
-/** Filters in the person's own words ("crypto hype", "people dunking on others"); the on-device model checks posts against them. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TopicFilters(filters: Set<String>, onChange: (Set<String>) -> Unit) {
-    var adding by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
-    androidx.compose.foundation.layout.Column(Modifier.padding(horizontal = 16.dp)) {
-        Text(stringResource(Res.string.hide_posts_about_hint), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            androidx.compose.material3.OutlinedTextField(adding, { adding = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.hide_posts_about_example)) }, modifier = Modifier.weight(1f))
-            androidx.compose.material3.TextButton({ onChange(filters + adding.trim()); adding = "" }, enabled = adding.isNotBlank()) { Text(stringResource(Res.string.add)) }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            filters.forEach { t ->
-                androidx.compose.material3.InputChip(selected = false, onClick = { onChange(filters - t) }, label = { Text(t) },
-                    trailingIcon = { androidx.compose.material3.Icon(Ix.Close.vec(), stringResource(Res.string.remove), Modifier.size(16.dp)) })
             }
         }
     }

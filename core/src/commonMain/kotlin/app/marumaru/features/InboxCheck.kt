@@ -1,23 +1,45 @@
-package app.marumaru
+package app.marumaru.features
+
+import app.marumaru.CommentGuard
+import app.marumaru.model.Account
+import app.marumaru.model.AccountStore
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Notice
+import app.marumaru.net.json
+import app.marumaru.platform.keyValues
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 
 /**
- * One account's new notifications for the phone's or computer's notification list: what arrived since the last check,
- * minus what comment rules removed and what blocks and mutes hide. Timed checks, push wake-ups and streaming all use it.
+ * Notifications without a push server: the timed check (Android's WorkManager, iOS's background refresh) looks at
+ * each account's notifications and hands the new ones to [run]'s show. shortcut: polling, not real push;
+ * UnifiedPush/Web Push would be instant but needs a distributor.
  */
 object InboxCheck {
-    private val seen by lazy { keyValues("push") }
-
-    /** New notifications for [a]; the first check only records where things are, so installing doesn't flood the list. */
-    suspend fun fresh(a: Account): List<Notice> {
-        // Blocks and mutes (yours and your accounts') apply to notifications too.
+    suspend fun run(show: (Account, Notice) -> Unit) {
+        val store = AccountStore()
+        var accounts = store.load()
+        val seen = keyValues("push")
+        // Blocks and mutes (yours and your accounts') apply to phone notifications too.
         val filter = keyValues("home").getString("filter", null)
             ?.let { runCatching { json.decodeFromString(FilterSpec.serializer(), it) }.getOrNull() } ?: FilterSpec()
-        val notices = Social.notifications(a)
-        val since = seen.getLong(a.key, -1)
-        val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: return emptyList()
-        val fresh = if (since >= 0) notices.filter { it.at.toEpochMilliseconds() > since } else emptyList()
-        seen.edit { putLong(a.key, maxOf(newest, since)) }
-        val removed = runCatching { CommentGuard.check(a, fresh) }.getOrDefault(emptySet())
-        return fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }
+        for (a in accounts) {
+            val notices = runCatching {
+                withContext(Dispatchers.IO) {
+                    Social.notifications(a, renewed = { renewed -> accounts = accounts.map { if (it.key == renewed.key) renewed else it }; store.save(accounts) })
+                }
+            }.getOrNull() ?: continue
+            val since = seen.getLong(a.key, -1)
+            val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: continue
+            // The first run only records where we are, so installing doesn't flood the shade.
+            val fresh = if (since >= 0) notices.filter { it.at.toEpochMilliseconds() > since } else emptyList()
+            val removed = runCatching { CommentGuard.check(a, fresh) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) } }.getOrDefault(emptySet())
+            fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(a, it) }
+            seen.edit { putLong(a.key, maxOf(newest, since)) }
+        }
     }
+
+    /** The notification's title, the same on every platform: who, and what kind. */
+    fun title(a: Account, n: Notice) = (n.who?.name ?: a.network.label) + " · " + n.kind.label.lowercase()
 }

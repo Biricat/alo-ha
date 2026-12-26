@@ -1,0 +1,16 @@
+package app.marumaru
+
+import android.app.Application
+import app.marumaru.platform.AppContext
+import app.marumaru.ui.state.Background
+
+/** Hands the application context and the background-check hooks to shared code before anything starts. No disk work here. */
+class HirobaApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        AppContext.context = applicationContext
+        // Assignments only: the view model turns the background checks on and off through these.
+        Background.scheduleInbox = { on -> InboxWorker.schedule(this, on) }
+        Background.scheduleGuard = { CommentGuard.schedule(this) }
+    }
+}

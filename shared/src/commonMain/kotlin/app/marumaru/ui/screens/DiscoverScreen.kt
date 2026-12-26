@@ -1,8 +1,39 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.IO
+import app.marumaru.model.Epoch
+import app.marumaru.Tab
+import app.marumaru.features.Browse
+import app.marumaru.features.CustomSource
+import app.marumaru.features.Discover
+import app.marumaru.features.DiscoverPage
+import app.marumaru.features.Feeds
+import app.marumaru.features.Groups
+import app.marumaru.features.HomeSoftware
+import app.marumaru.features.NewsLink
+import app.marumaru.features.SearchResults
+import app.marumaru.model.Showcase
+import app.marumaru.features.Topic
+import app.marumaru.model.Layout
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.model.Sort
+import app.marumaru.model.filtered
+import app.marumaru.model.publicNetworks
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.query
+import app.marumaru.net.time
+import app.marumaru.networks.hubzilla.Hubzilla
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.text.RichName
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,9 +96,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.TabText
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.TabText
+import app.marumaru.ui.components.secondaryItemAlpha
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,7 +135,7 @@ fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
         modifier = Modifier.padding(bottom),
         topBar = {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (submitted == null) Text(stringResource(Res.string.discover), style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
+                if (submitted == null) Text("Discover", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
                 SearchField(query, { query = it }, onSearch = search, onClear = { query = ""; submitted = null }, active = submitted != null, scope = if (submitted == null) tab else null)
             }
         },
@@ -128,9 +159,9 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(Ix.Search.vec(), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ix.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(scope?.let { stringResource(Res.string.search_3, (it.label).toString()) } ?: stringResource(Res.string.search_people_posts_tags_groups), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (value.isEmpty()) Text(scope?.let { "Search ${it.label}" } ?: "Search people, posts, tags, groups", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             BasicTextField(
                 value, onChange,
                 singleLine = true,
@@ -142,7 +173,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, onSearch: (St
             )
         }
         if (value.isNotEmpty() || active) {
-            Icon(Ix.Close.vec(), stringResource(Res.string.clear_search), Modifier.size(40.dp).clip(CircleShape).clickable { focus.clearFocus(); onClear() }.padding(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(Ix.Close, "Clear search", Modifier.size(40.dp).clip(CircleShape).clickable { focus.clearFocus(); onClear() }.padding(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -167,7 +198,7 @@ private fun Browse(vm: FeedViewModel, tab: Network?, onTab: (Network?) -> Unit, 
                 text = {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         n?.let { NetworkLogo(it, Modifier.size(16.dp)) }
-                        TabText(n?.label ?: stringResource(Res.string.all))
+                        TabText(n?.label ?: "All")
                     }
                 },
                 unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -269,6 +300,7 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                 if (posts.isNotEmpty()) {
                     section("Popular posts")
                     items(posts, key = { "p:" + it.id }) { p -> TimelinePost(vm.shown(p)) }
+                    if (if (n == null) vm.discoverLoading.isNotEmpty() else n in vm.discoverLoading) item { Loading() }
                 }
             }
         }
@@ -291,7 +323,7 @@ private fun TopicChip(t: Topic, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        t.network?.let { NetworkLogo(it, Modifier.size(14.dp)) } ?: Icon(Ix.Global.vec(), null, Modifier.size(14.dp))
+        t.network?.let { NetworkLogo(it, Modifier.size(14.dp)) } ?: Icon(Ix.Global, null, Modifier.size(14.dp))
         Column {
             Text(t.name, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             t.detail?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -321,7 +353,7 @@ private fun PersonCard(vm: FeedViewModel, initial: Person) {
         if (canFollow) {
             val following = vm.isFollowing(p)
             Text(
-                if (following) stringResource(Res.string.conn_following) else stringResource(Res.string.follow),
+                if (following) "Following" else "Follow",
                 style = MaterialTheme.typography.labelLarge,
                 color = if (following) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -353,11 +385,11 @@ internal fun ShowcaseRow(s: Showcase, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (locked) Icon(Ix.Lock.vec(), stringResource(Res.string.private_2), Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (locked) Icon(Ix.Lock, "Private", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text((if (locked) stringResource(Res.string.private) else "") + s.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text((if (locked) "Private · " else "") + s.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Ix.ArrowRight.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Ix.ArrowRight, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -400,14 +432,14 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
     Scaffold(
         topBar = { Column(Modifier.background(MaterialTheme.colorScheme.background)) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.pop() }) { Icon(Ix.ArrowLeft.vec(), stringResource(Res.string.back)) }
+                IconButton(onClick = { vm.pop() }) { Icon(Ix.ArrowLeft, "Back") }
                 Column(Modifier.weight(1f)) {
                     Text(shown.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (shown.locked) stringResource(Res.string.private) else "") + shown.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (shown.locked) "Private · " else "") + shown.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (s.network == Network.Lemmy) s.name.ifBlank { s.param.takeIf { '@' in it } }?.let { name ->
                     var adding by remember { mutableStateOf(false) }
-                    IconButton(onClick = { adding = true }) { Icon(Ix.Feeds.vec(), stringResource(Res.string.add_to_a_custom_feed_2)) }
+                    IconButton(onClick = { adding = true }) { Icon(Ix.Feeds, "Add to a custom feed") }
                     if (adding) AddToCustomFeedDialog(vm, CustomSource(CustomSource.Kind.Community, name)) { adding = false }
                 }
                 val group = s.kind == "group" || s.kind == "community"
@@ -416,7 +448,7 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
                 if (!group || Groups.joiners(s, vm.accounts).isEmpty()) {
                     val pinned = vm.isPinned(shown)
                     Text(
-                        if (pinned) stringResource(Res.string.pinned) else stringResource(Res.string.pin),
+                        if (pinned) "Pinned" else "Pin",
                         style = MaterialTheme.typography.labelLarge,
                         color = if (pinned) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(end = 12.dp).clip(RoundedCornerShape(10.dp))
@@ -431,7 +463,7 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
     ) { pad ->
         when {
             posts.isEmpty() && loading -> Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
-            posts.isEmpty() -> Box(Modifier.padding(pad)) { NothingHere(vm, stringResource(Res.string.nothing_here_yet), listOfNotNull(error)) { load(null) } }
+            posts.isEmpty() -> Box(Modifier.padding(pad)) { NothingHere(vm, "Nothing here yet.", listOfNotNull(error)) { load(null) } }
             else -> PostFeed(
                 vm, posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest)),
                 vm.view.display.copy(layout = if (s.network == Network.PeerTube) Layout.Adaptive else Layout.Timeline), vm.filter.cw,
@@ -452,7 +484,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     // Fixed order (nothing moves when you tap); opens scrolled to the chip that's on.
     val chips = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = publicNetworks.indexOf(scope) + 1)
     LazyRow(state = chips, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { FilterChip(selected = scope == null, onClick = { onScope(null) }, label = { Text(stringResource(Res.string.all)) }) }
+        item { FilterChip(selected = scope == null, onClick = { onScope(null) }, label = { Text("All") }) }
         items(publicNetworks) { n ->
             FilterChip(
                 selected = scope == n,
@@ -468,9 +500,9 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     // Search obeys your filters too: sensitive content, muted words, hidden topics, blocks (yours and your accounts').
     val matching = remember(r.posts, vm.filter) { r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true) }
     val people = remember(r.people, vm.filter) { r.people.filterNot { vm.filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }
-    val titles = listOf(stringResource(Res.string.posts_2) to matching.size, stringResource(Res.string.people_2) to people.size) +
-        (if (all.feeds.any { it.kind == "group" || it.kind == "community" }) listOf(stringResource(Res.string.groups) to groups.size) else emptyList()) +
-        (if (all.feeds.any { it.kind != "group" && it.kind != "community" }) listOf(stringResource(Res.string.feeds) to feeds.size) else emptyList())
+    val titles = listOf("Posts" to matching.size, "People" to people.size) +
+        (if (all.feeds.any { it.kind == "group" || it.kind == "community" }) listOf("Groups" to groups.size) else emptyList()) +
+        (if (all.feeds.any { it.kind != "group" && it.kind != "community" }) listOf("Feeds" to feeds.size) else emptyList())
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
     PrimaryScrollableTabRow(
@@ -494,21 +526,21 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
                 if (posts.isEmpty()) {
                     when {
                         searching || matching.isNotEmpty() -> Loading() // still searching, or pictures still being checked
-                        r.posts.isNotEmpty() -> NothingHere(vm, stringResource(Res.string.nothing_matches_your_filters), emptyList())
-                        else -> NothingHere(vm, stringResource(Res.string.no_posts_found), all.errors)
+                        r.posts.isNotEmpty() -> NothingHere(vm, "Nothing matches your filters.", emptyList())
+                        else -> NothingHere(vm, "No posts found.", all.errors)
                     }
                 } else PostFeed(
                     vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
                     onLoadMore = { if (!loadingMore && hasMore()) { loadingMore = true; scope.launch { runCatching { more() }; loadingMore = false } } },
                 )
             }
-            "Groups" -> if (groups.isEmpty()) { if (searching) Loading() else NothingHere(vm, stringResource(Res.string.no_groups_found), all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
+            "Groups" -> if (groups.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No groups found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
                 items(groups, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
-            "Feeds" -> if (feeds.isEmpty()) { if (searching) Loading() else NothingHere(vm, stringResource(Res.string.no_feeds_found), all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
+            "Feeds" -> if (feeds.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No feeds found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
                 items(feeds, key = { "${it.network}:${it.kind}:${it.param}" }) { s -> ShowcaseRow(s) { vm.push(Route.ShowcaseOf(s)) } }
             }
-            else -> if (people.isEmpty()) { if (searching) Loading() else NothingHere(vm, stringResource(Res.string.no_people_found), all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
+            else -> if (people.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No people found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {
                 items(people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p ->
                     Row(
                         Modifier.fillMaxWidth().clickable { vm.openProfile(p) }.padding(horizontal = 16.dp, vertical = 10.dp),

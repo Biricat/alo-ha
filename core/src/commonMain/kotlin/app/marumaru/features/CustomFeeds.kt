@@ -1,7 +1,31 @@
-package app.marumaru
+package app.marumaru.features
 
 import kotlinx.coroutines.IO
-
+import app.marumaru.platform.ConcurrentHashMap
+import app.marumaru.model.Account
+import app.marumaru.model.FeedSource
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.model.Sort
+import app.marumaru.model.cleanHost
+import app.marumaru.model.domainBlocked
+import app.marumaru.model.filtered
+import app.marumaru.model.personKey
+import app.marumaru.model.threadsDomains
+import app.marumaru.net.Job
+import app.marumaru.net.Page
+import app.marumaru.net.Paged
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.enc
+import app.marumaru.net.get
+import app.marumaru.net.job
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.str
+import app.marumaru.networks.hubzilla.Hubzilla
+import app.marumaru.networks.loops.Loops
 import kotlinx.coroutines.async
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
@@ -146,7 +170,7 @@ data class FeedStep(
         else -> field.label + if (values.isEmpty()) "" else ": " + values.joinToString(", ") { v ->
             when (field) {
                 Field.Networks -> runCatching { Network.valueOf(v).label }.getOrDefault(v)
-                Field.Languages -> languageName(v)
+                Field.Languages -> Lang.name(v)
                 Field.Kinds -> kinds.firstOrNull { it.first == v }?.second ?: v
                 Field.Tags -> "#$v"
                 else -> v
@@ -223,22 +247,31 @@ data class CustomFeed(
     companion object { const val CUSTOM = "custom" }
 }
 
-/** Loads custom feed sources from whichever networks they live on. */
+/** Loads custom feed sources from whichever networks they live on. Suspend/blocking; run on Dispatchers.IO. */
 object CustomFeeds {
 
     /** What software a server runs, from its NodeInfo. */
-    suspend fun software(host: String): Network {
-        val links = Req("https://$host/.well-known/nodeinfo").fetch()["links"].list
+    fun software(host: String): Network {
+        val links = get("https://$host/.well-known/nodeinfo")["links"].list
         // Servers can list other links too (PeerTube adds its ActivityPub actor); take the newest NodeInfo schema.
         val href = links.filter { it["rel"].str.orEmpty().contains("nodeinfo.diaspora.software/ns/schema") }.maxByOrNull { it["rel"].str.orEmpty() }?.get("href").str
-        val info = Req(href ?: error("$host doesn't say what it runs.")).fetch()
+        val info = get(href ?: error("$host doesn't say what it runs."))
         val name = info["software"]["name"].str.orEmpty().lowercase()
-        return Network.entries.firstOrNull { n -> n.client.directory?.software?.contains(name) == true }
-            ?: error("$host runs ${name.ifBlank { "something" }} Hiroba can't read yet.")
+        return when {
+            name in setOf("misskey", "sharkey", "firefish", "iceshrimp", "cherrypick", "foundkey", "calckey") -> Network.Misskey
+            name == "lemmy" -> Network.Lemmy
+            name == "peertube" -> Network.PeerTube
+            name == "loops" -> Network.Loops
+            name == "pixelfed" -> Network.Pixelfed
+            name == "friendica" -> Network.Friendica
+            name == "hubzilla" -> Network.Hubzilla
+            name in setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "snac") -> Network.Mastodon
+            else -> error("$host runs ${name.ifBlank { "something" }} Hiroba can't read yet.")
+        }
     }
 
     /** "@user@server" on any software, a Bluesky handle, or a Nostr npub/key: who it is. Blocking. */
-    suspend fun resolvePerson(value: String, accounts: List<Account>): ProfileRef {
+    fun resolvePerson(value: String, accounts: List<Account>): ProfileRef {
         val v = value.trim().removePrefix("@")
         return when {
             v.startsWith("npub") || (v.length == 64 && v.all { it.isLetterOrDigit() }) -> Links.profile(Network.Nostr, "relays", v, accounts)
@@ -252,13 +285,13 @@ object CustomFeeds {
     }
 
     /** One paged job per source, labelled for errors. */
-    fun jobs(feed: CustomFeed, accounts: List<Account>): List<Job> = feed.sources.map { s ->
-        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) } }
+    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.map { s ->
+        job(s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()) { cursor -> load(s, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) } }
     }
 
     /** The first page of [s] as [feed] would show it: for the editor, to say at once whether a source works. */
-    suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>): List<Post> =
-        load(s, accounts, null).posts.filter { feed.keeps(s, it) }
+    suspend fun preview(feed: CustomFeed, s: CustomSource, accounts: List<Account>, renewed: Renewed): List<Post> =
+        load(s, accounts, renewed, null).posts.filter { feed.keeps(s, it) }
 
     /**
      * The networks whose every server [s] should be asked, beyond the first page's one per network: hashtags and
@@ -267,8 +300,8 @@ object CustomFeeds {
     fun everyServerOf(feed: CustomFeed, s: CustomSource): List<Network> {
         if (s.servers.isNotEmpty()) return emptyList()
         val nets = when (s.kind) {
-            CustomSource.Kind.Tag -> Network.entries.filter { n -> n.client.capabilities(null).tags }
-            CustomSource.Kind.Keyword -> Network.entries.filter { n -> n.client.capabilities(null).search }
+            CustomSource.Kind.Tag -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
+            CustomSource.Kind.Keyword -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
             else -> emptyList()
         }
         // Networks a step below drops (or doesn't keep) aren't asked at all.
@@ -277,8 +310,8 @@ object CustomFeeds {
     }
 
     /** One page of [s] from one server, [host] running [n], already filtered as [feed] shows it. */
-    suspend fun serverPage(feed: CustomFeed, s: CustomSource, n: Network, host: String, accounts: List<Account>, cursor: String?): Page =
-        eachWord(s, cursor) { w, c -> if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", w.value, accounts, c) else keyword("${n.name}|$host", w.value, accounts, c) }
+    suspend fun serverPage(feed: CustomFeed, s: CustomSource, n: Network, host: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
+        eachWord(s, cursor) { w, c -> if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", w.value, accounts, renewed, c) else keyword("${n.name}|$host", w.value, accounts, renewed, c) }
             .let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
 
     /**
@@ -306,9 +339,8 @@ object CustomFeeds {
     private fun only(s: CustomSource) = s.networks.singleOrNull()
 
     /** Each of [s]'s servers with its software, as the "Network|host" keys [Links.tagPage] takes. */
-    private suspend fun serverKeys(s: CustomSource): List<String> = kotlinx.coroutines.coroutineScope {
-        s.servers.map { h -> async { runCatching { software(cleanHost(h)) }.getOrNull()?.takeIf { s.networks.isEmpty() || it in s.networks }?.let { "${it.name}|${cleanHost(h)}" } } }
-            .mapNotNull { it.await() }
+    private fun serverKeys(s: CustomSource): List<String> = s.servers.mapNotNull { h ->
+        runCatching { software(cleanHost(h)) }.getOrNull()?.takeIf { s.networks.isEmpty() || it in s.networks }?.let { "${it.name}|${cleanHost(h)}" }
     }
 
     /** The first page from every key at once, with each one's cursor for the next. */
@@ -330,34 +362,34 @@ object CustomFeeds {
     }
 
     /** A keyword page from [key]: "Network" for its usual search, "Network|host" for that server's. */
-    private suspend fun keyword(key: String, q: String, accounts: List<Account>, cursor: String?): Page {
+    private suspend fun keyword(key: String, q: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page {
         val n = Network.valueOf(key.substringBefore('|'))
-        return Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, cursor, key.substringAfter('|', "").ifEmpty { null })
+        return Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor, key.substringAfter('|', "").ifEmpty { null })
     }
 
-    private suspend fun load(s: CustomSource, accounts: List<Account>, cursor: String?): Page =
-        if ((s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) && s.words.size > 1) eachWord(s, cursor) { w, c -> loadOne(w, accounts, c) }
-        else loadOne(s, accounts, cursor)
+    private suspend fun load(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
+        if ((s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword) && s.words.size > 1) eachWord(s, cursor) { w, c -> loadOne(w, accounts, renewed, c) }
+        else loadOne(s, accounts, renewed, cursor)
 
-    private suspend fun loadOne(s: CustomSource, accounts: List<Account>, cursor: String?): Page = when (s.kind) {
+    private suspend fun loadOne(s: CustomSource, accounts: List<Account>, renewed: Renewed, cursor: String?): Page = when (s.kind) {
         // Tags and keywords come from several sources at once; the cursor carries each one's own.
         CustomSource.Kind.Tag -> when {
-            cursor != null -> morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, c) }
+            cursor != null -> morePages(cursor) { key, c -> Links.tagPage(key, s.value, accounts, renewed, c) }
             s.servers.isNotEmpty() -> firstPages(serverKeys(s).ifEmpty { error("None of those servers answer${s.networks.takeIf { it.isNotEmpty() }?.let { n -> " for " + n.joinToString { it.label } }.orEmpty()}.") }) { key ->
-                Links.tagPage(key, s.value, accounts, null)
+                Links.tagPage(key, s.value, accounts, renewed, null)
             }
             else -> {
-                val next = SafeMap<String, String>()
-                val (posts, errors) = Links.tag(s.value, accounts, only(s)) { key, page -> page.next?.let { next[key] = it } }
+                val next = ConcurrentHashMap<String, String>()
+                val (posts, errors) = Links.tag(s.value, accounts, renewed, only(s)) { key, page -> page.next?.let { next[key] = it } }
                 if (posts.isEmpty() && errors.isNotEmpty()) error(errors.first())
-                Page(posts, joinCursors(next.toMap()))
+                Page(posts, joinCursors(next))
             }
         }
         CustomSource.Kind.Keyword -> when {
-            cursor != null -> morePages(cursor) { key, c -> keyword(key, s.value, accounts, c) }
-            s.servers.isNotEmpty() -> firstPages(serverKeys(s)) { key -> keyword(key, s.value, accounts, null) }
+            cursor != null -> morePages(cursor) { key, c -> keyword(key, s.value, accounts, renewed, c) }
+            s.servers.isNotEmpty() -> firstPages(serverKeys(s)) { key -> keyword(key, s.value, accounts, renewed, null) }
             else -> {
-                val r = Social.search(s.value, accounts, only(s))
+                val r = Social.search(s.value, accounts, renewed, only(s))
                 if (r.posts.isEmpty() && r.errors.isNotEmpty()) error(r.errors.first())
                 Page(r.posts, joinCursors(r.next.mapKeys { it.key.name }))
             }
@@ -365,16 +397,27 @@ object CustomFeeds {
         CustomSource.Kind.Person -> {
             val ref = resolvePerson(s.value, accounts)
             val a = accounts.firstOrNull { it.network == ref.network && it.host == ref.host } ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }
-            Social.profilePosts(ref, a, cursor)
+            Social.profilePosts(ref, a, renewed, cursor)
         }
         CustomSource.Kind.Community -> {
             val name = s.value.removePrefix("c/").removePrefix("!")
-            LemmyClient.community(name, accounts.firstOrNull { it.network == Network.Lemmy }, cursor)
+            val a = accounts.firstOrNull { it.network == Network.Lemmy }
+            Paged.lemmy(a?.host ?: name.substringAfter('@'), "community_name=${enc(name)}&sort=New", a?.token, a?.key, cursor)
         }
         CustomSource.Kind.Server -> {
             val host = cleanHost(s.value)
-            val n = software(host)
-            (n.client.timeline ?: error("$host isn't a server Hiroba can read a timeline from.")).local(host, accounts.firstOrNull { a -> a.network == n && a.host == host }, cursor)
+            when (val n = software(host)) {
+                Network.Pixelfed -> accounts.firstOrNull { it.network == n && it.host == host }
+                    ?.let { a -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", a.token, a.key, cursor) }
+                    ?: if (cursor == null) Pixelfed.trending(host) else Page(emptyList(), null)
+                Network.Mastodon, Network.Friendica -> Paged.mastodon(n, host, "/api/v1/timelines/public?local=true&limit=30", null, null, cursor)
+                // Hubzilla has no public timeline; its public forums stand in for the hub.
+                Network.Hubzilla -> if (cursor == null) Groups.hubzillaPublic(null).let { p -> p.copy(posts = p.posts.filter { it.host == host }, next = null) } else Page(emptyList(), null)
+                Network.Misskey -> Paged.misskey(host, "notes/local-timeline", buildJsonObject { put("limit", 30) }, null, cursor)
+                Network.Lemmy -> Paged.lemmy(host, "type_=Local&sort=New", null, null, cursor)
+                Network.PeerTube -> Paged.peertube(host, "videos?isLocal=true&sort=-publishedAt", null, null, cursor)
+                else -> error("$host isn't a server Hiroba can read a timeline from.")
+            }
         }
     }
 }

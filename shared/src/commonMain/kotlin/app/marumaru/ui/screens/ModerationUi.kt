@@ -1,9 +1,29 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
-import org.jetbrains.compose.resources.DrawableResource
-
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.marumaru.features.BlockEntry
+import app.marumaru.features.BlockKind
+import app.marumaru.features.Lang
+import app.marumaru.features.Moderation
+import app.marumaru.features.ReportReason
+import app.marumaru.features.Social
+import app.marumaru.features.Target
+import app.marumaru.model.Account
+import app.marumaru.model.Network
+import app.marumaru.networks.private.networkName
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.defaultRelays
+import app.marumaru.net.friendly
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.query
+import app.marumaru.net.send
+import app.marumaru.net.time
+import app.marumaru.ui.theme.switchColors
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.components.SwitchPreferenceWidget
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,14 +65,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.HeadingItem
-import app.marumaru.mihon.PreferenceGroupHeader
-import app.marumaru.mihon.TextPreferenceWidget
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.HeadingItem
+import app.marumaru.ui.components.PreferenceGroupHeader
+import app.marumaru.ui.components.TextPreferenceWidget
+import app.marumaru.ui.components.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = { Text(text) },
+    confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm, color = MaterialTheme.colorScheme.error) } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+)
 
 /** Report a post or person to their server's moderators, through your account on that network. */
 @Composable
@@ -66,15 +94,15 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)
     AlertDialog(
         onDismissRequest = onDismiss,
-        icon = { Icon(Ix.Flag.vec(), null) },
-        title = { Text(if (x.post != null) stringResource(Res.string.report_post) else stringResource(Res.string.report_2, (x.handle).toString())) },
+        icon = { Icon(Ix.Flag, null) },
+        title = { Text(if (x.post != null) "Report post" else "Report ${x.handle}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
-                    account == null -> Text(stringResource(Res.string.add_a_account_to_report_or_block_to_stop, (x.network.label).toString(), (x.handle).toString()))
-                    x.post == null && !Moderation.canReport(x.network, false) -> Text(stringResource(Res.string.lemmy_takes_reports_on_posts_and_comment))
+                    account == null -> Text("Reports go to ${x.network.label} moderators through your account there. Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
+                    x.post == null && !Moderation.canReport(x.network, false) -> Text("Lemmy takes reports on posts and comments. Open one of their posts to report it.")
                     else -> {
-                        Text(stringResource(Res.string.your_report_goes_to_the_moderators_of_is, (account.host).toString(), (x.handle).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                        Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                         ReportReason.entries.forEach { r ->
                             Row(
                                 Modifier.fillMaxWidth().selectable(reason == r, role = Role.RadioButton) { reason = r }.padding(vertical = 6.dp),
@@ -84,10 +112,10 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                                 Text(r.label, Modifier.padding(start = 12.dp))
                             }
                         }
-                        OutlinedTextField(comment, { comment = it }, label = { Text(stringResource(Res.string.note)) }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        OutlinedTextField(comment, { comment = it }, label = { Text("Anything moderators should know (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                         if (remote) {
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(Res.string.also_send_to, (x.domain).toString()), Modifier.weight(1f))
+                                Text("Also send to ${x.domain}", Modifier.weight(1f))
                                 Switch(forward, { forward = it }, colors = switchColors())
                             }
                         }
@@ -107,10 +135,10 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                             sending = false
                         }
                     },
-                ) { Text(stringResource(Res.string.report), color = MaterialTheme.colorScheme.error) }
+                ) { Text("Report", color = MaterialTheme.colorScheme.error) }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -119,9 +147,9 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
 fun ModerationScreen(vm: FeedViewModel) {
     var domain by remember { mutableStateOf("") }
     var word by remember { mutableStateOf("") }
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.muted_and_blocked), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Muted and blocked", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            item { PreferenceGroupHeader(stringResource(Res.string.muted_words)) }
+            item { PreferenceGroupHeader("Muted words") }
             item {
                 val add = {
                     val w = word.trim()
@@ -130,45 +158,45 @@ fun ModerationScreen(vm: FeedViewModel) {
                 }
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        word, { word = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.word_or_phrase)) }, modifier = Modifier.weight(1f),
+                        word, { word = it }, singleLine = true, placeholder = { Text("Word or phrase") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { add() }),
                     )
-                    TextButton(enabled = word.isNotBlank(), onClick = add) { Text(stringResource(Res.string.mute)) }
+                    TextButton(enabled = word.isNotBlank(), onClick = add) { Text("Mute") }
                 }
                 Text(
-                    stringResource(Res.string.hidden_in_every_feed_and_muted_on_your_a),
+                    "Hidden in every feed, and muted on your accounts too.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
             items(vm.filter.muted, key = { "w:$it" }) { w ->
-                Entry(w, stringResource(Res.string.muted_word), Ix.VolumeSlash) { vm.unmuteWord(w) }
+                Entry(w, "Muted word", Ix.VolumeSlash) { vm.unmuteWord(w) }
             }
 
-            item { PreferenceGroupHeader(stringResource(Res.string.block_a_server)) }
+            item { PreferenceGroupHeader("Block a server") }
             item {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        domain, { domain = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.example_social)) }, modifier = Modifier.weight(1f),
+                        domain, { domain = it }, singleLine = true, placeholder = { Text("example.social") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
                     )
-                    TextButton(enabled = '.' in domain, onClick = { vm.blockServer(domain); domain = "" }) { Text(stringResource(Res.string.block)) }
+                    TextButton(enabled = '.' in domain, onClick = { vm.blockServer(domain); domain = "" }) { Text("Block") }
                 }
                 Text(
-                    stringResource(Res.string.hides_everyone_on_that_server_in_every_f),
+                    "Hides everyone on that server in every feed, and blocks it on each of your accounts that can (Mastodon, Pixelfed, Misskey, Lemmy, PeerTube).",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).secondaryItemAlpha(),
                 )
             }
-            if (vm.filter.blockedDomains.isNotEmpty() || vm.filter.hiddenPeople.isNotEmpty() || vm.filter.blockedCommunities.isNotEmpty()) item { PreferenceGroupHeader(stringResource(Res.string.on_this_device_2)) }
+            if (vm.filter.blockedDomains.isNotEmpty() || vm.filter.hiddenPeople.isNotEmpty() || vm.filter.blockedCommunities.isNotEmpty()) item { PreferenceGroupHeader("On this device") }
             items(vm.filter.blockedCommunities.sorted(), key = { "c:$it" }) { c ->
-                Entry(c, stringResource(Res.string.community_hidden_everywhere), Ix.People) { vm.unblockCommunityLocally(c) }
+                Entry(c, "Community, hidden everywhere", Ix.People) { vm.unblockCommunityLocally(c) }
             }
             items(vm.filter.blockedDomains.sorted(), key = { "d:$it" }) { d ->
-                Entry(d, stringResource(Res.string.server_hidden_everywhere), Ix.Global) { vm.unblockServerLocally(d) }
+                Entry(d, "Server, hidden everywhere", Ix.Global) { vm.unblockServerLocally(d) }
             }
             items(vm.filter.hiddenPeople.sorted(), key = { "p:$it" }) { key ->
                 val (net, handle) = key.split(':', limit = 2)
-                Entry("@$handle", stringResource(Res.string.person_hidden_everywhere, (Network.valueOf(net).label).toString()), Ix.User) { vm.unhide(key) }
+                Entry("@$handle", "${Network.valueOf(net).label} person, hidden everywhere", Ix.User) { vm.unhide(key) }
             }
             vm.accounts.forEach { a -> item(key = "a:${a.key}") { ServerBlocks(vm, a) } }
         }
@@ -176,9 +204,9 @@ fun ModerationScreen(vm: FeedViewModel) {
 }
 
 @Composable
-private fun Entry(title: String, subtitle: String, icon: DrawableResource, onUndo: () -> Unit) = TextPreferenceWidget(
-    title = title, subtitle = subtitle, icon = icon.vec(),
-    widget = { TextButton(onClick = onUndo) { Text(stringResource(Res.string.undo)) } },
+private fun Entry(title: String, subtitle: String, icon: ImageVector, onUndo: () -> Unit) = TextPreferenceWidget(
+    title = title, subtitle = subtitle, icon = icon,
+    widget = { TextButton(onClick = onUndo) { Text("Undo") } },
 )
 
 @Composable
@@ -191,10 +219,10 @@ private fun ServerBlocks(vm: FeedViewModel, a: Account) {
     val r = result
     when {
         r == null -> Loading()
-        r.isFailure -> Text(stringResource(Res.string.couldn_t_load, (r.exceptionOrNull()?.friendly).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
-        r.getOrThrow().isEmpty() -> Text(stringResource(Res.string.nothing_muted_or_blocked), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha())
+        r.isFailure -> Text("Couldn't load: ${r.exceptionOrNull()?.friendly}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+        r.getOrThrow().isEmpty() -> Text("Nothing muted or blocked.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha())
         else -> r.getOrThrow().groupBy { it.kind }.forEach { (kind, list) ->
-            Text(kind.text(), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
+            Text(kind.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 16.dp, top = 8.dp))
             list.forEach { e ->
                 Entry(e.label, e.detail, when (kind) { BlockKind.Server -> Ix.Global; BlockKind.Muted -> Ix.VolumeSlash; else -> Ix.Forbidden }) {
                     scope.launch { if (vm.undo(e)) attempt++ }
@@ -209,7 +237,7 @@ private fun ServerBlocks(vm: FeedViewModel, a: Account) {
 fun LanguagesScreen(vm: FeedViewModel) {
     val seen = remember { vm.seenLanguages }
     val rest = remember { Lang.all.filterNot { it in seen } }
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.languages), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Languages", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
@@ -217,9 +245,9 @@ fun LanguagesScreen(vm: FeedViewModel) {
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
-            if (seen.isNotEmpty()) item { PreferenceGroupHeader(stringResource(Res.string.ui_in_your_feeds)) }
+            if (seen.isNotEmpty()) item { PreferenceGroupHeader("In your feeds") }
             items(seen, key = { "s:$it" }) { LanguageRow(vm, it) }
-            item { PreferenceGroupHeader(stringResource(Res.string.all_languages)) }
+            item { PreferenceGroupHeader("All languages") }
             items(rest, key = { "a:$it" }) { LanguageRow(vm, it) }
         }
     }
@@ -230,7 +258,7 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
     val shown = code !in vm.filter.hiddenLanguages
     TextPreferenceWidget(
         title = Lang.name(code),
-        subtitle = if (shown) null else stringResource(Res.string.hidden),
+        subtitle = if (shown) null else "Hidden",
         widget = { Switch(checked = shown, onCheckedChange = null, colors = switchColors()) },
         onPreferenceClick = { vm.setLanguageHidden(code, shown) },
     )
@@ -240,24 +268,24 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
 @Composable
 fun RelaysScreen(vm: FeedViewModel) {
     var adding by remember { mutableStateOf("") }
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.nostr_relays), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Nostr relays", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                Text(stringResource(Res.string.notes_are_read_from_the_first_relay_that), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
+                Text("Notes are read from the first relay that answers and published to all of them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
             }
             items(vm.relays, key = { it }) { r ->
                 TextPreferenceWidget(
                     title = r.removePrefix("wss://"),
-                    icon = Ix.Server.vec(),
+                    icon = Ix.Server,
                     widget = {
-                        IconButton(onClick = { vm.updateRelays(vm.relays - r) }, enabled = vm.relays.size > 1) { Icon(Ix.Trash.vec(), stringResource(Res.string.remove_2, (r).toString())) }
+                        IconButton(onClick = { vm.updateRelays(vm.relays - r) }, enabled = vm.relays.size > 1) { Icon(Ix.Trash, "Remove $r") }
                     },
                 )
             }
             item {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
-                        adding, { adding = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.wss_relay_example_com)) }, modifier = Modifier.weight(1f),
+                        adding, { adding = it }, singleLine = true, placeholder = { Text("wss://relay.example.com") }, modifier = Modifier.weight(1f),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                     TextButton(
@@ -267,10 +295,10 @@ fun RelaysScreen(vm: FeedViewModel) {
                             vm.updateRelays(vm.relays + r)
                             adding = ""
                         },
-                    ) { Text(stringResource(Res.string.add)) }
+                    ) { Text("Add") }
                 }
             }
-            item { TextButton(onClick = { vm.updateRelays(defaultRelays) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(Res.string.reset_to_defaults)) } }
+            item { TextButton(onClick = { vm.updateRelays(defaultRelays) }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Reset to defaults") } }
         }
     }
 }
@@ -281,41 +309,41 @@ fun RelaysScreen(vm: FeedViewModel) {
 fun TranslationScreen(vm: FeedViewModel) {
     var picking by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.translation), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Translation", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                TextPreferenceWidget(title = stringResource(Res.string.translate_into), subtitle = Lang.name(vm.translateTo), icon = Ix.Language.vec(), onPreferenceClick = { picking = true })
+                TextPreferenceWidget(title = "Translate into", subtitle = Lang.name(vm.translateTo), icon = Ix.Language, onPreferenceClick = { picking = true })
             }
             item {
-                app.marumaru.mihon.SwitchPreferenceWidget(
-                    title = stringResource(Res.string.auto_translate),
-                    subtitle = stringResource(Res.string.translate_posts_in_other_languages_as_th),
-                    icon = Ix.Translate.vec(),
+                app.marumaru.ui.components.SwitchPreferenceWidget(
+                    title = "Auto-translate",
+                    subtitle = "Translate posts in other languages as they appear",
+                    icon = Ix.Translate,
                     checked = vm.autoTranslate,
                     onCheckedChanged = vm::changeAutoTranslate,
                 )
             }
-            item { PreferenceGroupHeader(stringResource(Res.string.never_auto_translate)) }
+            item { PreferenceGroupHeader("Never auto-translate") }
             item {
                 Text(
-                    stringResource(Res.string.posts_in_these_languages_stay_as_written),
+                    "Posts in these languages stay as written. You can still translate one from its ⋯ menu.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).secondaryItemAlpha(),
                 )
             }
             items(vm.noAutoTranslate.sortedBy { Lang.name(it) }, key = { "n:$it" }) { code ->
-                Entry(Lang.name(code), stringResource(Res.string.left_as_written), Ix.Language) { vm.setAutoTranslateLanguage(code, true) }
+                Entry(Lang.name(code), "Left as written", Ix.Language) { vm.setAutoTranslateLanguage(code, true) }
             }
-            item { TextButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(Res.string.add_language)) } }
+            item { TextButton(onClick = { adding = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Add language") } }
             item {
                 Text(
-                    stringResource(Res.string.translation_runs_on_your_phone_the_first),
+                    "Translation runs on your phone. The first time for each language it downloads a model of about 40 MB from Mozilla.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }
         }
     }
     if (picking || adding) LanguagePicker(
-        title = if (picking) stringResource(Res.string.translate_into) else stringResource(Res.string.never_auto_translate),
+        title = if (picking) "Translate into" else "Never auto-translate",
         exclude = if (adding) vm.noAutoTranslate + vm.translateTo else emptySet(),
         onDismiss = { picking = false; adding = false },
     ) { code ->
@@ -333,7 +361,7 @@ private fun LanguagePicker(title: String, exclude: Set<String>, onDismiss: () ->
         title = { Text(title) },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.search)) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(max = 360.dp)) {
                     items(all.filter { it !in exclude && (query.isBlank() || Lang.name(it).contains(query, true)) }, key = { it }) { code ->
                         Text(Lang.name(code), Modifier.fillMaxWidth().selectable(false, role = Role.Button) { onPick(code) }.padding(vertical = 12.dp))
@@ -341,6 +369,6 @@ private fun LanguagePicker(title: String, exclude: Set<String>, onDismiss: () ->
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

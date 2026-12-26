@@ -10,6 +10,8 @@
 -dontwarn com.google.common.flogger.**
 
 # libmarumaru_bergamot.so and libmarumaru_lid.so bind these by name (Java_app_marumaru_*).
+# R8 9.5 merges ComposeScreen into WorkManager's startup class and drops a parameter wrongly (VerifyError at launch).
+-keepclassmembers,allowobfuscation,allowshrinking class app.marumaru.ui.screens.ComposeScreenKt { void ComposeScreen(...); }
 -keep class app.marumaru.FastText { native <methods>; }
 -keep class app.marumaru.Bergamot { native <methods>; }
 
@@ -21,9 +23,3 @@
 # LiteRT's AiPackModelProvider (Play-delivered models) needs Play services, which the app leaves out; it's never used.
 -dontwarn com.google.android.gms.tasks.**
 -dontwarn com.google.android.play.core.aipacks.**
-
-# Ktor and coroutines (shared networking, Nostr WebSockets): shrunk by R8, WebSocket frames never arrive
-# ("no relay answered"). Keeping Ktor alone isn't enough; both whole works.
--keep class io.ktor.** { *; }
--keep class kotlinx.coroutines.** { *; }
--dontwarn java.lang.management.**

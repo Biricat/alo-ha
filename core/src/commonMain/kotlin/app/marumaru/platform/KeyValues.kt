@@ -1,4 +1,4 @@
-package app.marumaru
+package app.marumaru.platform
 
 /**
  * Small saved settings, by name ("home", "settings"): SharedPreferences on Android (the same files as always, so
@@ -27,3 +27,6 @@ interface KeyValues {
         fun clear(): Editor
     }
 }
+
+/** The settings saved under [name]. */
+expect fun keyValues(name: String): KeyValues

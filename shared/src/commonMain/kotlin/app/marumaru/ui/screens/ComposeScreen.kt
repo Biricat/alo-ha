@@ -1,17 +1,49 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.mihon.BottomSheet
-
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.IO
-import org.jetbrains.compose.resources.DrawableResource
-
+import app.marumaru.ui.platform.fileName
+import app.marumaru.ui.platform.videoAttachment
+import app.marumaru.ui.platform.prepareImage
+import app.marumaru.ui.platform.rememberPicker
+import app.marumaru.ui.platform.PickKind
+import app.marumaru.ui.platform.PickedFile
+import androidx.compose.ui.graphics.vector.ImageVector
+import app.marumaru.features.Draft
+import app.marumaru.features.DraftPoll
+import app.marumaru.features.Groups
+import app.marumaru.features.ImageAttachment
+import app.marumaru.features.Lang
+import app.marumaru.model.Showcase
+import app.marumaru.features.Social
+import app.marumaru.features.Thread
+import app.marumaru.features.VideoAttachment
+import app.marumaru.model.Account
+import app.marumaru.model.CwMode
+import app.marumaru.model.Layout
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.TimeStyle
+import app.marumaru.networks.private.networkName
+import app.marumaru.networks.private.sourceName
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.query
+import app.marumaru.net.send
+import app.marumaru.net.time
+import app.marumaru.networks.hubzilla.Hubzilla
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.ui.theme.switchColors
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.DropdownMenu
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,8 +111,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -89,7 +121,6 @@ import kotlinx.coroutines.withContext
 
 private class PickedImage(val file: PickedFile) {
     var alt by mutableStateOf("")
-    var describing by mutableStateOf(false)
 }
 
 private class PollDraft {
@@ -103,9 +134,6 @@ private class PollDraft {
  * (photos, video, poll, content warning, language, drafts) sits in a toolbar above the keyboard.
  * Also the reply, quote and edit screen.
  */
-/** Networks whose posts can go into a group or community. */
-private val groupNetworks = setOf(Network.Lemmy, Network.Friendica, Network.Hubzilla, Network.Mastodon, Network.Misskey)
-
 @Composable
 fun ComposeScreen(
     vm: FeedViewModel,
@@ -184,11 +212,13 @@ fun ComposeScreen(
         detected = runCatching { Lang.detect(text) }.getOrNull()
     }
 
-    val pickImages = rememberPicker(PickKind.Images, 4) { files -> files.take(4 - images.size).forEach { images += PickedImage(it) } }
-    val pickVideo = rememberPicker(PickKind.Video, 1) { files -> video = files.firstOrNull() ?: video }
+    val pickImages = rememberPicker(PickKind.Images, 4) { uris ->
+        uris.take(4 - images.size).forEach { images += PickedImage(it) }
+    }
+    val pickVideo = rememberPicker(PickKind.Video) { video = it.first() }
 
     val targets = choices.filter { it.key in selected }
-    // Private networks with audiences: posts go to your own default there (no picker).
+    // Private networks with audiences: start on your own default there; changeable per post.
     val audiences = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
     val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { it.network == Network.Private && PrivateNet.of(it).audiences.isNotEmpty() }
     LaunchedEffect(audienceTargets.map { it.key }) {
@@ -200,17 +230,17 @@ fun ComposeScreen(
         text = text, cw = cw.takeIf { cwOn }, images = images.map { ImageAttachment(ByteArray(0), it.alt) }, title = title, community = community,
         replyTo = replyTo, quote = quote, editing = editing, lang = lang ?: detected,
         poll = poll?.let { DraftPoll(it.options.toList(), it.hours, it.multiple) },
-        video = video?.let { VideoAttachment(Upload("video/mp4", ByteArray(0)), "") },
+        video = video?.let { VideoAttachment(app.marumaru.net.RequestBody.EMPTY, "") },
         audiences = audiences.toMap(),
     )
     val blockers = targets.mapNotNull { a -> Social.blocker(a, draft)?.let { a to it } }
-    val canThread = editing == null && targets.isNotEmpty() && targets.all { Social.threadable(it.network) }
+    val canThread = editing == null && targets.isNotEmpty() && targets.all { it.network in Social.threadable }
     val threadParts = if (canThread) parts.toList() else emptyList()
     val partIssues = threadParts.mapIndexedNotNull { i, t ->
         val limit = targets.minOfOrNull { Social.charLimit(it.network) } ?: Int.MAX_VALUE
         when {
-            t.isBlank() -> stringResource(Res.string.part_is_empty, (i + 2).toString())
-            Social.length(t) > limit -> stringResource(Res.string.part_is_too_long, (i + 2).toString())
+            t.isBlank() -> "Part ${i + 2} is empty"
+            Social.length(t) > limit -> "Part ${i + 2} is too long"
             else -> null
         }
     }
@@ -229,11 +259,11 @@ fun ComposeScreen(
                 withContext(Dispatchers.IO) {
                     draft.copy(
                         images = images.map { ImageAttachment(prepareImage(it.file), it.alt) },
-                        video = video?.let { VideoAttachment(Upload(it.type, it.size, it.open), it.name ?: "video.mp4") },
+                        video = video?.let { videoAttachment(it) },
                     )
                 }
             } catch (e: Exception) {
-                vm.say(Res.string.couldn_t_read_that_file, (e.friendly).toString())
+                vm.message = "Couldn't read that file: ${e.friendly}"
                 sending = false
                 return@launch
             }
@@ -255,32 +285,27 @@ fun ComposeScreen(
     }
 
     // consumeWindowInsets: the nav bar padding counts toward the keyboard's, so the toolbar sits right on the keyboard.
-    // Pictures and videos dropped onto the composer (computers) are attached like picked ones.
-    val dropped = Modifier.dropFiles { files ->
-        files.filter { it.type.startsWith("image/") }.take(4 - images.size).forEach { images += PickedImage(it) }
-        files.firstOrNull { it.type.startsWith("video/") }?.let { video = it }
-    }
-    Column(Modifier.fillMaxSize().then(dropped).padding(bottom).consumeWindowInsets(bottom).background(MaterialTheme.colorScheme.background)) {
+    Column(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom).background(MaterialTheme.colorScheme.background)) {
         // Top bar: Cancel · title · Drafts
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(96.dp)) { if (onClose != null) TextButton(onClick = onClose) { Text(stringResource(Res.string.cancel), color = MaterialTheme.colorScheme.onSurface) } }
+            Box(Modifier.width(96.dp)) { if (onClose != null) TextButton(onClick = onClose) { Text("Cancel", color = MaterialTheme.colorScheme.onSurface) } }
             Text(
                 when {
-                    editing != null -> stringResource(Res.string.edit_post)
-                    replyTo != null -> stringResource(Res.string.reply)
-                    quote != null -> stringResource(Res.string.quote)
-                    parts.isNotEmpty() && canThread -> stringResource(Res.string.new_thread)
-                    else -> stringResource(Res.string.new_post)
+                    editing != null -> "Edit post"
+                    replyTo != null -> "Reply"
+                    quote != null -> "Quote"
+                    parts.isNotEmpty() && canThread -> "New thread"
+                    else -> "New post"
                 },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
                 if (replyTo == null && editing == null && vm.drafts.isNotEmpty()) {
-                    TextButton(onClick = { showDrafts = true }) { Text(stringResource(Res.string.drafts_2, (vm.drafts.size).toString()), color = MaterialTheme.colorScheme.onSurface) }
+                    TextButton(onClick = { showDrafts = true }) { Text("Drafts ${vm.drafts.size}", color = MaterialTheme.colorScheme.onSurface) }
                 }
             }
         }
@@ -289,11 +314,11 @@ fun ComposeScreen(
         if (choices.isEmpty()) {
             EmptyScreen(
                 when {
-                    replyTo != null -> stringResource(Res.string.add_a_account_to_reply_to_this, (replyTo.sourceName).toString())
-                    quote != null -> stringResource(Res.string.add_an_account_to_quote_this)
-                    else -> stringResource(Res.string.add_an_account_to_start_posting)
+                    replyTo != null -> "Add a ${replyTo.sourceName} account to reply to this."
+                    quote != null -> "Add an account to quote this."
+                    else -> "Add an account to start posting."
                 },
-                actions = listOf(EmptyScreenAction(stringResource(Res.string.add_account), Ix.UserAdd.vec(), onAddAccount)),
+                actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd, onAddAccount)),
             )
             return@Column
         }
@@ -318,7 +343,7 @@ fun ComposeScreen(
                             Row(
                                 Modifier.clip(CircleShape)
                                     .border(0.5.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
-                                    .clickable(enabled = choices.size > 1, onClickLabel = if (on) stringResource(Res.string.don_t_post_to, (a.handle).toString()) else stringResource(Res.string.also_post_to, (a.handle).toString())) {
+                                    .clickable(enabled = choices.size > 1, onClickLabel = if (on) "Don't post to ${a.handle}" else "Also post to ${a.handle}") {
                                         selected = if (on) selected - a.key else selected + a.key
                                     }
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -331,26 +356,46 @@ fun ComposeScreen(
                         }
                     }
 
-                    if (needsTitle) {
-                        Plain(title, { title = it }, stringResource(Res.string.title), MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    audienceTargets.forEach { a ->
+                        val options = PrivateNet.of(a).audiences
+                        var open by remember { mutableStateOf(false) }
+                        Box {
+                            Row(
+                                Modifier.clip(CircleShape).border(0.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable(onClickLabel = "Choose who sees this on ${PrivateNet.of(a).name}") { open = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Ix.People, null, Modifier.size(14.dp))
+                                Text(
+                                    (if (audienceTargets.size > 1) PrivateNet.of(a).name + ": " else "") + (options.firstOrNull { it.id == audiences[a.key] }?.label ?: "…"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Icon(Ix.ChevronDown, null, Modifier.size(14.dp))
+                            }
+                            androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                                options.forEach { o -> androidx.compose.material3.DropdownMenuItem(text = { Text(o.label) }, onClick = { audiences[a.key] = o.id; open = false }) }
+                            }
+                        }
                     }
-                    // Only networks that have groups: posting in one reaches it as a community or a mention.
-                    if (replyTo == null && editing == null && quote == null && (community.isNotBlank() || targets.any { it.network in groupNetworks })) {
+                    if (needsTitle) {
+                        Plain(title, { title = it }, "Title", MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                    if (replyTo == null && editing == null && quote == null) {
                         val chosen = group?.title ?: community.ifBlank { null }
                         Row(
                             Modifier.clip(CircleShape).border(0.5.dp, if (chosen != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
-                                .clickable(onClickLabel = stringResource(Res.string.choose_group)) { pickingGroup = true }.padding(start = 10.dp, end = if (chosen != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
+                                .clickable(onClickLabel = "Choose group") { pickingGroup = true }.padding(start = 10.dp, end = if (chosen != null) 4.dp else 10.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Ix.People.vec(), null, Modifier.size(14.dp))
-                            Text(chosen ?: stringResource(Res.string.group), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                            if (chosen != null) Icon(Ix.Close.vec(), stringResource(Res.string.leave_group), Modifier.size(18.dp).clip(CircleShape).clickable { leaveGroup() })
+                            Icon(Ix.People, null, Modifier.size(14.dp))
+                            Text(chosen ?: "Group", style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if (chosen != null) Icon(Ix.Close, "Leave group", Modifier.size(18.dp).clip(CircleShape).clickable { leaveGroup() })
                         }
                     }
                     if (cwOn) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Ix.Danger.vec(), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Plain(cw, { cw = it }, stringResource(Res.string.content_warning), MaterialTheme.typography.bodyMedium)
+                            Icon(Ix.Danger, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Plain(cw, { cw = it }, "Content warning", MaterialTheme.typography.bodyMedium)
                         }
                     }
                     BasicTextField(
@@ -358,11 +403,11 @@ fun ComposeScreen(
                         onValueChange = { text = it },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).describedAs(stringResource(Res.string.post_text)),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Post text" },
                         decorationBox = { inner ->
                             Box {
                                 if (text.isEmpty()) Text(
-                                    when { replyTo != null -> stringResource(Res.string.reply_to_2, (replyTo.author).toString()); quote != null -> stringResource(Res.string.add_a_comment); else -> stringResource(Res.string.what_s_new) },
+                                    when { replyTo != null -> "Reply to ${replyTo.author}…"; quote != null -> "Add a comment…"; else -> "What's new?" },
                                     style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 inner()
@@ -374,9 +419,9 @@ fun ComposeScreen(
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             images.forEach { img ->
                                 Box(Modifier.size(width = 140.dp, height = 180.dp).clip(RoundedCornerShape(12.dp))) {
-                                    AsyncImage(img.file.preview, img.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
+                                    AsyncImage(img.file.ref, img.alt.ifBlank { null }, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
                                     IconButton(onClick = { images.remove(img) }, modifier = Modifier.align(Alignment.TopEnd)) {
-                                        Icon(Ix.Close.vec(), stringResource(Res.string.remove_photo), tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape))
+                                        Icon(Ix.Close, "Remove photo", tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.5f), CircleShape))
                                     }
                                 }
                             }
@@ -388,55 +433,23 @@ fun ComposeScreen(
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                AsyncImage(img.file.preview, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
-                                val describeWith: (AiConfig) -> Unit = { cfg ->
-                                    img.describing = true
-                                    scope.launch {
-                                        val bytes = runCatching { prepareImage(img.file, 1_500_000) }.getOrNull()
-                                        val text = bytes?.let { vm.describeImage(it, cfg) }
-                                        if (text != null) img.alt = text
-                                        img.describing = false
-                                    }
-                                }
-                                val describe: (() -> Unit)? = if (!vm.ai.ready) null else ({ describeWith(vm.ai) })
+                                AsyncImage(img.file.ref, null, contentScale = ContentScale.Crop, modifier = Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
                                 BasicTextField(
                                     value = img.alt,
                                     onValueChange = { img.alt = it },
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
-                                    modifier = Modifier.weight(1f).padding(top = 8.dp).describedAs(stringResource(Res.string.description_of_photo, (i + 1).toString())),
-                                    enabled = !img.describing,
+                                    modifier = Modifier.weight(1f).padding(top = 8.dp).semantics { contentDescription = "Description of photo ${i + 1}" },
                                     decorationBox = { inner ->
                                         Box {
                                             if (img.alt.isEmpty()) Text(
-                                                if (images.size == 1) stringResource(Res.string.describe_this_photo) else stringResource(Res.string.describe_photo, (i + 1).toString()),
+                                                if (images.size == 1) "Describe this photo" else "Describe photo ${i + 1}",
                                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             inner()
                                         }
                                     },
                                 )
-                                describe?.let { go ->
-                                    if (img.describing) CircularProgressIndicator(Modifier.padding(6.dp).size(20.dp), strokeWidth = 2.dp)
-                                    else {
-                                        // Tap: the default provider. Long-press: pick another one you've set up.
-                                        var pick by remember { mutableStateOf(false) }
-                                        Box(
-                                            Modifier.size(32.dp).clip(CircleShape).combinedClickable(
-                                                onClickLabel = stringResource(Res.string.describe_with, (vm.ai.title).toString()),
-                                                onLongClickLabel = stringResource(Res.string.choose_ai_provider),
-                                                onClick = go,
-                                                onLongClick = { if (vm.readyAi.size > 1) pick = true },
-                                            ),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Ix.Magic.vec(), stringResource(Res.string.describe_with_ai), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
-                                            DropdownMenu(pick, { pick = false }) {
-                                                vm.readyAi.forEach { c -> DropdownMenuItem(text = { Text(c.title) }, onClick = { pick = false; describeWith(c) }) }
-                                            }
-                                        }
-                                    }
-                                }
                             }
                         }
                     }
@@ -445,9 +458,9 @@ fun ComposeScreen(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Ix.Video.vec(), null, Modifier.size(18.dp))
-                            Text(uri.name ?: stringResource(Res.string.video), Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { video = null }) { Icon(Ix.Close.vec(), stringResource(Res.string.remove_video)) }
+                            Icon(Ix.Video, null, Modifier.size(18.dp))
+                            Text(fileName(uri) ?: "Video", Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            IconButton(onClick = { video = null }) { Icon(Ix.Close, "Remove video") }
                         }
                     }
                     poll?.let { PollEditor(it) { poll = null } }
@@ -472,26 +485,26 @@ fun ComposeScreen(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.tertiary),
                             modifier = Modifier.weight(1f).padding(top = 8.dp).let { if (i == parts.lastIndex) it.focusRequester(partFocus) else it }
-                                .describedAs(stringResource(Res.string.thread_post, (i + 2).toString())),
+                                .semantics { contentDescription = "Thread post ${i + 2}" },
                             decorationBox = { inner ->
                                 Box {
-                                    if (part.isEmpty()) Text(stringResource(Res.string.say_more), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if (part.isEmpty()) Text("Say more…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     inner()
                                 }
                             },
                         )
-                        IconButton(onClick = { parts.removeAt(i) }) { Icon(Ix.Close.vec(), stringResource(Res.string.remove_post, (i + 2).toString()), Modifier.size(18.dp)) }
+                        IconButton(onClick = { parts.removeAt(i) }) { Icon(Ix.Close, "Remove post ${i + 2}", Modifier.size(18.dp)) }
                     }
                 }
                 LaunchedEffect(parts.size) { if (parts.isNotEmpty()) runCatching { partFocus.requestFocus() } }
                 Row(
-                    Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = stringResource(Res.string.add_another_post_to_this_thread)) { parts.add("") }
+                    Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = "Add another post to this thread") { parts.add("") }
                         .padding(start = 25.dp, top = 4.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(21.dp),
                 ) {
                     Box(Modifier.size(18.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant))
-                    Text(stringResource(Res.string.add_to_thread), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Add to thread", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -509,14 +522,14 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val photosOk = editing == null && video == null && images.size < 4
-            Tool(Ix.GalleryAdd, stringResource(Res.string.add_photos), photosOk) { pickImages() }
-            if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, stringResource(Res.string.add_video), editing == null && images.isEmpty()) {
+            Tool(Ix.GalleryAdd, "Add photos", photosOk) { pickImages() }
+            if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, "Add video", editing == null && images.isEmpty()) {
                 pickVideo()
             }
             if (targets.any { it.network == Network.Mastodon || it.network == Network.Misskey } && editing == null) {
-                Tool(Ix.Chart, if (poll == null) stringResource(Res.string.add_poll) else stringResource(Res.string.remove_poll), true, active = poll != null) { poll = if (poll == null) PollDraft() else null }
+                Tool(Ix.Chart, if (poll == null) "Add poll" else "Remove poll", true, active = poll != null) { poll = if (poll == null) PollDraft() else null }
             }
-            Tool(Ix.Danger, if (cwOn) stringResource(Res.string.remove_content_warning) else stringResource(Res.string.add_content_warning), true, active = cwOn) { cwOn = !cwOn }
+            Tool(Ix.Danger, if (cwOn) "Remove content warning" else "Add content warning", true, active = cwOn) { cwOn = !cwOn }
             LanguageTool(lang, detected) { lang = it }
             Spacer(Modifier.weight(1f))
             CharCounter(text, targets)
@@ -528,7 +541,7 @@ fun ComposeScreen(
                 modifier = Modifier.padding(start = 8.dp, end = 8.dp).height(36.dp),
             ) {
                 if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
-                else Text(if (editing != null) stringResource(Res.string.save) else stringResource(Res.string.post), fontWeight = FontWeight.SemiBold)
+                else Text(if (editing != null) "Save" else "Post", fontWeight = FontWeight.SemiBold)
             }
         }
     }
@@ -538,7 +551,7 @@ fun ComposeScreen(
     if (showDrafts) {
         AlertDialog(
             onDismissRequest = { showDrafts = false },
-            title = { Text(stringResource(Res.string.drafts)) },
+            title = { Text("Drafts") },
             text = {
                 LazyColumn {
                     items(vm.drafts, key = { it.savedAt }) { d ->
@@ -556,12 +569,12 @@ fun ComposeScreen(
                                 Text(d.text.ifBlank { "(no text)" }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(timeLabel(kotlin.time.Instant.fromEpochMilliseconds(d.savedAt), TimeStyle.Relative), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { vm.deleteDraft(d) }) { Icon(Ix.Trash.vec(), stringResource(Res.string.delete_draft)) }
+                            IconButton(onClick = { vm.deleteDraft(d) }) { Icon(Ix.Trash, "Delete draft") }
                         }
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showDrafts = false }) { Text(stringResource(Res.string.close)) } },
+            confirmButton = { TextButton(onClick = { showDrafts = false }) { Text("Close") } },
         )
     }
 }
@@ -584,18 +597,18 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
             ?.let { Showcase(Network.Lemmy, "community", it, it.substringAfter('@'), it, "c/$it", null, it) }
         found = (listOfNotNull(typed) + results).filterNot(vm.filter::hidesShowcase)
     }
-    BottomSheet(onDismiss = onDismiss) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().imePadding()) {
             OutlinedTextField(
-                q, { q = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.search)) },
-                leadingIcon = { Icon(Ix.Search.vec(), null, Modifier.size(20.dp)) },
+                q, { q = it }, singleLine = true, placeholder = { Text("Search") },
+                leadingIcon = { Icon(Ix.Search, null, Modifier.size(20.dp)) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             val list = if (q.isBlank()) mine else found
             when {
                 list == null -> Loading(Modifier.fillMaxWidth().padding(24.dp))
                 list.isEmpty() -> Text(
-                    if (q.isBlank()) stringResource(Res.string.search_for_a_group) else stringResource(Res.string.no_groups_found),
+                    if (q.isBlank()) "Search for a group." else "No groups found.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(24.dp),
                 )
@@ -617,9 +630,9 @@ private fun Plain(value: String, onChange: (String) -> Unit, hint: String, style
 )
 
 @Composable
-private fun Tool(icon: DrawableResource, label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) =
+private fun Tool(icon: ImageVector, label: String, enabled: Boolean, active: Boolean = false, onClick: () -> Unit) =
     IconButton(onClick = onClick, enabled = enabled) {
-        Icon(icon.vec(), label, Modifier.size(22.dp), tint = when {
+        Icon(icon, label, Modifier.size(22.dp), tint = when {
             !enabled -> MaterialTheme.colorScheme.outline
             active -> MaterialTheme.colorScheme.tertiary
             else -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -636,14 +649,14 @@ private fun LanguageTool(picked: String?, detected: String?, onPick: (String?) -
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.describedAs(stringResource(Res.string.post_language) + (shown?.let(Lang::name) ?: "automatic"), merge = true),
+                modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Post language: " + (shown?.let(Lang::name) ?: "automatic") },
             ) {
-                Icon(Ix.Language.vec(), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Ix.Language, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 shown?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         DropdownMenu(open, { open = false }, Modifier.height(360.dp)) {
-            DropdownMenuItem(text = { Text(stringResource(Res.string.detect_automatically) + (detected?.let { " (${Lang.name(it)})" } ?: "")) }, onClick = { onPick(null); open = false })
+            DropdownMenuItem(text = { Text("Detect automatically" + (detected?.let { " (${Lang.name(it)})" } ?: "")) }, onClick = { onPick(null); open = false })
             Lang.all.forEach { code -> DropdownMenuItem(text = { Text(Lang.name(code)) }, onClick = { onPick(code); open = false }) }
         }
     }
@@ -659,7 +672,7 @@ private fun CharCounter(text: String, targets: List<Account>) {
         left.toString(),
         style = MaterialTheme.typography.labelLarge,
         color = if (left < 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.describedAs(stringResource(Res.string.characters_left_on, (left).toString(), (n.label).toString())),
+        modifier = Modifier.semantics { contentDescription = "$left characters left on ${n.label}" },
     )
 }
 
@@ -672,27 +685,27 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
         poll.options.forEachIndexed { i, o ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                    Plain(o, { poll.options[i] = it }, stringResource(Res.string.choice, (i + 1).toString()), MaterialTheme.typography.bodyMedium)
+                    Plain(o, { poll.options[i] = it }, "Choice ${i + 1}", MaterialTheme.typography.bodyMedium)
                 }
-                if (poll.options.size > 2) IconButton(onClick = { poll.options.removeAt(i) }) { Icon(Ix.Close.vec(), stringResource(Res.string.remove_choice, (i + 1).toString()), Modifier.size(18.dp)) }
+                if (poll.options.size > 2) IconButton(onClick = { poll.options.removeAt(i) }) { Icon(Ix.Close, "Remove choice ${i + 1}", Modifier.size(18.dp)) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (poll.options.size < 4) TextButton(onClick = { poll.options += "" }) { Text(stringResource(Res.string.add_choice)) }
+            if (poll.options.size < 4) TextButton(onClick = { poll.options += "" }) { Text("Add choice") }
             Spacer(Modifier.weight(1f))
             var open by remember { mutableStateOf(false) }
             Box {
                 TextButton(onClick = { open = true }) { Text(if (poll.hours < 24) "${poll.hours} h" else "${poll.hours / 24} d") }
                 DropdownMenu(open, { open = false }) {
-                    listOf(1, 6, 24, 72, 168).forEach { h -> DropdownMenuItem(text = { Text(if (h < 24) stringResource(Res.string.hours, (h).toString()) else stringResource(Res.string.days, (h / 24).toString())) }, onClick = { poll.hours = h; open = false }) }
+                    listOf(1, 6, 24, 72, 168).forEach { h -> DropdownMenuItem(text = { Text(if (h < 24) "$h hours" else "${h / 24} days") }, onClick = { poll.hours = h; open = false }) }
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.allow_several_choices), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text("Allow several choices", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             Switch(poll.multiple, { poll.multiple = it }, colors = switchColors())
         }
-        TextButton(onClick = onRemove) { Text(stringResource(Res.string.remove_poll), color = MaterialTheme.colorScheme.error) }
+        TextButton(onClick = onRemove) { Text("Remove poll", color = MaterialTheme.colorScheme.error) }
     }
 }
 
@@ -700,7 +713,9 @@ private fun PollEditor(poll: PollDraft, onRemove: () -> Unit) {
 @Composable
 private fun AccountStack(vm: FeedViewModel, accounts: List<Account>) {
     val shown = accounts.take(4)
-    Box(Modifier.size(width = (36 + 16 * (shown.size - 1)).dp, height = 36.dp).describedAs(stringResource(Res.string.posting_as) + accounts.joinToString { it.handle }, merge = true)) {
+    Box(Modifier.size(width = (36 + 16 * (shown.size - 1)).dp, height = 36.dp).semantics(mergeDescendants = true) {
+        contentDescription = "Posting as " + accounts.joinToString { it.handle }
+    }) {
         shown.forEachIndexed { i, a ->
             Box(Modifier.padding(start = (16 * i).dp).size(36.dp)) {
                 val url = vm.avatars[a.key]

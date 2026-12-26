@@ -22,7 +22,7 @@ Serve this file at `https://<your-domain>/.well-known/marumaru.json`:
 
 | Field | Meaning |
 |---|---|
-| `MaruMaru` | Version of this spec. Always `1` for now (the field keeps the app's first name, so servers keep working). |
+| `MaruMaru` | Version of this spec. Always `1` for now. |
 | `name` | Shown in Hiroba. |
 | `icon` | Optional. A URL, or a path on your domain. |
 | `api` | Optional. Where the API below lives. Default: `https://<your-domain>/marumaru/v1`. |

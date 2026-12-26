@@ -1,0 +1,76 @@
+package app.marumaru.platform
+
+import java.time.ZonedDateTime
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.time.format.DateTimeFormatter
+import kotlin.time.Instant
+import kotlin.time.toKotlinInstant
+
+actual fun parseHttpDate(s: String): Instant? =
+    runCatching { ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toKotlinInstant() }.getOrNull()
+
+actual fun oneDecimal(x: Float): String = "%.1f".format(x)
+
+actual fun deviceAbis(): List<String> = android.os.Build.SUPPORTED_ABIS.toList()
+
+actual fun base64Encode(b: ByteArray): String = java.util.Base64.getEncoder().encodeToString(b)
+
+// The MIME decoder skips line breaks and spaces, as android.util.Base64.DEFAULT does.
+actual fun base64Decode(s: String): ByteArray = java.util.Base64.getMimeDecoder().decode(s)
+
+actual fun urlEncode(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
+
+actual fun urlDecode(s: String): String = java.net.URLDecoder.decode(s, "UTF-8")
+
+actual fun urlHost(url: String): String? = runCatching { java.net.URI(url).host }.getOrNull()
+
+actual fun urlResolve(base: String, href: String): String? = runCatching { java.net.URI(base).resolve(href).toString() }.getOrNull()
+
+// Web links as OkHttp reads them (as before); other schemes (the marumaru:// sign-in redirect) as Android does.
+actual fun parseUrl(s: String): Url? = s.toHttpUrlOrNull()?.let { u -> Url(u.host, u.encodedPath) { u.queryParameter(it) } }
+    ?: android.net.Uri.parse(s).let { u -> Url(u.host, u.encodedPath.orEmpty()) { u.getQueryParameter(it) } }
+
+actual fun htmlToText(s: String, compact: Boolean): String =
+    android.text.Html.fromHtml(s, if (compact) android.text.Html.FROM_HTML_MODE_COMPACT else android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+
+actual fun deviceLanguage(): String = java.util.Locale.getDefault().language
+
+actual fun languageName(code: String): String = java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.getDefault())
+
+actual fun scriptCounts(text: String): Map<String, Int> {
+    val counts = HashMap<String, Int>()
+    text.codePoints().forEach { cp -> if (Character.isLetter(cp)) Character.UnicodeScript.of(cp).name.lowercase().let { counts[it] = (counts[it] ?: 0) + 1 } }
+    return counts
+}
+
+private val random = java.security.SecureRandom()
+
+actual fun secureRandom(n: Int): ByteArray = ByteArray(n).also(random::nextBytes)
+
+actual fun sha256(b: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(b)
+
+actual fun aesCbc(encrypt: Boolean, key: ByteArray, iv: ByteArray, data: ByteArray): ByteArray =
+    javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
+        init(if (encrypt) javax.crypto.Cipher.ENCRYPT_MODE else javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
+    }.doFinal(data)
+
+actual fun filesDir(): String = AppContext.context.filesDir.path
+
+actual fun joinPath(dir: String, name: String): String = java.io.File(dir, name).path
+
+actual fun readFileText(path: String): String = java.io.File(path).readText()
+
+actual fun writeFileText(path: String, text: String) = java.io.File(path).writeText(text)
+
+actual suspend fun <T> interruptible(context: kotlin.coroutines.CoroutineContext, block: () -> T): T = kotlinx.coroutines.runInterruptible(context, block)
+
+actual fun graphemeCount(text: String): Int {
+    val it = java.text.BreakIterator.getCharacterInstance().apply { setText(text) }
+    var n = 0
+    while (it.next() != java.text.BreakIterator.DONE) n++
+    return n
+}
+
+actual fun cacheDir(): String = AppContext.context.cacheDir.path
+
+actual fun makeDirs(path: String) { java.io.File(path).mkdirs() }

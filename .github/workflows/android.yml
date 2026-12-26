@@ -1,0 +1,61 @@
+# Checks that the Android app builds from source and passes its tests. Publishes nothing.
+name: Android
+
+# On push, not on pull_request: GitHub skips pull request runs while a branch conflicts with its base.
+on:
+  push:
+    branches: [main, fdroid]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - run: ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest --continue
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ANDROID_NDK: /usr/local/lib/android/sdk/ndk/30.0.16248370
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5" # Marian's bundled libraries predate CMake 4.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17, cache: gradle }
+      - name: Restore the native libraries
+        id: native
+        uses: actions/cache@v6
+        with:
+          path: app/src/main/jniLibs
+          key: native-r30-${{ hashFiles('native/**') }}
+      - name: Build the native libraries from source
+        if: steps.native.outputs.cache-hit != 'true'
+        run: native/bergamot/build.sh
+      - run: ./gradlew :app:assembleDebug
+      - name: Check what's in the APKs
+        run: |
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/debug/*.apk)
+          [ ${#apks[@]} -eq 3 ] || { echo "::error::Expected 3 APKs, found ${#apks[@]}"; exit 1; }
+          for apk in "${apks[@]}"; do
+            echo "== $apk"
+            dir=$(mktemp -d); unzip -q "$apk" -d "$dir"
+            find "$dir/lib" -name 'libmarumaru_*.so' | grep -q libmarumaru_lid.so || { echo "::error::Language detection library missing"; exit 1; }
+            case $apk in *armeabi*) ;; *) find "$dir/lib" -name libmarumaru_bergamot.so | grep -q . || { echo "::error::Translation library missing"; exit 1; } ;; esac
+            # Classes and addresses of Google's log uploader, and the removed AI providers.
+            if grep -alE 'firebaselogging|CctBackendFactory|CctTransportBackend|datatransport/runtime/backends|api\.openai\.com|api\.anthropic\.com' "$dir"/classes*.dex; then
+              echo "::error::Google's log uploader or an AI provider is in the APK"; exit 1
+            fi
+          done

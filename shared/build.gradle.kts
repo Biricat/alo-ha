@@ -1,4 +1,4 @@
-// Hiroba's shared UI (Compose Multiplatform) for Android, iOS and desktop, on top of `core`.
+// Hiroba's screens (Compose Multiplatform) for Android and iOS, on top of `core`. Moved from the app file by file.
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
@@ -7,43 +7,36 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// Compose compiler reports with -PcomposeReports, as in the app.
+composeCompiler {
+    if (project.hasProperty("composeReports")) {
+        reportsDestination = layout.buildDirectory.dir("compose_reports")
+        metricsDestination = layout.buildDirectory.dir("compose_reports")
+    }
+}
+
 kotlin {
     compilerOptions {
-        // Same opt-ins Mihon builds with, so its copied UI compiles unchanged.
+        // The same opt-ins as the app, so moved screens compile unchanged.
         optIn.addAll(
             "androidx.compose.material3.ExperimentalMaterial3Api",
             "androidx.compose.foundation.ExperimentalFoundationApi",
             "androidx.compose.foundation.layout.ExperimentalLayoutApi",
             "androidx.compose.animation.ExperimentalAnimationApi",
-            "androidx.compose.ui.ExperimentalComposeUiApi",
         )
     }
     android {
         namespace = "app.marumaru.shared"
-        compileSdk = 37
+        // 37.2, as the app: the androidx Compose libraries require it.
+        compileSdk { version = release(37) { minorApiLevel = 2 } }
         minSdk = 26
-        // Compose resources (the icons) are packed into the app only with Android resources on.
+        // Android resources (the player layouts) are packed into the app.
         androidResources { enable = true }
-        // commonTest also runs on the JVM, beside the app's unit tests.
+        // The screens' unit tests, on the computer (JUnit 4), moved here from the app with the screens.
         withHostTest {}
     }
-    // The desktop app (macOS, Windows, Linux) on the JVM.
-    jvm("desktop")
-    // Android and desktop share JVM-only UI code in jvmSharedMain.
-    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
-    applyDefaultHierarchyTemplate {
-        common {
-            group("jvmShared") {
-                withCompilations { c ->
-                    c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.androidJvm ||
-                        c.platformType == org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType.jvm
-                }
-            }
-        }
-    }
+    // The iOS app links one static framework, Shared, which also carries core.
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
-        // The databases (core) need the system SQLite in every iOS binary, tests included.
-        target.binaries.all { linkerOpts("-lsqlite3") }
         target.binaries.framework {
             baseName = "Shared"
             isStatic = true
@@ -54,33 +47,21 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core"))
-            implementation(compose.runtime)
-            implementation(compose.foundation)
-            implementation(compose.material3)
-            implementation(compose.ui)
-            // The app's icons (Iconsax, network logos) as Compose resources, for Android and iOS alike.
-            api(compose.components.resources)
+            // 1.13.0-beta02: the same androidx Compose (1.13.0-beta02) and Material 3 (1.5.0-beta02) the app runs on Android.
+            api("org.jetbrains.compose.runtime:runtime:1.13.0-beta02")
+            api("org.jetbrains.compose.foundation:foundation:1.13.0-beta02")
+            api("org.jetbrains.compose.material3:material3:1.13.0-beta02")
+            api("org.jetbrains.compose.ui:ui:1.13.0-beta02")
             // Pictures (AsyncImage) on every platform; each platform plugs in its own network fetcher.
             api("io.coil-kt.coil3:coil-compose:3.6.3")
-            // Material icons for the components from Mihon (the last multiplatform release of the icon set).
+            // Material icons for the settings components (the last multiplatform release of the icon set).
             api("org.jetbrains.compose.material:material-icons-extended:1.7.3")
-            // The view model (and its scope) on every platform.
             api("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
             api("org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
-            // Window size classes: compact, medium, expanded.
-            implementation("org.jetbrains.compose.material3.adaptive:adaptive:1.3.0")
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-        }
-        getByName("desktopMain").dependencies {
-            // Video through each system's own player (AVFoundation, Media Foundation, GStreamer); MIT.
-            implementation("io.github.kdroidfilter:composemediaplayer:0.11.4")
-            implementation(compose.desktop.common)
-            implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
         }
         androidMain.dependencies {
+            // The same androidx versions as the app (the BOM wins over what Compose Multiplatform asks for).
+            api(project.dependencies.platform("androidx.compose:compose-bom-beta:2026.10.01"))
             implementation("androidx.activity:activity-compose:1.13.0")
             implementation("androidx.media3:media3-exoplayer:1.10.1")
             implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
@@ -89,11 +70,8 @@ kotlin {
         iosMain.dependencies {
             implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
         }
+        getByName("androidHostTest").dependencies {
+            implementation("junit:junit:4.13.2")
+        }
     }
-}
-
-compose.resources {
-    publicResClass = true
-    packageOfResClass = "app.marumaru.res"
-    generateResClass = always
 }

@@ -1,1 +1,1 @@
-Settings now link to the source code on GitLab and to Ko-fi, if you want to support MaruMaru.
+Settings now link to the source code on GitLab and to Ko-fi, if you want to support Hiroba.

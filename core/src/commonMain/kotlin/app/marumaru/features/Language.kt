@@ -1,7 +1,24 @@
-package app.marumaru
+package app.marumaru.features
 
+import app.marumaru.text.literalCodePoints
 import kotlinx.coroutines.IO
-
+import app.marumaru.platform.OnDevice
+import app.marumaru.platform.concurrentSet
+import app.marumaru.platform.Lru
+import app.marumaru.platform.writeFileText
+import app.marumaru.platform.readFileText
+import app.marumaru.platform.filesDir
+import app.marumaru.platform.joinPath
+import app.marumaru.platform.deviceLanguage
+import app.marumaru.platform.languageName
+import app.marumaru.platform.scriptCounts
+import kotlin.concurrent.Volatile
+import app.marumaru.config.AppConfig
+import app.marumaru.model.Post
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.post
+import app.marumaru.net.time
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -26,24 +43,7 @@ object Lang {
      * mixed with kanji; Han alone is taken as Chinese.
      */
     fun byScript(text: String): String? {
-        val counts = HashMap<String, Int>()
-        var i = 0
-        while (i < text.length) {
-            val c = text[i]
-            val cp = if (c.isHighSurrogate() && i + 1 < text.length) ((c.code - 0xD800) shl 10) + (text[i + 1].code - 0xDC00) + 0x10000 else c.code
-            i += if (cp > 0xFFFF) 2 else 1
-            if (cp <= 0xFFFF && !cp.toChar().isLetter() && cp !in 0x3040..0x30FF) continue
-            val script = when (cp) {
-                in 0x3040..0x309F -> "hiragana"; in 0x30A0..0x30FF, in 0x31F0..0x31FF -> "katakana"
-                in 0xAC00..0xD7AF, in 0x1100..0x11FF, in 0x3130..0x318F -> "hangul"
-                in 0x4E00..0x9FFF, in 0x3400..0x4DBF, in 0x20000..0x2FA1F, in 0xF900..0xFAFF -> "han"
-                in 0x0E00..0x0E7F -> "thai"; in 0x0600..0x06FF, in 0x0750..0x077F, in 0xFB50..0xFDFF, in 0xFE70..0xFEFF -> "arabic"
-                in 0x0590..0x05FF -> "hebrew"; in 0x0370..0x03FF, in 0x1F00..0x1FFF -> "greek"
-                in 0x0900..0x097F -> "devanagari"; in 0x0400..0x04FF, in 0x0500..0x052F -> "cyrillic"
-                else -> "other"
-            }
-            counts[script] = (counts[script] ?: 0) + 1
-        }
+        val counts = scriptCounts(text)
         val letters = counts.values.sum().takeIf { it > 0 } ?: return null
         fun share(vararg s: String) = s.sumOf { counts[it] ?: 0 }.toDouble() / letters
         return when {
@@ -68,13 +68,13 @@ object Lang {
         // All at once, not one after another, and each post only once per run of the app.
         posts.map { p ->
             async {
-                val known = detectedLock.withLock { detected[p.id] }
-                    ?: runCatching { Databases.user.userQueries.lang(p.id).executeAsOneOrNull() }.getOrNull()?.also { remember(p.id, it) }
-                val seen = if (known != null) known.ifEmpty { null }
-                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { keep(p.id, it.orEmpty()) }
+                // Worked out here, off the main thread, so the screen only reads the answer (Kotlin/Native's regex is slow).
+                hasWords(listOfNotNull(p.title, p.text).joinToString(" "))
+                val seen = if (detected.containsKey(p.id)) detected[p.id]?.ifEmpty { null }
+                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty(); saveSoon() }
                 when {
                     seen == null -> p
-                    p.lang == null || base(p.lang!!) != base(seen) -> p.copy(lang = seen)
+                    p.lang == null || base(p.lang) != base(seen) -> p.copy(lang = seen)
                     else -> p
                 }
             }
@@ -82,37 +82,44 @@ object Lang {
     }
 
     /**
-     * Post id -> detected language ("" for none), so no post is detected twice: kept in the user database, with the
-     * newest few thousand in memory for instant reads while scrolling.
+     * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk ([keepIn]) across
+     * launches; the most recently used 20,000.
      */
-    private val detected = LinkedHashMap<String, String>()
-    private val detectedLock = Lock()
-    private fun remember(id: String, lang: String) = detectedLock.withLock {
-        detected[id] = lang
-        if (detected.size > 5_000) detected.remove(detected.keys.first())
-    }
+    private val detected = Lru<String, String>(AppConfig.LANGUAGES_KEEP)
+    @Volatile private var file: String? = null
     private val saving = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    @Volatile private var saveQueued = false
 
-    private val writes = Batched<Pair<String, String>> { batch ->
-        val q = Databases.user.userQueries
-        q.transaction { batch.forEach { (id, lang) -> q.putLang(id, lang) } }
+    /** Loads what was detected before (in the background) and keeps saving it; readies the on-device models. */
+    fun keepIn() {
+        OnDevice.init()
+        HomeSoftware.keepIn(filesDir())
+        file = joinPath(filesDir(), "languages.json")
+        saving.launch {
+            runCatching { json.decodeFromString<Map<String, String>>(readFileText(file!!)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> detected.putIfAbsent(k, v) } }
+        }
     }
 
-    private fun keep(id: String, lang: String) {
-        remember(id, lang)
-        writes.add(id to lang)
+    private fun saveSoon() {
+        val f = file ?: return
+        if (saveQueued) return
+        saveQueued = true
+        saving.launch {
+            kotlinx.coroutines.delay(AppConfig.SAVE_DELAY_MS)
+            saveQueued = false
+            val snapshot = detected.snapshot()
+            runCatching { writeFileText(f, json.encodeToString(snapshot)) }
+        }
     }
 
     fun base(code: String) = code.substringBefore('-').lowercase()
 
-    fun name(code: String): String = languageName(code)
+    fun name(code: String): String = languageName(code).ifBlank { code }
 
     val device: String get() = deviceLanguage()
 
     /** The language translations are written in; set from Settings (defaults to the phone's). */
-    var target: String
-        get() = Locales.target
-        set(v) { Locales.target = v }
+    @Volatile var target: String = deviceLanguage()
 
     /** Languages offered for filtering and posting. */
     val all: List<String> by lazy {
@@ -122,7 +129,7 @@ object Lang {
     fun canTranslate(from: String?) = from != null && base(from) != base(target) && OnDevice.canTranslate(from) && OnDevice.canTranslate(target)
 
     /** Language pairs whose models are downloaded (or downloading) into the target language. */
-    private val preparing = SafeSet<String>()
+    private val preparing = concurrentSet<String>()
 
     /**
      * Downloads the models for translating [from] into the target language, in the background, the first time a post
@@ -137,13 +144,13 @@ object Lang {
         }
     }
 
-    suspend fun translate(text: String, from: String): String {
+    suspend fun translate(text: String, from: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         if (!canTranslate(from)) error("Can't translate from ${name(from)}.")
         // Only the words go through the translator; emoji, tags, mentions, links and custom emoji stay exactly as written.
         val parts = segments(text)
         val todo = parts.filter { (part, translate) -> translate && part.any { it.isLetter() } }.map { it.first.trim() }
         val done = OnDevice.translate(todo, from, target).iterator()
-        return buildString {
+        buildString {
             for ((part, translate) in parts) {
                 if (!translate || part.none { it.isLetter() }) { append(part); continue }
                 append(part.takeWhile { it.isWhitespace() })
@@ -162,17 +169,16 @@ object Lang {
             """\$\[[\w.,=\-]+""", // MFM effect openers
             """nostr:[a-z0-9]+""",
             // Emoji and other pictographs, with their joiners, variation selectors and skin tones.
-            // Ranges above U+FFFF are written as the characters themselves (U+1F000-U+1FAFF, skin tones U+1F3FB-U+1F3FF,
-            // tags U+E0020-U+E007F): Kotlin/Native's regex has no \x{...} escapes and matches whole code points.
-            """(?:[\p{So}\p{Sk}\u2600-\u27BF🀀-🫿][\uFE0F\u200D🏻-🏿󠀠-󠁿]*)+""",
-        ).joinToString("|"),
+            """(?:[\p{So}\p{Sk}\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{1F1E6}-\x{1F1FF}][\x{FE0F}\x{200D}\x{1F3FB}-\x{1F3FF}\x{E0020}-\x{E007F}]*)+""",
+        ).joinToString("|").let(::literalCodePoints),
     )
 
     /** The translatable words of [text], without tags, mentions, links or emoji. */
     fun wordsOf(text: String) = segments(text).filter { it.second }.joinToString(" ") { it.first.trim() }.trim()
 
     /** True when there's something to translate beyond tags and emoji. */
-    fun hasWords(text: String) = wordsOf(text).count { it.isLetter() } >= 2
+    fun hasWords(text: String) = worded[text] ?: (wordsOf(text).count { it.isLetter() } >= 2).also { worded[text] = it }
+    private val worded = Lru<String, Boolean>(AppConfig.WORDS_KEEP)
 
     /** [text] split into (part, translate?) pieces, in order; joining the parts gives the text back. */
     fun segments(text: String): List<Pair<String, Boolean>> {

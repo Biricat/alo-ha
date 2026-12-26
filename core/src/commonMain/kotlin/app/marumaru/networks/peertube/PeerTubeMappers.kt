@@ -1,7 +1,25 @@
-package app.marumaru
+package app.marumaru.networks.peertube
 
+import app.marumaru.model.Account
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.model.TextFormat
+import app.marumaru.net.bool
+import app.marumaru.net.float
+import app.marumaru.net.get
+import app.marumaru.net.html
+import app.marumaru.net.int
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.str
+import app.marumaru.net.time
+import app.marumaru.text.plainMarkdown
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonElement
+
+/** JSON -> Post / Person for PeerTube. `via` is the Account.key that fetched it, if any. */
 
 // ---------------- PeerTube ----------------
 

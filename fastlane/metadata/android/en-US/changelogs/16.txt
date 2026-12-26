@@ -1,9 +1,0 @@
-MaruMaru is now Hiroba.
-- Matrix chats and rooms, end-to-end encrypted, beside your other messages.
-- Nostr messages use NIP-17 private messages.
-- Loops direct messages.
-- Instant notifications through UnifiedPush (no Google services).
-- An on-device AI reads posts so For you understands what they're about. Filter topics in your own words.
-- Open models (Qwen, LFM) run on your phone; nothing leaves it.
-- Messages page back through older history.
-- Many fixes.

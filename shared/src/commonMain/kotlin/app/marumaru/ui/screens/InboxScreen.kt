@@ -1,7 +1,22 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.ui.platform.rememberNotificationPermission
+import app.marumaru.features.Message
+import app.marumaru.features.Messages
+import app.marumaru.model.Network
+import app.marumaru.model.Notice
+import app.marumaru.model.NoticeKind
+import app.marumaru.model.Reaction
+import app.marumaru.model.TimeStyle
+import app.marumaru.model.filtered
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -43,23 +58,23 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.AppBarActions
-import app.marumaru.mihon.CheckboxItem
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
-import app.marumaru.mihon.TabbedDialog
-import app.marumaru.mihon.TabbedDialogPaddings
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.AppBarActions
+import app.marumaru.ui.components.CheckboxItem
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
+import app.marumaru.ui.components.TabbedDialog
+import app.marumaru.ui.components.TabbedDialogPaddings
+import app.marumaru.ui.components.secondaryItemAlpha
 import coil3.compose.AsyncImage
 
 private val NoticeKind.icon: ImageVector @Composable get() = when (this) {
-    NoticeKind.Mention -> Ix.Mention.vec()
-    NoticeKind.Reply -> Ix.Message.vec()
-    NoticeKind.Reaction -> Ix.HeartBold.vec()
-    NoticeKind.Repost -> Ix.Repeat.vec()
-    NoticeKind.Follow -> Ix.UserAdd.vec()
-    NoticeKind.Other -> Ix.Notification.vec()
+    NoticeKind.Mention -> Ix.Mention
+    NoticeKind.Reply -> Ix.Message
+    NoticeKind.Reaction -> Ix.HeartBold
+    NoticeKind.Repost -> Ix.Repeat
+    NoticeKind.Follow -> Ix.UserAdd
+    NoticeKind.Other -> Ix.Notification
 }
 
 private fun Notice.headline(): String {
@@ -79,20 +94,28 @@ private fun Notice.headline(): String {
 fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, onFilter: (Boolean) -> Unit, onAddAccount: () -> Unit) {
     LaunchedEffect(vm.accounts.size) { if (vm.accounts.isNotEmpty()) vm.refreshInbox() }
     // First visit with an account: offer notifications (Android 13+ asks for permission).
-    // Looking at Inbox is seeing what's new: the tab's dot goes.
-    LaunchedEffect(vm.notices.firstOrNull()?.id) { vm.markInboxSeen() }
+    val ask = rememberNotificationPermission { granted ->
+        if (granted) vm.setNotifications(true)
+    }
+    LaunchedEffect(Unit) {
+        if (!vm.notificationsAsked && vm.accounts.isNotEmpty() && !vm.notificationsOn) {
+            vm.markNotificationsAsked()
+            ask()
+        }
+    }
     val filtered = vm.inboxKinds != NoticeKind.entries.toSet()
 
     Scaffold(
         modifier = Modifier.padding(bottom),
         topBar = {
             AppBar(
-                title = stringResource(Res.string.inbox),
+                title = "Inbox",
                 actions = {
                     AppBarActions(
                         listOf(
-                            app.marumaru.mihon.AppBar.Action(stringResource(Res.string.filter), Ix.Filter.vec(), iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
-                            app.marumaru.mihon.AppBar.Action(stringResource(Res.string.refresh), Ix.Refresh.vec(), onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
+                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }),
+                            app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.primary else null, onClick = { onFilter(true) }),
+                            app.marumaru.ui.components.AppBar.Action("Refresh", Ix.Refresh, onClick = vm::refreshInbox, enabled = !vm.inboxLoading),
                         ),
                     )
                 },
@@ -101,17 +124,19 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when {
-                vm.accounts.isEmpty() -> EmptyScreen(stringResource(Res.string.sign_in_to_see_mentions_replies_and_foll), actions = listOf(EmptyScreenAction(stringResource(Res.string.add_account), Ix.UserAdd.vec(), onAddAccount)))
+                vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd, onAddAccount)))
                 else -> {
                     if (vm.inboxLoading && vm.notices.isEmpty()) Loading()
-                    LaunchedEffect(vm.inboxErrors, vm.notices.isNotEmpty()) { if (vm.notices.isNotEmpty()) vm.reportOnce(vm.inboxErrors) }
+                    if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
+                        Text("Couldn't load " + vm.inboxErrors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
+                    }
                     // Nothing from people or servers you've blocked or muted.
                     val shown = vm.notices.filter { it.kind in vm.inboxKinds && !vm.filter.hidesNotice(it) }
                     PullToRefreshBox(isRefreshing = false, onRefresh = vm::refreshInbox, modifier = Modifier.fillMaxSize()) {
                         if (vm.notices.isEmpty() && !vm.inboxLoading && vm.inboxErrors.isNotEmpty()) {
                             NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
                         } else if (shown.isEmpty() && !vm.inboxLoading) {
-                            EmptyScreen(if (filtered) stringResource(Res.string.nothing_matches_the_inbox_filter) else stringResource(Res.string.no_notifications_yet))
+                            EmptyScreen(if (filtered) "Nothing matches the inbox filter." else "No notifications yet.")
                         } else {
                             val list = androidx.compose.foundation.lazy.rememberLazyListState()
                             // Older notifications load as you near the bottom.
@@ -131,11 +156,11 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     }
 
     if (filterOpen) {
-        TabbedDialog(onDismissRequest = { onFilter(false) }, tabTitles = listOf(stringResource(Res.string.filter))) {
+        TabbedDialog(onDismissRequest = { onFilter(false) }, tabTitles = listOf("Filter")) {
             Column(Modifier.padding(vertical = TabbedDialogPaddings.Vertical).verticalScroll(rememberScrollState())) {
                 NoticeKind.entries.forEach { k ->
                     val on = k in vm.inboxKinds
-                    CheckboxItem(k.text(), on) { vm.inboxKinds = if (on) vm.inboxKinds - k else vm.inboxKinds + k }
+                    CheckboxItem(k.label, on) { vm.inboxKinds = if (on) vm.inboxKinds - k else vm.inboxKinds + k }
                 }
             }
         }
@@ -162,7 +187,7 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(20.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Icon(n.kind.icon, n.kind.text(), Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                ) { Icon(n.kind.icon, n.kind.label, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
         },
         headlineContent = { Text(n.headline(), maxLines = 1, overflow = TextOverflow.Ellipsis) },

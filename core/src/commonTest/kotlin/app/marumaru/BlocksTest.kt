@@ -1,5 +1,17 @@
 package app.marumaru
 
+import app.marumaru.model.Epoch
+import app.marumaru.model.Showcase
+import app.marumaru.model.AccountBlocks
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Network
+import app.marumaru.model.Notice
+import app.marumaru.model.NoticeKind
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.model.communityKey
+import app.marumaru.model.filtered
+import app.marumaru.model.personKey
 import kotlin.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,18 +36,6 @@ class BlocksTest {
         assertTrue(hidden(f, post("@bob@bad.example")))                       // seen from another server
         assertTrue(hidden(f, post("@bob@bad.example", n = Network.Misskey)))  // on another fediverse network
         assertFalse(hidden(f, post("@bob", host = "good.example")))           // a different @bob
-    }
-
-    /** Matrix people (@name:server) in conversations: blocked here, on the account (ignore list), or by server. */
-    @Test fun matrixPeople() {
-        val alice = "@alice:bad.example"
-        fun hides(f: FilterSpec) = f.hidesAuthor(Network.Matrix, alice, "bad.example", alice)
-        assertTrue(hides(FilterSpec(hiddenPeople = setOf(personKey(Network.Matrix, alice, "bad.example")))))
-        assertTrue(hides(FilterSpec(blockedDomains = setOf("bad.example"))))
-        assertTrue(hides(FilterSpec(fromAccounts = mapOf("Matrix:m:me" to AccountBlocks(people = setOf(alice))))))
-        assertTrue(hides(FilterSpec(fromAccounts = mapOf("Matrix:m:me" to AccountBlocks(servers = setOf("bad.example"))))))
-        assertFalse(hides(FilterSpec(blockedDomains = setOf("good.example"))))
-        assertEquals("alice@bad.example", authorAddress(Network.Matrix, alice, ""))
     }
 
     @Test fun oldBareNameBlocksStillHide() {

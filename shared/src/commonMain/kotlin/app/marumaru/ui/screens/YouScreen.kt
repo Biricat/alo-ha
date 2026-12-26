@@ -1,7 +1,18 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.Tab
+import app.marumaru.features.AccountTools
+import app.marumaru.features.Lists
+import app.marumaru.features.ProfileRef
+import app.marumaru.model.Account
+import app.marumaru.model.Person
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,16 +42,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.AppBarActions
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
-import app.marumaru.mihon.TabText
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.AppBarActions
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
+import app.marumaru.ui.components.TabText
 import kotlinx.coroutines.launch
 
 /** Your profile on each network you've signed in to, one tab per account. */
 @Composable
-fun YouScreen(vm: FeedViewModel, bottom: PaddingValues, navigateUp: (() -> Unit)? = null) {
+fun YouScreen(vm: FeedViewModel, bottom: PaddingValues) {
     val accounts = vm.accounts
     val pager = rememberPagerState { vm.accounts.size }
     val scope = rememberCoroutineScope()
@@ -50,19 +61,18 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues, navigateUp: (() -> Unit)
         topBar = {
             Column {
                 AppBar(
-                    title = stringResource(Res.string.you),
-                    navigateUp = navigateUp,
+                    title = "You",
                     actions = {
                         AppBarActions(
                             listOf(
-                                app.marumaru.mihon.AppBar.Action(stringResource(Res.string.bookmarks), Ix.Bookmark.vec(), onClick = { vm.push(Route.Bookmarks) }),
-                                app.marumaru.mihon.AppBar.Action(stringResource(Res.string.settings), Ix.Setting.vec(), onClick = { vm.push(Route.Settings) }),
-                                app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.accounts), onClick = { vm.push(Route.Accounts) }),
+                                app.marumaru.ui.components.AppBar.Action("Bookmarks", Ix.Bookmark, onClick = { vm.push(Route.Bookmarks) }),
+                                app.marumaru.ui.components.AppBar.Action("Settings", Ix.Setting, onClick = { vm.push(Route.Settings) }),
+                                app.marumaru.ui.components.AppBar.OverflowAction("Accounts", onClick = { vm.push(Route.Accounts) }),
                             ) + accounts.getOrNull(pager.currentPage)?.let { a ->
                                 listOfNotNull(
-                                    app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.edit_profile), onClick = { vm.push(Route.EditProfile(a.key)) }),
-                                    if (Lists.supported(a.network)) app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.lists), onClick = { vm.push(Route.ListsOf(a.key)) }) else null,
-                                    if (AccountTools.hasFollowRequests(a.network)) app.marumaru.mihon.AppBar.OverflowAction(stringResource(Res.string.follow_requests), onClick = { vm.push(Route.FollowRequests(a.key)) }) else null,
+                                    app.marumaru.ui.components.AppBar.OverflowAction("Edit profile", onClick = { vm.push(Route.EditProfile(a.key)) }),
+                                    if (Lists.supported(a.network)) app.marumaru.ui.components.AppBar.OverflowAction("Lists", onClick = { vm.push(Route.ListsOf(a.key)) }) else null,
+                                    if (AccountTools.hasFollowRequests(a.network)) app.marumaru.ui.components.AppBar.OverflowAction("Follow requests", onClick = { vm.push(Route.FollowRequests(a.key)) }) else null,
                                 )
                             }.orEmpty(),
                         )
@@ -91,8 +101,8 @@ fun YouScreen(vm: FeedViewModel, bottom: PaddingValues, navigateUp: (() -> Unit)
         if (accounts.isEmpty()) {
             Box(Modifier.padding(pad)) {
                 EmptyScreen(
-                    stringResource(Res.string.sign_in_to_see_your_profiles_here_one_pe),
-                    actions = listOf(EmptyScreenAction(stringResource(Res.string.add_account), Ix.UserAdd.vec()) { vm.push(Route.Accounts) }),
+                    "Sign in to see your profiles here, one per network.",
+                    actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd) { vm.push(Route.Accounts) }),
                 )
             }
         } else {
@@ -109,7 +119,7 @@ private fun OwnProfile(vm: FeedViewModel, a: Account) {
     val r = ref
     when {
         r == null -> Loading()
-        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: stringResource(Res.string.couldn_t_load_your_profile))
+        r.isFailure -> EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load your profile.")
         // Your handle and saved avatar show at once; the rest of the profile loads underneath.
         else -> r.getOrThrow().let { me -> ProfileContent(vm, me, known = Person(a.network, me.id, a.handle.removePrefix("@"), a.handle, vm.avatars[a.key], me.host, via = a.key)) }
     }

@@ -13,11 +13,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.marumaru"
+        applicationId = "com.hiroba.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "0.4.1"
+        versionCode = 15
+        versionName = "0.3.2"
     }
 
     // Release key from keystore.properties (git-ignored; the .jks lives outside the repo). Without it, falls back to the debug key.
@@ -60,8 +60,16 @@ android {
     androidResources { noCompress += "tflite" }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// Compose compiler reports (skippable/restartable composables) with -PcomposeReports, to compare before and after moves.
+composeCompiler {
+    if (project.hasProperty("composeReports")) {
+        reportsDestination = layout.buildDirectory.dir("compose_reports")
+        metricsDestination = layout.buildDirectory.dir("compose_reports")
     }
 }
 
@@ -77,31 +85,32 @@ kotlin {
     }
 }
 
+// Compose Multiplatform's Material 3 (shared) asks for graphics-shapes 1.1.0; the androidx Material 3 1.5.0-beta02 that
+// runs on Android was built with 1.0.1, which the app has always shipped.
+configurations.all { resolutionStrategy.force("androidx.graphics:graphics-shapes:1.0.1") }
+
+// The native libraries aren't in the repository; without them the APK builds, but can't translate.
+if (!file("src/main/jniLibs").exists()) logger.warn("No native libraries: run native/bergamot/build.sh, or this build can't translate or detect languages.")
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom-beta:2026.10.01"))
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
+    implementation("io.coil-kt.coil3:coil-compose:3.6.3")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.6.3")
     implementation("io.coil-kt.coil3:coil-gif:3.6.3")
-    // A video with no thumbnail shows its first frame as its still.
-    implementation("io.coil-kt.coil3:coil-video:3.6.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
+    implementation(project(":shared"))
+    implementation(project(":core"))
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
     implementation("androidx.media3:media3-ui:1.10.1")
-    // Code shared with the iOS app.
-    implementation(project(":shared"))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
-    // Push without Google: the person's UnifiedPush distributor (ntfy, or one built into the phone) wakes the app.
-    implementation("org.unifiedpush.android:connector:3.3.5") {
-        // Its Tink is the desktop build (full protobuf, which clashes with MediaPipe's protobuf-lite); the Android build has the same API.
-        exclude(group = "com.google.crypto.tink", module = "tink")
-    }
-    implementation("com.google.crypto.tink:tink-android:1.23.0")
     // On-device ML, all open source. Text embeddings for For you (MediaPipe, Apache-2.0); LiteRT (Apache-2.0) runs the
     // picture models. Translation (Bergamot) and language ID (fastText) are native: see native/bergamot.
     implementation("com.google.mediapipe:tasks-text:1.2.2")

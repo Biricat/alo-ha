@@ -1,15 +1,31 @@
-package app.marumaru
+package app.marumaru.networks.bluesky
 
+import app.marumaru.platform.parseUrl
+import app.marumaru.features.Feeds
+import app.marumaru.model.Account
+import app.marumaru.model.LinkCard
+import app.marumaru.model.LinkSpan
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.net.bool
+import app.marumaru.net.enc
+import app.marumaru.net.get
+import app.marumaru.net.int
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.ratio
+import app.marumaru.net.send
+import app.marumaru.net.str
+import app.marumaru.net.time
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 
-// ---------------- Bluesky (AT Protocol) ----------------
+/** JSON -> Post / Person for Bluesky. `via` is the Account.key that fetched it, if any. */
+
+// ---------------- Bluesky ----------------
 
 fun blueskyPost(item: JsonElement, via: String?): Post {
     val p = item["post"] ?: item // feed items wrap the post; thread nodes and search results don't
@@ -67,11 +83,11 @@ fun blueskyPost(item: JsonElement, via: String?): Post {
 
 /** Bluesky's GIF picker posts Tenor links (`…/name.gif?hh=280&ww=498`); they're shown as the GIF itself, not a link card. */
 fun tenorGif(uri: String?): Media? {
-    val u = uri?.let { runCatching { io.ktor.http.Url(it) }.getOrNull() } ?: return null
+    val u = uri?.let(::parseUrl) ?: return null
     // Bluesky's GIF picker links Tenor or Klipy; both size the picture in ww/hh.
     if (u.host !in setOf("media.tenor.com", "static.klipy.com") || !u.encodedPath.endsWith(".gif")) return null
-    val w = u.parameters["ww"]?.toFloatOrNull()
-    val h = u.parameters["hh"]?.toFloatOrNull()
+    val w = u.queryParameter("ww")?.toFloatOrNull()
+    val h = u.queryParameter("hh")?.toFloatOrNull()
     return Media(uri, uri, if (w != null && h != null && h > 0) w / h else null, alt = u.encodedPath.substringAfterLast('/').removeSuffix(".gif").replace('-', ' '))
 }
 
@@ -127,33 +143,3 @@ fun blueskyPerson(a: JsonElement, via: String?) = Person(
     followRef = a["viewer"]["following"].str,
     via = via,
 )
-
-/**
- * Bluesky only links what the post marks: URLs, @mentions (resolved to DIDs) and #tags, as UTF-8 byte ranges.
- * [resolve] turns a handle into a DID; mentions it can't resolve stay plain text.
- */
-private val mention = Regex("""(?<=^|\s)@([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)""")
-
-/** The handles [text] mentions, to resolve before [bskyFacets]. */
-fun bskyMentions(text: String) = mention.findAll(text).map { it.groupValues[1].trimEnd('.') }.distinct().toList()
-
-fun bskyFacets(text: String, resolve: (String) -> String?): kotlinx.serialization.json.JsonArray {
-    fun bytes(i: Int) = text.substring(0, i).encodeToByteArray().size
-    fun facet(start: Int, end: Int, feature: JsonObject) = buildJsonObject {
-        putJsonObject("index") { put("byteStart", bytes(start)); put("byteEnd", bytes(end)) }
-        putJsonArray("features") { add(feature) }
-    }
-    return buildJsonArray {
-        Regex("""https?://[^\s]+""").findAll(text).forEach { m ->
-            val url = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':', '"', '\'')
-            add(facet(m.range.first, m.range.first + url.length, buildJsonObject { put("\$type", "app.bsky.richtext.facet#link"); put("uri", url) }))
-        }
-        mention.findAll(text).forEach { m ->
-            val handle = m.groupValues[1].trimEnd('.')
-            resolve(handle)?.let { did -> add(facet(m.range.first, m.range.first + 1 + handle.length, buildJsonObject { put("\$type", "app.bsky.richtext.facet#mention"); put("did", did) })) }
-        }
-        Regex("""(?<=^|\s)#([\p{L}\p{N}_]+)""").findAll(text).forEach { m ->
-            add(facet(m.range.first, m.range.last + 1, buildJsonObject { put("\$type", "app.bsky.richtext.facet#tag"); put("tag", m.groupValues[1]) }))
-        }
-    }
-}

@@ -1,11 +1,10 @@
-package app.marumaru
+package app.marumaru.model
 
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
 enum class Layout { Adaptive, Timeline, Gallery, Grid, Cards, Compact, Video, Shorts }
 
-@Serializable
 enum class Network(
     val label: String,
     val badge: String,
@@ -27,25 +26,13 @@ enum class Network(
     /** Short vertical video, TikTok-style, from Pixelfed's maker; federated over ActivityPub. */
     Loops("Loops", "Lo", 0xFFF0285A, Layout.Shorts, "shares", "likes"),
     /** Someone's own network, added by address ([PrivateNet]). */
-    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes"),
-    /** Messages only: direct chats and rooms. */
-    Matrix("Matrix", "Mx", 0xFF0DBD8B, Layout.Timeline, "", "reactions");
+    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes");
 
 }
 
-/** A private network's own name by its address, once its description is known (set by PrivateNet). */
-@kotlin.concurrent.Volatile var privateNetworkName: (host: String) -> String? = { null }
-
-/** What to call where a post or person lives: the network, or for a private network its own name (or address). */
-fun networkName(n: Network, host: String) = if (n == Network.Private) privateNetworkName(host) ?: host else n.label
-val Post.sourceName get() = networkName(network, host)
 
 /** Networks with public servers: Discover, All, sign-in lists. Private networks are added by address instead. */
-/** Networks with posts (feeds, Discover, every-server passes); messaging-only ones like Matrix are left out. */
-val publicNetworks by lazy { Network.entries.filter { it != Network.Private && it.client.timeline != null } }
-
-/** Networks you can sign in to from the app's lists (posts or messages). */
-val signInNetworks by lazy { Network.entries.filter { it != Network.Private } }
+val publicNetworks = Network.entries.filter { it != Network.Private }
 
 @Serializable
 data class Media(
@@ -172,19 +159,14 @@ fun personKey(n: Network, handle: String, host: String) = personKey(n, authorAdd
  * so [host] (where the post or profile was read) fills it in; other networks keep their handle as it is.
  */
 fun authorAddress(n: Network, handle: String, host: String) =
-    // A Matrix id (@name:server) reads as name@server, so server blocks and addresses work the same as elsewhere.
-    (if (handle.startsWith("@") && ':' in handle && handle.count { it == '@' } == 1) handle.removePrefix("@").replaceFirst(':', '@') else handle.removePrefix("@"))
-        .lowercase().let { if ('@' in it || n !in fediverseNetworks || host.isEmpty()) it else "$it@${host.lowercase()}" }
+    handle.removePrefix("@").lowercase().let { if ('@' in it || n !in fediverseNetworks || host.isEmpty()) it else "$it@${host.lowercase()}" }
 
 /** ActivityPub networks: one person is one address on all of them. */
-val fediverseNetworks: Set<Network> by lazy {
-    Network.entries.filterTo(LinkedHashSet()) { n -> n.client.federation == Federation.ActivityPub }
-}
+val fediverseNetworks = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Hubzilla, Network.Misskey, Network.Lemmy, Network.PeerTube, Network.Loops)
 
 /** A community or group however it's written ("c/name@host", "!name@host", "@name@host"): name@host, lowercase. */
 fun communityKey(c: String) = c.trim().lowercase().removePrefix("!").removePrefix("c/").removePrefix("@")
 
-@Serializable
 data class Person(
     val network: Network,
     val id: String,
@@ -211,9 +193,8 @@ data class Person(
     )
 }
 
-enum class NoticeKind { Mention, Reply, Reaction, Repost, Follow, Other }
+enum class NoticeKind(val label: String) { Mention("Mentions"), Reply("Replies"), Reaction("Likes and reactions"), Repost("Reposts"), Follow("Follows"), Other("Other") }
 
-@Serializable
 data class Notice(
     val id: String,
     val network: Network,
@@ -463,7 +444,7 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         (p.repostByHandle == null || !f.hidesAuthor(p.network, p.repostByHandle, p.host) && !f.mutesRepostsBy(p.network, p.repostByHandle, p.host)) &&
         (p.quoted == null || !f.hidesAuthor(p.quoted.network, p.quoted.handle, p.quoted.host, p.quoted.authorId)) &&
         (p.parent == null || !f.hidesAuthor(p.parent.network, p.parent.handle, p.parent.host, p.parent.authorId)) &&
-        (f.trusts(p) || (!Classify.hiddenBy(p, f.hiddenTopics) && p.emotion !in f.hiddenEmotions)) &&
+        (f.trusts(p) || (p.topics.none { it in f.hiddenTopics } && p.emotion !in f.hiddenEmotions)) &&
         !(f.cw == CwMode.Hide && p.cw != null) &&
         f.muted.none { w ->
             p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true || p.cw?.contains(w, ignoreCase = true) == true ||
@@ -478,7 +459,7 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
     }
 }
 
-enum class ReplySort { Top, Liked, Newest, Oldest }
+enum class ReplySort(val label: String) { Top("Top"), Liked("Most liked"), Newest("Newest"), Oldest("Oldest") }
 
 /**
  * Sorts a thread's replies (flattened depth-first, depth 1 = direct reply) without breaking it apart:
@@ -524,14 +505,29 @@ val Post.fromThreads get() = authorDomain in threadsDomains
 @Serializable
 data class Reaction(val emoji: String, val count: Int, val url: String?, val mine: Boolean)
 
-/** The start of time, for things whose date is unknown. */
+
+/** A browsable feed-like thing: Bluesky custom feed, Misskey channel, Lemmy community, PeerTube channel. */
+data class Showcase(
+    val network: Network,
+    val kind: String, // "feed", "channel", "community" — same kinds Feeds.fetch understands
+    val param: String,
+    val host: String,
+    val title: String,
+    val subtitle: String,
+    val image: String?,
+    val name: String = "", // Lemmy community name@host, used to find it on your own server when pinning
+    /** A group that has to accept you before you're in. */
+    val locked: Boolean = false,
+)
+
+/** The start of 1970: the time of things that have none. */
 val Epoch: Instant = Instant.fromEpochMilliseconds(0)
 
 /** Instants as epoch milliseconds, for the saved feeds. */
 object InstantSerializer : kotlinx.serialization.KSerializer<Instant> {
     override val descriptor = kotlinx.serialization.descriptors.PrimitiveSerialDescriptor("Instant", kotlinx.serialization.descriptors.PrimitiveKind.LONG)
     override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Instant) = encoder.encodeLong(value.toEpochMilliseconds())
-    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = Instant.fromEpochMilliseconds(decoder.decodeLong())
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Instant = kotlin.time.Instant.fromEpochMilliseconds(decoder.decodeLong())
 }
 
 /**

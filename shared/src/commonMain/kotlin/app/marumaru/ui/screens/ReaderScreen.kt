@@ -1,7 +1,22 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.ui.platform.YoutubePlayer
+import app.marumaru.ui.platform.rememberOpenExternally
+import app.marumaru.model.TextFormat
+import app.marumaru.model.TimeStyle
+import app.marumaru.model.cleanHost
+import app.marumaru.net.FeedItem
+import app.marumaru.net.Web
+import app.marumaru.net.WebFeed
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.html
+import app.marumaru.net.list
+import app.marumaru.text.inline
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.text.RichBlock
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,10 +51,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.AppBarActions
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.AppBarActions
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.async
 
@@ -82,7 +97,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
                 // Back from another entry returns to the article you opened; from that article, leaves.
                 navigateUp = { val r = reading; if (r != null && !Web.samePage(r.link, url) && r.link != page?.link) reading = page ?: feed?.items?.firstOrNull { Web.samePage(it.link, url) } else vm.pop() },
                 actions = {
-                    AppBarActions(listOf(app.marumaru.mihon.AppBar.Action(stringResource(Res.string.open_in_browser), Ix.Open.vec(), onClick = { runCatching { browser.openUri(reading?.link ?: url) } })))
+                    AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { runCatching { browser.openUri(reading?.link ?: url) } })))
                 },
             )
         },
@@ -91,7 +106,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen(stringResource(Res.string.couldn_t_read_the_site_s_feed, (r.exceptionOrNull()?.friendly).toString()), actions = listOf(EmptyScreenAction(stringResource(Res.string.open_in_browser), Ix.Open.vec()) { runCatching { browser.openUri(url) } }))
+                EmptyScreen("Couldn't read the site's feed: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Open in browser", Ix.Open) { runCatching { browser.openUri(url) } }))
             }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 val item = reading
@@ -102,17 +117,17 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
                             item.at?.let { Text(timeLabel(it, TimeStyle.Absolute), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             item.image?.let { AsyncImage(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) }
                             RichBlock(item.html, TextFormat.Html, style = MaterialTheme.typography.bodyLarge)
-                            OutlinedButton(onClick = { runCatching { browser.openUri(item.link) } }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.read_on, (cleanHost(item.link)).toString())) }
+                            OutlinedButton(onClick = { runCatching { browser.openUri(item.link) } }, modifier = Modifier.fillMaxWidth()) { Text("Read on ${cleanHost(item.link)}") }
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }
                 } else if (feed!!.items.none { Web.samePage(it.link, url) } && feed.items.isNotEmpty()) {
-                    item { Text(stringResource(Res.string.this_article_isn_t_in_the_site_s_feed_an), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
+                    item { Text("This article isn't in the site's feed any more. Here's what's recent.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp)) }
                 }
-                if (feed!!.items.any { it.link != reading?.link }) item { Text(stringResource(Res.string.more_from, (feed.title.ifBlank { cleanHost(url) }).toString()), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
+                if (feed!!.items.any { it.link != reading?.link }) item { Text("More from ${feed.title.ifBlank { cleanHost(url) }}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)) }
                 items(feed!!.items.filter { it != item }, key = { it.link + it.title }) { e ->
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(Res.string.read)) { reading = e }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clickable(onClickLabel = "Read") { reading = e }.padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -131,6 +146,7 @@ fun ReaderScreen(vm: FeedViewModel, url: String, feedUrl: String) {
 /** A Wikipedia article read in the app. */
 @Composable
 fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
+    val openOutside = rememberOpenExternally()
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Web.WikiArticle>?>(null) }
     LaunchedEffect(host, title, attempt) { result = runCatching { vm.wiki(host, title) } }
@@ -138,16 +154,16 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
     Scaffold(
         topBar = {
             AppBar(
-                title = a?.title ?: title.replace('_', ' '), subtitle = stringResource(Res.string.wikipedia) + host.substringBefore('.'),
+                title = a?.title ?: title.replace('_', ' '), subtitle = "Wikipedia · " + host.substringBefore('.'),
                 navigateUp = { vm.pop() },
-                actions = { AppBarActions(listOf(app.marumaru.mihon.AppBar.Action(stringResource(Res.string.open_in_browser), Ix.Open.vec(), onClick = { openExternally(a?.url ?: "https://$host/wiki/$title") }))) },
+                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { openOutside(a?.url ?: "https://$host/wiki/$title") }))) },
             )
         },
     ) { pad ->
         val r = result
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
-            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: stringResource(Res.string.couldn_t_load_the_article), actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ })) }
+            r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load the article.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ })) }
             else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -160,14 +176,14 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
                                 "h3" -> Text(html(b.html), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
                                 "h4" -> Text(html(b.html), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                                 "li" -> androidx.compose.foundation.layout.Row(Modifier.padding(start = 4.dp)) {
-                                    Text(stringResource(Res.string.text), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 10.dp))
+                                    Text("•", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 10.dp))
                                     RichBlock(b.html, TextFormat.Html, style = MaterialTheme.typography.bodyLarge)
                                 }
                                 else -> RichBlock(b.html, TextFormat.Html, style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp))
                             }
                         }
-                        Text(stringResource(Res.string.from_wikipedia_under_cc_by_sa_4_0), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OutlinedButton(onClick = { openExternally(a.url) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.open_on_wikipedia)) }
+                        Text("From Wikipedia, under CC BY-SA 4.0.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedButton(onClick = { openOutside(a.url) }, modifier = Modifier.fillMaxWidth()) { Text("Open on Wikipedia") }
                     }
                 }
             }
@@ -179,14 +195,15 @@ fun WikiScreen(vm: FeedViewModel, host: String, title: String) {
 @Composable
 fun YoutubeScreen(vm: FeedViewModel, id: String) {
     // Straight to the system (the YouTube app or a browser); the app's own link handler would bring it back here.
-    val openYoutube = { openExternally("https://www.youtube.com/watch?v=$id") }
+    val openOutside = rememberOpenExternally()
+    val openExternally = { openOutside("https://www.youtube.com/watch?v=$id") }
     LaunchedEffect(id) { vm.youtubeInfo(id) }
     val info = vm.youtube[id]
     Scaffold(
         topBar = {
             AppBar(
                 title = info?.title ?: "YouTube", subtitle = info?.channel ?: "YouTube", navigateUp = { vm.pop() },
-                actions = { AppBarActions(listOf(app.marumaru.mihon.AppBar.Action(stringResource(Res.string.open_in_youtube), Ix.Open.vec(), onClick = { openYoutube() }))) },
+                actions = { AppBarActions(listOf(app.marumaru.ui.components.AppBar.Action("Open in YouTube", Ix.Open, onClick = { openExternally() }))) },
             )
         },
     ) { pad ->
@@ -195,7 +212,7 @@ fun YoutubeScreen(vm: FeedViewModel, id: String) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 info?.title?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
                 info?.channel?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                OutlinedButton(onClick = { openYoutube() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.open_in_youtube)) }
+                OutlinedButton(onClick = { openExternally() }, modifier = Modifier.fillMaxWidth()) { Text("Open in YouTube") }
             }
         }
     }

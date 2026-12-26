@@ -1,8 +1,35 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.IO
+import app.marumaru.ui.platform.prepareImage
+import app.marumaru.ui.platform.rememberPicker
+import app.marumaru.ui.platform.PickKind
+import app.marumaru.ui.platform.PickedFile
+import app.marumaru.features.AccountTools
+import app.marumaru.features.Connection
+import app.marumaru.features.Conversation
+import app.marumaru.features.Feeds
+import app.marumaru.features.Lists
+import app.marumaru.features.Message
+import app.marumaru.features.Messages
+import app.marumaru.features.ProfileRef
+import app.marumaru.features.UserList
+import app.marumaru.model.Account
+import app.marumaru.model.Layout
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.model.TimeStyle
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.send
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,7 +69,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -54,11 +80,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
-import app.marumaru.mihon.PreferenceGroupHeader
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
+import app.marumaru.ui.components.PreferenceGroupHeader
+import app.marumaru.ui.components.secondaryItemAlpha
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -89,7 +115,7 @@ private fun <T> Loaded(key: Any, pad: androidx.compose.foundation.layout.Padding
     val r = result
     when {
         r == null -> Box(Modifier.padding(pad)) { Loading() }
-        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: stringResource(Res.string.couldn_t_load_2), actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ })) }
+        r.isFailure -> Box(Modifier.padding(pad)) { EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ })) }
         else -> content(r.getOrThrow()) { attempt++ }
     }
 }
@@ -100,66 +126,33 @@ private fun PersonAvatar(p: Person?, size: Int = 44) = PersonPicture(p?.avatar, 
 // ---------------- messages ----------------
 
 @Composable
-fun MessagesScreen(vm: FeedViewModel, bottom: androidx.compose.foundation.layout.PaddingValues? = null) {
-    var newChat by remember { mutableStateOf(false) }
-    // A tab (with the bottom bar's padding) or an opened screen (with a way back).
-    Scaffold(modifier = if (bottom != null) Modifier.padding(bottom) else Modifier, topBar = {
-        AppBar(title = stringResource(Res.string.messages), navigateUp = if (bottom == null) ({ vm.pop() }) else null, actions = {
-            if (vm.addressAccounts.isNotEmpty()) TextButton({ newChat = true }) { Text(stringResource(Res.string.new_chat)) }
-        })
-    }) { pad ->
-        if (newChat) NewChatDialog(vm) { newChat = false }
+fun MessagesScreen(vm: FeedViewModel) {
+    Scaffold(topBar = { AppBar(title = "Messages", navigateUp = { vm.pop() }) }) { pad ->
         if (vm.accounts.none { Messages.supported(it.network) }) {
-            Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.sign_in_to_mastodon_bluesky_misskey_lemm)) }
+            Box(Modifier.padding(pad)) { EmptyScreen("Sign in to Mastodon, Bluesky, Misskey, Lemmy, Pixelfed or Nostr to send messages.") }
             return@Scaffold
         }
-        var attempt by remember { mutableIntStateOf(0) }
-        var convs by remember { mutableStateOf(emptyList<Conversation>()) }
-        var errors by remember { mutableStateOf(emptyList<String>()) }
-        var done by remember { mutableStateOf(false) }
-        val next = remember { mutableStateMapOf<String, String?>() }
-        LaunchedEffect(attempt) {
-            done = false
-            errors = runCatching { vm.conversations({ convs = it }, next) }.getOrElse { listOf(it.friendly) }
-            done = true
-            // While the inbox is open, new conversations and messages come in on their own (quietly; errors aren't repeated).
-            val every = vm.accounts.mapNotNull { it.network.client.messages?.liveEveryMs }.minOrNull() ?: return@LaunchedEffect
-            while (true) {
-                kotlinx.coroutines.delay(every)
-                runCatching { vm.conversations({ fresh -> convs = (fresh + convs).distinctBy { it.account + it.ref } }, mutableMapOf()) }
-            }
-        }
-        if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Scaffold }
-        PullToRefreshBox(isRefreshing = false, onRefresh = { attempt++ }, modifier = Modifier.fillMaxSize().padding(pad)) {
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (convs.isNotEmpty()) item { LaunchedEffect(errors) { vm.reportOnce(errors) } }
-                if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem(stringResource(Res.string.no_conversations)) }
-                // Nothing came back and something failed: say what, with a way to try again.
-                if (convs.isEmpty() && errors.isNotEmpty()) item { EmptyItem(errors.joinToString("\n"), stringResource(Res.string.retry)) { attempt++ } }
-                items(convs, key = { it.account + it.ref }) { c ->
-                    ListItem(
-                        modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.open_conversation)) { vm.push(Route.ChatOf(c)) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            Box {
-                                PersonAvatar(c.people.firstOrNull())
-                                NetworkBadge(c.network, Modifier.align(Alignment.BottomEnd))
-                            }
-                        },
-                        headlineContent = { Text(c.people.joinToString { it.name }.ifBlank { stringResource(Res.string.conversation) }, fontWeight = if (c.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(if (c.request) stringResource(Res.string.message_request) else c.last, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (c.privacy == Privacy.Encrypted) Icon(Ix.Lock.vec(), stringResource(c.privacy.res), Modifier.size(12.dp).padding(end = 2.dp).secondaryItemAlpha())
-                                Text(timeLabel(c.at, TimeStyle.Relative), style = MaterialTheme.typography.labelSmall)
-                            }
-                        },
-                    )
-                }
-                // Reaching the end asks every account with more for its next page.
-                if (done && next.values.any { it != null }) item(key = "more") {
-                    LaunchedEffect(next.toMap()) { convs = vm.moreConversations(convs, next) }
-                    Box(Modifier.fillMaxWidth().height(56.dp))
+        Gradual<Conversation>({ show -> vm.conversations(show) }) { convs, errors, done, retry ->
+            if (convs.isEmpty() && !done) { Box(Modifier.padding(pad)) { Loading() }; return@Gradual }
+            PullToRefreshBox(isRefreshing = false, onRefresh = retry, modifier = Modifier.fillMaxSize().padding(pad)) {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    if (errors.isNotEmpty()) item { Text("Couldn't load " + errors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha()) }
+                    if (convs.isEmpty() && errors.isEmpty()) item { EmptyItem("No conversations yet. Start one from someone's profile.") }
+                    items(convs.distinctBy { it.account + it.ref }, key = { it.account + it.ref }) { c ->
+                        ListItem(
+                            modifier = Modifier.clickable(onClickLabel = "Open conversation") { vm.push(Route.ChatOf(c)) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Box {
+                                    PersonAvatar(c.people.firstOrNull())
+                                    NetworkBadge(c.network, Modifier.align(Alignment.BottomEnd))
+                                }
+                            },
+                            headlineContent = { Text(c.people.joinToString { it.name }.ifBlank { "Conversation" }, fontWeight = if (c.unread) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(c.last, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            trailingContent = { Text(timeLabel(c.at, TimeStyle.Relative), style = MaterialTheme.typography.labelSmall) },
+                        )
+                    }
                 }
             }
         }
@@ -172,93 +165,33 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
     var text by remember { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
     var sending by remember { mutableStateOf(false) }
-    var msgs by remember(c.ref) { mutableStateOf<List<Message>?>(null) }
-    var accepted by remember(c.ref) { mutableStateOf(!c.request) }
-    var older by remember(c.ref) { mutableStateOf<String?>(null) }
-    var error by remember(c.ref) { mutableStateOf<String?>(null) }
-    // While the chat is open, new messages come in on their own.
-    LaunchedEffect(c.ref) {
-        val every = c.network.client.messages?.liveEveryMs ?: return@LaunchedEffect
-        while (c.ref != "new") {
-            kotlinx.coroutines.delay(every)
-            runCatching { vm.messages(c) }.onSuccess { page ->
-                val known = msgs.orEmpty().mapTo(HashSet()) { it.id }
-                if (page.items.any { it.id !in known }) msgs = (msgs.orEmpty() + page.items).distinctBy { it.id }.sortedBy { it.at }
-            }
-        }
-    }
-    LaunchedEffect(c.ref, reload) {
-        if (c.ref == "new") { msgs = emptyList(); return@LaunchedEffect }
-        error = null
-        if (msgs == null) vm.cachedMessages(c).takeIf { it.isNotEmpty() }?.let { msgs = it }
-        runCatching { vm.messages(c) }
-            // The newest page replaces what it covers; anything shown from further back stays.
-            .onSuccess { page ->
-                val from = page.items.firstOrNull()?.at
-                msgs = ((if (from == null) emptyList() else msgs.orEmpty().filter { it.at < from }) + page.items).distinctBy { it.id }
-                if (reload == 0) older = page.next
-            }
-            .onFailure { if (msgs == null) error = it.friendly }
-    }
-    val title = c.people.joinToString { it.name }.ifBlank { stringResource(Res.string.conversation) }
-    val other = c.people.singleOrNull()
-    Scaffold(topBar = {
-        AppBar(
-            title = title, subtitle = c.people.firstOrNull()?.handle ?: c.network.label, navigateUp = { vm.pop() },
-            actions = {
-                // A chat with one person can block them (here, and on accounts that can); a group can be left.
-                if (other != null && !c.group && c.ref != "new") TextButton({ vm.block(Target(other.network, other.host, other.id, other.handle, other.name), mute = false); vm.pop() }) { Text(stringResource(Res.string.block)) }
-                if (c.group && c.network.client.messages?.canLeave == true) TextButton({ scope.launch { if (vm.leaveConversation(c)) vm.pop() } }) { Text(stringResource(Res.string.leave)) }
-            },
-        )
-    }) { pad ->
+    val title = c.people.joinToString { it.name }.ifBlank { "Conversation" }
+    Scaffold(topBar = { AppBar(title = title, subtitle = c.people.firstOrNull()?.handle ?: c.network.label, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding()) {
             Box(Modifier.weight(1f)) {
-                // In rooms, messages from people blocked here or on an account stay hidden.
-                val shown = msgs?.filterNot { m -> m.from != null && !m.mine && vm.filter.hidesAuthor(c.network, m.from!!, "", m.from!!) }
-                when {
-                    shown != null -> {
-                        // Newest at the bottom: the list is laid out from the end, so older pages join at the top without moving anything.
-                        LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(shown.asReversed(), key = { it.id }) { m ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
-                                    Column(
-                                        Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp))
-                                            .background(if (m.mine) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest)
-                                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                                    ) {
-                                        Text(m.text, color = if (m.mine) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface)
-                                        Text(timeLabel(m.at, TimeStyle.Absolute), style = MaterialTheme.typography.labelSmall, color = (if (m.mine) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.6f))
-                                    }
-                                }
-                            }
-                            val cursor = older
-                            if (cursor != null) item(key = "older") {
-                                LaunchedEffect(cursor) {
-                                    runCatching { vm.messages(c, cursor) }
-                                        .onSuccess { page -> msgs = (page.items + msgs.orEmpty()).distinctBy { it.id }; older = page.next }
-                                        .onFailure { older = null }
-                                }
-                                Box(Modifier.fillMaxWidth().height(48.dp))
-                            } else item(key = "privacy") {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                    if (c.privacy == Privacy.Encrypted) Icon(Ix.Lock.vec(), null, Modifier.size(12.dp).secondaryItemAlpha())
-                                    Text(stringResource(c.privacy.res), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 4.dp).secondaryItemAlpha())
+                Loaded(c.ref + reload, androidx.compose.foundation.layout.PaddingValues(), { if (c.ref == "new") emptyList() else vm.messages(c) }) { msgs, _ ->
+                    val state = rememberLazyListState()
+                    LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) state.scrollToItem(msgs.lastIndex) }
+                    LazyColumn(Modifier.fillMaxSize(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (msgs.isEmpty()) item { Text("Say hello. Messages on ${c.network.label} " + if (c.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)) "are private posts that mention only the people in the conversation; their server admins can read them." else if (c.network == Network.Nostr) "are encrypted (NIP-04), but who you talk to and when is public." else "can be read by server admins.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha()) }
+                        items(msgs.distinctBy { it.id }, key = { it.id }) { m ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
+                                Column(
+                                    Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(18.dp))
+                                        .background(if (m.mine) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surfaceContainerHighest)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(m.text, color = if (m.mine) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface)
+                                    Text(timeLabel(m.at, TimeStyle.Absolute), style = MaterialTheme.typography.labelSmall, color = (if (m.mine) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface).copy(alpha = 0.6f))
                                 }
                             }
                         }
                     }
-                    error != null -> EmptyScreen(error!!, actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { reload++ }))
-                    else -> Loading()
                 }
             }
             HorizontalDivider(thickness = 0.5.dp)
-            // A request is answered before anything can be sent.
-            if (accepted == false) Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton({ scope.launch { if (vm.answerRequest(c, false)) vm.pop() } }, Modifier.weight(1f)) { Text(stringResource(Res.string.decline)) }
-                Button({ scope.launch { if (vm.answerRequest(c, true)) { accepted = true; reload++ } } }, Modifier.weight(1f)) { Text(stringResource(Res.string.accept)) }
-            } else Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(text, { text = it }, placeholder = { Text(stringResource(Res.string.message)) }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
+            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(text, { text = it }, placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
                 IconButton(
                     enabled = text.isNotBlank() && !sending,
                     onClick = {
@@ -268,7 +201,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
                             sending = false
                         }
                     },
-                ) { Icon(Ix.Send.vec(), stringResource(Res.string.send)) }
+                ) { Icon(Ix.Send, "Send") }
             }
         }
     }
@@ -278,11 +211,11 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
 
 @Composable
 fun BookmarksScreen(vm: FeedViewModel) {
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.bookmarks), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Bookmarks", navigateUp = { vm.pop() }) }) { pad ->
         Gradual<Post>({ show -> vm.bookmarks(show) }) { posts, errors, done, _ ->
             when {
                 posts.isEmpty() && !done -> Box(Modifier.padding(pad)) { Loading() }
-                posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(if (errors.isEmpty()) stringResource(Res.string.nothing_bookmarked_yet_bookmark_posts_fr) else stringResource(Res.string.couldn_t_load_3) + errors.joinToString("; ")) }
+                posts.isEmpty() -> Box(Modifier.padding(pad)) { EmptyScreen(if (errors.isEmpty()) "Nothing bookmarked yet. Bookmark posts from their ⋯ menu." else "Couldn't load " + errors.joinToString("; ")) }
                 else -> PostFeed(vm, posts, vm.view.display.copy(layout = Layout.Adaptive), vm.filter.cw, contentPadding = pad, loadingMore = !done)
             }
         }
@@ -298,24 +231,24 @@ fun ListsScreen(vm: FeedViewModel, key: String) {
     var newTitle by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
     var version by remember { mutableIntStateOf(0) }
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.lists), subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Lists", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key to version, pad, { vm.lists(a) }) { lists, _ ->
             LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 item {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text(stringResource(Res.string.new_list_name)) }, modifier = Modifier.weight(1f))
-                        TextButton(enabled = newTitle.isNotBlank(), onClick = { scope.launch { if (vm.createList(a, newTitle.trim())) { newTitle = ""; version++ } } }) { Text(stringResource(Res.string.create)) }
+                        OutlinedTextField(newTitle, { newTitle = it }, singleLine = true, placeholder = { Text("New list name") }, modifier = Modifier.weight(1f))
+                        TextButton(enabled = newTitle.isNotBlank(), onClick = { scope.launch { if (vm.createList(a, newTitle.trim())) { newTitle = ""; version++ } } }) { Text("Create") }
                     }
-                    Text(stringResource(Res.string.add_people_to_a_list_from_the_menu_on_th), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
+                    Text("Add people to a list from the ⋯ menu on their profile. Pin a list as a Home tab in Settings › Feeds.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha())
                 }
                 items(lists.distinctBy { it.id }, key = { it.id }) { l ->
                     Column {
                         ListItem(
-                            modifier = Modifier.clickable(onClickLabel = if (open == l.id) stringResource(Res.string.hide_members) else stringResource(Res.string.show_members)) { open = if (open == l.id) null else l.id },
+                            modifier = Modifier.clickable(onClickLabel = if (open == l.id) "Hide members" else "Show members") { open = if (open == l.id) null else l.id },
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            leadingContent = { Icon(Ix.People.vec(), null) },
+                            leadingContent = { Icon(Ix.People, null) },
                             headlineContent = { Text(l.title) },
-                            trailingContent = { IconButton(onClick = { scope.launch { if (vm.deleteList(a, l)) version++ } }) { Icon(Ix.Trash.vec(), stringResource(Res.string.delete_2, (l.title).toString())) } },
+                            trailingContent = { IconButton(onClick = { scope.launch { if (vm.deleteList(a, l)) version++ } }) { Icon(Ix.Trash, "Delete ${l.title}") } },
                         )
                         if (open == l.id) ListMembers(vm, a, l)
                     }
@@ -331,7 +264,7 @@ private fun ListMembers(vm: FeedViewModel, a: Account, l: UserList) {
     var version by remember { mutableIntStateOf(0) }
     Loaded(l.id to version, androidx.compose.foundation.layout.PaddingValues(), { vm.listMembers(a, l) }) { members, _ ->
         Column(Modifier.padding(start = 40.dp)) {
-            if (members.isEmpty()) Text(stringResource(Res.string.no_one_yet), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
+            if (members.isEmpty()) Text("No one yet.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
             members.forEach { (p, ref) ->
                 ListItem(
                     modifier = Modifier.clickable { vm.openProfile(p) },
@@ -339,7 +272,7 @@ private fun ListMembers(vm: FeedViewModel, a: Account, l: UserList) {
                     leadingContent = { PersonAvatar(p, 36) },
                     headlineContent = { Text(p.name, maxLines = 1) },
                     supportingContent = { Text(p.handle, maxLines = 1) },
-                    trailingContent = { IconButton(onClick = { scope.launch { if (vm.removeFromList(a, l, ref)) version++ } }) { Icon(Ix.UserMinus.vec(), stringResource(Res.string.remove_2, (p.name).toString())) } },
+                    trailingContent = { IconButton(onClick = { scope.launch { if (vm.removeFromList(a, l, ref)) version++ } }) { Icon(Ix.UserMinus, "Remove ${p.name}") } },
                 )
             }
         }
@@ -353,10 +286,10 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
     val a = vm.account(key) ?: return
     val scope = rememberCoroutineScope()
     var answered by remember { mutableStateOf(setOf<String>()) }
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.follow_requests), subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Follow requests", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key, pad, { vm.followRequests(a) }) { people, _ ->
             val waiting = people.filterNot { it.id in answered }
-            if (waiting.isEmpty()) Box(Modifier.padding(pad)) { EmptyScreen(stringResource(Res.string.no_one_s_waiting)) }
+            if (waiting.isEmpty()) Box(Modifier.padding(pad)) { EmptyScreen("No one's waiting.") }
             else LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
                 items(waiting.distinctBy { it.id }, key = { it.id }) { p ->
                     ListItem(
@@ -367,8 +300,8 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
                         supportingContent = { Text(p.handle, maxLines = 1) },
                         trailingContent = {
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                OutlinedButton(onClick = { scope.launch { if (vm.answerRequest(a, p, false)) answered = answered + p.id } }) { Text(stringResource(Res.string.decline)) }
-                                Button(onClick = { scope.launch { if (vm.answerRequest(a, p, true)) answered = answered + p.id } }) { Text(stringResource(Res.string.accept)) }
+                                OutlinedButton(onClick = { scope.launch { if (vm.answerRequest(a, p, false)) answered = answered + p.id } }) { Text("Decline") }
+                                Button(onClick = { scope.launch { if (vm.answerRequest(a, p, true)) answered = answered + p.id } }) { Text("Accept") }
                             }
                         },
                     )
@@ -384,7 +317,7 @@ fun FollowRequestsScreen(vm: FeedViewModel, key: String) {
 fun EditProfileScreen(vm: FeedViewModel, key: String) {
     val a = vm.account(key) ?: return
     val scope = rememberCoroutineScope()
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.edit_profile), subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Edit profile", subtitle = a.handle, navigateUp = { vm.pop() }) }) { pad ->
         Loaded(key, pad, { vm.person(vm.ownProfile(a)) }) { person, _ ->
             var name by remember { mutableStateOf(person.name) }
             var bio by remember { mutableStateOf(person.bio) }
@@ -393,43 +326,45 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
             var pictureUrl by remember { mutableStateOf(person.avatar.orEmpty()) }
             var bannerUrl by remember { mutableStateOf("") }
             var saving by remember { mutableStateOf(false) }
-            val pickAvatar = rememberPicker(PickKind.Images, 1) { avatar = it.firstOrNull() ?: avatar }
-            val pickBanner = rememberPicker(PickKind.Images, 1) { banner = it.firstOrNull() ?: banner }
+            val pickAvatar = rememberPicker(PickKind.Image) { avatar = it.first() }
+            val pickBanner = rememberPicker(PickKind.Image) { banner = it.first() }
             val upload = AccountTools.canUploadImages(a.network)
             Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())) {
                 // Banner with the picture overlapping it, like the profile itself; tap either to change it.
                 Box {
                     Box(
                         Modifier.fillMaxWidth().height(140.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .then(if (upload && AccountTools.hasBanner(a.network)) Modifier.clickable(onClickLabel = stringResource(Res.string.change_banner)) { pickBanner() } else Modifier),
+                            .then(if (upload && AccountTools.hasBanner(a.network)) Modifier.clickable(onClickLabel = "Change banner") { pickBanner() } else Modifier),
                     ) {
-                        AsyncImage(banner?.preview ?: bannerUrl.ifBlank { null }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                        AsyncImage(banner?.ref ?: bannerUrl.ifBlank { null }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         if (upload && AccountTools.hasBanner(a.network)) Edit(Modifier.align(Alignment.Center))
                     }
                     Box(
                         Modifier.padding(start = 16.dp, top = 96.dp).size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.background).padding(3.dp).clip(CircleShape)
-                            .then(if (upload) Modifier.clickable(onClickLabel = stringResource(Res.string.change_profile_picture)) { pickAvatar() } else Modifier),
+                            .then(if (upload) Modifier.clickable(onClickLabel = "Change profile picture") { pickAvatar() } else Modifier),
                     ) {
-                        PersonPicture(avatar?.preview ?: person.avatar, person.name, person.handle, Modifier.fillMaxSize())
+                        PersonPicture(avatar?.ref ?: person.avatar, person.name, person.handle, Modifier.fillMaxSize())
                         if (upload) Edit(Modifier.align(Alignment.Center))
                     }
                 }
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text(stringResource(Res.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(bio, { bio = it }, label = { Text(stringResource(Res.string.bio)) }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(bio, { bio = it }, label = { Text("Bio") }, minLines = 4, modifier = Modifier.fillMaxWidth())
                     if (!upload) {
-                        Text(stringResource(Res.string.nostr_pictures_are_links_to_images_hoste), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-                        OutlinedTextField(pictureUrl, { pictureUrl = it }, label = { Text(stringResource(Res.string.picture_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(bannerUrl, { bannerUrl = it }, label = { Text(stringResource(Res.string.banner_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text("Nostr pictures are links to images hosted elsewhere.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                        OutlinedTextField(pictureUrl, { pictureUrl = it }, label = { Text("Picture URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(bannerUrl, { bannerUrl = it }, label = { Text("Banner URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     }
                     Button(
                         enabled = !saving,
                         onClick = {
                             saving = true
                             scope.launch {
-                                val images = runCatching { avatar?.let { prepareImage(it) } to banner?.let { prepareImage(it) } }.getOrNull()
+                                val images = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    runCatching { avatar?.let { prepareImage(it) } to banner?.let { prepareImage(it) } }.getOrNull()
+                                }
                                 val ok = when {
-                                    images == null -> { vm.say(Res.string.couldn_t_read_that_image); false }
+                                    images == null -> { vm.message = "Couldn't read that image."; false }
                                     !upload -> vm.setNostrImages(a, pictureUrl.trim(), bannerUrl.trim())
                                     else -> vm.updateImages(a, images.first, images.second)
                                 } && vm.updateProfile(a, name, bio)
@@ -438,7 +373,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (saving) stringResource(Res.string.saving) else stringResource(Res.string.save)) }
+                    ) { Text(if (saving) "Saving…" else "Save") }
                 }
             }
         }
@@ -447,7 +382,7 @@ fun EditProfileScreen(vm: FeedViewModel, key: String) {
 
 @Composable
 private fun Edit(modifier: Modifier) = Box(modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-    Icon(Ix.Edit.vec(), null, Modifier.size(18.dp), tint = Color.White)
+    Icon(Ix.Edit, null, Modifier.size(18.dp), tint = Color.White)
 }
 
 // ---------------- followers, following, mutuals ----------------
@@ -455,10 +390,10 @@ private fun Edit(modifier: Modifier) = Box(modifier.size(36.dp).clip(CircleShape
 @Composable
 fun ConnectionsScreen(vm: FeedViewModel, ref: ProfileRef, name: String, initial: Connection) {
     var kind by remember { mutableStateOf(initial) }
-    Scaffold(topBar = { AppBar(title = name, subtitle = kind.text(), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = name, subtitle = kind.label, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Connection.entries.forEach { k -> androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.text()) }) }
+                Connection.entries.forEach { k -> androidx.compose.material3.FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
             }
             androidx.compose.runtime.key(kind) { PeopleList(vm, ref, kind) }
         }
@@ -492,12 +427,12 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
         people.isEmpty() && loading -> Column {
             Loading()
         }
-        people.isEmpty() -> EmptyScreen(error ?: when (kind) { Connection.Mutuals -> "0 mutuals"; else -> stringResource(Res.string.no_one_here_yet) })
+        people.isEmpty() -> EmptyScreen(error ?: when (kind) { Connection.Mutuals -> "0 mutuals"; else -> "No one here yet." })
         else -> LazyColumn(Modifier.fillMaxSize(), state) {
             if (kind == Connection.Mutuals) item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Text("${people.size} ${if (people.size == 1) "mutual" else "mutuals"}", style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(Res.string.people_they_follow_who_follow_them_back), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                    Text("People they follow who follow them back.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 }
             }
             items(people.distinctBy { it.network.name + it.handle }, key = { it.network.name + it.handle }) { p ->
@@ -509,35 +444,7 @@ private fun PeopleList(vm: FeedViewModel, ref: ProfileRef, kind: Connection) {
                     supportingContent = { Text(p.handle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
+            if (loading) item { Loading() }
         }
     }
-}
-
-/** New chat by address (Matrix IDs): one ID opens the direct chat; several, or a name, make a room. */
-@Composable
-private fun NewChatDialog(vm: FeedViewModel, onDismiss: () -> Unit) {
-    val accounts = vm.addressAccounts
-    var account by remember { mutableStateOf(accounts.first()) }
-    var people by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(Res.string.new_chat)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (accounts.size > 1) accounts.forEach { a ->
-                    Row(Modifier.fillMaxWidth().clickable { account = a }, verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.RadioButton(account.key == a.key, { account = a })
-                        Text(a.handle)
-                    }
-                }
-                OutlinedTextField(people, { people = it }, label = { Text(stringResource(Res.string.matrix_ids)) }, placeholder = { Text(stringResource(Res.string.name_matrix_org)) }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(name, { name = it }, singleLine = true, label = { Text(stringResource(Res.string.room_name)) }, modifier = Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {
-            TextButton({ vm.startChat(account, people.split(',', ' ', '\n').filter { it.isNotBlank() }, name); onDismiss() }, enabled = people.isNotBlank()) { Text(stringResource(Res.string.start)) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(Res.string.cancel)) } },
-    )
 }

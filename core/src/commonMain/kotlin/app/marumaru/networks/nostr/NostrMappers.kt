@@ -1,7 +1,21 @@
-package app.marumaru
+package app.marumaru.networks.nostr
 
+import app.marumaru.model.Account
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.jsonList
+import app.marumaru.net.list
+import app.marumaru.net.nostrQuery
+import app.marumaru.net.str
+import app.marumaru.net.time
 import kotlin.time.Instant
 import kotlinx.serialization.json.JsonElement
+
+/** JSON -> Post / Person for Nostr. `via` is the Account.key that fetched it, if any. */
 
 // ---------------- Nostr ----------------
 
@@ -22,7 +36,7 @@ fun nostrPost(e: JsonElement, profile: JsonElement?, via: String?): Post {
         author = profile["display_name"].str?.ifBlank { null } ?: profile["name"].str ?: pk.take(8),
         handle = profile["nip05"].str ?: "${pk.take(12)}…",
         avatar = profile["picture"].str,
-        createdAt = Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0),
+        createdAt = kotlin.time.Instant.fromEpochSeconds(e["created_at"].str?.toLongOrNull() ?: 0),
         text = imageUrl.replace(content, "").trim(),
         cw = tags.firstOrNull { it[0].str == "content-warning" }?.let { it[1].str ?: "Content warning" },
         // NIP-36: the author marked it sensitive.

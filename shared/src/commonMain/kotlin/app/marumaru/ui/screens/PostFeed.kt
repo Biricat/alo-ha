@@ -1,5 +1,20 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
+import app.marumaru.platform.nowMillis
+import app.marumaru.ui.platform.rememberShare
+import app.marumaru.model.CwMode
+import app.marumaru.model.DisplaySpec
+import app.marumaru.model.Layout
+import app.marumaru.model.Post
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.send
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.header
+import app.marumaru.ui.components.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -10,7 +25,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -41,6 +55,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou: Boolean = false, op: Post? = null, onReply: ((Post) -> Unit)? = null): PostEnv {
     var revealed by rememberSaveable { mutableStateOf(setOf<String>()) }
+    val share = rememberShare()
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     return PostEnv(
         display = display,
@@ -57,7 +72,7 @@ fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou:
         openMedia = { p, i -> vm.push(if (p.media.getOrNull(i)?.video == true) Route.Watch(p, i) else Route.MediaOf(p, i)) },
         share = { p ->
             vm.shared(p)
-            p.url?.let(::shareText)
+            p.url?.let { url -> share(url) }
         },
         openUrl = { runCatching { uri.openUri(it) } },
         vm = vm,
@@ -104,7 +119,7 @@ fun PostFeed(
     val dwell by rememberUpdatedState(onDwell)
     val loadMore by rememberUpdatedState(onLoadMore)
     val footer = @Composable {
-        if (loadingMore) Loading()
+        if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
     val visual = display.layout in setOf(Layout.Gallery, Layout.Grid, Layout.Video, Layout.Shorts)
@@ -137,7 +152,7 @@ fun PostFeed(
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 12 }
                             .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
                     }
-                    LazyVerticalGrid(GridCells.Adaptive(120.dp), modifier.fillMaxSize(), state, contentPadding) {
+                    LazyVerticalGrid(GridCells.Fixed(3), modifier.fillMaxSize(), state, contentPadding) {
                         header?.let { h -> item(span = { GridItemSpan(maxLineSpan) }) { h() } }
                         items(posts, key = { it.id }) { Box(Modifier.padding(1.dp)) { GridTile(it) } }
                         item(span = { GridItemSpan(maxLineSpan) }) { footer() }
@@ -161,7 +176,7 @@ fun PostFeed(
                         snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.key } }.collect { keys ->
                             seen?.let { f -> keys.forEach { k -> posts.firstOrNull { it.id == k }?.let(f) } }
                             val now = nowMillis()
-                            keys.forEach { since.getOrPut(it) { now } }
+                            keys.forEach { if (it !in since) since[it] = now }
                             (since.keys - keys.toSet()).forEach { k ->
                                 val t = since.remove(k) ?: return@forEach
                                 dwell?.let { d -> posts.firstOrNull { it.id == k }?.let { d(it, now - t) } }
@@ -174,16 +189,43 @@ fun PostFeed(
                             posts.drop((last - 1).coerceAtLeast(0)).take(TRANSLATE_AHEAD).forEach { p -> vm.ensureLang(p); p.quoted?.let(vm::ensureLang) }
                         }
                     }
-                    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
-                    LazyColumn(Modifier.fillMaxSize(), state, readablePadding(contentPadding, maxWidth)) {
+                    LazyColumn(modifier.fillMaxSize(), state, contentPadding) {
                         header?.let { h -> item { h() } }
-                        items(posts, key = { it.id }) { p -> Column(Modifier.onRightClick { vm.contextMenuFor = p.id }) { ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) } }
+                        items(posts, key = { it.id }) { p -> ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) }
                         item { footer() }
-                    }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * An empty or error message inside a list. EmptyScreen scrolls by itself, and a scrolling view inside a list's
+ * item crashes Compose (infinite height), so lists use this instead.
+ */
+@Composable
+fun EmptyItem(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.material3.Text(text, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+        if (action != null && onAction != null) androidx.compose.material3.OutlinedButton(onClick = onAction) { androidx.compose.material3.Text(action) }
+    }
+}
+
+/** The one loading indicator: a small spinner, centred, instead of a bar across the screen. */
+@Composable
+fun Loading(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            Modifier.size(22.dp).semantics { contentDescription = "Loading" },
+            strokeWidth = 2.dp,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            trackColor = androidx.compose.ui.graphics.Color.Transparent,
+        )
     }
 }
 

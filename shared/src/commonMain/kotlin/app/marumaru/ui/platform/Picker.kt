@@ -1,31 +1,25 @@
-package app.marumaru
-
-import androidx.compose.ui.Modifier
+package app.marumaru.ui.platform
 
 import androidx.compose.runtime.Composable
+import app.marumaru.features.VideoAttachment
 
-/** A photo or video picked from the device; read only when it's used (videos stream straight into the upload). */
-class PickedFile(
-    val name: String?,
-    val type: String,
-    val size: Long?,
-    /** What the picture loader shows as its preview (a content URI, a file path). */
-    val preview: Any,
-    val open: () -> io.ktor.utils.io.ByteReadChannel,
-)
+/** A photo or video the person picked: its address on the device (a content:// link on Android, a file path on iOS). */
+class PickedFile(val ref: String)
 
-enum class PickKind { Images, Video }
+enum class PickKind { Image, Images, Video }
 
-/** The system's photo picker: up to [max] pictures, or one video. Returns the function that opens it. */
+/** The system's photo and video picker; [max] above 1 lets [PickKind.Images] pick several. */
 @Composable
-expect fun rememberPicker(kind: PickKind, max: Int, onPicked: (List<PickedFile>) -> Unit): () -> Unit
-
-/** Files dragged onto this from the computer's file manager (desktop); phones have no drag and drop between apps here. */
-@Composable
-expect fun Modifier.dropFiles(onFiles: (List<PickedFile>) -> Unit): Modifier
+expect fun rememberPicker(kind: PickKind, max: Int = 1, onPicked: (List<PickedFile>) -> Unit): () -> Unit
 
 /**
- * A picked photo re-encoded as JPEG under [maxBytes] (Bluesky's limit is about 1 MB), its long edge at most 2048 px.
- * Re-encoding also drops the photo's metadata, location included.
+ * Re-encodes a picked photo as JPEG under [maxBytes] (Bluesky's blob limit is about 1 MB),
+ * scaling the long edge to at most 2048 px. Also strips EXIF, including location. Blocking.
  */
-expect suspend fun prepareImage(f: PickedFile, maxBytes: Int = 950_000): ByteArray
+expect fun prepareImage(f: PickedFile, maxBytes: Int = 950_000): ByteArray
+
+/** A picked video for upload (streamed from storage where the platform can). */
+expect fun videoAttachment(f: PickedFile): VideoAttachment
+
+/** The picked file's name, when the system says. */
+expect fun fileName(f: PickedFile): String?

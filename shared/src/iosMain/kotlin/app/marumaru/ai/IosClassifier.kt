@@ -1,12 +1,12 @@
-package app.marumaru
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class, kotlinx.cinterop.BetaInteropApi::class)
 
-import kotlinx.cinterop.BetaInteropApi
-import kotlinx.cinterop.ExperimentalForeignApi
+package app.marumaru.ai
+
+import app.marumaru.config.AppConfig
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import okio.FileSystem
 import platform.Foundation.NSData
 import platform.Foundation.create
 import kotlin.coroutines.resume
@@ -27,16 +27,19 @@ interface ClassifyBridge {
     fun heads(): String
 }
 
-class IosClassifier(private val bridge: ClassifyBridge) : Classify.Engine {
+class IosClassifier(private val bridge: ClassifyBridge) : ModelEngine {
     override fun embed(text: String): FloatArray? = bridge.embed(text)?.toFloatArray()
     override fun heads(): String = bridge.heads()
 
-    @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
-    override suspend fun picture(url: String): Classify.Picture? {
+    // shortcut: [priority] isn't used yet (Android orders downloads by it); add a ranked queue if pictures lag on iOS.
+    override suspend fun picture(url: String, priority: Int): Classify.Picture? {
         // Through the picture cache: what the feed already loaded isn't downloaded again, and what it loads next is there.
         val loader = coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)
-        withTimeoutOrNull(3_000) { loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build()) } ?: return null
-        val bytes = loader.diskCache?.openSnapshot(url)?.use { s -> FileSystem.SYSTEM.read(s.data) { readByteArray() } } ?: return null
+        withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
+            loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build())
+        } ?: return null
+        // The cache's own file system: its files aren't readable through FileSystem.SYSTEM on iOS.
+        val bytes = loader.diskCache?.let { c -> c.openSnapshot(url)?.use { s -> c.fileSystem.read(s.data) { readByteArray() } } } ?: return null
         val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
         return suspendCancellableCoroutine { c -> bridge.look(data) { labels, nudity -> c.resume(Classify.Picture(labels, nudity)) } }
     }

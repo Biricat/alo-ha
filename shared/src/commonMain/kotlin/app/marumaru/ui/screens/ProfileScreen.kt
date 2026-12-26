@@ -1,7 +1,39 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.features.Connection
+import app.marumaru.features.Connections
+import app.marumaru.features.CustomSource
+import app.marumaru.features.HomeSoftware
+import app.marumaru.features.Lists
+import app.marumaru.features.Message
+import app.marumaru.features.Messages
+import app.marumaru.features.Profile
+import app.marumaru.features.ProfileRef
+import app.marumaru.features.UserList
+import app.marumaru.features.target
+import app.marumaru.model.Layout
+import app.marumaru.model.Network
+import app.marumaru.model.Person
+import app.marumaru.model.Sort
+import app.marumaru.model.bech32
+import app.marumaru.model.filtered
+import app.marumaru.networks.private.networkName
+import app.marumaru.model.personKey
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.networks.loops.Loops
+import app.marumaru.text.compact
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.text.PostBody
+import app.marumaru.ui.text.RichName
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.DropdownMenu
+import app.marumaru.ui.components.header
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,10 +69,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.EmptyScreen
-import app.marumaru.mihon.EmptyScreenAction
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.EmptyScreen
+import app.marumaru.ui.components.EmptyScreenAction
+import app.marumaru.ui.components.secondaryItemAlpha
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -48,7 +80,7 @@ import kotlinx.coroutines.launch
 fun ProfileScreen(vm: FeedViewModel, ref: ProfileRef, known: Person? = null) {
     var title by remember { mutableStateOf(known) }
     Scaffold(
-        topBar = { AppBar(title = title?.name?.replace(Regex(""":[A-Za-z0-9_+\-]+(@[A-Za-z0-9.\-]+)?:"""), "")?.trim()?.ifBlank { null } ?: stringResource(Res.string.profile), subtitle = title?.handle ?: networkName(ref.network, ref.host), navigateUp = { vm.pop() }) },
+        topBar = { AppBar(title = title?.name?.replace(Regex(""":[A-Za-z0-9_+\-]+(@[A-Za-z0-9.\-]+)?:"""), "")?.trim()?.ifBlank { null } ?: "Profile", subtitle = title?.handle ?: networkName(ref.network, ref.host), navigateUp = { vm.pop() }) },
     ) { pad -> ProfileContent(vm, ref, pad, known) { title = it } }
 }
 
@@ -69,7 +101,7 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
         r == null && known != null -> PostFeed(vm, emptyList(), vm.view.display, vm.filter.cw, contentPadding = pad, loadingMore = true, header = { ProfileHeader(vm, known) })
         r == null -> Box(Modifier.padding(pad)) { Loading() }
         r.isFailure -> Box(Modifier.padding(pad)) {
-            EmptyScreen(r.exceptionOrNull()?.friendly ?: stringResource(Res.string.couldn_t_load_this_profile), actions = listOf(EmptyScreenAction(stringResource(Res.string.retry), Ix.Refresh.vec()) { attempt++ }))
+            EmptyScreen(r.exceptionOrNull()?.friendly ?: "Couldn't load this profile.", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ }))
         }
         else -> {
             val profile = r.getOrThrow()
@@ -131,20 +163,20 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
         // Mutuals are yours to check: shown only on your own profiles.
         val mine = vm.accounts.any { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
         val stats = listOfNotNull(
-            person.posts?.let { stringResource(Res.string.posts, (compact(it)).toString()) },
-            person.followers?.let { stringResource(Res.string.followers, (compact(it)).toString()) },
-            person.following?.let { stringResource(Res.string.following_2, (compact(it)).toString()) },
+            person.posts?.let { "${compact(it)} posts" },
+            person.followers?.let { "${compact(it)} followers" },
+            person.following?.let { "${compact(it)} following" },
         )
         if (Connections.supported(person.network)) {
             // Followers, following and mutuals open their lists.
             val ref = ProfileRef(person.network, person.host, person.id, person.via)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                person.posts?.let { Text(stringResource(Res.string.posts, (compact(it)).toString()), style = MaterialTheme.typography.bodyMedium) }
+                person.posts?.let { Text("${compact(it)} posts", style = MaterialTheme.typography.bodyMedium) }
                 listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (mine) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
                     Text(
-                        (n?.let { "${compact(it)} " } ?: "") + kind.text().lowercase(),
+                        (n?.let { "${compact(it)} " } ?: "") + kind.label.lowercase(),
                         style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.show_2, (kind.text().lowercase()).toString())) { vm.push(Route.ConnectionsOf(ref, person.name, kind)) },
+                        modifier = Modifier.clickable(onClickLabel = "Show ${kind.label.lowercase()}") { vm.push(Route.ConnectionsOf(ref, person.name, kind)) },
                     )
                 }
             }
@@ -153,14 +185,14 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
         val key = listOf(personKey(person.network, person.handle, person.host), personKey(person.network, person.handle)).firstOrNull { it in vm.filter.hiddenPeople }
         if (key != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(Res.string.hidden_everywhere_in_marumaru), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { vm.unhide(key) }) { Text(stringResource(Res.string.unhide)) }
+                Text("Hidden everywhere in Hiroba.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { vm.unhide(key) }) { Text("Unhide") }
             }
         }
         val own = vm.accounts.firstOrNull { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (own != null) {
-                OutlinedButton(onClick = { vm.push(Route.EditProfile(own.key)) }, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.edit_profile)) }
+                OutlinedButton(onClick = { vm.push(Route.EditProfile(own.key)) }, modifier = Modifier.weight(1f)) { Text("Edit profile") }
             } else {
                 if (canFollow) {
                     val following = vm.isFollowing(person)
@@ -171,11 +203,11 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
                             busy = false
                         }
                     }
-                    if (following) OutlinedButton(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.following)) }
-                    else Button(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.follow)) }
+                    if (following) OutlinedButton(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Following") }
+                    else Button(onClick = toggle, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Follow") }
                 }
                 if (Messages.supported(person.network)) {
-                    OutlinedButton(onClick = { vm.messagePerson(person) }, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.message)) }
+                    OutlinedButton(onClick = { vm.messagePerson(person) }, modifier = Modifier.weight(1f)) { Text("Message") }
                 }
                 ProfileMenu(vm, person)
             }
@@ -191,18 +223,18 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
     var lists by remember { mutableStateOf<List<UserList>?>(null) }
     val domain = person.target().domain
     androidx.compose.foundation.layout.Box {
-        androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More.vec(), stringResource(Res.string.more_options_for, (person.handle).toString())) }
+        androidx.compose.material3.IconButton(onClick = { open = true }) { androidx.compose.material3.Icon(Ix.More, "More options for ${person.handle}") }
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
             if (Lists.supported(person.network)) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.add_to_list)) }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Add to list") }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
             }
-            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.add_to_custom_feed)) }, onClick = { open = false; dialog = "custom" })
-            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.mute)) }, onClick = { open = false; vm.block(person.target(), mute = true) })
-            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.block), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "block" })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Add to custom feed") }, onClick = { open = false; dialog = "custom" })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Mute") }, onClick = { open = false; vm.block(person.target(), mute = true) })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Block", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "block" })
             if ('.' in domain && person.network != Network.Bluesky && person.network != Network.Nostr) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.block_2, (domain).toString()), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "server" })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Block $domain", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "server" })
             }
-            androidx.compose.material3.DropdownMenuItem(text = { Text(stringResource(Res.string.report), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "report" })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Report", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "report" })
         }
     }
     when (dialog) {
@@ -211,22 +243,22 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             vm,
             CustomSource(CustomSource.Kind.Person, when (person.network) { Network.Nostr -> bech32("npub", person.id); else -> person.target().fullHandle }),
         ) { dialog = null }
-        "block" -> ConfirmDialog(stringResource(Res.string.block_3, (person.handle).toString()), stringResource(Res.string.you_won_t_see_them_anywhere_in_hiroba_an, (networkName(person.network, person.host)).toString()), stringResource(Res.string.block), { dialog = null }) { vm.block(person.target(), mute = false) }
-        "server" -> ConfirmDialog(stringResource(Res.string.block_3, (domain).toString()), stringResource(Res.string.hides_everyone_on_across_your_feeds_and, (domain).toString()), stringResource(Res.string.block_server), { dialog = null }) { vm.blockServer(domain) }
+        "block" -> ConfirmDialog("Block ${person.handle}?", "You won't see them anywhere in Hiroba, and they're blocked on your ${networkName(person.network, person.host)} account if you have one.", "Block", { dialog = null }) { vm.block(person.target(), mute = false) }
+        "server" -> ConfirmDialog("Block $domain?", "Hides everyone on $domain across your feeds and blocks the server on each of your accounts that supports it.", "Block server", { dialog = null }) { vm.blockServer(domain) }
     }
     lists?.let { ls ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { lists = null },
-            title = { Text(stringResource(Res.string.add_to_list)) },
+            title = { Text("Add to list") },
             text = {
                 Column {
-                    if (ls.isEmpty()) Text(stringResource(Res.string.no_lists_yet_make_one_in_you_lists))
+                    if (ls.isEmpty()) Text("You have no lists yet. Create one from You › ⋯ › Lists.")
                     ls.forEach { l ->
                         Text(l.title, Modifier.fillMaxWidth().clickable { scope.launch { vm.addToList(person, l); lists = null } }.padding(vertical = 12.dp))
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { lists = null }) { Text(stringResource(Res.string.close)) } },
+            confirmButton = { TextButton(onClick = { lists = null }) { Text("Close") } },
         )
     }
 }

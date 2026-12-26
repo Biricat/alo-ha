@@ -1,7 +1,10 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.model.Network
+import app.marumaru.networks.private.NetManifest
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,8 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.secondaryItemAlpha
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
@@ -52,7 +55,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
     val look = { scope.launch { found = vm.discoverNetwork(input) } }
     LaunchedEffect(Unit) { if (input0.isNotBlank()) look() }
 
-    Scaffold(topBar = { AppBar(title = found?.second?.name ?: stringResource(Res.string.private_network), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = found?.second?.name ?: "Private network", navigateUp = { vm.pop() }) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -60,15 +63,15 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
             val f = found
             if (f == null) {
                 Text(
-                    stringResource(Res.string.a_private_network_is_a_social_network_so),
+                    "A private network is a social network someone runs for their own group. Ask them for its address or an invite link.",
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),
                 )
                 OutlinedTextField(
                     input, { input = it; PrivateNet.inviteIn(it)?.let { c -> invite = c; signUp = true } }, singleLine = true,
-                    label = { Text(stringResource(Res.string.address_or_invite_link)) }, placeholder = { Text(stringResource(Res.string.friends_example)) },
+                    label = { Text("Address or invite link") }, placeholder = { Text("friends.example") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
                 )
-                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(Res.string.next_step)) }
+                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
             } else {
                 val (host, m) = f
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -81,26 +84,26 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 val canSignUp = m.signup != "closed"
                 if (canSignUp) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf(false to stringResource(Res.string.sign_in), true to stringResource(Res.string.sign_up)).forEachIndexed { i, (v, label) ->
+                        listOf(false to "Sign in", true to "Sign up").forEachIndexed { i, (v, label) ->
                             SegmentedButton(signUp == v, { signUp = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
                         }
                     }
                 }
                 val joining = signUp && canSignUp
-                OutlinedTextField(user, { user = it }, singleLine = true, label = { Text(stringResource(Res.string.username)) }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(user, { user = it }, singleLine = true, label = { Text("Username") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
-                    password, { password = it }, singleLine = true, label = { Text(stringResource(Res.string.password)) },
+                    password, { password = it }, singleLine = true, label = { Text("Password") },
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth(),
                 )
-                if (joining && m.signup == "invite") OutlinedTextField(invite, { invite = it }, singleLine = true, label = { Text(stringResource(Res.string.invite_code)) }, modifier = Modifier.fillMaxWidth())
+                if (joining && m.signup == "invite") OutlinedTextField(invite, { invite = it }, singleLine = true, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth())
                 Button(
                     enabled = user.isNotBlank() && password.isNotBlank() && (!joining || m.signup != "invite" || invite.isNotBlank()) && !vm.authBusy,
                     onClick = { vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }) },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (joining) stringResource(Res.string.create_account) else stringResource(Res.string.sign_in)) }
-                if (!canSignUp) Text(stringResource(Res.string.new_accounts_on_are_made_by_whoever_runs, (m.name).toString()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                ) { Text(if (joining) "Create account" else "Sign in") }
+                if (!canSignUp) Text("New accounts on ${m.name} are made by whoever runs it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Text(
-                    stringResource(Res.string.posts_from_stay_private_hiroba_never_sha, (m.name).toString()),
+                    "Posts from ${m.name} stay private: Hiroba never shares them to other networks, lists them anywhere or sends them to AI.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),
                 )
             }

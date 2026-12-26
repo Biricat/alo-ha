@@ -1,5 +1,38 @@
-package app.marumaru
+package app.marumaru.networks.private
 
+import app.marumaru.platform.synchronized
+import app.marumaru.net.toRequestBody
+import app.marumaru.net.toMediaType
+import app.marumaru.net.execute
+import app.marumaru.net.Request
+import kotlin.concurrent.Volatile
+import app.marumaru.model.Epoch
+import app.marumaru.config.AppConfig
+import app.marumaru.features.Profile
+import app.marumaru.features.Thread
+import app.marumaru.model.Account
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Notice
+import app.marumaru.model.NoticeKind
+import app.marumaru.model.Person
+import app.marumaru.model.Post
+import app.marumaru.model.Reaction
+import app.marumaru.net.HttpError
+import app.marumaru.net.Page
+import app.marumaru.net.bool
+import app.marumaru.net.delete
+import app.marumaru.net.enc
+import app.marumaru.net.float
+import app.marumaru.net.get
+import app.marumaru.net.int
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.net.post
+import app.marumaru.net.postMultipart
+import app.marumaru.net.send
+import app.marumaru.net.str
+import app.marumaru.net.time
 import kotlin.time.Instant
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -35,26 +68,11 @@ data class NetManifest(
 @Serializable
 data class NetAudience(val id: String, val label: String)
 
-object PrivateNet : NetworkClient, Timeline {
-    override val timeline get() = this
-    override val account get() = PrivateAccount
-    override val federation get() = Federation.None
-
-    /** What [a]'s network offers, from its manifest's features. */
-    override fun capabilities(a: Account?): Capabilities {
-        val m = a?.let { manifest(it.host) ?: runCatching { of(it) }.getOrNull() }
-        return Capabilities(
-            reposts = false, threads = true, connections = true,
-            edits = m?.has("edit") == true, maxImages = if (m != null && !m.has("media")) 0 else null,
-        )
-    }
-
-    private val manifests = SafeMap<String, NetManifest>()
+object PrivateNet {
+    private val manifests = HashMap<String, NetManifest>()
 
     /** Your token per private-network host, sent with image requests there (their media may need signing in). */
-    @kotlin.concurrent.Volatile var tokens: Map<String, String> = emptyMap()
-
-    init { privateNetworkName = { host -> manifest(host)?.name } }
+    @Volatile var tokens: Map<String, String> = emptyMap()
 
     fun useAccounts(accounts: List<Account>) {
         tokens = accounts.filter { it.network == Network.Private }.associate { it.host to it.token }
@@ -62,19 +80,21 @@ object PrivateNet : NetworkClient, Timeline {
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
     }
 
+    private val jsonType = "application/json".toMediaType()
 
     fun parse(text: String): NetManifest = json.decodeFromString(NetManifest.serializer(), text)
 
-    fun remember(host: String, m: NetManifest) { manifests[host] = m }
-    fun manifest(host: String): NetManifest? = manifests[host]
+    fun remember(host: String, m: NetManifest) = synchronized(manifests) { manifests[host] = m }
+    fun manifest(host: String): NetManifest? = synchronized(manifests) { manifests[host] }
     fun of(a: Account): NetManifest = manifest(a.host) ?: parse(a.extra ?: error("No description for ${a.host}.")).also { remember(a.host, it) }
 
     /** Reads `/.well-known/marumaru.json` from [input]: a domain, a URL or an invite link. */
-    suspend fun discover(input: String): Pair<String, NetManifest> {
+    fun discover(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
-        val res = request(Req("https://$host/.well-known/marumaru.json"))
-        if (!res.ok) error("$host isn't set up for Hiroba.")
-        val body = res.body
+        val body = execute(Request.Builder().url("https://$host/.well-known/marumaru.json").header("User-Agent", AppConfig.USER_AGENT).build()).use {
+            if (!it.isSuccessful) error("$host isn't set up for Hiroba.")
+            it.body.string()
+        }
         return host to parse(body).also { remember(host, it) }
     }
 
@@ -136,19 +156,19 @@ object PrivateNet : NetworkClient, Timeline {
     private fun absolute(u: String, host: String) = if (u.startsWith("/")) "https://$host$u" else u
 
     /** `{items, next}` pages; [path] gets the cursor appended. */
-    suspend fun page(a: Account, path: String, cursor: String?): Page {
-        val r = Req(url(a, path + (if ('?' in path) "&" else "?") + "limit=30" + (cursor?.let { "&cursor=" + enc(it) } ?: ""))).fetch(a.token)
+    fun page(a: Account, path: String, cursor: String?): Page {
+        val r = get(url(a, path + (if ('?' in path) "&" else "?") + "limit=30" + (cursor?.let { "&cursor=" + enc(it) } ?: "")), a.token)
         return Page(r["items"].list.map { post(a.host, a.key, it) }, r["next"].str?.takeIf { it.isNotBlank() && it != cursor })
     }
 
     /** Posts by people you follow there (and your own): goes into Following. */
-    suspend fun feed(a: Account, cursor: String?) = page(a, "/feed", cursor)
+    fun feed(a: Account, cursor: String?) = page(a, "/feed", cursor)
 
     /** Every post on the network, newest first: the network's own Home tab. */
-    suspend fun everything(a: Account, cursor: String?) = page(a, "/posts", cursor)
+    fun everything(a: Account, cursor: String?) = page(a, "/posts", cursor)
 
-    private suspend fun threadOf(a: Account, p: Post): Thread {
-        val r = Req(url(a, "/posts/${enc(p.nativeId)}/thread")).fetch(a.token)
+    fun thread(a: Account, p: Post): Thread {
+        val r = get(url(a, "/posts/${enc(p.nativeId)}/thread"), a.token)
         val focus = r["post"]?.let { post(a.host, a.key, it) } ?: p
         // Replies come flat, each naming what it answers; depth follows those links.
         val replies = r["replies"].list.map { post(a.host, a.key, it) }
@@ -162,14 +182,13 @@ object PrivateNet : NetworkClient, Timeline {
         return Thread(r["ancestors"].list.map { post(a.host, a.key, it) }, focus, ordered)
     }
 
-    private suspend fun profileOf(a: Account, id: String): Profile =
-        Profile(person(a.host, a.key, Req(url(a, "/people/${enc(id)}")).fetch(a.token)), page(a, "/people/${enc(id)}/posts", null).posts)
+    fun profile(a: Account, id: String): Profile =
+        Profile(person(a.host, a.key, get(url(a, "/people/${enc(id)}"), a.token)), page(a, "/people/${enc(id)}/posts", null).posts)
 
     /** Newest first; with [before], only older ones (paging back). */
-    override suspend fun notifications(a: Account, older: Notice?): List<Notice> {
+    fun notifications(a: Account, before: Instant? = null): List<Notice> {
         if (!of(a).has("notifications")) return emptyList()
-        val before = older?.at
-        return Req(url(a, "/notifications?limit=30" + (before?.let { "&before=${enc(it.toString())}" } ?: ""))).fetch(a.token)["items"].list.map { e ->
+        return get(url(a, "/notifications?limit=30" + (before?.let { "&before=${enc(it.toString())}" } ?: "")), a.token)["items"].list.map { e ->
             val kind = when (e["type"].str) {
                 "reply" -> NoticeKind.Reply
                 "like" -> NoticeKind.Reaction
@@ -184,122 +203,96 @@ object PrivateNet : NetworkClient, Timeline {
     }
 
     /** Who you are there; [Person.id] is what the network's /people routes take. */
-    suspend fun me(a: Account): Person = person(a.host, a.key, Req(url(a, "/me")).fetch(a.token))
+    fun me(a: Account): Person = person(a.host, a.key, get(url(a, "/me"), a.token))
 
     /** Your default audience for new posts there, if the network has audiences. */
-    suspend fun defaultAudience(a: Account): String? = of(a).audiences.takeIf { it.isNotEmpty() }?.let { list ->
-        Req(url(a, "/me")).fetch(a.token)["audience"].str?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
+    fun defaultAudience(a: Account): String? = of(a).audiences.takeIf { it.isNotEmpty() }?.let { list ->
+        get(url(a, "/me"), a.token)["audience"].str?.takeIf { id -> list.any { it.id == id } } ?: list.first().id
     }
 
-    internal suspend fun updateProfile(a: Account, name: String, bio: String) {
-        Req(url(a, "/me")).method("PATCH", jsonBody(buildJsonObject { put("name", name); put("bio", bio) })).fetch(a.token)
+    fun updateProfile(a: Account, name: String, bio: String) {
+        send(url(a, "/me"), "PATCH", buildJsonObject { put("name", name); put("bio", bio) }.toString().toRequestBody(jsonType), a.token)
     }
 
-    internal suspend fun uploadAvatar(a: Account, jpeg: ByteArray) {
-        Req(url(a, "/me/avatar")).post(Body.Multipart(emptyList(), listOf(FilePart("file", "avatar.jpg", Upload("image/jpeg", jpeg))))).fetch(a.token)
+    fun uploadAvatar(a: Account, jpeg: ByteArray) {
+        postMultipart(url(a, "/me/avatar"), emptyList(), jpeg, "avatar.jpg", a.token)
     }
 
     // ---------- writing ----------
 
-    override suspend fun publish(a: Account, d: Draft, reply: String?): Post? {
-        val media = d.images.map { upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }
-        val r = Req(url(a, "/posts")).post(jsonBody(buildJsonObject {
-            put("text", d.text)
-            d.replyTo?.let { put("replyTo", it.nativeId) }
-            d.cw?.takeIf { it.isNotBlank() }?.let { put("cw", it) }
-            if (d.replyTo == null) d.audiences[a.key]?.let { put("audience", it) }
+    fun publish(a: Account, text: String, replyTo: Post?, cw: String?, media: List<String>, audience: String? = null) = post(
+        url(a, "/posts"),
+        buildJsonObject {
+            put("text", text)
+            replyTo?.let { put("replyTo", it.nativeId) }
+            cw?.let { put("cw", it) }
+            if (replyTo == null) audience?.let { put("audience", it) }
             if (media.isNotEmpty()) putJsonArray("media") { media.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
-        })).fetch(a.token)
-        return Social.posted(a, r["id"].str, d)
-    }
+        },
+        a.token,
+    )
 
     /** Uploads a picture or video; returns its id for [publish]. */
-    internal suspend fun upload(a: Account, bytes: ByteArray, mime: String, alt: String?): String {
+    fun upload(a: Account, bytes: ByteArray, mime: String, alt: String?): String {
         if (!of(a).has("media")) error("${of(a).name} doesn't take pictures.")
-        val r = Req(url(a, "/media")).post(Body.Multipart(listOfNotNull(alt?.let { "alt" to it }), listOf(FilePart("file", "upload", Upload(mime, bytes))))).fetch(a.token)
+        val r = postMultipart(url(a, "/media"), listOfNotNull(alt?.let { "alt" to it }), bytes, "upload", a.token)
         return r["id"].str ?: error("Upload failed.")
     }
 
-    override suspend fun delete(a: Account, p: Post) { Req(url(a, "/posts/${enc(p.nativeId)}")).delete().fetch(a.token) }
+    fun delete(a: Account, p: Post) = delete(url(a, "/posts/${enc(p.nativeId)}"), a.token)
 
     /** Changes your post's text (needs the network's "edit" feature). */
-    override suspend fun edit(a: Account, p: Post, d: Draft) {
+    fun edit(a: Account, p: Post, text: String, cw: String?) {
         if (!of(a).has("edit")) error("${of(a).name} doesn't let you edit posts.")
-        val cw = d.cw?.takeIf { it.isNotBlank() }
-        Req(url(a, "/posts/${enc(p.nativeId)}")).method("PATCH", jsonBody(buildJsonObject { put("text", d.text); cw?.let { put("cw", it) } })).fetch(a.token)
+        send(url(a, "/posts/${enc(p.nativeId)}"), "PATCH", buildJsonObject { put("text", text); cw?.let { put("cw", it) } }.toString().toRequestBody(jsonType), a.token)
     }
 
-    override suspend fun like(a: Account, p: Post, on: Boolean): Post {
+    fun setLiked(a: Account, p: Post, on: Boolean) {
         val u = url(a, "/posts/${enc(p.nativeId)}/like")
-        if (on) Req(u).post(jsonBody(JsonObject(emptyMap()))).fetch(a.token) else Req(u).delete().fetch(a.token)
-        return p.copy(liked = on)
+        if (on) post(u, JsonObject(emptyMap()), a.token) else delete(u, a.token)
     }
 
     /** Who [personId] follows, or who follows them: `{items: [Person], next}`. */
-    override suspend fun connections(ref: ProfileRef, following: Boolean, a: Account?, cursor: String?): Pair<List<Person>, String?> {
-        val me = on(a, ref.host)
-        val r = Req(url(me, "/people/${enc(ref.id)}/${if (following) "following" else "followers"}?limit=50" + (cursor?.let { "&cursor=${enc(it)}" } ?: ""))).fetch(me.token)
-        return r["items"].list.map { person(me.host, me.key, it) } to r["next"].str?.takeIf { it.isNotBlank() && it != cursor }
+    fun connections(a: Account, personId: String, following: Boolean, cursor: String?): Pair<List<Person>, String?> {
+        val r = get(url(a, "/people/${enc(personId)}/${if (following) "following" else "followers"}?limit=50" + (cursor?.let { "&cursor=${enc(it)}" } ?: "")), a.token)
+        return r["items"].list.map { person(a.host, a.key, it) } to r["next"].str?.takeIf { it.isNotBlank() && it != cursor }
     }
 
-    override suspend fun follow(a: Account, person: Person, on: Boolean): Person {
-        val u = url(a, "/people/${enc(person.id)}/follow")
-        if (on) Req(u).post(jsonBody(JsonObject(emptyMap()))).fetch(a.token) else Req(u).delete().fetch(a.token)
-        return person.copy(isFollowing = on)
+    fun follow(a: Account, personId: String, on: Boolean) {
+        val u = url(a, "/people/${enc(personId)}/follow")
+        if (on) post(u, JsonObject(emptyMap()), a.token) else delete(u, a.token)
     }
 
     /** Takes [reply] off your post (comment rules), where the server allows it. */
-    override suspend fun removeReply(a: Account, root: Post, reply: Post): Boolean {
+    fun removeReply(a: Account, reply: Post): Boolean {
         if (!of(a).has("remove-replies")) return false
-        Req(url(a, "/posts/${enc(reply.nativeId)}")).delete().fetch(a.token)
+        delete(url(a, "/posts/${enc(reply.nativeId)}"), a.token)
         return true
     }
-
-    /** A private network is read only through your account on it. */
-    private fun on(a: Account?, host: String) = a?.takeIf { it.network == Network.Private && it.host == host } ?: error("Sign in to $host to see this.")
-
-    override suspend fun thread(p: Post, a: Account?) = threadOf(on(a, p.host), p)
-    override suspend fun moreReplies(p: Post, a: Account?, cursor: String?) = emptyList<Pair<Post, Int>>() to null
-    override suspend fun profile(ref: ProfileRef, a: Account?, withPosts: Boolean) = profileOf(on(a, ref.host), ref.id)
-    override suspend fun profilePosts(ref: ProfileRef, a: Account?, cursor: String?) = Page(emptyList(), null)
-
-    /** Private posts never leave their network: no lookups from elsewhere. */
-    override suspend fun resolvePost(a: Account, p: Post) = if (p.host == a.host) p.nativeId else error("${a.host} couldn't find this post.")
-    override suspend fun findPerson(host: String, handle: String, via: String?) = error("Open private profiles from their posts.")
-    override suspend fun repost(a: Account, p: Post, on: Boolean): Post = error("${p.sourceName} doesn't have reposts.")
-
-    override suspend fun home(a: Account, cursor: String?) = feed(a, cursor)
-    override suspend fun popular(host: String, a: Account?, cursor: String?) = Page(emptyList(), null)
-    override suspend fun local(host: String, a: Account?, cursor: String?) = Page(emptyList(), null)
-    override suspend fun feeds(a: Account) = listOf(Feeds.privateNetworkTab(a))
-    override suspend fun feed(f: FeedSource, a: Account, cursor: String?) = if (f.kind == "network") everything(a, cursor) else feed(a, cursor)
-    override suspend fun ownId(a: Account) = me(a).id
-    override suspend fun searchPosts(host: String, a: Account?, q: String, cursor: String?) = Page(emptyList(), null)
-    override suspend fun searchPeople(host: String, a: Account?, q: String) = emptyList<Person>()
 
     // ---------- accounts ----------
 
     /** Signs in, or with [invite] non-null signs up; returns the account. */
-    suspend fun authenticate(host: String, m: NetManifest, username: String, password: String, signUp: Boolean, invite: String?): Account {
+    fun authenticate(host: String, m: NetManifest, username: String, password: String, signUp: Boolean, invite: String?): Account {
         val body = buildJsonObject {
             put("username", username.removePrefix("@").trim()); put("password", password)
             if (signUp) invite?.takeIf { it.isNotBlank() }?.let { put("invite", it.trim()) }
         }
-        val res = request(Req(base(m, host) + if (signUp) "/signup" else "/login").post(jsonBody(body)))
-        val r = runCatching { json.parseToJsonElement(res.body) }.getOrNull()
-        if (!res.ok) throw HttpError(res.code, res.body, r["error"].str ?: r["message"].str ?: "HTTP ${res.code}")
+        val r = execute(
+            Request.Builder().url(base(m, host) + if (signUp) "/signup" else "/login").post(body.toString().toRequestBody(jsonType))
+                .header("User-Agent", AppConfig.USER_AGENT).build(),
+        ).use { res ->
+            val text = res.body.string()
+            val parsed = runCatching { json.parseToJsonElement(text) }.getOrNull()
+            if (!res.isSuccessful) throw HttpError(res.code, text, parsed["error"].str ?: parsed["message"].str ?: "HTTP ${res.code}")
+            parsed
+        }
         val token = r["token"].str ?: error("${m.name} didn't send back a sign-in token.")
         val me = r["user"]?.let { person(host, "", it) }
         return Account(Network.Private, host, me?.handle ?: "@${username.removePrefix("@")}", token, extra = json.encodeToString(NetManifest.serializer(), m))
     }
 }
 
-/** Your name, bio and picture on a private network (no banners). */
-object PrivateAccount : AccountPart {
-    override suspend fun updateProfile(a: Account, name: String, bio: String) = PrivateNet.updateProfile(a, name, bio)
-
-    override suspend fun updateImages(a: Account, avatar: ByteArray?, banner: ByteArray?) {
-        if (banner != null) error("${PrivateNet.of(a).name} doesn't have banners.")
-        avatar?.let { PrivateNet.uploadAvatar(a, it) }
-    }
-}
+/** What to call where a post or person lives: the network, or for a private network its own name (or address). */
+fun networkName(n: Network, host: String) = if (n == Network.Private) PrivateNet.manifest(host)?.name ?: host else n.label
+val Post.sourceName get() = networkName(network, host)

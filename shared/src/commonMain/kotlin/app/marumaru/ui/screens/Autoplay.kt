@@ -1,18 +1,30 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-
-import org.jetbrains.compose.resources.stringResource
-
-import androidx.compose.foundation.background
+import app.marumaru.ui.platform.durationLabel
+import app.marumaru.model.Media
+import app.marumaru.model.Post
+import app.marumaru.net.float
+import app.marumaru.net.friendly
+import app.marumaru.net.get
+import app.marumaru.net.list
+import app.marumaru.net.ratio
+import app.marumaru.text.inline
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -23,12 +35,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.currentStateAsState
+
 
 /** Which inline video is the one to play: the most visible, once at least 60% of it is on screen. */
 class AutoplayFocus {
@@ -41,6 +52,9 @@ val LocalCovered = compositionLocalOf { false }
 
 /** Provided by lists of posts; without one, videos only show their thumbnail. */
 val LocalAutoplay = compositionLocalOf<AutoplayFocus?> { null }
+
+/** Whether videos may play on their own right now: the setting, the connection, and the system's "remove animations". */
+expect fun autoplayAllowed(mode: AutoplayMode): Boolean
 
 /**
  * A video in a feed: its thumbnail, and when it's the most visible video on screen, the video itself playing
@@ -69,46 +83,22 @@ fun InlineVideo(p: Post, m: Media, modifier: Modifier) {
     }
 }
 
+
+/** The playing video over its thumbnail, with time left and the mute switch; tapping opens the full player. */
 @Composable
-private fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifier, onOpen: () -> Unit) {
-    val v = rememberVideoPlayback(vm, p, m, loop = true)
-    if (!v.ready) return
-    var left by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(v) {
-        while (true) {
-            left = v.durationMs.takeIf { it > 0 }?.let { (it - v.positionMs).coerceAtLeast(0) / 1000 }
-            kotlinx.coroutines.delay(500)
-        }
-    }
-    Box(modifier) {
-        VideoSurface(v, Modifier.matchParentSize(), controls = false, fill = true)
-        // The thumbnail stays on top until the first frame is actually drawn.
-        if (!v.firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.matchParentSize())
-        Box(Modifier.matchParentSize().clickable(onClickLabel = stringResource(Res.string.watch), onClick = onOpen))
-        left?.let { s ->
-            androidx.compose.material3.Text(
-                "${s / 60}:${(s % 60).toString().padStart(2, '0')}",
-                color = androidx.compose.ui.graphics.Color.White,
-                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
-                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(8.dp)
-                    .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
-            )
-        }
-        MuteButton(vm, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(6.dp))
-    }
-}
+internal expect fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier: Modifier, onOpen: () -> Unit)
 
 /** One switch for every video in the app: unmute here and the next video plays with sound too. */
 @Composable
 fun MuteButton(vm: FeedViewModel, modifier: Modifier = Modifier) {
     Box(
         modifier.size(34.dp).clip(CircleShape).background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.6f))
-            .clickable(onClickLabel = if (vm.videoMuted) stringResource(Res.string.turn_sound_on) else stringResource(Res.string.mute)) { vm.toggleVideoMuted() },
+            .clickable(onClickLabel = if (vm.videoMuted) "Turn sound on" else "Mute") { vm.toggleVideoMuted() },
         contentAlignment = androidx.compose.ui.Alignment.Center,
     ) {
         androidx.compose.material3.Icon(
-            (if (vm.videoMuted) Ix.VolumeSlash else Ix.Volume).vec(),
-            if (vm.videoMuted) stringResource(Res.string.sound_off) else stringResource(Res.string.sound_on),
+            (if (vm.videoMuted) Ix.VolumeSlash else Ix.Volume),
+            if (vm.videoMuted) "Sound off" else "Sound on",
             Modifier.size(18.dp), tint = androidx.compose.ui.graphics.Color.White,
         )
     }

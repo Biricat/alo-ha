@@ -1,7 +1,26 @@
-package app.marumaru
+package app.marumaru.ui.screens
 
-import app.marumaru.res.*
-import org.jetbrains.compose.resources.stringResource
+import app.marumaru.features.AccountTools
+import app.marumaru.features.Discover
+import app.marumaru.features.Lists
+import app.marumaru.features.Messages
+import app.marumaru.features.Servers
+import app.marumaru.model.Account
+import app.marumaru.model.Network
+import app.marumaru.model.bech32
+import app.marumaru.model.publicNetworks
+import app.marumaru.net.Pixelfed
+import app.marumaru.net.get
+import app.marumaru.net.post
+import app.marumaru.net.time
+import app.marumaru.networks.hubzilla.Hubzilla
+import app.marumaru.networks.loops.Loops
+import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.Route
+import app.marumaru.ui.theme.Ix
+import app.marumaru.ui.theme.tint
+import app.marumaru.ui.components.DropdownMenu
+import app.marumaru.ui.components.padding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -43,17 +62,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import app.marumaru.mihon.AppBar
-import app.marumaru.mihon.HeadingItem
-import app.marumaru.mihon.secondaryItemAlpha
+import app.marumaru.ui.components.AppBar
+import app.marumaru.ui.components.HeadingItem
+import app.marumaru.ui.components.secondaryItemAlpha
 import kotlinx.coroutines.launch
 
-private fun howToSignIn(n: Network) = when {
-    n == Network.Misskey -> "Misskey, Sharkey, Iceshrimp, CherryPick and other forks"
-    n.client.signIn?.browser == true -> "Pick your server, then sign in on its page"
-    n == Network.Bluesky -> "Handle and app password"
-    n == Network.Nostr -> "Private key to post, or npub to read"
-    n == Network.Hubzilla -> "Pick your hub, then your channel name and password"
+private val browserSignIn = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Loops)
+
+private fun howToSignIn(n: Network) = when (n) {
+    Network.Misskey -> "Misskey, Sharkey, Iceshrimp, CherryPick and other forks"
+    in browserSignIn -> "Pick your server, then sign in on its page"
+    Network.Bluesky -> "Handle and app password"
+    Network.Nostr -> "Private key to post, or npub to read"
+    Network.Hubzilla -> "Pick your hub, then your channel name and password"
     else -> "Pick your server, then username and password"
 }
 
@@ -72,13 +93,13 @@ fun AccountsScreen(vm: FeedViewModel) {
     val count = vm.accounts.size
     LaunchedEffect(count) { adding = null } // close the dialog once an account lands
 
-    Scaffold(topBar = { AppBar(title = stringResource(Res.string.accounts), navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = "Accounts", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
-            item { HeadingItem(stringResource(Res.string.your_accounts)) }
+            item { HeadingItem("Your accounts") }
             if (vm.accounts.isEmpty()) {
                 item {
                     Text(
-                        stringResource(Res.string.no_accounts_yet_so_home_shows_public_pos),
+                        "No accounts yet, so Home shows public posts from each network. Add one to see your own timeline, or join a network below.",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).secondaryItemAlpha(),
                     )
@@ -91,7 +112,7 @@ fun AccountsScreen(vm: FeedViewModel) {
                     supportingContent = {
                         Text(listOfNotNull(
                             a.network.label,
-                            if (!a.network.client.capabilities(a).canWrite) "read-only" else null,
+                            if (a.network == Network.Nostr && a.secret == null) "read-only" else null,
                             if (several && a.preferred) "acts for Discover and All" else null,
                         ).joinToString(" · "))
                     },
@@ -101,34 +122,34 @@ fun AccountsScreen(vm: FeedViewModel) {
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
             }
-            item { HeadingItem(stringResource(Res.string.sign_in)) }
-            items(signInNetworks) { n ->
+            item { HeadingItem("Sign in") }
+            items(publicNetworks) { n ->
                 ListItem(
                     headlineContent = { Text(n.label) },
                     supportingContent = { Text(howToSignIn(n)) },
                     leadingContent = { NetworkMark(n) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.sign_in_to, (n.label).toString())) {
+                    modifier = Modifier.clickable(onClickLabel = "Sign in to ${n.label}") {
                         vm.authMessage = null
-                        if (!n.client.needsServer) adding = n else vm.push(Route.Servers(n, signUp = false))
+                        if (n == Network.Bluesky || n == Network.Nostr) adding = n else vm.push(Route.Servers(n, signUp = false))
                     }.padding(horizontal = 8.dp),
                 )
             }
             item {
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.private_network)) },
-                    supportingContent = { Text(stringResource(Res.string.add_one_by_its_address_or_an_invite_link)) },
+                    headlineContent = { Text("Private network") },
+                    supportingContent = { Text("Add one by its address or an invite link") },
                     leadingContent = { NetworkMark(Network.Private) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable(onClickLabel = stringResource(Res.string.add_a_private_network)) { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
+                    modifier = Modifier.clickable(onClickLabel = "Add a private network") { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
                 )
             }
-            item { HeadingItem(stringResource(Res.string.join_a_network)) }
+            item { HeadingItem("Join a network") }
             items(publicNetworks) { n ->
                 ListItem(
-                    headlineContent = { Text(stringResource(Res.string.new_account, (n.label).toString())) },
-                    supportingContent = { Text(if (n == Network.Nostr) stringResource(Res.string.make_a_key_on_this_phone) else if (n == Network.Bluesky) stringResource(Res.string.sign_up_at_bsky_app) else stringResource(Res.string.choose_a_server_to_join)) },
-                    leadingContent = { Icon(Ix.UserAdd.vec(), null) },
+                    headlineContent = { Text("New ${n.label} account") },
+                    supportingContent = { Text(if (n == Network.Nostr) "Make a key on this phone" else if (n == Network.Bluesky) "Sign up at bsky.app" else "Choose a server to join") },
+                    leadingContent = { Icon(Ix.UserAdd, null) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable {
                         when (n) {
@@ -150,16 +171,16 @@ fun AccountsScreen(vm: FeedViewModel) {
         var nsec by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { keyFor = null },
-            icon = { Icon(Ix.Key.vec(), null) },
-            title = { Text(stringResource(Res.string.add_your_private_key)) },
+            icon = { Icon(Ix.Key, null) },
+            title = { Text("Add your private key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(Res.string.your_nsec_lets_marumaru_post_as_and_stay, (a.handle).toString()))
-                    OutlinedTextField(nsec, { nsec = it }, label = { Text(stringResource(Res.string.nsec1)) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Text("With your nsec, Hiroba can post, react and message as ${a.handle}. The key is encrypted with your phone's keystore and never leaves the device.")
+                    OutlinedTextField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
-            confirmButton = { TextButton(enabled = nsec.isNotBlank(), onClick = { if (vm.addNostrKey(a, nsec)) keyFor = null }) { Text(stringResource(Res.string.add_key)) } },
-            dismissButton = { TextButton(onClick = { keyFor = null }) { Text(stringResource(Res.string.cancel)) } },
+            confirmButton = { TextButton(enabled = nsec.isNotBlank(), onClick = { if (vm.addNostrKey(a, nsec)) keyFor = null }) { Text("Add key") } },
+            dismissButton = { TextButton(onClick = { keyFor = null }) { Text("Cancel") } },
         )
     }
     backup?.let { a ->
@@ -168,20 +189,20 @@ fun AccountsScreen(vm: FeedViewModel) {
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
         AlertDialog(
             onDismissRequest = { backup = null },
-            icon = { Icon(Ix.Lock.vec(), null) },
-            title = { Text(stringResource(Res.string.back_up_your_key)) },
+            icon = { Icon(Ix.Lock, null) },
+            title = { Text("Back up your key") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(stringResource(Res.string.anyone_with_this_key_can_post_as_you_for))
+                    Text("Anyone with this key can post as you, forever. Store it in a password manager, never in a message.")
                     Text(if (reveal) nsec.orEmpty() else "nsec1••••••••••••••••", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(Res.string.public_key) + bech32("npub", a.token), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                    Text("Public key: " + bech32("npub", a.token), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 }
             },
             confirmButton = {
-                if (!reveal) TextButton(onClick = { reveal = true }) { Text(stringResource(Res.string.show)) }
-                else TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(nsec.orEmpty())); vm.say(Res.string.copied_paste_it_somewhere_safe) }) { Text(stringResource(Res.string.copy)) }
+                if (!reveal) TextButton(onClick = { reveal = true }) { Text("Show") }
+                else TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(nsec.orEmpty())); vm.message = "Copied. Paste it somewhere safe." }) { Text("Copy") }
             },
-            dismissButton = { TextButton(onClick = { backup = null }) { Text(stringResource(Res.string.done)) } },
+            dismissButton = { TextButton(onClick = { backup = null }) { Text("Done") } },
         )
     }
 }
@@ -191,21 +212,21 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, onAddKe
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Ix.More.vec(), stringResource(Res.string.options_for, (a.handle).toString())) }
+        IconButton(onClick = { open = true }) { Icon(Ix.More, "Options for ${a.handle}") }
         DropdownMenu(open, { open = false }) {
-            if (several && !a.preferred) DropdownMenuItem(text = { Text(stringResource(Res.string.use_for_discover_and_all)) }, onClick = { open = false; vm.setPreferred(a) })
-            if (!a.network.client.capabilities(a).canWrite) DropdownMenuItem(text = { Text(stringResource(Res.string.add_private_key_to_post)) }, onClick = { open = false; onAddKey() })
-            if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text(stringResource(Res.string.back_up_key)) }, onClick = { open = false; onBackup() })
-            DropdownMenuItem(text = { Text(stringResource(Res.string.edit_profile)) }, onClick = { open = false; vm.push(Route.EditProfile(a.key)) })
-            if (Lists.supported(a.network)) DropdownMenuItem(text = { Text(stringResource(Res.string.lists)) }, onClick = { open = false; vm.push(Route.ListsOf(a.key)) })
-            if (AccountTools.hasFollowRequests(a.network)) DropdownMenuItem(text = { Text(stringResource(Res.string.follow_requests)) }, onClick = { open = false; vm.push(Route.FollowRequests(a.key)) })
-            DropdownMenuItem(text = { Text(stringResource(Res.string.sign_out), color = MaterialTheme.colorScheme.error) }, onClick = { open = false; confirm = true })
+            if (several && !a.preferred) DropdownMenuItem(text = { Text("Use for Discover and All") }, onClick = { open = false; vm.setPreferred(a) })
+            if (a.network == Network.Nostr && a.secret == null) DropdownMenuItem(text = { Text("Add private key to post") }, onClick = { open = false; onAddKey() })
+            if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text("Back up key") }, onClick = { open = false; onBackup() })
+            DropdownMenuItem(text = { Text("Edit profile") }, onClick = { open = false; vm.push(Route.EditProfile(a.key)) })
+            if (Lists.supported(a.network)) DropdownMenuItem(text = { Text("Lists") }, onClick = { open = false; vm.push(Route.ListsOf(a.key)) })
+            if (AccountTools.hasFollowRequests(a.network)) DropdownMenuItem(text = { Text("Follow requests") }, onClick = { open = false; vm.push(Route.FollowRequests(a.key)) })
+            DropdownMenuItem(text = { Text("Sign out", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; confirm = true })
         }
     }
     if (confirm) ConfirmDialog(
-        stringResource(Res.string.sign_out_of, (a.handle).toString()),
-        if (a.network == Network.Nostr && a.secret != null) stringResource(Res.string.your_private_key_is_removed_from_this_ph) else stringResource(Res.string.you_can_sign_in_again_any_time),
-        stringResource(Res.string.sign_out), { confirm = false },
+        "Sign out of ${a.handle}?",
+        if (a.network == Network.Nostr && a.secret != null) "Your private key is removed from this phone. Make sure you've backed it up, or you'll lose this account." else "You can sign in again any time.",
+        "Sign out", { confirm = false },
     ) { vm.remove(a) }
 }
 
@@ -224,7 +245,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
     val count = vm.accounts.size
     LaunchedEffect(count) { if (count > before) onDismiss() }
 
-    val browser = n.client.signIn?.browser == true && cleanHost(host) !in vm.passwordHosts
+    val browser = n in browserSignIn
     val ready = when {
         browser -> true
         n == Network.Nostr -> user.isNotBlank()
@@ -234,29 +255,29 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = { NetworkMark(n, 32) },
-        title = { Text(if (n == Network.Bluesky || n == Network.Nostr) stringResource(Res.string.sign_in_to, (n.label).toString()) else stringResource(Res.string.sign_in_to, (host).toString())) },
+        title = { Text(if (n == Network.Bluesky || n == Network.Nostr) "Sign in to ${n.label}" else "Sign in to $host") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when {
-                    browser -> Hint(stringResource(Res.string.you_ll_sign_in_on_s_own_page_hiroba_neve, (host).toString()))
+                    browser -> Hint("You'll sign in on $host's own page. Hiroba never sees your password.")
                     n == Network.Nostr -> {
-                        OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.nsec_npub_or_public_key)) }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
-                        Hint(stringResource(Res.string.an_nsec_lets_you_post_react_and_message))
+                        OutlinedTextField(user, { user = it }, label = { Text("nsec, npub or public key") }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
+                        Hint("An nsec lets you post, react and message; it's encrypted with your phone's keystore. An npub signs in read-only.")
                     }
                     else -> {
-                        OutlinedTextField(user, { user = it }, label = { Text(if (n == Network.Bluesky) stringResource(Res.string.handle_or_email) else stringResource(Res.string.username_or_email)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(user, { user = it }, label = { Text(if (n == Network.Bluesky) "Handle or email" else "Username or email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(
                             password, { password = it },
-                            label = { Text(if (n == Network.Bluesky) stringResource(Res.string.app_password) else stringResource(Res.string.password)) },
+                            label = { Text(if (n == Network.Bluesky) "App password" else "Password") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                             modifier = Modifier.fillMaxWidth(),
                         )
                         if (vm.needsCode) {
-                            OutlinedTextField(code, { code = it }, label = { Text(stringResource(Res.string.t_6_digit_code)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(code, { code = it }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.fillMaxWidth())
                         }
-                        if (n == Network.Bluesky) Hint(stringResource(Res.string.make_one_in_bluesky_settings_privacy_and))
+                        if (n == Network.Bluesky) Hint("Create one in Bluesky under Settings › Privacy and security › App passwords, and turn on direct message access to use Messages. Accounts on other servers (PDSes) work too.")
                     }
                 }
                 vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
@@ -271,14 +292,14 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                 },
             ) {
                 if (browser) {
-                    Icon(Ix.Open.vec(), null, Modifier.size(18.dp).padding(end = 4.dp))
-                    Text(stringResource(Res.string.sign_in_on_web))
+                    Icon(Ix.Open, null, Modifier.size(18.dp).padding(end = 4.dp))
+                    Text("Continue in browser")
                 } else {
-                    Text(if (n == Network.Nostr) stringResource(Res.string.add) else stringResource(Res.string.sign_in))
+                    Text(if (n == Network.Nostr) "Add" else "Sign in")
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

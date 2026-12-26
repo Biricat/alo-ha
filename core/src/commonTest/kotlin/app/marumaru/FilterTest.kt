@@ -1,5 +1,12 @@
 package app.marumaru
 
+import app.marumaru.model.CwMode
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.model.Sort
+import app.marumaru.model.filtered
 import kotlin.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.Test
@@ -8,7 +15,7 @@ class FilterTest {
     private fun post(id: String, n: Network, minutesAgo: Long, likes: Int = 0, media: Boolean = false, repost: Boolean = false, reply: Boolean = false, cw: String? = null, text: String = "hello") =
         Post(
             id = id, network = n, author = id, handle = "@$id", avatar = null,
-            createdAt = Instant.parse("2026-11-08T12:00:00Z") - kotlin.time.Duration.parse("${minutesAgo}m"),
+            createdAt = Instant.fromEpochSeconds(Instant.parse("2026-11-08T12:00:00Z").epochSeconds - minutesAgo * 60),
             text = text, cw = cw, appreciations = likes,
             media = if (media) listOf(Media("u", null, null)) else emptyList(),
             repostBy = if (repost) "x" else null, isReply = reply,

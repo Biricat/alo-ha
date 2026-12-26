@@ -1,6 +1,15 @@
-package app.marumaru
+package app.marumaru.model
 
+import app.marumaru.platform.keyValues
+import app.marumaru.features.Discover
+import app.marumaru.features.Lists
+import app.marumaru.features.Social
+import app.marumaru.net.get
+import app.marumaru.net.json
+import app.marumaru.net.list
+import app.marumaru.platform.Vault
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * One signed-in account. [token] is the bearer token (or the hex pubkey for read-only Nostr).
@@ -30,22 +39,37 @@ data class PendingAuth(
     val state: String,
     val clientId: String? = null,
     val clientSecret: String? = null,
-    /** The redirect this sign-in was started with, where it differs from [REDIRECT_URI] (Matrix on phones). */
-    val redirect: String? = null,
 )
 
-/**
- * Where browser sign-ins come back: the app's own link on phones; on desktop a loopback address
- * (http://127.0.0.1:port/auth) the app listens on, set at start.
- */
-@kotlin.concurrent.Volatile var REDIRECT_URI = "marumaru://auth"
+const val REDIRECT_URI = "marumaru://auth"
 
-/** Where a browser sign-in waits for its redirect (the app keeps it on disk; Android may kill the app meanwhile). */
-interface PendingStore {
+/**
+ * Tokens and keys live in app-private storage (backup disabled), encrypted with an AES key that never
+ * leaves the Android Keystore. Lists saved by older builds in plain text are re-saved encrypted on first load.
+ */
+class AccountStore {
+    private val prefs = keyValues("accounts")
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun load(): List<Account> {
+        prefs.getString("sealed", null)?.let { sealed ->
+            return runCatching { json.decodeFromString<List<Account>>(Vault.open(sealed)) }.getOrNull().orEmpty()
+        }
+        val legacy = prefs.getString("list", null)?.let { runCatching { json.decodeFromString<List<Account>>(it) }.getOrNull() }.orEmpty()
+        if (legacy.isNotEmpty()) save(legacy)
+        return legacy
+    }
+
+    fun save(list: List<Account>) = prefs.edit {
+        putString("sealed", Vault.seal(json.encodeToString(list)))
+        remove("list")
+    }
+
     var pending: PendingAuth?
+        get() = prefs.getString("pending", null)?.let { runCatching { json.decodeFromString<PendingAuth>(it) }.getOrNull() }
+        set(v) = prefs.edit { if (v == null) remove("pending") else putString("pending", json.encodeToString(v)) }
 }
 
-@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
 fun newState() = kotlin.uuid.Uuid.random().toString()
 
 /** Normalises what people type as a server: "https://Mastodon.Social/" -> "mastodon.social". */
@@ -67,16 +91,16 @@ private fun nostrKeyHex(input: String, hrp: String): String? {
     if (values.size < 6 || bech32Polymod(hrp, values) != 1) return null
     var acc = 0
     var bits = 0
-    val out = ArrayList<Byte>()
+    val out = mutableListOf<Byte>()
     for (v in values.dropLast(6)) {
         acc = (acc shl 5) or v
         bits += 5
         while (bits >= 8) {
             bits -= 8
-            out.add(((acc shr bits) and 0xff).toByte())
+            out += ((acc shr bits) and 0xff).toByte()
         }
     }
-    return out.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }.takeIf { it.length == 64 }
+    return out.toByteArray().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }.takeIf { it.length == 64 }
 }
 
 /** NIP-19 encoding of a 32-byte hex key, e.g. bech32("nsec", secret) for the backup screen. */

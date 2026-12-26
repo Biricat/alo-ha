@@ -1,35 +1,25 @@
-package app.marumaru
+package app.marumaru.text
 
-/** Text styles the Markdown/MFM reader marks; the UI decides how each looks. */
-enum class Mark { Bold, Italic, Strike, Code, Quote }
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
 
-/** Where the Markdown/MFM reader writes: the UI's styled text, or [PlainSink] for plain text. */
-interface RichSink {
-    fun append(text: String)
-    fun styled(mark: Mark, body: RichSink.() -> Unit)
-    fun link(url: String, body: RichSink.() -> Unit)
-}
+class RichStyles(val link: TextLinkStyles, val accent: SpanStyle, val code: SpanStyle, val quote: SpanStyle)
 
-/** Just the words: for search, filters and notifications. */
-class PlainSink : RichSink {
-    private val sb = StringBuilder()
-    val text get() = sb.toString()
-    override fun append(text: String) { sb.append(text) }
-    override fun styled(mark: Mark, body: RichSink.() -> Unit) = body()
-    override fun link(url: String, body: RichSink.() -> Unit) = body()
-}
-
-private fun RichSink.append(c: Char) = append(c.toString())
-
-/** 1234 -> "1.2K", 12345 -> "12K", 1234567 -> "1.2M". */
-fun compact(n: Int): String = when {
-    n >= 1_000_000 -> oneDecimal(n / 1_000_000f) + "M"
-    n >= 10_000 -> "${n / 1000}K"
-    n >= 1_000 -> oneDecimal(n / 1000f) + "K"
-    else -> n.toString()
-}
-
-private fun oneDecimal(f: Float): String = kotlin.math.floor(f * 10 + 0.5f).toInt().let { "${it / 10}.${it % 10}" }
+// ---------------- Markdown (Lemmy, PeerTube) and MFM (Misskey) ----------------
 
 private val heading = Regex("""^#{1,6}\s+""")
 private val bullet = Regex("""^\s*[-*+]\s+""")
@@ -37,7 +27,7 @@ private val rule = Regex("""^\s*([-*_])(\s*\1){2,}\s*$""")
 private val blankRun = Regex("""\n{3,}""")
 
 /** Block-level Markdown: headings, quotes, lists, rules, fenced code, spoilers. Inline formatting is handled per line. */
-fun RichSink.markdown(src: String) {
+fun AnnotatedString.Builder.markdown(src: String, s: RichStyles) {
     var inCode = false
     src.replace("\r\n", "\n").replace(blankRun, "\n\n").lines().forEachIndexed { i, line ->
         val t = line.trim()
@@ -47,51 +37,57 @@ fun RichSink.markdown(src: String) {
         }
         if (i > 0) append('\n')
         when {
-            inCode -> styled(Mark.Code) { append(line) }
-            heading.containsMatchIn(line) -> styled(Mark.Bold) { inline(line.replace(heading, "")) }
-            t.startsWith(">") -> styled(Mark.Quote) { append("▎ "); inline(t.trimStart('>').trim()) }
+            inCode -> withStyle(s.code) { append(line) }
+            heading.containsMatchIn(line) -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { inline(line.replace(heading, ""), s) }
+            t.startsWith(">") -> withStyle(s.quote) { append("▎ "); inline(t.trimStart('>').trim(), s) }
             rule.matches(line) -> append("───")
-            bullet.containsMatchIn(line) -> { append("•  "); inline(line.replace(bullet, "")) }
+            bullet.containsMatchIn(line) -> { append("•  "); inline(line.replace(bullet, ""), s) }
             // Lemmy spoilers: ":::spoiler Title" … ":::"
             t.startsWith(":::") -> t.removePrefix(":::").trim().removePrefix("spoiler").trim().takeIf { it.isNotEmpty() }?.let {
-                styled(Mark.Bold) { append("Spoiler: $it") }
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Spoiler: $it") }
             }
-            else -> inline(line)
+            else -> inline(line, s)
         }
     }
 }
 
-private class Rule(val re: Regex, val markdownOnly: Boolean, val apply: RichSink.(MatchResult) -> Unit)
+private class Rule(val re: Regex, val markdownOnly: Boolean, val apply: AnnotatedString.Builder.(MatchResult, RichStyles) -> Unit)
+
+private val bold = SpanStyle(fontWeight = FontWeight.Bold)
+private val italic = SpanStyle(fontStyle = FontStyle.Italic)
+private val strike = SpanStyle(textDecoration = TextDecoration.LineThrough)
+
+private fun AnnotatedString.Builder.link(url: String, s: RichStyles, text: AnnotatedString.Builder.() -> Unit) = withLink(LinkAnnotation.Url(url, s.link)) { text() }
 
 // Order matters: earlier rules win when two match at the same position.
 private val rules = listOf(
-    Rule(Regex("""\\([\\`*_{}\[\]()#+\-.!~>|])"""), true) { m -> append(m.groupValues[1]) }, // backslash escapes: \# -> #
-    Rule(Regex("`([^`\n]+)`"), true) { m -> styled(Mark.Code) { append(m.groupValues[1]) } },
+    Rule(Regex("""\\([\\`*_{}\[\]()#+\-.!~>|])"""), true) { m, _ -> append(m.groupValues[1]) }, // backslash escapes: \# -> #
+    Rule(Regex("`([^`\n]+)`"), true) { m, s -> withStyle(s.code) { append(m.groupValues[1]) } },
     // A badge image wrapped in a link, [![Matrix](badge.svg)](https://matrix.to/...): keep the link, labelled with the image's alt text.
-    Rule(Regex("""\[!\[([^\]]*)]\([^)]*\)]\((https?://[^)\s]+)[^)]*\)"""), true) { m -> link(m.groupValues[2]) { append(m.groupValues[1].ifBlank { m.groupValues[2] }) } },
-    Rule(Regex("""!\[[^\]]*]\([^)\s]+[^)]*\)"""), true) { }, // images are shown as media instead
-    Rule(Regex("""\[([^\]]+)]\((https?://[^)\s]+)[^)]*\)"""), true) { m -> link(m.groupValues[2]) { inline(m.groupValues[1]) } },
-    Rule(Regex("""<(https?://[^>\s]+)>"""), true) { m -> link(m.groupValues[1]) { append(m.groupValues[1]) } },
-    Rule(Regex("""\*\*(.+?)\*\*|__(.+?)__"""), true) { m -> styled(Mark.Bold) { inline(m.groupValues[1].ifEmpty { m.groupValues[2] }) } },
-    Rule(Regex("""~~(.+?)~~"""), true) { m -> styled(Mark.Strike) { inline(m.groupValues[1]) } },
-    Rule(Regex("""(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])|(?<![\w_])_(?![\s_])(.+?)(?<![\s_])_(?![\w_])"""), true) { m ->
-        styled(Mark.Italic) { inline(m.groupValues[1].ifEmpty { m.groupValues[2] }) }
+    Rule(Regex("""\[!\[([^\]]*)]\([^)]*\)]\((https?://[^)\s]+)[^)]*\)"""), true) { m, s -> link(m.groupValues[2], s) { append(m.groupValues[1].ifBlank { m.groupValues[2] }) } },
+    Rule(Regex("""!\[[^\]]*]\([^)\s]+[^)]*\)"""), true) { _, _ -> }, // images are shown as media instead
+    Rule(Regex("""\[([^\]]+)]\((https?://[^)\s]+)[^)]*\)"""), true) { m, s -> link(m.groupValues[2], s) { inline(m.groupValues[1], s) } },
+    Rule(Regex("""<(https?://[^>\s]+)>"""), true) { m, s -> link(m.groupValues[1], s) { append(m.groupValues[1]) } },
+    Rule(Regex("""\*\*(.+?)\*\*|__(.+?)__"""), true) { m, s -> withStyle(bold) { inline(m.groupValues[1].ifEmpty { m.groupValues[2] }, s) } },
+    Rule(Regex("""~~(.+?)~~"""), true) { m, s -> withStyle(strike) { inline(m.groupValues[1], s) } },
+    Rule(Regex("""(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])|(?<![\w_])_(?![\s_])(.+?)(?<![\s_])_(?![\w_])"""), true) { m, s ->
+        withStyle(italic) { inline(m.groupValues[1].ifEmpty { m.groupValues[2] }, s) }
     },
     // MFM / HTML-ish tags: <plain>, <small>, <center>, <b>, <i>, <s>.
-    Rule(Regex("""<(plain|small|center|b|i|s|sup|sub)>(.*?)</\1>""", RegexOption.DOT_MATCHES_ALL), true) { m ->
+    Rule(Regex("""<(plain|small|center|b|i|s|sup|sub)>(.*?)</\1>""", RegexOption.DOT_MATCHES_ALL), true) { m, s ->
         when (m.groupValues[1]) {
-            "b" -> styled(Mark.Bold) { inline(m.groupValues[2]) }
-            "i" -> styled(Mark.Italic) { inline(m.groupValues[2]) }
-            "s" -> styled(Mark.Strike) { inline(m.groupValues[2]) }
+            "b" -> withStyle(bold) { inline(m.groupValues[2], s) }
+            "i" -> withStyle(italic) { inline(m.groupValues[2], s) }
+            "s" -> withStyle(strike) { inline(m.groupValues[2], s) }
             "plain" -> append(m.groupValues[2])
-            else -> inline(m.groupValues[2])
+            else -> inline(m.groupValues[2], s)
         }
     },
-    Rule(Regex("""https?://[^\s<>"'()\[\]]+[^\s<>"'()\[\].,;:!?]"""), false) { m -> link(m.value) { append(m.value) } },
-    Rule(Regex("""nostr:(npub|note|nevent|nprofile)1[02-9ac-hj-np-z]+"""), false) { m -> link("https://njump.me/${m.value.removePrefix("nostr:")}") { append(m.value.removePrefix("nostr:").take(16) + "…") } },
+    Rule(Regex("""https?://[^\s<>"'()\[\]]+[^\s<>"'()\[\].,;:!?]"""), false) { m, s -> link(m.value, s) { append(m.value) } },
+    Rule(Regex("""nostr:(npub|note|nevent|nprofile)1[02-9ac-hj-np-z]+"""), false) { m, s -> link("https://njump.me/${m.value.removePrefix("nostr:")}", s) { append(m.value.removePrefix("nostr:").take(16) + "…") } },
     // Mentions and hashtags become links; [retarget] points them at the in-app profile or tag page.
-    Rule(Regex("""(?<![\w@/])@[\w.\-]*\w(?:@[\w\-]+(?:\.[\w\-]+)+)?"""), false) { m -> link("marumaru://raw") { append(m.value) } },
-    Rule(Regex("""(?<![\w#&/])#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*"""), false) { m -> link("marumaru://raw") { append(m.value) } },
+    Rule(Regex("""(?<![\w@/])@[\w.\-]*\w(?:@[\w\-]+(?:\.[\w\-]+)+)?"""), false) { m, s -> link("marumaru://raw", s) { append(m.value) } },
+    Rule(Regex("""(?<![\w#&/])#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*"""), false) { m, s -> link("marumaru://raw", s) { append(m.value) } },
 )
 
 private val mfmOpen = Regex("""\$\[[\w.,=\-]+\s""")
@@ -115,7 +111,7 @@ fun unwrapMfm(src: String): String {
 }
 
 /** Inline formatting. With [markdown] false only links, mentions and hashtags are recognised. */
-fun RichSink.inline(src0: String, markdown: Boolean = true) {
+fun AnnotatedString.Builder.inline(src0: String, s: RichStyles, markdown: Boolean = true) {
     val src = if (markdown) unwrapMfm(src0) else src0
     val active = if (markdown) rules else rules.filterNot { it.markdownOnly }
     var pos = 0
@@ -128,16 +124,16 @@ fun RichSink.inline(src0: String, markdown: Boolean = true) {
         if (best == null) break
         val (rule, m) = best
         append(src.substring(pos, m.range.first))
-        rule.apply(this, m)
+        rule.apply(this, m, s)
         pos = m.range.last + 1
     }
     if (pos < src.length) append(src.substring(pos))
 }
 
 /** Plain text of a Markdown/MFM body, for search, filters and notifications. */
-fun plainMarkdown(src: String): String = PlainSink().apply { markdown(src) }.text
+fun plainMarkdown(src: String): String =
+    buildAnnotatedString { markdown(src, RichStyles(TextLinkStyles(), SpanStyle(), SpanStyle(), SpanStyle())) }.text
 
 /** Image links inside a Markdown body, shown as the post's media. */
 fun markdownImages(src: String): List<String> =
     Regex("""!\[[^\]]*]\((https?://[^)\s]+)[^)]*\)""").findAll(src).map { it.groupValues[1] }.toList()
-

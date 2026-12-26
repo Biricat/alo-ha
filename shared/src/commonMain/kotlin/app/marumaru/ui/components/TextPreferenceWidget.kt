@@ -1,7 +1,8 @@
 // Copied from Mihon (https://github.com/mihonapp/mihon), Apache License 2.0.
 // Modified for Hiroba: package moved, previews removed, MaterialSymbols swapped for Material icons.
-package app.marumaru.mihon
+package app.marumaru.ui.components
 
+import app.marumaru.ui.theme.tint
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
