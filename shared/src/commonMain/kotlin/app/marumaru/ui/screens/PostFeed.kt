@@ -78,7 +78,14 @@ fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou:
         reveal = { revealed = revealed + it },
         open = { vm.push(Route.ThreadOf(it)) },
         openProfile = { vm.openProfile(it) },
-        reply = onReply ?: { vm.push(Route.Compose(it)) },
+        reply = { post ->
+            // Thread and Watch have no focusable reply editor without an eligible account.
+            when {
+                onReply == null -> vm.push(Route.Compose(post))
+                vm.replier(post) == null -> vm.needAccount = uiText.replyAccount(post.sourceName)
+                else -> onReply(post)
+            }
+        },
         like = { p ->
             val before = vm.shown(p).liked
             vm.toggleLike(p)
