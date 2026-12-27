@@ -41,6 +41,16 @@ class FeedPreviewsTest {
         assertEquals(240, grid.requests(posts, filter, false, true).first().width)
     }
 
+    @Test fun invalidServerDimensionsUseASquareThumbnail() {
+        val window = checkNotNull(previewWindow(0, 0, false, false, 360))
+        val post = photo(1)
+        for (aspect in listOf(Float.NaN, Float.POSITIVE_INFINITY, 0f, -2f)) {
+            val malformed = post.copy(media = listOf(post.media.single().copy(aspect = aspect)))
+            val preview = window.requests(listOf(photo(0), malformed), filter, false, false).single()
+            assertEquals(360, preview.height)
+        }
+    }
+
     @Test fun noOriginalMovieHiddenOrPrivateContent() {
         val p = photo(1)
         val media = p.media.single()
