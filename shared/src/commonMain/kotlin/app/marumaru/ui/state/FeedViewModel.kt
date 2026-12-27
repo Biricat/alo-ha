@@ -75,6 +75,7 @@ import app.marumaru.features.target
 import app.marumaru.features.updated
 import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
+import app.marumaru.model.parseAuthRedirect
 import app.marumaru.model.CommentRules
 import app.marumaru.model.Comments
 import app.marumaru.model.FeedSource
@@ -2942,12 +2943,12 @@ class FeedViewModel : ViewModel() {
         }
     }?.also { authMessage = uiText.finishSigningInInYourBrowser }
 
-    /** Called when the browser redirects back to alo-ha://auth. */
     fun handleRedirect(uri: String) {
-        val pending = store.pending ?: return
+        val url = parseAuthRedirect(uri) ?: return
+        val pending = store.takeRedirect(url) ?: return
         viewModelScope.launch {
-            auth(uiText.finishingSignIn) { Sources.finishRedirect(app.marumaru.platform.parseUrl(uri)!!, pending) }?.let(::addAccount)
-            store.pending = null
+            val signedIn = auth(uiText.finishingSignIn) { Sources.finishRedirect(url, pending) }
+            if (signedIn != null && store.pending == null) addAccount(signedIn)
         }
     }
 
@@ -3082,18 +3083,25 @@ class FeedViewModel : ViewModel() {
         store.save(accounts)
     }
 
+    // An older browser response can arrive after a newer sign-in has already finished.
+    private var authGeneration = 0L
+
     private suspend fun <T> auth(progress: String, block: suspend () -> T): T? {
+        val generation = ++authGeneration
         authBusy = true
         authFailed = false
         authMessage = progress
         return try {
-            withContext(Dispatchers.IO) { block() }
+            withContext(Dispatchers.IO) { block() }.takeIf { generation == authGeneration }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            if (generation != authGeneration) return null
             authFailed = true
             authMessage = if (e is HttpError && e.code == 401) uiText.wrongUsernameOrPassword else e.friendly
             null
         } finally {
-            authBusy = false
+            if (generation == authGeneration) authBusy = false
         }
     }
 

@@ -2,7 +2,7 @@
 // moving the worker would leave the scheduled check unable to start.
 package app.marumaru
 
-import app.marumaru.model.AccountStore
+import app.marumaru.features.InboxCheck
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -29,9 +29,7 @@ fun CommentGuard.schedule(ctx: Context, enabled: Boolean) {
 
 class GuardWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val store = AccountStore()
-        var accounts = store.load()
-        CommentGuard.run(accounts) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) }
+        InboxCheck.guardOnly()
         return Result.success()
     }
 }

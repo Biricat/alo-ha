@@ -8,7 +8,10 @@ import app.marumaru.features.Social
 import app.marumaru.net.get
 import app.marumaru.net.json
 import app.marumaru.net.list
+import app.marumaru.platform.Url
+import app.marumaru.platform.parseUrl
 import app.marumaru.platform.Vault
+import app.marumaru.platform.withAccountLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -42,33 +45,77 @@ data class PendingAuth(
     val clientSecret: String? = null,
 )
 
+internal fun PendingAuth.matchesRedirect(url: Url): Boolean =
+    url.host == "auth" && url.queryParameter(if (network == Network.Misskey) "session" else "state") == state
+
 const val REDIRECT_URI = "${Brand.SCHEME}://auth"
+
+fun parseAuthRedirect(uri: String): Url? {
+    if (!uri.startsWith(REDIRECT_URI)) return null
+    val query = uri.substring(REDIRECT_URI.length).removePrefix("/")
+    if (!query.startsWith("?")) return null
+    // Android's HTTP parser rejects app schemes. Parse just the query on a fixed authority.
+    return parseUrl("https://auth/$query")
+}
 
 /**
  * Tokens and keys live in app-private storage (backup disabled), encrypted with an AES key that never
  * leaves the Android Keystore. Lists saved by older builds in plain text are re-saved encrypted on first load.
  */
-class AccountStore {
-    private val prefs = keyValues("accounts")
-    private val json = Json { ignoreUnknownKeys = true }
+class AccountStore internal constructor(
+    private val read: () -> List<Account>,
+    private val write: (List<Account>, Boolean) -> Unit,
+) {
+    constructor() : this(Companion::readAccounts, Companion::writeAccounts)
 
-    fun load(): List<Account> {
-        prefs.getString("sealed", null)?.let { sealed ->
-            return runCatching { json.decodeFromString<List<Account>>(Vault.open(sealed)) }.getOrNull().orEmpty()
-        }
-        val legacy = prefs.getString("list", null)?.let { runCatching { json.decodeFromString<List<Account>>(it) }.getOrNull() }.orEmpty()
-        if (legacy.isNotEmpty()) save(legacy)
-        return legacy
-    }
+    fun load(): List<Account> = withAccountLock(read)
 
-    fun save(list: List<Account>, commit: Boolean = false) = prefs.edit(commit = commit) {
-        putString("sealed", Vault.seal(json.encodeToString(list)))
-        remove("list")
+    fun save(list: List<Account>, commit: Boolean = false) = withAccountLock { write(list, commit) }
+
+    /** A foreground save or another worker may have changed the list during the request. */
+    internal fun renew(previous: Account, updated: Account): Account? = withAccountLock {
+        if (updated.key != previous.key) return@withAccountLock null
+        val accounts = read()
+        val saved = accounts.firstOrNull { it.key == previous.key } ?: return@withAccountLock null
+        // Overlapping inbox readers can receive the same renewal. Only the first needs to write.
+        if (saved.token == updated.token && saved.refresh == updated.refresh) return@withAccountLock saved
+        if (saved.token != previous.token || saved.refresh != previous.refresh) return@withAccountLock null
+        val next = saved.copy(token = updated.token, refresh = updated.refresh)
+        write(accounts.map { if (it === saved) next else it }, true)
+        next
     }
 
     var pending: PendingAuth?
         get() = prefs.getString("pending", null)?.let { runCatching { json.decodeFromString<PendingAuth>(it) }.getOrNull() }
-        set(v) = prefs.edit { if (v == null) remove("pending") else putString("pending", json.encodeToString(v)) }
+        set(v) = withAccountLock {
+            prefs.edit { if (v == null) remove("pending") else putString("pending", json.encodeToString(v)) }
+        }
+
+    /** Claim one matching callback before launching the exchange. Leave a newer login alone. */
+    fun takeRedirect(url: Url): PendingAuth? = withAccountLock {
+        val request = pending?.takeIf { it.matchesRedirect(url) } ?: return@withAccountLock null
+        prefs.edit { remove("pending") }
+        request
+    }
+
+    private companion object {
+        val prefs by lazy { keyValues("accounts") }
+        val json = Json { ignoreUnknownKeys = true }
+
+        fun readAccounts(): List<Account> {
+            prefs.getString("sealed", null)?.let { sealed ->
+                return runCatching { json.decodeFromString<List<Account>>(Vault.open(sealed)) }.getOrNull().orEmpty()
+            }
+            val legacy = prefs.getString("list", null)?.let { runCatching { json.decodeFromString<List<Account>>(it) }.getOrNull() }.orEmpty()
+            if (legacy.isNotEmpty()) writeAccounts(legacy, false)
+            return legacy
+        }
+
+        fun writeAccounts(list: List<Account>, commit: Boolean) = prefs.edit(commit = commit) {
+            putString("sealed", Vault.seal(json.encodeToString(list)))
+            remove("list")
+        }
+    }
 }
 
 fun newState() = kotlin.uuid.Uuid.random().toString()

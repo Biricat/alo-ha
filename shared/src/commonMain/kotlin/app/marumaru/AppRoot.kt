@@ -311,10 +311,13 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
             val target = openInbox ?: return@LaunchedEffect
             sheetOpen = false
             inboxFilterOpen = false
-            tab = Tab.Inbox
-            vm.stack.clear()
+            // Cover the current route so an edit or reading position survives a notification tap.
+            val fromTabs = vm.stack.isEmpty()
             if (target.isNotEmpty()) alertError = vm.openAlert(target)
-            if (alertError == null) onInboxOpened()
+            if (alertError == null) {
+                if (fromTabs || target.isEmpty()) tab = Tab.Inbox
+                onInboxOpened()
+            }
         }
 
         val version = appVersion()
@@ -332,16 +335,18 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
         val open: (Tab) -> Unit = { t -> if (t == Tab.Compose) vm.push(Route.Compose(null)) else tab = t }
         // Each tab keeps its place (scroll, search, page) while you're on another.
         val places = rememberSaveableStateHolder()
-        // A combined inbox may contain other accounts' messages. Wait for an explicit dismissal
-        // before showing it if the receiving account or event is no longer available.
+        // Keep editors mounted while resolving the target. A stale alert never opens the combined inbox.
         if (!openInbox.isNullOrEmpty()) {
-            BackHandler(onBack = onInboxOpened)
-            Surface(Modifier.fillMaxSize()) {
-                val failure = alertError
-                if (failure == null) LateLoading()
-                else EmptyScreen(failure, actions = listOf(EmptyScreenAction(uiText.close, Ix.Close, onInboxOpened)))
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = onInboxOpened,
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(Modifier.fillMaxSize()) {
+                    val failure = alertError
+                    if (failure == null) LateLoading()
+                    else EmptyScreen(failure, actions = listOf(EmptyScreenAction(uiText.close, Ix.Close, onInboxOpened)))
+                }
             }
-            return@AlohaTheme
         }
         vm.needAccount?.let { why ->
             androidx.compose.material3.AlertDialog(

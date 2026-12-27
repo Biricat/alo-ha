@@ -2,6 +2,7 @@ package app.marumaru
 
 import app.marumaru.config.Brand
 import app.marumaru.ai.Classify
+import app.marumaru.features.CheckSession
 import app.marumaru.features.PostActions
 import app.marumaru.features.Renewed
 import app.marumaru.features.Social
@@ -40,43 +41,50 @@ object CommentGuard {
         ?.takeIf { it.on && it.action == RuleAction.Remove }
 
     /** Checks every account's recent replies; returns the ids of the replies it removed. */
-    suspend fun run(accounts: List<Account>, renewed: Renewed): Set<String> {
+    suspend fun run(accounts: List<Account>, renewed: Renewed): Set<String> =
+        run(accounts.map { CheckSession(it, onRenewed = renewed) })
+
+    internal suspend fun run(sessions: List<CheckSession>): Set<String> {
         if (rules() == null) return emptySet()
-        return accounts.flatMap { a ->
-            runCatching {
-                when (a.network) {
-                    Network.Bluesky -> check(a, withContext(Dispatchers.IO) { Social.notifications(a, renewed) }, renewed)
-                    Network.PeerTube -> peertube(a, renewed)
-                    else -> emptySet()
+        return sessions.flatMap { session ->
+            val a = session.account
+            session.attempt {
+                when {
+                    a.network != Network.Bluesky && a.network != Network.PeerTube -> emptySet()
+                    !session.current() -> emptySet()
+                    a.network == Network.Bluesky -> check(session, withContext(Dispatchers.IO) { Social.notifications(a, session::renewed) })
+                    else -> peertube(session)
                 }
-            }.getOrDefault(emptySet())
+            }.orEmpty()
         }.toSet()
     }
 
     /** Bluesky replies among [notices] that break the rules, hidden for everyone. */
-    suspend fun check(a: Account, notices: List<Notice>, renewed: Renewed): Set<String> {
-        if (a.network != Network.Bluesky) return emptySet()
+    internal suspend fun check(session: CheckSession, notices: List<Notice>): Set<String> {
+        val a = session.account
+        if (a.network != Network.Bluesky || !session.current()) return emptySet()
         val replies = notices.mapNotNull { n -> n.post?.takeIf { n.kind == NoticeKind.Reply && it.authorId != a.extra && it.replyRoot?.first?.startsWith("at://${a.extra}/") == true } }
-        return enforce(replies) { p ->
+        return enforce(session, replies) { p ->
             val (uri, cid) = p.replyRoot!!
-            PostActions.removeReply(a, p.copy(id = "bsky:$uri", nativeId = uri, cid = cid), p, renewed)
+            session.current() && PostActions.removeReply(session.account, p.copy(id = "bsky:$uri", nativeId = uri, cid = cid), p, session::renewed)
         }
     }
 
-    private suspend fun peertube(a: Account, renewed: Renewed): Set<String> {
+    private suspend fun peertube(session: CheckSession): Set<String> {
+        val a = session.account
         val me = a.handle.removePrefix("@").lowercase()
         val videos = withContext(Dispatchers.IO) {
-            Sources.authed(a, renewed) { t -> get("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt", t)["data"].list.map { peertubePost(a.host, it, a.key) } }
+            Sources.authed(a, session::renewed) { t -> get("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt", t)["data"].list.map { peertubePost(a.host, it, a.key) } }
         }
         return videos.flatMap { v ->
-            val comments = withContext(Dispatchers.IO) { Social.thread(v, a, renewed) }.replies.map { it.first }
+            val comments = withContext(Dispatchers.IO) { Social.thread(v, session.account, session::renewed) }.replies.map { it.first }
                 .filter { c -> c.handle.removePrefix("@").lowercase().let { h -> h != me && h != "$me@${a.host}" } } // never your own
-            enforce(comments) { c -> PostActions.removeReply(a, v, c, renewed) }
+            enforce(session, comments) { c -> session.current() && PostActions.removeReply(session.account, v, c, session::renewed) }
         }.toSet()
     }
 
     /** Labels [replies], removes the rule-breakers not already removed, and remembers them. */
-    private suspend fun enforce(replies: List<Post>, remove: (Post) -> Boolean): Set<String> {
+    private suspend fun enforce(session: CheckSession, replies: List<Post>, remove: (Post) -> Boolean): Set<String> {
         val rules = rules() ?: return emptySet()
         val p = prefs()
         val done = p.getStringSet("guardRemoved", emptySet())!!
@@ -87,7 +95,7 @@ object CommentGuard {
         if (todo.isEmpty()) return emptySet()
         val labelled = if (Brand.TOPICS && p.getBoolean("understandPosts", true)) Classify.tag(todo, Brand.PICTURE_CHECKS && p.getBoolean("understandImages", true)) else todo
         val removed = labelled.filter { rules.broken(it) != null }
-            .filter { r -> runCatching { withContext(Dispatchers.IO) { remove(r) } }.getOrDefault(false) }.map { it.id }.toSet()
+            .filter { r -> session.attempt { withContext(Dispatchers.IO) { remove(r) } } == true }.map { it.id }.toSet()
         if (removed.isNotEmpty()) p.edit { putStringSet("guardRemoved", (done + removed).toList().takeLast(3000).toSet()) }
         return removed
     }

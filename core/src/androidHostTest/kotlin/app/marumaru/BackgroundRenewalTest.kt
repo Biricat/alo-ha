@@ -1,0 +1,99 @@
+package app.marumaru
+
+import app.marumaru.features.CheckSession
+import app.marumaru.features.InboxReads
+import app.marumaru.model.Account
+import app.marumaru.model.AccountStore
+import app.marumaru.model.Network
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class BackgroundRenewalTest {
+    private val a = Account(Network.Bluesky, "host.invalid", "@mira", "old", "refresh")
+    private val next = a.copy(token = "renewed", refresh = "rotated")
+    private val b = a.copy(host = "other.invalid")
+    private var disk = listOf(a, b)
+    private var writes = 0
+    private fun store() = AccountStore({ disk }) { accounts, _ -> disk = accounts; writes++ }
+
+    @Test fun anExpiredPassCannotDeliverTheResultOfABlockingCall() = runBlocking {
+        val session = CheckSession(a)
+        assertNull(session.attempt<String> { error("host unavailable") })
+        assertEquals("ok", session.attempt { "ok" })
+        var delivered = false
+        val pass = async {
+            session.attempt { cancel(); "late" }
+            delivered = true
+        }
+        pass.join()
+        assertTrue(pass.isCancelled)
+        assertFalse(delivered)
+        assertTrue(runCatching { session.attempt<Unit> { throw CancellationException() } }.exceptionOrNull() is CancellationException)
+    }
+
+    @Test fun lateRenewalCannotUndoRemovalOrReplaceANewerSignIn() = runBlocking {
+        for (replacement in listOf(listOf(b), listOf(a.copy(token = "signed in again")), listOf(a.copy(refresh = "new")))) {
+            disk = listOf(a, b)
+            val session = CheckSession(a, store())
+            val response = CompletableDeferred<Account>()
+            val read = async(start = CoroutineStart.UNDISPATCHED) {
+                runCatching { session.renewed(response.await()) }
+            }
+            store().save(replacement, commit = true)
+            val before = writes
+            response.complete(next)
+            assertTrue(read.await().isFailure)
+            assertFalse(session.current())
+            assertEquals(replacement, disk)
+            assertEquals(before, writes)
+        }
+    }
+
+    @Test fun onlyCredentialsChangeAndTheNextGuardCallUsesTheRotatedPair() {
+        val guard = CheckSession(a, store())
+        val preferred = a.copy(preferred = true, extra = "updated metadata")
+        val added = b.copy(handle = "@other")
+        store().save(listOf(added, preferred))
+        guard.renewed(next)
+        val expected = preferred.copy(token = next.token, refresh = next.refresh)
+        assertEquals(listOf(added, expected), disk)
+        assertEquals(expected, guard.account)
+        val rotatedAgain = expected.copy(token = "second", refresh = "second refresh")
+        guard.renewed(rotatedAgain)
+        assertEquals(listOf(added, rotatedAgain), disk)
+        assertTrue(guard.current())
+        assertNull(store().renew(a, next))
+        assertNull(store().renew(b, next))
+        assertEquals(3, writes)
+    }
+
+    @Test fun sharedInboxReadWritesOneRenewalAcrossStores() = runBlocking {
+        val inbox = InboxReads { 0 }
+        val first = CheckSession(a, store())
+        val second = CheckSession(a, store())
+        val gate = CompletableDeferred<Unit>()
+        val owner = async(start = CoroutineStart.UNDISPATCHED) {
+            inbox.fetch(a, null, first::renewed) { renew ->
+                gate.await()
+                renew(next)
+                emptyList()
+            }
+        }
+        val joined = async(start = CoroutineStart.UNDISPATCHED) {
+            inbox.fetch(a, null, second::renewed) { error("duplicate read") }
+        }
+        gate.complete(Unit)
+        owner.await()
+        joined.await()
+        assertEquals(next, first.account)
+        assertEquals(next, second.account)
+        assertEquals(listOf(next, b), disk)
+        assertEquals(1, writes)
+    }
+}
