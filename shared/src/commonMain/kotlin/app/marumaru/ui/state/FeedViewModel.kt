@@ -8,6 +8,7 @@ import app.marumaru.platform.nowMillis
 import app.marumaru.platform.isSlowPhone
 import app.marumaru.platform.shouldEaseOff
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.isActive
 import app.marumaru.ui.platform.MediaCache
 import app.marumaru.platform.Lru
 import app.marumaru.platform.ConcurrentHashMap
@@ -793,6 +794,7 @@ class FeedViewModel : ViewModel() {
                     if (ranked) launch { widen(tab, updates) }
                     sources.forEach { source ->
                         launch {
+                            var found = false
                             try {
                                 updates.awaitIdle()
                                 val page = backgroundSlots.withPermit {
@@ -815,9 +817,10 @@ class FeedViewModel : ViewModel() {
                                 suspend fun stage(posts: List<Post>) {
                                     if (posts.isEmpty() || !current()) return
                                     val ordered = if (ranked) rankPage(posts, append = false) else inOrder(posts, sortOf(tab))
-                                    if (current()) updates.offer(ordered, feed(tab).posts, seenIds, ranked) {
-                                        visibleUpdates(tab, it)
-                                    }
+                                    if (!current()) return
+                                    val before = updates.pending
+                                    updates.offer(ordered, feed(tab).posts, seenIds, ranked) { visibleUpdates(tab, it) }
+                                    if (updates.pending.any { row -> before.none { it.id == row.id } }) found = true
                                 }
                                 stage(ready)
                                 // Only a few thumbnails merit speculative checks. A slow check never
@@ -829,6 +832,10 @@ class FeedViewModel : ViewModel() {
                                 throw e
                             } catch (_: Exception) {
                                 // A failed background read leaves the existing feed and explicit retry alone.
+                            } finally {
+                                if (isActive && current() && (found || updates.pending.size < FeedUpdates.LIMIT)) {
+                                    updates.completed(source, hostTimings, found)
+                                }
                             }
                         }
                     }
@@ -841,7 +848,7 @@ class FeedViewModel : ViewModel() {
                 }
                 updates.retain(readyUpdates(tab, updates))
             }
-            kotlinx.coroutines.delay(updates.delayAfter(updates.pending.size > count))
+            kotlinx.coroutines.delay(updates.delayUntilNext(sourcesFor(tab), hostTimings, nowMillis()))
         }
     }
 

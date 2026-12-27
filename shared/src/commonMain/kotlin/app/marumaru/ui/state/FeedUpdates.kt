@@ -18,16 +18,24 @@ internal class FeedUpdates {
         if (moving) snapshotFlow { moving }.first { !it }
     }
 
-    private var quiet = 0
+    private val quiet = mutableMapOf<String, Int>()
     private val lastHost = mutableMapOf<String, Long>()
     private val last = mutableMapOf<String, Long>()
+
+    private fun waitFor(host: String, now: Long): Long {
+        val elapsed = now - (lastHost[host] ?: return 0L)
+        if (elapsed < 0L) return 0L
+        val misses = quiet[host] ?: 0
+        val interval = if (misses == 0) 45_000L else 30_000L * (1 shl misses)
+        return (interval - elapsed).coerceAtLeast(0L)
+    }
 
     // Two different servers at most per pass. Even a host that usually returns repeats gets a turn.
     fun next(sources: List<Job>, timings: HostTimings, now: Long): List<Job> {
         if (pending.size >= LIMIT) return emptyList()
         fun Job.server() = timings.server(host.orEmpty())
         val ordered = sources.groupBy { it.server() }.mapNotNull { (host, jobs) ->
-            if (host.isEmpty() || !timings.eligible(host) || lastHost[host]?.let { now - it in 0L until 45_000L } == true) null
+            if (host.isEmpty() || !timings.eligible(host) || waitFor(host, now) > 0) null
             else jobs.minWith(compareBy<Job> { last[it.key] ?: Long.MIN_VALUE }
                 .thenBy { timings.priority(host, it.operation) })
         }.sortedBy { timings.priority(it.server(), it.operation) }
@@ -54,10 +62,15 @@ internal class FeedUpdates {
         pending = visible(candidates).take(LIMIT)
     }
 
-    fun delayAfter(found: Boolean): Long {
-        quiet = if (found) 0 else (quiet + 1).coerceAtMost(3)
-        return 30_000L * (1 shl quiet)
+    /** Back off only the server that returned no usable updates. A sibling can stay busy. */
+    fun completed(source: Job, timings: HostTimings, found: Boolean) {
+        val host = timings.server(source.host ?: return)
+        if (found) quiet.remove(host) else quiet[host] = ((quiet[host] ?: 0) + 1).coerceAtMost(3)
     }
+
+    fun delayUntilNext(sources: List<Job>, timings: HostTimings, now: Long): Long =
+        sources.mapNotNull { it.host }.map(timings::server).filter(timings::eligible)
+            .minOfOrNull { waitFor(it, now) }?.coerceAtLeast(30_000L) ?: 60_000L
 
     fun retain(ready: List<Post>) {
         pending = ready

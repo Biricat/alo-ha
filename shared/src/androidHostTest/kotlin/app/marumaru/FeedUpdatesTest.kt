@@ -145,9 +145,39 @@ class FeedUpdatesTest {
         assertEquals(sources.map { it.key }.toSet(), sampled)
     }
 
-    @Test fun quietFeedsBackOffAndFreshResultsResetTheDelay() {
-        assertEquals(listOf(60_000L, 120_000L, 240_000L, 240_000L), List(4) { updates.delayAfter(false) })
-        assertEquals(30_000L, updates.delayAfter(true))
-        assertEquals(60_000L, updates.delayAfter(false))
+    @Test fun quietServerBacksOffWhileItsSiblingKeepsDelivering() {
+        val busy = source("one.example")
+        val quiet = source("two.example")
+        val both = listOf(busy, quiet)
+        assertEquals(both, updates.next(both, timings, now))
+        updates.completed(quiet, timings, false)
+        updates.completed(busy, timings, true)
+        assertEquals(45_000L, updates.delayUntilNext(both, timings, now))
+        now += 45_000
+        assertEquals(listOf(busy), updates.next(both, timings, now))
+        updates.completed(busy, timings, true)
+        now += 15_000
+        assertEquals(listOf(quiet), updates.next(both, timings, now))
+        updates.completed(quiet, timings, false)
+        assertEquals(120_000L, updates.delayUntilNext(listOf(quiet), timings, now))
+        assertEquals(30_000L, updates.delayUntilNext(both, timings, now))
+        now += 30_000
+        assertEquals(listOf(busy), updates.next(both, timings, now))
+    }
+
+    @Test fun cooldownCoversAliasesButNotOtherPortsAndRecoveryResetsOnlyThatHost() {
+        val source = source("one.example")
+        val alias = source("ONE.example.:443")
+        val alternate = source("one.example:8443")
+        for (delay in listOf(60_000L, 120_000L, 240_000L, 240_000L)) {
+            assertEquals(listOf(source), updates.next(listOf(source), timings, now))
+            updates.completed(source, timings, false)
+            assertEquals(delay, updates.delayUntilNext(listOf(alias), timings, now))
+            assertEquals(listOf(alternate), updates.next(listOf(alias, alternate), timings, now))
+            now += delay
+        }
+        assertEquals(listOf(alias), updates.next(listOf(alias), timings, now))
+        updates.completed(alias, timings, true)
+        assertEquals(45_000L, updates.delayUntilNext(listOf(source), timings, now))
     }
 }
