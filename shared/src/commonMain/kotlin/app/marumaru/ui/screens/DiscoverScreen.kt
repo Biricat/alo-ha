@@ -68,7 +68,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
+import app.marumaru.ui.components.ActivityIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -219,7 +219,7 @@ private fun Browse(vm: FeedViewModel, tab: Network?, onTab: (Network?) -> Unit, 
         when {
             failed -> NothingHere(vm, "", listOf("${n!!.label}: ${vm.discover[n]?.exceptionOrNull()?.friendly}")) { vm.retryDiscover(n) }
             n == null && page != null && page.isEmpty -> NothingHere(vm, "", publicNetworks.mapNotNull { m -> vm.discover[m]?.exceptionOrNull()?.let { "${m.label}: ${it.friendly}" } }) { publicNetworks.forEach(vm::retryDiscover) }
-            page == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
+            page == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(28.dp)) }
             else -> DiscoverPageView(vm, page, n, onTopic)
         }
     }
@@ -469,7 +469,7 @@ fun ShowcaseScreen(vm: FeedViewModel, s: Showcase) {
         } },
     ) { pad ->
         when {
-            posts.isEmpty() && loading -> Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp) }
+            posts.isEmpty() && loading -> Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(28.dp)) }
             posts.isEmpty() -> Box(Modifier.padding(pad)) { NothingHere(vm, "Nothing here yet.", listOfNotNull(error)) { load(null) } }
             else -> PostFeed(
                 vm, posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest)),

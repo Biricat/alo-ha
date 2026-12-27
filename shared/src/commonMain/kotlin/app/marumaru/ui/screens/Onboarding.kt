@@ -74,7 +74,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import app.marumaru.ui.components.ActivityIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.IconButton
@@ -366,7 +366,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
         failed?.let { why ->
             Text(uiText.couldntLoadListServersWhy(why), color = Muted, fontSize = 14.sp)
             Tile(onClick = { attempt++ }) { Text(uiText.tryAgain, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
-        } ?: if (list == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp) }
+        } ?: if (list == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp), color = Color.White) }
         else list.filter { lang == null || lang in it.languages || it.languages.isEmpty() }.take(30).forEach { s ->
             Tile(onClick = { onPick(s.domain) }) {
                 Column(Modifier.weight(1f)) {
@@ -612,7 +612,7 @@ private fun Primary(label: String, enabled: Boolean = true, busy: Boolean = fals
         .clickable(enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
 ) {
-    if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)
+    if (busy) ActivityIndicator(Modifier.size(20.dp), color = Ink)
     else Text(label, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), textAlign = TextAlign.Center, color = if (enabled) Ink else Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
 }
 

@@ -1115,7 +1115,7 @@ class FeedViewModel : ViewModel() {
 
     suspend fun ownProfile(a: Account) = withContext(Dispatchers.IO) { Feeds.ownProfile(a) }
 
-    suspend fun playableUrl(p: Post, m: Media) = withContext(Dispatchers.IO) { Feeds.playableUrl(p, m) }
+    suspend fun playableUrl(p: Post, m: Media, shortSide: Int) = withContext(Dispatchers.IO) { Feeds.playableUrl(p, m, shortSide) }
 
     fun updateView(v: ViewSpec) {
         views = views.toMutableList().also { it[current] = v }

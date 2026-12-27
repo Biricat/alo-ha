@@ -94,7 +94,7 @@ import androidx.compose.foundation.verticalScroll
 import app.marumaru.ui.components.ActionDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import app.marumaru.ui.components.ActivityIndicator
 import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -118,6 +118,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import app.marumaru.ui.components.menuTrigger
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -377,6 +383,8 @@ fun ComposeScreen(
         }
     }
 
+    val largeType = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    val submitLabel = if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post
     val submitButton: @Composable () -> Unit = {
         Button(
             onClick = send, enabled = ready,
@@ -388,16 +396,20 @@ fun ComposeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
         ) {
-            if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
+            if (sending) ActivityIndicator(Modifier.size(16.dp), label = uiText.sending, color = MaterialTheme.colorScheme.surface)
+            else if (largeType) Icon(if (editing != null) Ix.Tick else Ix.Send, submitLabel)
             else Text(
-                if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post,
+                submitLabel,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
     val draftsButton: @Composable () -> Unit = {
         if (replyTo == null && editing == null && vm.drafts.isNotEmpty()) {
-            TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) { Text(uiText.draftsCount(vm.drafts.size), color = MaterialTheme.colorScheme.onSurface) }
+            TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) {
+                if (largeType) Icon(Ix.Edit, uiText.draftsCount(vm.drafts.size))
+                else Text(uiText.draftsCount(vm.drafts.size), color = MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
 
@@ -412,11 +424,11 @@ fun ComposeScreen(
     val behindPicker = if (pickingAudience != null) Modifier.clearAndSetSemantics {} else Modifier
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker)) {
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(96.dp)) {
-                if (iosNavigation) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Box(Modifier.width(if (largeType) 80.dp else 96.dp)) {
+                if (iosNavigation && !largeType) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text(uiText.close, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 else IconButton(onClick = close, enabled = !locked) { Icon(Ix.Close, uiText.close) }
@@ -433,7 +445,7 @@ fun ComposeScreen(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(if (largeType) 80.dp else 96.dp), contentAlignment = Alignment.CenterEnd) {
                 if (iosNavigation) {
                     if (choices.isNotEmpty()) submitButton()
                 } else draftsButton()
@@ -654,13 +666,12 @@ fun ComposeScreen(
                     AudienceButton(
                         PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
                     ) {
-                        if (iosNavigation) focusManager.clearFocus()
                         pickingAudience = a.key
                     }
                 }
             }
             Row(
-                (if (audienceTargets.isEmpty()) Modifier.fillMaxWidth() else Modifier.widthIn(max = 200.dp)).horizontalScroll(rememberScrollState()),
+                (if (audienceTargets.isEmpty()) Modifier.fillMaxWidth() else Modifier.weight(1f, fill = false).widthIn(max = 200.dp)).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             ) { LengthCounts(vm, text, cw.takeIf { cwOn }, targets) }
         }
@@ -686,28 +697,21 @@ fun ComposeScreen(
     }
 
     audienceTargets.firstOrNull { it.key == pickingAudience }?.let { a ->
-        val dismiss = {
-            pickingAudience = null
-            if (iosNavigation) runCatching { focus.requestFocus() }
-            Unit
-        }
+        val dismiss = { pickingAudience = null }
         val options: @Composable () -> Unit = {
             AudienceOptions(PrivateNet.of(a), audiences[a.key]) {
                 audiences[a.key] = it
                 dismiss()
             }
         }
-        if (iosNavigation) {
-            AdaptiveSheet(onDismissRequest = dismiss, content = options)
-        } else {
-            // The route already fits above the IME. Keep this sheet in its window so opening
-            // and dismissing it never moves the keyboard or changes the active thread field.
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f))) {
-                AdaptiveSheet(
-                    isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
-                    enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
-                )
-            }
+        // Keep the active field and its selection. A separate dialog takes keyboard focus
+        // away from the editor. The Android sheet already handles its own IME padding.
+        val insets = if (iosNavigation) Modifier.imePadding() else Modifier
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f)).then(insets)) {
+            AdaptiveSheet(
+                isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
+                enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
+            )
         }
     }
 
@@ -869,6 +873,7 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
             },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (over) Icon(Ix.Danger, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
             if (each.size > 1) NetworkLogo(a.network, Modifier.size(12.dp))
             Text(
                 localizedInteger(n) + (most?.let { " / " + localizedInteger(it) } ?: ""),
@@ -879,14 +884,13 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
     }
 }
 
-/** 10000 as "10,000". */
-
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable
 private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit) {
     val label = net.audiences.firstOrNull { it.id == chosen }?.label ?: "…"
     Row(
-        Modifier.clip(CircleShape).clickable(onClickLabel = uiText.chooseAudience(net.name), onClick = onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.heightIn(min = if (iosNavigation) 44.dp else 48.dp).clip(CircleShape)
+            .menuTrigger(uiText.chooseAudience(net.name), onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
@@ -896,16 +900,26 @@ private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, on
 
 @Composable
 private fun AudienceOptions(net: NetManifest, chosen: String?, onPick: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-        Text(uiText.whoCanSeeThis, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    val title = uiText.whoCanSeeThis
+    Column(Modifier.fillMaxWidth().semantics { paneTitle = title }.selectableGroup()
+        .verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() }.padding(horizontal = 24.dp, vertical = 8.dp))
         net.audiences.forEach { o ->
+            val source = remember(o.id) { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
             Row(
-                Modifier.fillMaxWidth().selectable(o.id == chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id) }.padding(horizontal = 24.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth()
+                    .background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = .10f) else Color.Transparent)
+                    .selectable(o.id == chosen, source, indication = null, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id) }
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Icon(audienceIcon(o.id), null, Modifier.size(22.dp))
                 Text(o.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                RadioMark(o.id == chosen)
+                if (!iosNavigation) RadioMark(o.id == chosen)
+                else if (o.id == chosen) Icon(Ix.Tick, null, Modifier.size(22.dp))
+                else Spacer(Modifier.size(22.dp))
             }
         }
     }

@@ -92,7 +92,20 @@ actual fun htmlAnnotated(html: String, linkStyles: androidx.compose.ui.text.Text
     AnnotatedString.fromHtml(html, linkStyles = linkStyles)
 
 @Composable
-actual fun reduceMotion(): Boolean =
-    android.provider.Settings.Global.getFloat(androidx.compose.ui.platform.LocalContext.current.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+internal actual fun systemReduceMotion(): Boolean {
+    val resolver = LocalContext.current.contentResolver
+    val key = android.provider.Settings.Global.ANIMATOR_DURATION_SCALE
+    fun read() = android.provider.Settings.Global.getFloat(resolver, key, 1f) == 0f
+    val still = remember(resolver) { androidx.compose.runtime.mutableStateOf(read()) }
+    androidx.compose.runtime.DisposableEffect(resolver) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { still.value = read() }
+        }
+        resolver.registerContentObserver(android.provider.Settings.Global.getUriFor(key), false, observer)
+        still.value = read()
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return still.value
+}
 
 actual val iosNavigation = false

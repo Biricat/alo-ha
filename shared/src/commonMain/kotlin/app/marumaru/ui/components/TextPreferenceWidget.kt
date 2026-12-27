@@ -35,14 +35,16 @@ fun TextPreferenceWidget(
     disclosure: Boolean = false,
     onPreferenceClick: (() -> Unit)? = null,
 ) {
+    val stackValue = iosNavigation && trailingValue != null && androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    val detail = if (stackValue) listOfNotNull(trailingValue, subtitle?.takeIf { it.isNotBlank() }).joinToString("\n") else subtitle
     BasePreferenceWidget(
         modifier = modifier,
         title = title,
         switchState = switchState,
-        subcomponent = if (!subtitle.isNullOrBlank()) {
+        subcomponent = if (!detail.isNullOrBlank()) {
             {
                 Text(
-                    text = subtitle,
+                    text = detail,
                     modifier = Modifier
                         .padding(horizontal = PrefsHorizontalPadding)
                         .secondaryItemAlpha(),
@@ -69,7 +71,7 @@ fun TextPreferenceWidget(
         widget = if (iosNavigation && (disclosure || trailingValue != null)) {
             {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (trailingValue != null) Text(trailingValue, Modifier.widthIn(max = 108.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                    if (!stackValue && trailingValue != null) Text(trailingValue, Modifier.widthIn(max = 108.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
                     if (disclosure) {
                         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                         Icon(Ix.ChevronDown, null, Modifier.size(16.dp).rotate(if (rtl) 90f else -90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)

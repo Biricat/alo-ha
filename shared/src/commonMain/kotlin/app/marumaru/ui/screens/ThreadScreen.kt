@@ -52,7 +52,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -153,8 +153,9 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             if (vm.filter.hidesSensitive(f) || vm.filter.hidesSensitive(post)) Text(
                                 uiText.hiddenSensitive,
                                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha(),
-                            ) else TimelinePost(vm.shown(f))
-                            FollowPill(vm, t.focus, Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = display.spacing.let { when (it) { Spacing.Compact -> 0.dp; Spacing.Default -> 6.dp; Spacing.Roomy -> 12.dp } }, end = 56.dp))
+                            ) else TimelinePost(vm.shown(f)) {
+                                FollowPill(vm, t.focus, Modifier)
+                            }
                         }
                     }
                     // Each reply says who it answers: the nearest reply above it one level up.
@@ -345,10 +346,11 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                 var typed by app.marumaru.ui.components.rememberTyped(text)
                 androidx.compose.foundation.text.BasicTextField(
                     typed, { typed = it; if (it.text.isEmpty()) vm.replyDrafts.remove(target.id) else vm.replyDrafts[target.id] = it.text },
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus),
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus)
+                        .semantics { contentDescription = uiText.replyToHandle(isolateHandle(target.handle)) },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
-                    maxLines = 6,
+                    maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) 2 else 6,
                     decorationBox = { inner ->
                         if (text.isEmpty()) Text(if (onCleared != null) uiText.writeReply else uiText.replyToHandle(isolateHandle(target.handle)), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = muted)
                         inner()
@@ -377,7 +379,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         } else vm.message = uiText.replyFailed(failed.values.first())
                     }
                 }) {
-                    if (sending) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    if (sending) app.marumaru.ui.components.ActivityIndicator(Modifier.size(18.dp), label = uiText.sending)
                     else androidx.compose.material3.Icon(Ix.Send, uiText.sendReply, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText)
                 }
             }
@@ -522,9 +524,9 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
             busy = false
         }
     }
-    if (following) androidx.compose.material3.OutlinedButton(onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { Text(uiText.following) }
+    if (following) androidx.compose.material3.OutlinedButton(onClick = toggle, enabled = !busy, modifier = modifier.heightIn(min = 34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { Text(uiText.following) }
     else androidx.compose.material3.Button(
-        onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+        onClick = toggle, enabled = !busy, modifier = modifier.heightIn(min = 34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface),
     ) { Text(uiText.follow) }
 }

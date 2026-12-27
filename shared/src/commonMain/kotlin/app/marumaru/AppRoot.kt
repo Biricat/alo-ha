@@ -3,6 +3,8 @@ package app.marumaru
 import app.marumaru.i18n.uiText
 import androidx.lifecycle.repeatOnLifecycle
 import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.platform.LocalReduceMotion
+import app.marumaru.ui.platform.systemReduceMotion
 import app.marumaru.ui.platform.iosNavigation
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,6 +36,9 @@ import androidx.compose.material3.SnackbarDuration
 import app.marumaru.config.Has
 import app.marumaru.ui.platform.SystemBars
 import app.marumaru.ui.theme.mainText
+import app.marumaru.ui.theme.readableLabels
+import app.marumaru.ui.theme.readableOn
+import app.marumaru.ui.theme.readableText
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.ColorScheme
 import app.marumaru.config.Brand
@@ -163,8 +168,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -184,7 +187,7 @@ private val Ink = Color(0xFFF3F5F7)
 private val Muted = Color(0xFF8A8A8A)
 private val LinkBlue = Color(0xFF4CA4F5)
 
-private val DarkScheme = darkColorScheme(
+internal val DarkScheme = darkColorScheme(
     background = Color(0xFF101010), surface = Color(0xFF101010), surfaceDim = Color(0xFF101010), surfaceBright = Color(0xFF1C1C1C),
     surfaceContainerLowest = Color(0xFF0A0A0A), surfaceContainerLow = Color(0xFF161616), surfaceContainer = Color(0xFF101010),
     surfaceContainerHigh = Color(0xFF181818), surfaceContainerHighest = Color(0xFF262626), surfaceVariant = Color(0xFF1E1E1E),
@@ -195,7 +198,7 @@ private val DarkScheme = darkColorScheme(
     error = Color(0xFFFF453A),
 )
 
-private val LightScheme = lightColorScheme(
+internal val LightScheme = lightColorScheme(
     background = Color.White, surface = Color.White, surfaceDim = Color(0xFFF5F5F5), surfaceBright = Color.White,
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF7F7F7), surfaceContainer = Color.White,
     surfaceContainerHigh = Color(0xFFF5F5F5), surfaceContainerHighest = Color(0xFFEDEDED), surfaceVariant = Color(0xFFF2F2F2),
@@ -206,11 +209,11 @@ private val LightScheme = lightColorScheme(
 )
 
 /** This scheme in an app's own colors ([Brand]); what it leaves out stays, and the shades between are mixed from the ones it has. */
-private fun ColorScheme.branded(background: Long?, text: Long?, muted: Long?): ColorScheme {
+internal fun ColorScheme.branded(background: Long?, text: Long?, muted: Long?): ColorScheme {
     val accent = Brand.accent?.let { Color(it) } ?: tertiary
     if (background == null && text == null && muted == null) return copy(tertiary = accent)
     val bg = background?.let { Color(it) } ?: this.background
-    val ink = text?.let { Color(it) } ?: onBackground
+    val ink = (text?.let { Color(it) } ?: onBackground).readableOn(bg, bg.readableText())
     fun shade(amount: Float) = lerp(bg, ink, amount)
     return copy(
         background = bg, surface = bg, surfaceDim = bg, surfaceBright = shade(0.05f), surfaceContainerLowest = bg, surfaceContainerLow = shade(0.025f),
@@ -242,16 +245,20 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         ThemeMode.Light -> false
         ThemeMode.Dark, ThemeMode.AMOLED -> true
     }
-    val scheme = when {
-        mode == ThemeMode.AMOLED -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted).copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceDim = Color.Black)
-        dark -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
-        else -> LightScheme.branded(Brand.lightBackground, Brand.lightText, Brand.lightMuted)
+    val scheme = remember(mode, dark) {
+        when {
+            mode == ThemeMode.AMOLED -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
+                .copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceDim = Color.Black)
+            dark -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
+            else -> LightScheme.branded(Brand.lightBackground, Brand.lightText, Brand.lightMuted)
+        }.readableLabels()
     }
     MaterialTheme(colorScheme = scheme, typography = premiumType()) {
         // Material controls and the theme's default clickable indication share this setting.
         // Keep the focus indicator for people navigating with a keyboard.
         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         CompositionLocalProvider(
+            LocalReduceMotion provides systemReduceMotion(),
             LocalRippleConfiguration provides if (keyboard) LocalRippleConfiguration.current else null,
             content = content,
         )
@@ -456,9 +463,16 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
-    val haptics = LocalHapticFeedback.current
     val c = MaterialTheme.colorScheme
     val ios = iosNavigation
+    val largeType = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    val labelStyle = androidx.compose.ui.text.TextStyle(
+        fontSize = if (ios) 11.sp else 12.sp,
+        lineHeight = if (ios) 13.sp else 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+    val measure = if (largeType) androidx.compose.ui.text.rememberTextMeasurer() else null
     Column(Modifier.background(if (ios) c.background else c.surfaceContainerLow)) {
         if (ios) HorizontalDivider(thickness = 0.5.dp, color = c.outline)
         Row(
@@ -472,8 +486,13 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                 val source = remember(t) { MutableInteractionSource() }
                 val pressed by source.collectIsPressedAsState()
                 val tint = if (active) c.mainText else c.onSurfaceVariant
+                // At accessibility sizes, let longer names use spare space from short tabs.
+                val weight = if (measure == null) 1f else {
+                    val width = measure.measure(t.label, labelStyle, maxLines = 1).size.width
+                    with(androidx.compose.ui.platform.LocalDensity.current) { (width / 60.dp.toPx()).coerceIn(1f, 1.55f) }
+                }
                 Column(
-                    Modifier.weight(1f)
+                    Modifier.weight(weight)
                         .semantics {
                             if (!post) selected = active
                             if (t == news) stateDescription = uiText.newLabel
@@ -484,10 +503,8 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                             onClickLabel = if (post) uiText.newPost else uiText.openTab(t.label),
                             onLongClickLabel = t.longPress.takeIf { menu },
                             onClick = { onTap(t) },
-                            onLongClick = if (!menu) null else ({
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPress(t)
-                            }),
+                            // combinedClickable already performs the platform long-press feedback.
+                            onLongClick = if (!menu) null else ({ onLongPress(t) }),
                         )
                         .heightIn(min = if (ios) 54.dp else 72.dp)
                         .alpha(if (!pressed) 1f else if (ios) .55f else .72f),
@@ -499,12 +516,12 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                     Box(indicator, contentAlignment = Alignment.Center) {
                         Box {
                             Icon(if (active) t.selectedIcon else t.icon, null, Modifier.size(if (ios) 25.dp else 24.dp), tint)
-                            if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(c.background, CircleShape).padding(1.5.dp).background(c.main, CircleShape))
+                            if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(c.background, CircleShape).padding(1.5.dp).background(c.mainText, CircleShape))
                         }
                     }
                     Text(
-                        t.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = if (ios) 11.sp else 12.sp, lineHeight = if (ios) 13.sp else 16.sp,
+                        t.label, color = tint, maxLines = if (largeType) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        style = labelStyle,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     )
                 }
@@ -590,18 +607,15 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
         }
     }
     Column(Modifier.fillMaxSize()) {
-        // A pull ends when new posts arrive or the request finishes. Background loads leave the header alone.
+        // A thumbnail or classification can update the post list while the request is still running.
         var pulled by remember(tab.key) { mutableStateOf(false) }
-        var postsAtPull by remember(tab.key) { mutableStateOf<List<Post>?>(null) }
-        LaunchedEffect(pulled, state.posts, state.loading) {
-            if (pulled && (state.posts !== postsAtPull || !state.loading)) {
-                pulled = false
-                postsAtPull = null
-            }
+        LaunchedEffect(pulled, state.loading, current) {
+            if (pulled && (!state.loading || !current)) pulled = false
+            if (!current) refresh.pull?.cancelDrag()
         }
         RefreshBox(
             isRefreshing = pulled,
-            onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) },
+            onRefresh = { pulled = true; vm.refresh(tab, force = true) },
             modifier = Modifier.fillMaxSize(),
             header = refresh,
         ) {
