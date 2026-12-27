@@ -62,4 +62,4 @@ jobs:
             BRAND_FOLDER="$brand" ./gradlew -PjourneyTest=true -Pandroid.testInstrumentationRunnerArguments.native=true :app:connectedDebugAndroidTest
           done
       - if: always()
-        run: "$ANDROID_HOME/platform-tools/adb" emu kill || true
+        run: $ANDROID_HOME/platform-tools/adb emu kill || true
