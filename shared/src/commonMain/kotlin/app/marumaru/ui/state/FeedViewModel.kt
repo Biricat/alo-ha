@@ -514,8 +514,15 @@ class FeedViewModel : ViewModel() {
 
     fun feed(tab: HomeTab) = feeds[tab.key] ?: FeedState()
 
+    private val renewals = store.renewals()
     var accounts by mutableStateOf(store.load().also { PrivateNet.useAccounts(it) })
         private set
+
+    init {
+        viewModelScope.launch {
+            renewals.collect { accounts = it }
+        }
+    }
 
     /** Optimistic like/repost state, keyed by Post.id, laid over whatever the feeds hold. */
     var overrides by mutableStateOf(mapOf<String, Post>())
@@ -535,7 +542,7 @@ class FeedViewModel : ViewModel() {
 
     val stack = mutableStateListOf<Route>()
 
-    private val renewed: Renewed = { a -> viewModelScope.launch(Dispatchers.Main) { replaceAccount(a) } }
+    private val renewed: Renewed get() = store.renewalFor(accounts)
 
     // The first init below already loads a feed, so what loading uses has to be declared above it.
     /** While the phone takes it easy ([shouldEaseOff]), how many posts from the top of each tab have their pictures checked. */
@@ -2543,7 +2550,9 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             accounts.filter { it.network == Network.Private }.forEach { a ->
                 runCatching { PrivateNet.discover(a.host).second }.getOrNull()?.let { m ->
-                    withContext(Dispatchers.Main) { replaceAccount(a.copy(extra = json.encodeToString(NetManifest.serializer(), m))) }
+                    withContext(Dispatchers.Main) {
+                        accounts = store.replace(a, a.copy(extra = json.encodeToString(NetManifest.serializer(), m)))
+                    }
                 }
             }
         }
@@ -2579,20 +2588,6 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    private val moderationRenewed: Renewed = { updated ->
-        // CheckSession already persisted the credentials. Never write a stale account
-        // back over a newer login or a sign-out while switching to the main thread.
-        viewModelScope.launch(Dispatchers.Main) {
-            val before = account(updated.key) ?: return@launch
-            val saved = withContext(Dispatchers.IO) { store.load().firstOrNull { it.key == updated.key } }
-            if (saved?.token == updated.token && saved.refresh == updated.refresh && account(updated.key) == before) {
-                accounts = accounts.map {
-                    if (it.key == updated.key) it.copy(token = updated.token, refresh = updated.refresh) else it
-                }
-            }
-        }
-    }
-
     /** Only the platform job should wake the app while it is in the background. */
     internal suspend fun checkCommentsWhileVisible() {
         androidx.compose.runtime.snapshotFlow {
@@ -2604,7 +2599,7 @@ class FeedViewModel : ViewModel() {
             kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS)
             while (true) {
                 try {
-                    CommentGuard.run(accounts.filter { it.key in eligible }, moderationRenewed)
+                    CommentGuard.run(accounts.filter { it.key in eligible }) {}
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -2648,7 +2643,7 @@ class FeedViewModel : ViewModel() {
             if (todo.isNotEmpty()) viewModelScope.launch {
                 for (reply in todo) {
                     val active = account(a.key) ?: break
-                    val removed = CommentGuard.removeVisible(active, root, reply, moderationRenewed) {
+                    val removed = CommentGuard.removeVisible(active, root, reply, {}) {
                         commentRules == r && !filter.trusts(reply) && owner(root)?.key == a.key
                     }
                     if (removed) removedReplies += reply.id
@@ -2826,8 +2821,7 @@ class FeedViewModel : ViewModel() {
     suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = uiText.profileSaved; true } ?: false
 
     fun setPreferred(a: Account) {
-        accounts = accounts.map { if (it.network == a.network) it.copy(preferred = it.key == a.key) else it }
-        store.save(accounts)
+        accounts = store.prefer(a)
         forgetFeeds()
         message = uiText.preferredAccountChanged(a.handle, networkName(a.network, a.host))
     }
@@ -2944,7 +2938,7 @@ class FeedViewModel : ViewModel() {
     fun addNostrKey(a: Account, nsec: String): Boolean {
         val secret = nostrSecretHex(nsec) ?: return run { message = uiText.thatIsntAValidNsec; false }
         if (NostrSign.pubkey(secret) != a.token) return run { message = uiText.thatKeyBelongsDifferentAccount; false }
-        replaceAccount(a.copy(secret = secret))
+        accounts = store.replace(a, a.copy(secret = secret))
         message = uiText.nostrPostingIsOnForHandle(a.handle)
         return true
     }
@@ -3044,8 +3038,7 @@ class FeedViewModel : ViewModel() {
         prefs.edit(commit = true) { putString("drafts", json.encodeToString(storedDrafts)) }
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
-        accounts = accounts.filterNot { it.key == a.key }
-        store.save(accounts, commit = true)
+        accounts = store.remove(a.key)
         Background.clearAlerts(a)
         viewModelScope.launch(Dispatchers.IO) {
             app.marumaru.features.InboxCheck.forget(a, Background.clearAlerts)
@@ -3078,7 +3071,7 @@ class FeedViewModel : ViewModel() {
     private fun addAccount(a: Account) {
         rememberPostTo(emptySet()) // the next post starts from every network again, this one too
         if (pushOn) accounts.firstOrNull { it.key == a.key && it.token != a.token }?.let { Background.disconnectPush(it) }
-        accounts = accounts.filterNot { it.key == a.key } + a
+        accounts = store.signIn(a)
         forgetFeeds()
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
@@ -3094,7 +3087,6 @@ class FeedViewModel : ViewModel() {
             homePage = 0
         }.onFailure { message = uiText.signedButCouldntAddItsHome(it.friendly) }
         refreshMyPictures()
-        store.save(accounts)
         if (pushOn) Background.push?.invoke(true)
         authMessage = uiText.signedInAsHandleOnNetwork(a.handle, networkName(a.network, a.host))
         refresh(FollowingTab)
@@ -3103,8 +3095,7 @@ class FeedViewModel : ViewModel() {
     }
 
     fun replaceAccount(a: Account) {
-        accounts = accounts.map { if (it.key == a.key) a else it }
-        store.save(accounts)
+        account(a.key)?.let { accounts = store.replace(it, a) }
     }
 
     // An older browser response can arrive after a newer sign-in has already finished.

@@ -12,6 +12,10 @@ import app.marumaru.platform.Url
 import app.marumaru.platform.parseUrl
 import app.marumaru.platform.Vault
 import app.marumaru.platform.withAccountLock
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -72,16 +76,60 @@ class AccountStore internal constructor(
 
     fun save(list: List<Account>, commit: Boolean = false) = withAccountLock { write(list, commit) }
 
+    /** Capture before the first load. A suspended reader needs only the latest state,
+     * not credentials retained in a process-wide event or an obsolete response. */
+    fun renewals(): Flow<List<Account>> {
+        val initial = renewalRevision.value
+        return renewalRevision.dropWhile { it == initial }.map { load() }
+    }
+
+    /** A background rotation can finish before the UI collects its revision. Edit
+     * the current list under the same lock instead of saving an earlier snapshot. */
+    private fun edit(commit: Boolean = false, change: (List<Account>) -> List<Account>): List<Account> =
+        withAccountLock {
+            val current = read()
+            change(current).also { if (it != current) write(it, commit) }
+        }
+
+    fun prefer(a: Account) = edit { current ->
+        if (current.none { it.key == a.key }) current else current.map {
+            if (it.network == a.network) it.copy(preferred = it.key == a.key) else it
+        }
+    }
+
+    fun remove(key: String) = edit(commit = true) { current -> current.filterNot { it.key == key } }
+
+    fun signIn(a: Account) = edit { current -> current.filterNot { it.key == a.key } + a }
+
+    fun replace(previous: Account, updated: Account) = edit { current ->
+        require(previous.key == updated.key)
+        current.map {
+            if (it.key == previous.key && it.copy(preferred = previous.preferred) == previous)
+                updated.copy(preferred = it.preferred)
+            else it
+        }
+    }
+
+    /** Bind a foreground request to the list it started with. Late responses can
+     * neither revive an account nor replace the credentials of a newer sign-in. */
+    fun renewalFor(accounts: List<Account>): (Account) -> Unit = { updated ->
+        accounts.firstOrNull { it.key == updated.key }?.let { renew(it, updated) }
+    }
+
     /** A foreground save or another worker may have changed the list during the request. */
     internal fun renew(previous: Account, updated: Account): Account? = withAccountLock {
         if (updated.key != previous.key) return@withAccountLock null
         val accounts = read()
         val saved = accounts.firstOrNull { it.key == previous.key } ?: return@withAccountLock null
+        // A Bluesky handle can move to a different DID.
+        if (previous.network == Network.Bluesky && previous.extra != null &&
+            (previous.extra != saved.extra || previous.extra != updated.extra)) return@withAccountLock null
         // Overlapping inbox readers can receive the same renewal. Only the first needs to write.
         if (saved.token == updated.token && saved.refresh == updated.refresh) return@withAccountLock saved
         if (saved.token != previous.token || saved.refresh != previous.refresh) return@withAccountLock null
         val next = saved.copy(token = updated.token, refresh = updated.refresh)
         write(accounts.map { if (it === saved) next else it }, true)
+        renewalRevision.value++
         next
     }
 
@@ -99,6 +147,7 @@ class AccountStore internal constructor(
     }
 
     private companion object {
+        val renewalRevision = MutableStateFlow(0L)
         val prefs by lazy { keyValues("accounts") }
         val json = Json { ignoreUnknownKeys = true }
 
