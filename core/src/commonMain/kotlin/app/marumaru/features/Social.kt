@@ -99,6 +99,7 @@ class ImageAttachment(val bytes: ByteArray, val alt: String)
 /** A video to upload (PeerTube), streamed from the picker so it never sits in memory. */
 class VideoAttachment(val body: RequestBody, val name: String)
 
+@kotlinx.serialization.Serializable
 data class DraftPoll(val options: List<String>, val hours: Int = 24, val multiple: Boolean = false)
 
 data class Draft(
@@ -151,7 +152,7 @@ object Social {
     fun quotesNatively(a: Account, q: Post) = a.network in nativeQuote && canActOn(a, q)
 
     /** [a] can quote [q]: natively, or across networks as a link Alo-ha shows as a quote. Private posts never leave. */
-    fun canQuote(a: Account, q: Post) = q.network != Network.Private &&
+    fun canQuote(a: Account, q: Post) = q.network != Network.Private && !PostOptions.restricted(q) &&
         (quotesNatively(a, q) || (a.network in nativeQuote + Network.Private && (a.network != Network.Nostr || a.secret != null) && q.url != null))
 
     /** Accounts that can quote [q], native quoters first. */
@@ -791,10 +792,10 @@ object Social {
     private fun tooLong(a: Account, d: Draft) = if (Limits.over(a, d.text, d.cw)) uiText.textTooLong(networkName(a.network, a.host)) else null
 
     /** Whether [a] can put photos in a reply: some private networks take them only in posts. */
-    fun takesReplyPhotos(a: Account) = a.network != Network.Private || PrivateNet.manifest(a.host)?.has("reply-media") == true
+    fun takesReplyPhotos(a: Account) = PostOptions.photos(a, replying = true) > 0
 
     /** Why [a] can't publish [d] as it stands, or null if it can. */
-    fun blocker(a: Account, d: Draft): String? = when {
+    fun blocker(a: Account, d: Draft): String? = PostOptions.blocker(a, d) ?: when {
         a.network == Network.Nostr && a.secret == null -> uiText.needsNostrKey
         a.network == Network.Nostr && d.images.isNotEmpty() -> uiText.nostrNoPhotos
         d.editing != null -> when (a.network) {
@@ -834,9 +835,13 @@ object Social {
     } catch (e: Exception) {
         // Servers can refuse a real quote (Mastodon only quotes posts whose author allows it): quote by link instead.
         val q = draft.quote
-        if (q == null || !quotesNatively(a, q) || q.url == null) throw e
+        if (q == null || !quotesNatively(a, q) || q.url == null || !canRetryQuoteAsLink(e)) throw e
         publishOnce(a, draft, renewed, asLink = true)
     }
+
+    // A lost response can mean the quote is already live. Only fall back on explicit refusal.
+    internal fun canRetryQuoteAsLink(error: Exception) =
+        error is HttpError && error.code in setOf(400, 403, 404, 422)
 
     private fun publishOnce(a: Account, draft: Draft, renewed: Renewed, asLink: Boolean): Post? = Sources.authed(a, renewed) { t ->
         blocker(a, draft)?.let { error(it) }
@@ -852,7 +857,7 @@ object Social {
                 val ids = d.images.map { img -> postMultipart(h + mediaPath, listOf("description" to img.alt), img.bytes, "image.jpg", t)["id"].str!! }
                 val fields = buildList {
                     add("status" to d.text)
-                    add("visibility" to "public")
+                    PostOptions.visibility(a, d)?.let { add("visibility" to it) }
                     d.lang?.let { add("language" to it) }
                     d.cw?.takeIf { it.isNotBlank() }?.let { add("spoiler_text" to it); add("sensitive" to "true") }
                     reply?.let { add("in_reply_to_id" to it) }
@@ -864,7 +869,8 @@ object Social {
                         add("poll[multiple]" to d.poll.multiple.toString())
                     }
                 }
-                posted(a, postForm("$h/api/v1/statuses", *fields.toTypedArray(), token = t)["id"].str, d)
+                val status = postForm("$h/api/v1/statuses", *fields.toTypedArray(), token = t)
+                posted(a, status["id"].str, d)?.copy(visibility = status["visibility"].str ?: PostOptions.visibility(a, d))
             }
             Network.Bluesky -> {
                 val blobs = d.images.map { img -> postBytes("$h/xrpc/com.atproto.repo.uploadBlob", img.bytes, "image/jpeg", t)["blob"]!! to img.alt }
@@ -904,6 +910,7 @@ object Social {
                     put("i", t)
                     if (d.text.isNotBlank()) put("text", d.text)
                     d.cw?.takeIf { it.isNotBlank() }?.let { put("cw", it) }
+                    PostOptions.visibility(a, d)?.let { put("visibility", it) }
                     reply?.let { put("replyId", it) }
                     d.quote?.let { put("renoteId", localId(a, it)) }
                     if (ids.isNotEmpty()) putJsonArray("fileIds") { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
@@ -913,7 +920,7 @@ object Social {
                         put("expiredAfter", d.poll.hours * 3_600_000L)
                     }
                 })["createdNote"]
-                posted(a, note["id"].str, d)
+                posted(a, note["id"].str, d)?.copy(visibility = note["visibility"].str ?: PostOptions.visibility(a, d))
             }
             Network.Lemmy -> {
                 val uploaded = d.images.map { img -> lemmyUpload(a, t, img.bytes) }

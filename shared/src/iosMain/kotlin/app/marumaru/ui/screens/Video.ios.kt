@@ -65,7 +65,7 @@ private class AvVideo(val player: AVPlayer) {
 
 /** Follows the app-wide mute setting, resumes where you left off and remembers where you stop, as on Android. */
 @Composable
-private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, start: Boolean = true): AvVideo {
+private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, active: Boolean = true): AvVideo {
     val v = remember(m.url) { AvVideo(AVPlayer()) }
     val player = v.player
     val quality = currentVideoQuality(vm, m.aspect)
@@ -84,7 +84,6 @@ private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean,
         item.setPreferredPeakBitRate(quality.peakBitrate.toDouble())
         player.replaceCurrentItemWithPlayerItem(item)
         vm.videoPosition(m.url).takeIf { it > 0 }?.let { player.seekToTime(CMTimeMakeWithSeconds(it / 1000.0, 600)) }
-        if (start) player.play()
         v.url = url
         // shortcut: the first frame is taken as drawn 300 ms after starting; observe readyForDisplay if stills flicker.
         kotlinx.coroutines.delay(300)
@@ -94,16 +93,28 @@ private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean,
             kotlinx.coroutines.delay(1_000)
         }
     }
-    LaunchedEffect(vm.videoMuted) { player.setMuted(vm.videoMuted) }
+    LaunchedEffect(player, vm.videoMuted) { player.setMuted(vm.videoMuted) }
+    DisposableEffect(player) {
+        onDispose {
+            player.pause()
+            player.replaceCurrentItemWithPlayerItem(null)
+        }
+    }
+    val session = playbackSession(vm.playbackFocus, player, active && v.url != null && v.failed == null,
+        start = { resume -> if (resume) player.play() },
+        stop = {
+            val playing = player.rate > 0f
+            player.pause()
+            vm.saveVideoPosition(m.url, v.positionMs, v.durationMs)
+            playing
+        },
+    )
     DisposableEffect(player) {
         val o = if (loop) NSNotificationCenter.defaultCenter.addObserverForName(AVPlayerItemDidPlayToEndTimeNotification, null, NSOperationQueue.mainQueue) { n ->
-            if (n?.`object` == player.currentItem) { player.seekToTime(CMTimeMakeWithSeconds(0.0, 600)); player.play() }
+            if (session.active && n?.`object` == player.currentItem) { player.seekToTime(CMTimeMakeWithSeconds(0.0, 600)); player.play() }
         } else null
         onDispose {
             o?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
-            vm.saveVideoPosition(m.url, v.positionMs, v.durationMs)
-            player.pause()
-            player.replaceCurrentItemWithPlayerItem(null)
         }
     }
     return v
@@ -180,8 +191,7 @@ internal actual fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier:
 
 @Composable
 internal actual fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boolean) {
-    val v = rememberAvVideo(vm, p, m, loop = true)
-    LaunchedEffect(paused, v.url) { if (v.url != null) { if (paused) v.player.pause() else v.player.play() } }
+    val v = rememberAvVideo(vm, p, m, loop = true, active = !paused)
     Box(Modifier.fillMaxSize()) {
         if (v.url != null) FillingVideo(v, Modifier.fillMaxSize())
         if (!v.firstFrame) coil3.compose.AsyncImage(m.preview, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -193,12 +203,11 @@ actual class WatchVideo internal constructor(internal val v: Any) {
     private val av get() = v as AvVideo
     actual val url: String? get() = av.url
     actual val failed: String? get() = av.failed
-    actual fun pause() { av.player.pause() }
 }
 
 @Composable
-actual fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media): WatchVideo {
-    val v = rememberAvVideo(vm, p, m, loop = false)
+actual fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media, active: Boolean): WatchVideo {
+    val v = rememberAvVideo(vm, p, m, loop = false, active = active)
     return remember(v) { WatchVideo(v) }
 }
 
@@ -223,15 +232,7 @@ actual object Pip {
 
 @Composable
 internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean) {
-    val v = rememberAvVideo(vm, post, m, loop = false, start = false)
-    var resumePlayback by remember(v) { mutableStateOf(true) }
-    if (playing && v.url != null) DisposableEffect(v) {
-        if (resumePlayback) v.player.play()
-        onDispose {
-            resumePlayback = v.player.rate > 0f
-            v.player.pause()
-        }
-    }
+    val v = rememberAvVideo(vm, post, m, loop = false, active = playing)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             v.failed != null -> Text(v.failed!!, color = Color.White)

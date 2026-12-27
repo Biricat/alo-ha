@@ -23,3 +23,5 @@ expect fun videoAttachment(f: PickedFile): VideoAttachment
 
 /** The picked file's name, when the system says. */
 expect fun fileName(f: PickedFile): String?
+
+expect fun canReadAttachment(f: PickedFile): Boolean

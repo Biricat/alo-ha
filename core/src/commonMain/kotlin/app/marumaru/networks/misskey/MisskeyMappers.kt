@@ -62,6 +62,7 @@ fun misskeyPost(outer: JsonElement, host: String, via: String?): Post {
         appreciations = n["reactionCount"].int,
         repostBy = if (pureRenote) outer["user"].let { it["name"].str?.ifBlank { null } ?: it["username"].str } else null,
         repostByHandle = if (pureRenote) outer["user"].let { u -> "@${u["username"].str}" + (u["host"].str?.let { "@$it" } ?: "") } else null,
+        visibility = n["visibility"].str,
         isReply = n["replyId"] != null,
         replyingTo = n["reply"]["user"]?.let { ru -> "@${ru["username"].str}" + (ru["host"].str?.let { "@$it" } ?: "") },
         nativeId = n["id"].str.orEmpty(),

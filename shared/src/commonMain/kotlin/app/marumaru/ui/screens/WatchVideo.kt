@@ -10,12 +10,11 @@ import app.marumaru.ui.state.FeedViewModel
 expect class WatchVideo {
     val url: String?
     val failed: String?
-    fun pause()
 }
 
 /** A player for [m] that doesn't loop, following the mute setting and resuming where you left off. */
 @Composable
-expect fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media): WatchVideo
+expect fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media, active: Boolean): WatchVideo
 
 /** The video's picture; [controls] adds the play bar. */
 @Composable
