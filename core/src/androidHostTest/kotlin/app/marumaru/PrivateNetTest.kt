@@ -120,6 +120,27 @@ class PrivateNetTest {
         assertNull(PrivateNet.imageToken(host, https = true))
     }
 
+    @Test fun ktorImagesUseTheDefaultHttpsSessionOnlyForOmittedOrDefaultPorts() {
+        val primary = Account(Network.Private, host, "@alice", "primary")
+        val other = primary.copy(host = "$host:8443", token = "other")
+        try {
+            PrivateNet.useAccounts(listOf(primary, other))
+            val session = requireNotNull(PrivateNet.imageSession(host))
+            val custom = requireNotNull(PrivateNet.imageSession(other.host))
+            assertEquals(primary.token, PrivateNet.imageToken(host, 0, true, session))
+            assertEquals(primary.token, PrivateNet.imageToken(host, 443, true, session))
+            assertEquals(other.token, PrivateNet.imageToken(host, 8443, true, custom))
+            assertNull(PrivateNet.imageToken(host, 8443, true, session))
+            assertNull(PrivateNet.imageToken(host, 0, true, custom))
+            assertNull(PrivateNet.imageToken(host, 0, false, session))
+            assertNull(PrivateNet.imageToken(host, 0, true, null))
+            PrivateNet.useAccounts(listOf(primary.copy(token = "renewed")))
+            assertNull(PrivateNet.imageToken(host, 0, true, session))
+        } finally {
+            PrivateNet.useAccounts(emptyList())
+        }
+    }
+
     @Test fun aQueuedPictureCannotUseAnotherAccountsSession() {
         val first = account()
         PrivateNet.useAccounts(listOf(first))

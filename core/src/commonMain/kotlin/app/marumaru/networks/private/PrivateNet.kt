@@ -127,6 +127,12 @@ object PrivateNet {
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
     }
 
+    /** Ktor's URLBuilder reports 0 when the HTTPS URL omits its port. */
+    internal fun imageToken(host: String, port: Int, https: Boolean, session: String?): String? {
+        val authority = if (port == 0 || port == 443) host else "$host:$port"
+        return imageToken(authority, https, session)
+    }
+
     private val jsonType = "application/json".toMediaType()
 
     /** [api]: where the API is when [text] doesn't say; accounts saved before the app was renamed mean the old address. */
