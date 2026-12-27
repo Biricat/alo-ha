@@ -116,6 +116,21 @@ class OutboxTest {
         assertEquals(listOf(lee.key, mia.key), calls)
     }
 
+    @Test fun retryingAnotherDestinationDoesNotEraseOrSendTheUnconfirmedAudience() = runBlocking {
+        val retry = saved.copy(selected = setOf(mia.key), owners = setOf(mia.key), review = setOf(lee.key))
+        val queue = outbox { account, payload ->
+            assertEquals(mia, account)
+            assertTrue(payload.audiences.isEmpty())
+            throw HttpError(422, "", "Rejected")
+        }
+        assertTrue(queue.enqueue(retry, listOf(mia), PhotoUploads()) { Draft(retry.text) })
+        queue.active.single().job.join()
+        val reopened = json.decodeFromString<SavedDraft>(json.encodeToString(drafts.single()))
+        assertEquals(retry.audiences, reopened.audiences)
+        assertEquals(retry.review, reopened.review)
+        assertEquals(retry.selected, reopened.selected)
+    }
+
     @Test fun cancelledOrRejectedRetriesKeepEarlierLostResponsesUntilSuccess() = runBlocking {
         var attempts = 0
         val queue = outbox { _, _ ->

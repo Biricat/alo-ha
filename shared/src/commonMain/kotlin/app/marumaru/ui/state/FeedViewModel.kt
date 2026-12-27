@@ -200,7 +200,14 @@ sealed interface Route {
      * [group] identifies the destination behind [text] or [community]. [only] limits eligible accounts for older drafts.
      * [photos]: opened to add a photo, so the picker comes up right away.
      */
-    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false, val draftId: Long? = null, val group: Showcase? = null) : Route
+    data class Compose(
+        val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "",
+        val community: String = "", val only: Set<String>? = null, val photos: Boolean = false,
+        // A new post owns its autosave from the moment the route opens. Recreating the
+        // activity keeps that route, while a later new post starts with a fresh identity.
+        val draftId: Long? = if (replyTo == null && editing == null) nowMillis() else null,
+        val group: Showcase? = null,
+    ) : Route
     data class MediaOf(val post: Post, val index: Int, val coverSensitive: Boolean) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */

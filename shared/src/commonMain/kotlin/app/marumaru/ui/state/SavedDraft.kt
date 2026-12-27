@@ -53,6 +53,10 @@ data class SavedDraft(
     fun answers(post: Post) = replyTo?.let { it.network == post.network && it.host == post.host && it.id == post.id } == true
 }
 
+/** Temporarily deselecting a destination must not reset its visibility on an uncertain retry. */
+internal fun Map<String, String>.draftAudiences(selected: Set<String>, review: Set<String>) =
+    filterKeys { it in selected || it in review }
+
 /** Editing a saved draft replaces only that draft. Equal text can have different audiences. */
 internal fun List<SavedDraft>.updated(draft: SavedDraft): List<SavedDraft> {
     val rest = filterNot { it.savedAt == draft.savedAt }

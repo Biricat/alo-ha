@@ -109,7 +109,7 @@ internal class Outbox(
             // Preparation supplies files. The accepted snapshot owns the destination and visibility.
             prepare().copy(
                 text = pending.text, community = pending.community, quote = pending.quote,
-                audiences = pending.audiences, uploads = post.uploads,
+                audiences = pending.audiences.filterKeys { it in keys }, uploads = post.uploads,
             )
         } catch (e: CancellationException) {
             throw e
@@ -141,9 +141,10 @@ internal class Outbox(
                     successes += key
                     pending.owners - key
                 }
+                val review = result.reviewAfter(previousReview, setOf(key))
                 pending = pending.copy(
-                    owners = remaining, selected = remaining, audiences = pending.audiences.filterKeys { it in remaining },
-                    only = pending.only?.intersect(remaining), review = result.reviewAfter(previousReview, setOf(key)),
+                    owners = remaining, selected = remaining, audiences = pending.audiences.draftAudiences(remaining, review),
+                    only = pending.only?.intersect(remaining), review = review,
                 )
                 checkpoint(pending)
             }

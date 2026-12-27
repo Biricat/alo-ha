@@ -42,6 +42,7 @@ import app.marumaru.platform.nowMillis
 import app.marumaru.ui.platform.canReadAttachment
 import app.marumaru.ui.state.DraftPhoto
 import app.marumaru.ui.state.SavedDraft
+import app.marumaru.ui.state.draftAudiences
 import app.marumaru.features.Groups
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.Lang
@@ -211,7 +212,7 @@ fun ComposeScreen(
     val restored = remember {
         if (draftId != null) vm.drafts.firstOrNull { it.savedAt == draftId } else replyTo?.let(vm::replyDraft)
     }
-    val savedAt = rememberSaveable { restored?.savedAt ?: nowMillis() }
+    val savedAt = rememberSaveable { restored?.savedAt ?: draftId ?: nowMillis() }
     val otherDrafts = vm.drafts.filterNot { it.savedAt == savedAt }
     val scope = rememberCoroutineScope()
     var group by rememberSaveable(saver = GroupSaver) { mutableStateOf(restored?.group ?: startGroup) }
@@ -404,7 +405,7 @@ fun ComposeScreen(
     var confirmRetry by remember { mutableStateOf(false) }
     val snapshot = SavedDraft(
         text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts,
-        audiences.toMap().filterKeys { it in selected }, selected, only, replyTo, quote, group,
+        audiences.draftAudiences(selected, review), selected, only, replyTo, quote, group,
         images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, draft.poll, lang,
         review = review,
         owners = selected.ifEmpty { restored?.owners?.takeIf { it.isNotEmpty() } ?: choices.map { it.key }.toSet() },
@@ -503,7 +504,7 @@ fun ComposeScreen(
             if (failed.isNotEmpty() && editing == null) {
                 vm.saveDraft(snapshot.copy(
                     selected = failed.keys, owners = failed.keys,
-                    audiences = snapshot.audiences.filterKeys { it in failed }, review = review,
+                    audiences = snapshot.audiences.draftAudiences(failed.keys, review), review = review,
                 ))
             }
             if (failed.isEmpty()) {
