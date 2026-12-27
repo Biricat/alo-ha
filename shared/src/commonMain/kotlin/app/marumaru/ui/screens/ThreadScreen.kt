@@ -357,7 +357,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                 androidx.compose.foundation.text.BasicTextField(
                     typed, { typed = it; vm.changeReply(target, account, it.text) },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus)
-                        .semantics { contentDescription = uiText.replyToHandle(isolateHandle(target.handle)) },
+                        .editorLabel(uiText.replyToHandle(isolateHandle(target.handle)), text.isEmpty()),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                     maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) 2 else 6,

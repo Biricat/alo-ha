@@ -148,6 +148,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -726,7 +727,7 @@ fun ComposeScreen(
                         onValueChange = { typed = it; text = it.text },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = uiText.postText },
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).editorLabel(uiText.postText, text.isEmpty()),
                         decorationBox = { inner ->
                             Box {
                                 if (text.isEmpty()) Text(
@@ -763,7 +764,7 @@ fun ComposeScreen(
                                     onValueChange = { img.alt = it },
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-                                    modifier = Modifier.weight(1f).padding(top = 8.dp).semantics { contentDescription = uiText.descriptionOfPhotoNumber(i + 1) },
+                                    modifier = Modifier.weight(1f).padding(top = 8.dp).editorLabel(uiText.descriptionOfPhotoNumber(i + 1), img.alt.isEmpty()),
                                     decorationBox = { inner ->
                                         Box {
                                             if (img.alt.isEmpty()) Text(
@@ -829,7 +830,7 @@ fun ComposeScreen(
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
                                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(part.focus)
                                             .onFocusChanged { part.focused = it.isFocused }
-                                            .semantics { contentDescription = uiText.threadPostNumber(position) },
+                                            .editorLabel(uiText.threadPostNumber(position), content.isEmpty()),
                                         decorationBox = { inner ->
                                             Box {
                                                 if (content.isEmpty()) Text(uiText.sayMore, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1078,12 +1079,18 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
     }
 }
 
+// On Android, a content description replaces the editable text for character navigation
+// and hides the selection. Keep the label alongside the text once there's something to edit.
+internal fun Modifier.editorLabel(label: String, empty: Boolean) = semantics {
+    if (iosNavigation || empty) contentDescription = label else hintText = label
+}
+
 @Composable
 private fun Plain(locked: Boolean, value: String, onChange: (String) -> Unit, hint: String, style: TextStyle) = BasicTextField(
     value = value, onValueChange = onChange, singleLine = true, readOnly = locked,
     textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
     cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-    modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+    modifier = Modifier.fillMaxWidth().editorLabel(hint, value.isEmpty()),
     decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, modifier = Modifier.clearAndSetSemantics {}, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
 )
 
