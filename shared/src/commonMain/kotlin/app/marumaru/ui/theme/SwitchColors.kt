@@ -11,9 +11,9 @@ import androidx.compose.runtime.Composable
 fun switchColors(): androidx.compose.material3.SwitchColors {
     val c = MaterialTheme.colorScheme
     return androidx.compose.material3.SwitchDefaults.colors(
-        checkedThumbColor = c.main.readableText(),
-        checkedTrackColor = c.main,
-        checkedBorderColor = c.main,
+        checkedThumbColor = c.mainText.readableText(),
+        checkedTrackColor = c.mainText,
+        checkedBorderColor = c.mainText,
         uncheckedThumbColor = c.onSurfaceVariant,
         uncheckedTrackColor = c.surfaceContainerHighest,
         uncheckedBorderColor = c.onSurfaceVariant,

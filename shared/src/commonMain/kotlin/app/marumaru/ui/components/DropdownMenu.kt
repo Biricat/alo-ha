@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
@@ -86,7 +88,9 @@ fun Menu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = M
 internal fun Modifier.menuTrigger(label: String, onOpen: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
     return alpha(if (!pressed) 1f else if (iosNavigation) .52f else .72f)
+        .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, RoundedCornerShape(12.dp)) else Modifier)
         .clickable(source, indication = null, role = Role.Button, onClickLabel = label, onClick = onOpen)
 }
 
@@ -94,6 +98,7 @@ internal fun Modifier.menuTrigger(label: String, onOpen: () -> Unit): Modifier {
 internal fun MenuAction(label: String, icon: ImageVector, danger: Boolean = false, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
     val ink = if (danger) colors.error else colors.onSurface
     val glyph: @Composable () -> Unit = { Icon(icon, null, Modifier.size(20.dp), tint = ink) }
@@ -105,7 +110,8 @@ internal fun MenuAction(label: String, icon: ImageVector, danger: Boolean = fals
         leadingIcon = if (iosNavigation) null else glyph,
         trailingIcon = if (iosNavigation) glyph else null,
         interactionSource = source,
-        modifier = Modifier.background(if (pressed) colors.onSurface.copy(alpha = .10f) else Color.Transparent),
+        modifier = Modifier.background(if (pressed) colors.onSurface.copy(alpha = .10f) else Color.Transparent)
+            .then(if (focused) Modifier.border(2.dp, colors.onSurface) else Modifier),
         onClick = onClick,
     )
 }

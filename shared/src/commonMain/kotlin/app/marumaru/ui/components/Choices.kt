@@ -63,11 +63,11 @@ fun AppSwitch(
     Box(modifier.then(action).alpha(if (enabled) 1f else .38f), contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(51.dp, 31.dp).background(
-                lerp(lerp(colors.uncheckedTrackColor, colors.uncheckedThumbColor, .24f), colors.checkedTrackColor, x.value / 20f),
+                lerp(colors.uncheckedTrackColor, colors.checkedTrackColor, x.value / 20f),
                 CircleShape,
             ).padding(2.dp),
         ) {
-            Box(Modifier.offset(x = x).size(27.dp).background(Color.White, CircleShape))
+            Box(Modifier.offset(x = x).size(27.dp).background(lerp(colors.uncheckedThumbColor, colors.checkedThumbColor, x.value / 20f), CircleShape))
         }
     }
 }

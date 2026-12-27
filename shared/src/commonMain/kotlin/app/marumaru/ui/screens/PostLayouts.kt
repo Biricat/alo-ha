@@ -58,6 +58,8 @@ import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.NetIcons
 import app.marumaru.ui.theme.tint
+import app.marumaru.ui.theme.readableOn
+import androidx.compose.ui.graphics.compositeOver
 import app.marumaru.ui.components.padding
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -284,10 +286,12 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RichName(p.author, p, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
                 env.op?.takeIf { it.id != p.id && it.network == p.network && it.authorId == p.authorId }?.let {
+                    val colors = MaterialTheme.colorScheme
+                    val badge = colors.tertiary.copy(alpha = .14f).compositeOver(colors.surface)
                     Text(
                         uiText.author,
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.tertiary.readableOn(badge, colors.onSurface),
+                        modifier = Modifier.background(badge, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
                             .semantics { contentDescription = uiText.authorOfThePost },
                     )
                 }
@@ -304,7 +308,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                         modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = uiText.openAddress(full)) { env.vm?.openGroupOf(p) },
                     )
                 }
-                if (env.display.marker == Marker.Name) Text(HomeSoftware.of(p).let { networkName(it, if (it == p.network) p.host else p.authorDomain) }, color = HomeSoftware.of(p).tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (env.display.marker == Marker.Name) Text(HomeSoftware.of(p).let { networkName(it, if (it == p.network) p.host else p.authorDomain) }, color = HomeSoftware.of(p).tint.readableOn(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 Text(timeLabel(p.createdAt, env.display.time), color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
             // The account's handle sits right under the name, e.g. @someone@mastodon.social.

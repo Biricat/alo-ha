@@ -893,6 +893,7 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
             },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (over) Icon(Ix.Danger, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
             if (each.size > 1) NetworkLogo(a.network, Modifier.size(12.dp))
             Text(
                 localizedInteger(n) + (most?.let { " / " + localizedInteger(it) } ?: ""),
