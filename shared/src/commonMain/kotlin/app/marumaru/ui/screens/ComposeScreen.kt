@@ -453,7 +453,6 @@ fun ComposeScreen(
 
     val send: () -> Unit = publish@{
         if (!ready || sending || sent) return@publish
-        thread.forgetRemoved()
         uploads.restart()
         focusManager.clearFocus(force = true)
         val photos = images.map { it.file to it.alt }
@@ -471,6 +470,7 @@ fun ComposeScreen(
             // Hand off this exact snapshot. The outgoing screen must never cancel or overwrite it.
             if (vm.outbox.enqueue(snapshot, targets, uploads, prepare)) {
                 sent = true
+                thread.forgetRemoved()
                 onClose()
             }
             return@publish
@@ -757,7 +757,7 @@ fun ComposeScreen(
 
             if (canThread || thread.rows.isNotEmpty()) {
                 var number = 1
-                thread.rows.forEach { part ->
+                thread.rows.forEachIndexed { index, part ->
                     val position = if (part.removed) 0 else ++number
                     key(part) {
                         Row(
@@ -771,9 +771,11 @@ fun ComposeScreen(
                                     uiText.threadPartRemoved, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f).align(Alignment.CenterVertically).semantics { liveRegion = LiveRegionMode.Polite },
                                 )
+                                // Include removed slots so two identical previews have distinct Undo actions.
+                                val undoLabel = uiText.undoThreadRemoval(localizedInteger(index + 2), part.undoPreview)
                                 TextButton(enabled = !locked, onClick = { thread.undo(part) }) {
                                     Text(uiText.undo, Modifier.clearAndSetSemantics {
-                                        contentDescription = uiText.undoThreadRemoval(content.take(48))
+                                        contentDescription = undoLabel
                                     })
                                 }
                             } else {
@@ -800,11 +802,13 @@ fun ComposeScreen(
                                 }
                                 val removeLabel = uiText.removePostNumber(position)
                                 IconButton(
-                                    modifier = Modifier.semantics { contentDescription = removeLabel },
+                                    modifier = Modifier.onFocusChanged { part.removeFocused = it.isFocused }
+                                        .semantics { contentDescription = removeLabel },
                                     enabled = !locked,
                                     onClick = {
+                                        val moveFocus = part.focused || part.removeFocused
                                         val nearby = thread.remove(part)
-                                        if (part.focused) (nearby?.focus ?: focus).requestFocus()
+                                        if (moveFocus) (nearby?.focus ?: focus).requestFocus()
                                     },
                                 ) { Icon(Ix.Close, null, Modifier.size(18.dp)) }
                             }

@@ -15,6 +15,14 @@ internal class ThreadParts(restored: List<String>) {
         var removed by mutableStateOf(false)
         val focus = FocusRequester()
         var focused = false
+        var removeFocused = false
+
+        // Don't leave half a surrogate pair in the accessibility label.
+        val undoPreview: String get() {
+            val text = value.text
+            if (text.length <= 48) return text
+            return text.take(if (text[47].isHighSurrogate()) 47 else 48) + "…"
+        }
     }
 
     val rows = mutableStateListOf<Part>().apply { restored.forEach { add(Part(it)) } }
