@@ -847,15 +847,19 @@ object Social {
     internal fun canRetryQuoteAsLink(error: Exception) =
         error is HttpError && error.code in setOf(400, 403, 404, 422)
 
-    private fun publishOnce(a: Account, draft: Draft, renewed: Renewed, asLink: Boolean): Post? = Sources.authed(a, renewed) { t ->
+    private fun publishOnce(
+        a: Account, draft: Draft, renewed: Renewed, asLink: Boolean,
+    ): Post? = Sources.authed(a, renewed, checkActive = { draft.uploads?.checkActive() }) { t ->
         draft.uploads?.checkActive()
         blocker(a, draft)?.let { error(it) }
         // Across networks a quote is the post's link; Alo-ha shows the link as a quote.
         val d = draft.quote?.takeIf { asLink || !quotesNatively(a, it) }?.let { q -> draft.copy(text = draft.text.trimEnd() + "\n\n" + q.url, quote = null) } ?: draft
         d.editing?.let { edit(a, t, it, d); return@authed null }
         val h = "https://${a.host}"
-        val reply = d.replyTo?.let { localId(a, it) }
         val uploads = d.uploads ?: PhotoUploads()
+        // Blocking federation and media lookups can finish after the author signs out.
+        val reply = d.replyTo?.let { localId(a, it) }
+        uploads.checkActive()
         fun uploadIds(upload: (ImageAttachment) -> String) =
             uploads.prepare(a, d.images) { kotlinx.serialization.json.JsonPrimitive(upload(it)) }.map { it.str!! }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
@@ -877,6 +881,7 @@ object Social {
                         add("poll[multiple]" to d.poll.multiple.toString())
                     }
                 }
+                uploads.checkActive()
                 val status = postForm("$h/api/v1/statuses", *fields.toTypedArray(), token = t)
                 posted(a, status["id"].str, d)?.copy(visibility = status["visibility"].str ?: PostOptions.visibility(a, d))
             }
@@ -887,6 +892,7 @@ object Social {
                 // shortcut: Bluesky has no free-text CW; the warning goes in front of the text.
                 val text = d.cw?.takeIf { it.isNotBlank() }?.let { "CW: $it\n\n${d.text}" } ?: d.text
                 val facets = bskyFacets(text) { handle ->
+                    uploads.checkActive()
                     runCatching { get("https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?${query("handle" to handle)}")["did"].str }.getOrNull()
                 }
                 val images = if (blobs.isEmpty()) null else buildJsonObject {
@@ -911,12 +917,13 @@ object Social {
                         }
                     }
                 }
+                uploads.checkActive()
                 val r = bskyCreate(a, t, "app.bsky.feed.post", record)
                 posted(a, r["uri"].str, d, r["cid"].str)
             }
             Network.Misskey -> {
                 val ids = uploadIds { img -> postMultipart("$h/api/drive/files/create", listOf("i" to t, "comment" to img.alt), img.bytes, "image.jpg", null)["id"].str!! }
-                val note = post("$h/api/notes/create", buildJsonObject {
+                val record = buildJsonObject {
                     put("i", t)
                     if (d.text.isNotBlank()) put("text", d.text)
                     d.cw?.takeIf { it.isNotBlank() }?.let { put("cw", it) }
@@ -929,7 +936,9 @@ object Social {
                         put("multiple", d.poll!!.multiple)
                         put("expiredAfter", d.poll.hours * 3_600_000L)
                     }
-                })["createdNote"]
+                }
+                uploads.checkActive()
+                val note = post("$h/api/notes/create", record)["createdNote"]
                 posted(a, note["id"].str, d)?.copy(visibility = note["visibility"].str ?: PostOptions.visibility(a, d))
             }
             Network.Lemmy -> {
@@ -941,6 +950,7 @@ object Social {
                     // A comment's post id is on the parent's server; find the same post on yours when they differ.
                     val postId = if (!isComment) reply else if (parent.host == a.host) parent.threadId
                         else get("$h/api/v3/comment?id=$reply", t)["comment_view"]["comment"]["post_id"].str
+                    uploads.checkActive()
                     post("$h/api/v3/comment/create", buildJsonObject {
                         put("post_id", (postId ?: error(uiText.missingCommentPost)).toInt())
                         if (isComment) put("parent_id", reply.toInt())
@@ -950,6 +960,7 @@ object Social {
                 } else {
                     val community = d.community!!.trim().removePrefix("!").removePrefix("c/")
                     val id = get("$h/api/v3/community?${query("name" to community)}", t)["community_view"]["community"]["id"].int ?: error(uiText.missingCommunity(community, a.host))
+                    uploads.checkActive()
                     post("$h/api/v3/post/create", buildJsonObject {
                         put("name", d.title!!.trim())
                         put("community_id", id)
@@ -975,6 +986,7 @@ object Social {
                 val profile = get("$h/api/v1/users/me", t)
                 val channel = profile["videoChannels"][0]["id"].str ?: error(uiText.createChannel(a.host))
                 if (v.size != null && MediaFit.videoRoom(profile, null) != null) {
+                    uploads.checkActive()
                     val used = try {
                         get("$h/api/v1/users/me/video-quota-used", t)
                     } catch (e: HttpError) {
@@ -982,7 +994,8 @@ object Social {
                     }
                     if (MediaFit.tooLarge(v.size, MediaFit.videoRoom(profile, used))) throw MediaTooLarge(uiText.videoOverQuota)
                 }
-                val r = postMultipart(
+                uploads.checkActive()
+                postMultipart(
                     "$h/api/v1/videos/upload",
                     listOfNotNull("channelId" to channel, "name" to d.title!!.trim(), "privacy" to "1", d.text.takeIf { it.isNotBlank() }?.let { "description" to it },
                         d.lang?.let { "language" to it }, d.cw?.takeIf { it.isNotBlank() }?.let { "nsfw" to "true" }),
@@ -1013,6 +1026,7 @@ object Social {
                 }
                 val content = d.text + (d.quote?.let { "\n\nnostr:" + bech32("note", it.nativeId) } ?: "")
                 val e = NostrSign.event(key, 1, content, tags)
+                uploads.checkActive()
                 NostrSign.publish(e)
                 posted(a, e["id"].str, d, author = a.token)
             }

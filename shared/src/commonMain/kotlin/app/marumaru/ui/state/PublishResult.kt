@@ -33,7 +33,7 @@ internal suspend fun publishDestinations(
             posted++
             for (text in more) {
                 val parent = last ?: error(uiText.postedPartNumberButCouldntContinue(posted))
-                last = publish(account, Draft(text, cw = draft.cw, replyTo = parent, lang = draft.lang))
+                last = publish(account, Draft(text, cw = draft.cw, replyTo = parent, lang = draft.lang, uploads = draft.uploads))
                 posted++
             }
         } catch (e: CancellationException) {

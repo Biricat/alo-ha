@@ -2,6 +2,7 @@ package app.marumaru
 
 import app.marumaru.features.Draft
 import app.marumaru.features.ImageAttachment
+import app.marumaru.features.PhotoUploads
 import app.marumaru.features.UploadStopped
 import app.marumaru.model.Account
 import app.marumaru.model.Epoch
@@ -73,6 +74,20 @@ class PublishRecoveryTest {
             if (d.replyTo != null) throw HttpError(422, "", "Rejected")
             Post("1", Network.Private, "Mira", "@mira", null, Epoch, "Hello")
         }
+        assertEquals(setOf(author.key), result.review)
+    }
+
+    @Test fun signOutDuringAThreadLookupStopsTheNextPost() = runBlocking {
+        val batch = PhotoUploads()
+        val sent = mutableListOf<String>()
+        val result = publishDestinations(draft.copy(uploads = batch), listOf(author), listOf("Part two")) { _, part ->
+            if (part.replyTo != null) batch.abandon()
+            part.uploads?.checkActive()
+            sent += part.text
+            Post("1", Network.Private, "Mira", "@mira", null, Epoch, part.text)
+        }
+        assertEquals(listOf(draft.text), sent)
+        assertEquals(setOf(author.key), result.failed.keys)
         assertEquals(setOf(author.key), result.review)
     }
 

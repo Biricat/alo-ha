@@ -91,9 +91,12 @@ internal fun OutboxStatus(vm: FeedViewModel, modifier: Modifier, snackbarVisible
                         Column {
                             Text(draft.owners.joinToString(transform = ::account), style = MaterialTheme.typography.labelMedium)
                             DraftPreview(draft)
-                            if (draft.review.isNotEmpty()) Text(uiText.postMayAlreadyExist(draft.review.joinToString(transform = ::account)))
-                            else if (reasons.isEmpty()) Text(uiText.postInterrupted)
-                            reasons.forEach { (id, reason) -> Text("${account(id)}: $reason") }
+                            // The user may already be watching the send in this dialog when it fails.
+                            Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                                if (draft.review.isNotEmpty()) Text(uiText.postMayAlreadyExist(draft.review.joinToString(transform = ::account)))
+                                else if (reasons.isEmpty()) Text(uiText.postInterrupted)
+                                reasons.forEach { (id, reason) -> Text("${account(id)}: $reason") }
+                            }
                             TextButton(onClick = {
                                 open = false
                                 if (draft.availableTo(vm.accounts)) vm.push(Route.Compose(draft.replyTo, quote = draft.quote, only = draft.only, draftId = draft.savedAt))
