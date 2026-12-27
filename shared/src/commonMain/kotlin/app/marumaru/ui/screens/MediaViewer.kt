@@ -60,6 +60,13 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
 
+/** A fast reversal towards the resting position cancels even a long swipe. */
+internal fun dismissMedia(distance: Float, height: Int, velocity: Float, density: Float): Boolean {
+    if (height <= 0 || abs(distance) < 12f * density) return false
+    if (abs(velocity) > 1100f * density) return distance * velocity > 0f
+    return abs(distance) >= height * 0.2f
+}
+
 /** Full-screen photos (pinch or double-tap to zoom, swipe between them) and video playback. */
 @Composable
 fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boolean) {
@@ -86,6 +93,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
             if (zoomed || covered) return@pointerInput
             val tracker = VelocityTracker()
             fun restore(velocity: Float) {
+                settling?.cancel()
                 if (still) drag = 0f else settling = scope.launch {
                     animate(drag, 0f, initialVelocity = velocity, animationSpec = spring(stiffness = 550f)) { y, _ -> drag = y }
                 }
@@ -102,8 +110,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 onDragCancel = { restore(0f) },
                 onDragEnd = {
                     val velocity = tracker.calculateVelocity().y
-                    val flick = abs(velocity) > 1100.dp.toPx() && drag * velocity > 0f
-                    if (abs(drag) >= size.height * 0.2f || (flick && abs(drag) >= 12.dp.toPx())) {
+                    if (dismissMedia(drag, size.height, velocity, density)) {
                         // Continue the throw through the route's short fade, without delaying back.
                         if (!still) settling = scope.launch {
                             val target = drag + sign(drag) * size.height * 0.2f

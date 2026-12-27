@@ -49,14 +49,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+
+/** An action that opens a sign-in prompt instead of changing the reaction gets no success cue. */
+internal fun HapticFeedback.reactionChanged(before: Boolean, after: Boolean) {
+    if (before != after) performHapticFeedback(if (after) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+}
 
 /** Post actions wired to the ViewModel: open thread, open profile, reply, like, repost. */
 @Composable
 fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou: Boolean = false, op: Post? = null, onReply: ((Post) -> Unit)? = null): PostEnv {
     var revealed by rememberSaveable { mutableStateOf(setOf<String>()) }
     val share = rememberShare()
+    val feedback = LocalHapticFeedback.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     return PostEnv(
         display = display,
@@ -66,8 +75,16 @@ fun rememberPostEnv(vm: FeedViewModel, display: DisplaySpec, cw: CwMode, forYou:
         open = { vm.push(Route.ThreadOf(it)) },
         openProfile = { vm.openProfile(it) },
         reply = onReply ?: { vm.push(Route.Compose(it)) },
-        like = vm::toggleLike,
-        downvote = vm::toggleDownvote,
+        like = { p ->
+            val before = vm.shown(p).liked
+            vm.toggleLike(p)
+            feedback.reactionChanged(before, vm.shown(p).liked)
+        },
+        downvote = { p ->
+            val before = vm.shown(p).disliked
+            vm.toggleDownvote(p)
+            feedback.reactionChanged(before, vm.shown(p).disliked)
+        },
         repost = vm::toggleRepost,
         // Videos open the watch page; photos the full-screen viewer.
         openMedia = { p, i ->

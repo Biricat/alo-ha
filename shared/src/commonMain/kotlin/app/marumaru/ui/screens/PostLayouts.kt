@@ -466,6 +466,7 @@ private fun Reactions(p: Post) {
     val env = LocalPostEnv.current
     val vm = env.vm ?: return
     if (!vm.showReactions || p.reactions.isEmpty()) return
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val shown = p.reactions.take(10)
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         shown.forEach { r ->
@@ -474,7 +475,12 @@ private fun Reactions(p: Post) {
                 Modifier.clip(RoundedCornerShape(50))
                     .background(if (r.mine) MaterialTheme.colorScheme.main.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.main else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                    .clickable(onClickLabel = if (r.mine) uiText.removeYourLabelReaction(label) else uiText.reactWithLabel(label)) { vm.react(p, r.emoji) }
+                    .clickable(onClickLabel = if (r.mine) uiText.removeYourLabelReaction(label) else uiText.reactWithLabel(label)) {
+                        fun mine() = vm.shown(p).reactions.any { it.emoji == r.emoji && it.mine }
+                        val before = mine()
+                        vm.react(p, r.emoji)
+                        feedback.reactionChanged(before, mine())
+                    }
                     .semantics(mergeDescendants = true) { contentDescription = if (r.mine) uiText.myReaction(label, localizedInteger(r.count)) else uiText.reactionTotal(label, localizedInteger(r.count)) }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
