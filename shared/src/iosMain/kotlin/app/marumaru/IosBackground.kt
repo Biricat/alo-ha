@@ -100,6 +100,21 @@ object IosBackground {
         }
     }
 
+    fun clearAlerts(account: app.marumaru.model.Account) {
+        val prefix = app.marumaru.features.InboxTarget.prefix(account)
+        val center = UNUserNotificationCenter.currentNotificationCenter()
+        center.getDeliveredNotificationsWithCompletionHandler { delivered ->
+            val ids = delivered.orEmpty().filterIsInstance<platform.UserNotifications.UNNotification>()
+                .map { it.request.identifier }.filter { it.startsWith(prefix) }
+            if (ids.isNotEmpty()) center.removeDeliveredNotificationsWithIdentifiers(ids)
+        }
+        center.getPendingNotificationRequestsWithCompletionHandler { requests ->
+            val ids = requests.orEmpty().filterIsInstance<UNNotificationRequest>()
+                .map { it.identifier }.filter { it.startsWith(prefix) }
+            if (ids.isNotEmpty()) center.removePendingNotificationRequestsWithIdentifiers(ids)
+        }
+    }
+
     private fun show(id: String, title: String, text: String) {
         val c = UNMutableNotificationContent()
         c.setCategoryIdentifier("inbox")

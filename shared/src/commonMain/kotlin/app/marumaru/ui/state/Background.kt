@@ -9,6 +9,7 @@ import app.marumaru.model.Account
 object Background {
     /** Installed only by builds that can wake the private inbox. */
     var push: ((Boolean) -> Unit)? = null
+    var clearAlerts: (Account) -> Unit = {}
     var disconnectPush: (Account) -> Unit = {}
     /** One timed job per app. When both are on, inbox polling also checks comment rules. */
     var schedule: (inbox: Boolean, guardOnly: Boolean) -> Unit = { _, _ -> }

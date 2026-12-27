@@ -2962,10 +2962,28 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    fun remove(a: Account) {
+    fun hasDraftsFor(a: Account) = storedDrafts.any { it.involves(a.key) }
+
+    fun remove(a: Account, deleteDrafts: Boolean) {
+        if (accounts.none { it.key == a.key }) return
+        if (deleteDrafts) storeDrafts(storedDrafts.filterNot { it.involves(a.key) })
+        saveReplies?.cancel()
+        prefs.edit(commit = true) { putString("drafts", json.encodeToString(storedDrafts)) }
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
+        store.save(accounts, commit = true)
+        Background.clearAlerts(a)
+        viewModelScope.launch(Dispatchers.IO) {
+            app.marumaru.features.InboxCheck.forget(a, Background.clearAlerts)
+        }
+        filter = filter.copy(fromAccounts = filter.fromAccounts - a.key)
+        Discover.blockedServers = filter.blockedServers()
+        overrides = overrides.filterValues { it.via != a.key && it.network != Network.Private }
+        translations = emptyMap()
+        stack.removeAll { it != Route.Accounts }
+        undo = null
+        message = null
         notices = notices.filterNot { it.id.startsWith(a.key + ":") }
         inboxErrors = emptyList()
         forgetFeeds()
@@ -2976,7 +2994,6 @@ class FeedViewModel : ViewModel() {
         }
         pinned = pinned.mapNotNull { p -> if (p.account != a.key) p else if (other != null) p.copy(account = other.key) else null }
         save()
-        store.save(accounts)
         if (pushOn) {
             Background.disconnectPush(a)
             if (accounts.none { it.network == Network.Private && it.host == Brand.PRIVATE_SERVER }) setPrivatePush(false)
