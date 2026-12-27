@@ -68,12 +68,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import app.marumaru.ui.components.ActivityIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SwitchDefaults
@@ -569,14 +567,13 @@ private fun Feeds(vm: FeedViewModel, picked: Set<String>, set: (Set<String>) -> 
 
 // ---------- parts ----------
 
-/** Headline at the top, content scrolling under it, actions pinned at the bottom. */
+/** Pin the actions only when there is still room to see a field and its label. */
 @Composable
 private fun Page(title: String? = null, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    FormViewport(Modifier.fillMaxSize(), actions = {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { actions() }
+    }) {
+        Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (title != null) {
                 Spacer(Modifier.height(16.dp))
                 Text(title, color = Color.White, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
@@ -585,7 +582,6 @@ private fun Page(title: String? = null, actions: @Composable () -> Unit = {}, co
             content()
             Spacer(Modifier.height(12.dp))
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { actions() }
     }
 }
 
