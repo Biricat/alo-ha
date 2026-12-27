@@ -555,7 +555,12 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     LaunchedEffect(homeTaps) { if (homeTaps != lastTap) { lastTap = homeTaps; if (current) scrollToTop++ } }
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
-    LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
+    LaunchedEffect(tab.key) {
+        vm.restoreFeed(tab)
+        if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) {
+            vm.refresh(tab)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         // A pull ends when new posts arrive or the request finishes. Background loads leave the header alone.
         var pulled by remember(tab.key) { mutableStateOf(false) }
