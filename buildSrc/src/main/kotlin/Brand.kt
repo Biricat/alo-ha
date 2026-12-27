@@ -46,6 +46,12 @@ class Brand(root: File) {
     val contact = match("app.contact", Regex("""(https://\S+|[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+)?"""), "an https:// address or an email, or empty")
     val networks = list("networks", ALL_NETWORKS)
     val privateServer = server("private.server")
+    val fcm = choice("push.provider", "none", "fcm") == "fcm"
+    init {
+        check(!fcm || (privateServer.isNotBlank() && on("feature.notifications"))) {
+            "push.provider=fcm requires private.server and feature.notifications=true."
+        }
+    }
     init {
         check(networks.isNotEmpty() || privateServer.isNotEmpty() || on("feature.privateNetworks")) {
             "There's nothing to sign in to: name some networks, set private.server, or turn on feature.privateNetworks."
@@ -94,6 +100,7 @@ class Brand(root: File) {
             |    const val FOR_YOU = ${on("feature.forYou")}
             |    const val CUSTOM_FEEDS = ${on("feature.customFeeds")}
             |    const val DEVICE_FOLLOWS = ${on("feature.deviceFollows")}
+            |    const val FCM = $fcm
             |    const val NOTIFICATIONS = ${on("feature.notifications")}
             |    const val MESSAGES = ${on("feature.messages")}
             |    const val TRANSLATION = ${on("feature.translation")}

@@ -4,3 +4,4 @@ Pods/
 *.xcworkspace/
 Aloha/Info.plist
 Brand.xcassets/
+Push.entitlements

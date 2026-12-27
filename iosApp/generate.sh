@@ -17,5 +17,14 @@ if [ -f ../brand/icon.png ]; then
   cp Aloha/Assets.xcassets/Contents.json Brand.xcassets/
   cp Aloha/Assets.xcassets/AppIcon.appiconset/Contents.json Brand.xcassets/AppIcon.appiconset/
 fi
-xcodegen
+export APP_PUSH="$(get push.provider)"
+if [[ "$APP_PUSH" == fcm ]]; then
+  [[ "$(plutil -extract BUNDLE_ID raw -o - GoogleService-Info.plist)" == "$APP_ID" ]] || {
+    echo "Provide iosApp/GoogleService-Info.plist for $APP_ID" >&2
+    exit 1
+  }
+  xcodegen --spec project-push.yml
+else
+  xcodegen
+fi
 pod install

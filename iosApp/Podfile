@@ -3,6 +3,11 @@
 platform :ios, '18.5'
 
 target 'Aloha' do
+  if ENV['APP_PUSH'] == 'fcm'
+    pod 'FirebaseMessaging', '12.19.0', :modular_headers => true
+    pod 'FirebaseCore', :modular_headers => true
+    pod 'GoogleUtilities', :modular_headers => true
+  end
   pod 'MediaPipeTasksText', '0.10.14'
   pod 'TensorFlowLiteC', '2.17.0'
 end

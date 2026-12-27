@@ -9,6 +9,7 @@ class AlohaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppContext.context = applicationContext
+        DevicePush.install(this)
         // Assignments only: the view model turns the background checks on and off through these.
         Background.scheduleInbox = { on -> InboxWorker.schedule(this, on) }
         Background.scheduleGuard = { CommentGuard.schedule(this) }

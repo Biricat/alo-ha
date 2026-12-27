@@ -101,6 +101,12 @@ object PrivateNet {
 
     /** Reads `/.well-known/alo-ha.json` (or marumaru.json, its old name) from [input]: a domain, a URL or an invite link. */
     fun discover(input: String): Pair<String, NetManifest> {
+        val (host, manifest) = readManifest(input)
+        remember(host, manifest)
+        return host to manifest
+    }
+
+    internal fun readManifest(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
         if (!canAdd(host)) error("${Brand.NAME} only signs in to $ownName.")
         val m = listOf("alo-ha", "marumaru").firstNotNullOfOrNull { name ->
@@ -109,7 +115,7 @@ object PrivateNet {
                 if (it.isSuccessful) runCatching { parse(it.body.string(), api = "/$name/v1") }.getOrNull() else null
             }
         } ?: error("$host isn't set up for ${Brand.NAME}.")
-        return host to m.also { remember(host, it) }
+        return host to m
     }
 
     fun hostOf(input: String) = input.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').lowercase()

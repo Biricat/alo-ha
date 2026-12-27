@@ -53,6 +53,15 @@ jobs:
         run: native/bergamot/build.sh
       # The tests expect Alo-ha's settings, not a fork's.
       - run: BRAND_FOLDER=none ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest
+      - name: Configure optional private push
+        if: hashFiles('brand/app.properties') != ''
+        env:
+          CLIENT_JSON: ${{ secrets.FCM_ANDROID_CLIENT_JSON }}
+        run: |
+          if [ "$(config/get.sh push.provider)" = fcm ]; then
+            [ -n "$CLIENT_JSON" ] || { echo "::error::Set FCM_ANDROID_CLIENT_JSON for this fork"; exit 1; }
+            printf '%s' "$CLIENT_JSON" > app/google-services.json
+          fi
       - run: ./gradlew :app:assembleRelease
       # Play's bundle can't be made in the same go: it leaves out the split per CPU type.
       - run: ./gradlew :app:bundleRelease
