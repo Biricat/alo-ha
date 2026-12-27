@@ -233,7 +233,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             androidx.compose.material3.DropdownMenuItem(text = { Text("Add to custom feed") }, onClick = { open = false; dialog = "custom" })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Mute") }, onClick = { open = false; dialog = "mute" })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Block", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "block" })
-            if ('.' in domain && person.network != Network.Bluesky && person.network != Network.Nostr) {
+            if ('.' in domain && person.network in app.marumaru.model.fediverseNetworks) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Block $domain", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "server" })
             }
             androidx.compose.material3.DropdownMenuItem(text = { Text("Report", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "report" })

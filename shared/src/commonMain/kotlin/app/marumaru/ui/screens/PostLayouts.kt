@@ -380,7 +380,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     if (Has.forYou) item(uiText.dontRecommendHandle(p.handle), Ix.Minus) { vm.dontRecommend(p) }()
                     item(uiText.muteHandle(p.handle), Ix.VolumeSlash) { dialog = "mute" }()
                     item(uiText.blockHandle(p.handle), Ix.Forbidden, danger = true) { dialog = "block" }()
-                    p.authorDomain.takeIf { '.' in it && p.network != Network.Bluesky && p.network != Network.Nostr }?.let { d ->
+                    p.authorDomain.takeIf { '.' in it && p.network in app.marumaru.model.fediverseNetworks }?.let { d ->
                         item(uiText.blockDomain(d), Ix.Global, danger = true) { dialog = "server:$d" }()
                     }
                     vm.moderating(p)?.let { m ->

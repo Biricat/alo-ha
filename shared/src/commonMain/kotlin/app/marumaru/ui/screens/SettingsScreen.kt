@@ -180,6 +180,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     title = uiText.topicsAndEmotions,
                     subtitle = when {
                         !vm.understandPosts -> uiText.offLabel
+                        vm.filter.accountContent.values.any { it.hasLabels } -> uiText.accountFiltersActive
                         hidden > 0 -> uiText.moderationSummary((vm.filter.hiddenEmotions.map { Emotions[it] } + vm.filter.hiddenTopics.map { Topics[it] }).joinToString(", ").lowercase())
                         else -> uiText.hidePostsCommentsByTopicEmotion
                     },
@@ -191,7 +192,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                 TextPreferenceWidget(
                     title = uiText.mutedAndBlocked,
                     subtitle = listOfNotNull(
-                        vm.filter.muted.size.takeIf { it > 0 }?.let { uiText.countWords(it) },
+                        (vm.filter.muted.size + vm.filter.accountContent.values.sumOf { it.muted.size }).takeIf { it > 0 }?.let { uiText.countWords(it) },
                         vm.filter.hiddenPeople.size.takeIf { it > 0 }?.let { uiText.countPeople(it) },
                         vm.filter.blockedDomains.size.takeIf { it > 0 }?.let { uiText.countServers(it) },
                     ).joinToString(", ").ifEmpty { uiText.mutedWordsPeopleAndServers },

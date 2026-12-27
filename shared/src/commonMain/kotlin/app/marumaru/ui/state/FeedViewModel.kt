@@ -49,9 +49,8 @@ import app.marumaru.features.Limits
 import app.marumaru.features.Messages
 import app.marumaru.features.Moderation
 import app.marumaru.features.ModerationAction
-import app.marumaru.features.moderationAccounts
-import app.marumaru.model.AccountBlocks
-import app.marumaru.model.authorAddress
+import app.marumaru.features.submitModeration
+import app.marumaru.features.hideOnAccount
 import app.marumaru.features.PostActions
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
@@ -1190,6 +1189,7 @@ class FeedViewModel : ViewModel() {
         pictureQueue.clear()
         checkUpTo.clear()
         feeds = emptyMap()
+        filter = filter.copy(accountContent = filter.accountContent.filterKeys { key -> accounts.any { it.key == key } })
         pruneFeeds()
     }
 
@@ -1457,7 +1457,9 @@ class FeedViewModel : ViewModel() {
         }
         val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching {
             // Muted words also match what's in a picture, so then that has to be known first; else only nudity does.
-            if (filter.muted.isNotEmpty() && understandPosts) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() } else Classify.check(p, priority)
+            val words = filter.muted.isNotEmpty() || p.via?.let { filter.accountContent[it]?.muted?.isNotEmpty() } == true
+            if (understandPosts && words) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() }
+            else Classify.check(p, priority)
         }.getOrNull() }
         // Not looked at (it didn't load, or took too long): the post shows with its pictures covered.
         return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false, covered = !filter.showSensitive, unchecked = !filter.showSensitive)
@@ -2155,8 +2157,10 @@ class FeedViewModel : ViewModel() {
     }
 
     suspend fun report(key: String, x: Target, reason: ReportReason, comment: String, forward: Boolean): Boolean {
-        val a = moderationAccounts(accounts, x, ModerationAction.Report).firstOrNull { it.key == key } ?: return false
-        if (io { Moderation.report(a, x, reason, comment, forward, renewed); true } != true) return false
+        val accepted = submitModeration({ accounts }, key, x, ModerationAction.Report) { a ->
+            io { Moderation.report(a, x, reason, comment, forward, renewed); true } == true
+        }
+        if (!accepted) return false
         message = uiText.reportedThanksForKeepingItSafe
         return true
     }
@@ -2170,46 +2174,26 @@ class FeedViewModel : ViewModel() {
 
     suspend fun moderate(key: String, x: Target, mute: Boolean): Boolean {
         val action = if (mute) ModerationAction.Mute else ModerationAction.Block
-        val account = moderationAccounts(accounts, x, action).firstOrNull { it.key == key } ?: return false
-        val accepted = io {
-            if (mute) Moderation.mute(account, x, true, renewed)
-            else Moderation.block(account, x, true, renewed)
-            true // A successful server response may have an empty body.
+        val accepted = submitModeration({ accounts }, key, x, action) { account ->
+            io {
+                if (mute) Moderation.mute(account, x, true, renewed)
+                else Moderation.block(account, x, true, renewed)
+                true // A successful server response may have an empty body.
+            } == true
         }
-        if (accepted != true || accounts.none { it.key == key }) return false
-        val old = filter.fromAccounts[key] ?: AccountBlocks()
-        val address = authorAddress(x.network, x.handle, x.host)
-        val changed = old.copy(people = old.people + address)
-        updateFilter(filter.copy(fromAccounts = filter.fromAccounts + (key to changed)))
+        if (!accepted) return false
+        updateFilter(filter.hideOnAccount(key, x))
         message = if (mute) uiText.mutedHandle(x.handle) else uiText.blockedHandleOnAccount(x.handle)
         return true
     }
 
-    /** Mutes [w] in every feed here, and on each signed-in account whose network keeps muted words. */
-    fun muteWord(w: String) {
-        if (w.isBlank() || w in filter.muted) return
-        updateFilter(filter.copy(muted = filter.muted + w))
-        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
-        if (targets.isEmpty()) return
-        viewModelScope.launch {
-            val ok = targets.count { a -> io { Moderation.muteWord(a, w, true, renewed) } != null }
-            message = when (ok) {
-                0 -> uiText.mutedWordOnThisDevice(w)
-                1 -> uiText.mutedWordOnAccount(w)
-                else -> uiText.mutedWordOnAccounts(w, ok)
-            }
-            if (ok > 0) syncAccountBlocks()
-        }
-    }
-
-    /** Unmutes [w] here and on the accounts that had it. */
-    fun unmuteWord(w: String) {
-        updateFilter(filter.copy(muted = filter.muted - w))
-        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
-        viewModelScope.launch {
-            targets.forEach { a -> io { Moderation.muteWord(a, w, false, renewed) } }
-            syncAccountBlocks()
-        }
+    /** Local edits never write to a remote account. Server changes are a separate explicit action. */
+    suspend fun changeServerWord(key: String, word: String, on: Boolean): Boolean {
+        val a = accounts.firstOrNull { it.key == key } ?: return false
+        if (word.isBlank() || !Moderation.canMuteWords(a.network) || (a.network == Network.Nostr && a.secret == null)) return false
+        if (io { Moderation.muteWord(a, word, on, renewed); true } != true) return false
+        syncAccountBlocks()
+        return true
     }
 
     fun unhide(key: String) = updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople - key))
@@ -2219,7 +2203,7 @@ class FeedViewModel : ViewModel() {
         val d = cleanHost(domain)
         if (d.isBlank()) return
         updateFilter(filter.copy(blockedDomains = filter.blockedDomains + d))
-        val targets = accounts.filter { Moderation.canBlockServer(it.network) && it.host != d }
+        val targets = app.marumaru.features.serverBlockAccounts(accounts, d, Brand.PRIVATE_SERVER)
         viewModelScope.launch {
             val ok = targets.count { a -> io { Moderation.blockServer(a, d, true, renewed) } != null }
             message = when (ok) {

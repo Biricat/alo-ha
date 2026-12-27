@@ -32,6 +32,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import app.marumaru.i18n.uiText
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -48,7 +51,9 @@ import app.marumaru.ui.components.secondaryItemAlpha
 @Composable
 fun SmartFiltersScreen(vm: FeedViewModel) {
     val f = vm.filter
-    Scaffold(topBar = { AppBar(title = "Topics and emotions", navigateUp = { vm.pop() }) }) { pad ->
+    var key by remember(vm.accounts.map { it.key }) { mutableStateOf<String?>(null) }
+    val rules = f.rules(key)
+    Scaffold(topBar = { AppBar(title = uiText.topicsAndEmotions, navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
@@ -75,10 +80,11 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
                 )
             }
             if (vm.understandPosts) {
-                item { PreferenceGroupHeader("Hide emotions") }
-                item { Chips(Emotions, f.hiddenEmotions) { vm.updateFilter(f.copy(hiddenEmotions = it)) } }
-                item { PreferenceGroupHeader("Hide topics") }
-                item { Chips(Topics, f.hiddenTopics) { vm.updateFilter(f.copy(hiddenTopics = it)) } }
+                item { FilterScope(vm.accounts, key) { key = it } }
+                item { PreferenceGroupHeader(uiText.hideEmotions) }
+                item { Chips(Emotions, rules.hiddenEmotions) { vm.updateFilter(f.withRules(key, rules.copy(hiddenEmotions = it))) } }
+                item { PreferenceGroupHeader(uiText.hideTopics) }
+                item { Chips(Topics, rules.hiddenTopics) { vm.updateFilter(f.withRules(key, rules.copy(hiddenTopics = it))) } }
                 item {
                     app.marumaru.ui.components.TextPreferenceWidget(
                         title = "Trusted", subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
@@ -87,7 +93,7 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
                 }
                 item {
                     Text(
-                        "Hidden posts and comments disappear from every feed and thread. A hidden comment takes its replies with it.",
+                        uiText.topicFilterExceptions,
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                     )
                 }

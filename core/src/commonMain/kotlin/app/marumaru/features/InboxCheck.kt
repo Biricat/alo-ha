@@ -48,17 +48,19 @@ object InboxCheck {
     /** Apply the same on-device text labels before delivery, inbox display and opening a tap.
      * Never download notification media for classification. */
     suspend fun labelled(notices: List<Notice>, filter: FilterSpec): List<Notice> {
-        if (notices.isEmpty() || !Brand.TOPICS || (filter.hiddenTopics.isEmpty() && filter.hiddenEmotions.isEmpty()) ||
+        if (notices.isEmpty() || !Brand.TOPICS ||
+            (!filter.rules(null).hasLabels && filter.accountContent.values.none { it.hasLabels }) ||
             !keyValues("settings").getBoolean("understandPosts", true)) return notices
-        val posts = notices.mapNotNull { it.post }.filterNot(filter::trusts)
+        val posts = notices.mapNotNull { it.post }
         val labelled = try {
-            Classify.tag(posts, images = false).associateBy { it.id }
+            Classify.tag(posts, images = false).iterator()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             return notices
         }
-        return notices.map { n -> labelled[n.post?.id]?.let { n.copy(post = it) } ?: n }
+        // Classify.tag preserves input order. An ID can repeat across servers or accounts.
+        return notices.map { n -> if (n.post == null) n else n.copy(post = labelled.next()) }
     }
 
     suspend fun run(privateWake: Boolean = false, show: (Account, Notice) -> Unit) = checks.withLock {
