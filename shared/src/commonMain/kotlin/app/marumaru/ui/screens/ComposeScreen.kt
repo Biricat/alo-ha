@@ -389,7 +389,10 @@ fun ComposeScreen(
             modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
         ) {
             if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
-            else Text(if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post, fontWeight = FontWeight.SemiBold)
+            else Text(
+                if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
     val draftsButton: @Composable () -> Unit = {
@@ -413,7 +416,9 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(96.dp)) {
-                if (iosNavigation) TextButton(onClick = close, enabled = !locked) { Text(uiText.close, fontSize = 17.sp) }
+                if (iosNavigation) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(uiText.close, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 else IconButton(onClick = close, enabled = !locked) { Icon(Ix.Close, uiText.close) }
             }
             Text(
@@ -425,6 +430,7 @@ fun ComposeScreen(
                     else -> uiText.newPost
                 },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
