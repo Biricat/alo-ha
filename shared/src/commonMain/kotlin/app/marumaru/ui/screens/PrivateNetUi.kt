@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.AppField
 
 import app.marumaru.ui.components.whenDone
@@ -63,25 +64,25 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
     val look = { if (input.isNotBlank() && !vm.authBusy) scope.launch { found = vm.discoverNetwork(input) }; Unit }
     LaunchedEffect(Unit) { if (input0.isNotBlank()) look() }
 
-    Scaffold(topBar = { AppBar(title = found?.second?.name ?: if (own) PrivateNet.ownName else "Private network", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = found?.second?.name ?: if (own) PrivateNet.ownName else uiText.privateNetwork, navigateUp = { vm.pop() }) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val f = found
             if (f == null && own) {
-                if (!vm.authBusy) Button(onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+                if (!vm.authBusy) Button(onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text(uiText.tryAgain) }
             } else if (f == null) {
                 Text(
-                    "A private network is a social network someone runs for their own group. Ask them for its address or an invite link.",
+                    uiText.privateNetworkHint,
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),
                 )
                 AppField(
                     input, { input = it; PrivateNet.inviteIn(it)?.let { c -> invite = c; signUp = true } }, singleLine = true,
-                    label = { Text("Address or invite link") }, placeholder = { Text("friends.example") },
+                    label = { Text(uiText.addressOrInviteLink) }, placeholder = { Text("friends.example") },
                     keyboardOptions = plainKeyboard(KeyboardType.Uri) { look() }, keyboardActions = whenDone { look() }, modifier = Modifier.fillMaxWidth(),
                 )
-                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
+                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text(uiText.continueLabel) }
             } else {
                 val (host, m) = f
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -94,7 +95,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 val canSignUp = m.signup != "closed" && (Brand.PRIVATE_SIGN_UP || !own)
                 if (canSignUp) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf(false to "Sign in", true to "Sign up").forEachIndexed { i, (v, label) ->
+                        listOf(false to uiText.signIn, true to uiText.signUp).forEachIndexed { i, (v, label) ->
                             SegmentedButton(signUp == v, { signUp = v }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
                         }
                     }
@@ -103,21 +104,21 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                 val asksInvite = joining && m.signup == "invite"
                 val ready = user.isNotBlank() && password.isNotBlank() && (!asksInvite || invite.isNotBlank()) && !vm.authBusy
                 val go = { if (ready) vm.joinPrivate(host, m, user, password, joining, invite.takeIf { joining }); Unit }
-                NameField(user, { user = it }, if (joining) "Username" else m.signInWith)
+                NameField(user, { user = it }, if (joining) uiText.username else m.signInWith)
                 PasswordField(password, { password = it }, new = joining, onDone = if (asksInvite) null else go)
                 if (asksInvite) AppField(
-                    invite, { invite = it }, singleLine = true, label = { Text("Invite code") }, modifier = Modifier.fillMaxWidth(),
+                    invite, { invite = it }, singleLine = true, label = { Text(uiText.inviteCode) }, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = plainKeyboard(KeyboardType.Ascii, go), keyboardActions = whenDone(go),
                 )
                 Button(
                     enabled = ready,
                     onClick = go,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (joining) "Create account" else "Sign in") }
-                if (!joining && m.has("reset-password")) TextButton(onClick = { vm.authMessage = null; vm.push(Route.ResetPassword(host, user)) }) { Text("Forgot password?") }
-                if (!canSignUp) Text("New accounts on ${m.name} are made by whoever runs it.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                ) { Text(if (joining) uiText.createAccount else uiText.signIn) }
+                if (!joining && m.has("reset-password")) TextButton(onClick = { vm.authMessage = null; vm.push(Route.ResetPassword(host, user)) }) { Text(uiText.forgotPassword) }
+                if (!canSignUp) Text(uiText.inviteOnlyHint(m.name), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Text(
-                    "Posts from ${m.name} stay private: ${Brand.NAME} never shares them to other networks, lists them anywhere or sends them to AI.",
+                    uiText.privatePostsHint(m.name, Brand.NAME),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),
                 )
             }
@@ -136,28 +137,28 @@ fun ResetPasswordScreen(vm: FeedViewModel, host: String, user0: String) {
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     val send = { scope.launch { if (vm.sendResetCode(host, m, user)) sent = true }; Unit }
-    Scaffold(topBar = { AppBar(title = "Reset password", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = uiText.resetPassword, navigateUp = { vm.pop() }) }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!sent) Text("${m.name} emails you a code to set a new password with.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha())
+            if (!sent) Text(uiText.passwordCodeHint(m.name), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha())
             NameField(user, { user = it }, m.signInWith, enabled = !sent, onDone = { if (user.isNotBlank() && !vm.authBusy) send() })
-            if (!sent) Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { send() }, modifier = Modifier.fillMaxWidth()) { Text("Send code") }
+            if (!sent) Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { send() }, modifier = Modifier.fillMaxWidth()) { Text(uiText.sendCode) }
             else {
                 val go = {
                     // Off this screen and the sign-in one under it.
                     if (code.isNotBlank() && password.isNotBlank() && !vm.authBusy) scope.launch { if (vm.resetPassword(host, m, user, code, password)) { vm.pop(); vm.pop() } }
                     Unit
                 }
-                AppField(code, { code = it }, singleLine = true, label = { Text("Code") }, keyboardOptions = plainKeyboard(KeyboardType.Number, null), modifier = Modifier.fillMaxWidth())
-                PasswordField(password, { password = it }, "New password", new = true, onDone = go)
+                AppField(code, { code = it }, singleLine = true, label = { Text(uiText.code) }, keyboardOptions = plainKeyboard(KeyboardType.Number, null), modifier = Modifier.fillMaxWidth())
+                PasswordField(password, { password = it }, uiText.newPassword, new = true, onDone = go)
                 Button(
                     enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy,
                     onClick = go,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Save and sign in") }
-                TextButton(enabled = !vm.authBusy, onClick = { send() }) { Text("Send another code") }
+                ) { Text(uiText.saveAndSignIn) }
+                TextButton(enabled = !vm.authBusy, onClick = { send() }) { Text(uiText.sendAnotherCode) }
             }
             vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (vm.authFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         }

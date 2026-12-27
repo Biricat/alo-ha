@@ -1,5 +1,6 @@
 package app.marumaru.ui.components
 
+import app.marumaru.i18n.uiText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -96,12 +97,12 @@ internal fun <T> PreferencePicker(
                 Box(Modifier.weight(1f, fill = false)) { rows() }
                 HorizontalDivider(thickness = .5.dp)
                 TextButton(dismiss, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                    Text("Cancel", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(uiText.cancel, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
     } else AlertDialog(
         onDismissRequest = dismiss, title = { Text(title) }, text = rows,
-        confirmButton = { TextButton(dismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(dismiss) { Text(uiText.cancel) } },
     )
 }

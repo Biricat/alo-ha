@@ -2,6 +2,7 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import app.marumaru.i18n.uiText
 import app.marumaru.net.get
 import app.marumaru.net.query
 import app.marumaru.ui.theme.Ix
@@ -145,7 +146,7 @@ fun AppBar(
                     IconButton(onClick = onCancelActionMode) {
                         Icon(
                             imageVector = Ix.Close,
-                            contentDescription = "Cancel",
+                            contentDescription = uiText.cancel,
                         )
                     }
                 } else {
@@ -236,7 +237,7 @@ fun AppBarActions(
             positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
             tooltip = {
                 PlainTooltip {
-                    Text("More options")
+                    Text(uiText.moreOptions)
                 }
             },
             state = rememberTooltipState(),
@@ -247,7 +248,7 @@ fun AppBarActions(
             ) {
                 Icon(
                     Ix.More,
-                    contentDescription = "More options",
+                    contentDescription = uiText.moreOptions,
                 )
             }
         }
@@ -377,7 +378,7 @@ fun SearchToolbar(
                         positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
                             PlainTooltip {
-                                Text("Search")
+                                Text(uiText.search)
                             }
                         },
                         state = rememberTooltipState(),
@@ -388,7 +389,7 @@ fun SearchToolbar(
                         ) {
                             Icon(
                                 Ix.Search,
-                                contentDescription = "Search",
+                                contentDescription = uiText.search,
                             )
                         }
                     }
@@ -397,7 +398,7 @@ fun SearchToolbar(
                         positionProvider = rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
                         tooltip = {
                             PlainTooltip {
-                                Text("Reset")
+                                Text(uiText.reset)
                             }
                         },
                         state = rememberTooltipState(),
@@ -412,7 +413,7 @@ fun SearchToolbar(
                         ) {
                             Icon(
                                 Ix.Close,
-                                contentDescription = "Reset",
+                                contentDescription = uiText.reset,
                             )
                         }
                     }
@@ -440,7 +441,7 @@ fun UpIcon(
     }
     Icon(
         imageVector = navigationIcon ?: if (iosNavigation) Ix.ChevronDown else Ix.ArrowLeft,
-        contentDescription = "Navigate up",
+        contentDescription = uiText.navigateUp,
         modifier = modifier.rotate(angle),
     )
 }

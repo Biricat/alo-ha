@@ -1,5 +1,6 @@
 package app.marumaru.ui.components
 
+import app.marumaru.i18n.uiText
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextRange
 import androidx.compose.runtime.MutableState
@@ -45,14 +46,14 @@ fun NameField(value: String, onChange: (String) -> Unit, label: String, enabled:
 /** A password, hidden until its eye is tapped; a password manager can fill it, or keep a [new] one. */
 @Composable
 fun PasswordField(
-    value: String, onChange: (String) -> Unit, label: String = "Password", new: Boolean = false, onDone: (() -> Unit)? = null,
+    value: String, onChange: (String) -> Unit, label: String = uiText.password, new: Boolean = false, onDone: (() -> Unit)? = null,
     shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), colors: TextFieldColors? = null,
 ) {
     var shown by remember { mutableStateOf(false) }
     AppField(
         value, onChange, singleLine = true, label = { Text(label) },
         visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = { IconButton(onClick = { shown = !shown }) { Icon(if (shown) Ix.EyeSlash else Ix.Eye, if (shown) "Hide password" else "Show password") } },
+        trailingIcon = { IconButton(onClick = { shown = !shown }) { Icon(if (shown) Ix.EyeSlash else Ix.Eye, if (shown) uiText.hidePassword else uiText.showPassword) } },
         keyboardOptions = plainKeyboard(KeyboardType.Password, onDone), keyboardActions = whenDone(onDone), shape = shape, colors = colors,
         modifier = Modifier.fillMaxWidth().semantics { contentType = if (new) ContentType.NewPassword else ContentType.Password },
     )

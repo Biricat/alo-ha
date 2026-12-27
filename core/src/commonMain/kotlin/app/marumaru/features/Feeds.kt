@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.i18n.uiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.async
@@ -225,6 +226,6 @@ object Feeds {
         val v: JsonElement = get("https://${p.host}/api/v1/videos/${p.nativeId}")
         return v["streamingPlaylists"][0]["playlistUrl"].str
             ?: v["files"].list.maxByOrNull { it["resolution"]["id"].int ?: 0 }?.get("fileUrl").str
-            ?: error("This video has no playable stream.")
+            ?: error(uiText.noPlayableStream)
     }
 }

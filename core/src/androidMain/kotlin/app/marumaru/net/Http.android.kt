@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.i18n.uiText
 import app.marumaru.config.AppConfig
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -70,9 +71,9 @@ actual fun relaySocket(url: String, onOpen: (RelaySocket) -> Unit, onMessage: (S
     }).relay()
 
 actual fun Throwable.networkProblem(): String? = when (this) {
-    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> "Couldn't reach the server. Check your connection."
-    is java.io.InterruptedIOException -> "The server took too long to answer."
-    is javax.net.ssl.SSLException -> "Couldn't connect to the server securely."
-    is java.io.IOException -> "Couldn't reach the server."
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> uiText.checkConnection
+    is java.io.InterruptedIOException -> uiText.timeout
+    is javax.net.ssl.SSLException -> uiText.connectionSecurity
+    is java.io.IOException -> uiText.serverUnreachable
     else -> null
 }

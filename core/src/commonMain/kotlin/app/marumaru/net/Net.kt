@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.i18n.uiText
 import app.marumaru.config.Brand
 import kotlinx.coroutines.IO
 import app.marumaru.platform.htmlToText
@@ -92,16 +93,16 @@ fun call(b: Request.Builder, token: String?): JsonElement {
 /** What went wrong, in words for people: never raw JSON, HTML or exception names. The app's own error("…") texts pass through. */
 val Throwable.friendly: String get() = when (this) {
     is HttpError -> when (code) {
-        401 -> "Sign in to see this."
-        404, 410 -> "This isn't there anymore."
-        429 -> "The server is busy. Try again in a minute."
-        in 500..599 -> "The server is having trouble right now. Try again later."
-        else -> message?.let(::humane)?.takeIf(::readable) ?: "The server turned this down."
+        401 -> uiText.signInRequired
+        404, 410 -> uiText.noLongerAvailable
+        429 -> uiText.rateLimited
+        in 500..599 -> uiText.serverTrouble
+        else -> message?.let(::humane)?.takeIf(::readable) ?: uiText.rejected
     }
     else -> networkProblem() ?: when (this) {
-        is kotlinx.serialization.SerializationException -> "The server answered with something ${Brand.NAME} can't read."
-        is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException -> message?.takeIf(::readable) ?: "Something went wrong."
-        else -> "Something went wrong."
+        is kotlinx.serialization.SerializationException -> uiText.unreadableResponse(Brand.NAME)
+        is IllegalStateException, is IllegalArgumentException, is UnsupportedOperationException -> message?.takeIf(::readable) ?: uiText.genericError
+        else -> uiText.genericError
     }
 }
 

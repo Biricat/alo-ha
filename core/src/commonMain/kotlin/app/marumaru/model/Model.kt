@@ -1,6 +1,7 @@
 package app.marumaru.model
 
 import app.marumaru.config.Brand
+import app.marumaru.i18n.uiText
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
@@ -11,24 +12,37 @@ enum class Network(
     val badge: String,
     val argb: Long,
     val nativeLayout: Layout,
-    /** Plural nouns in the network's own vocabulary, used in the count row. */
-    val forwards: String,
-    val appreciations: String,
 ) {
-    Bluesky("Bluesky", "B", 0xFF1185FE, Layout.Timeline, "reposts", "likes"),
-    Mastodon("Mastodon", "M", 0xFF6364FF, Layout.Timeline, "boosts", "favourites"),
-    Misskey("Misskey", "Mi", 0xFF86B300, Layout.Timeline, "renotes", "reactions"),
-    Pixelfed("Pixelfed", "P", 0xFFE0306F, Layout.Gallery, "shares", "likes"),
-    Lemmy("Lemmy", "L", 0xFF00A57A, Layout.Timeline, "crossposts", "points"),
-    PeerTube("PeerTube", "T", 0xFFF1680D, Layout.Video, "shares", "likes"),
-    Nostr("Nostr", "N", 0xFF9B4FD6, Layout.Timeline, "reposts", "zaps"),
-    Friendica("Friendica", "F", 0xFF1872A2, Layout.Timeline, "shares", "likes"),
-    Hubzilla("Hubzilla", "H", 0xFF43488A, Layout.Timeline, "shares", "likes"),
+    Bluesky("Bluesky", "B", 0xFF1185FE, Layout.Timeline),
+    Mastodon("Mastodon", "M", 0xFF6364FF, Layout.Timeline),
+    Misskey("Misskey", "Mi", 0xFF86B300, Layout.Timeline),
+    Pixelfed("Pixelfed", "P", 0xFFE0306F, Layout.Gallery),
+    Lemmy("Lemmy", "L", 0xFF00A57A, Layout.Timeline),
+    PeerTube("PeerTube", "T", 0xFFF1680D, Layout.Video),
+    Nostr("Nostr", "N", 0xFF9B4FD6, Layout.Timeline),
+    Friendica("Friendica", "F", 0xFF1872A2, Layout.Timeline),
+    Hubzilla("Hubzilla", "H", 0xFF43488A, Layout.Timeline),
     /** Short vertical video, TikTok-style, from Pixelfed's maker; federated over ActivityPub. */
-    Loops("Loops", "Lo", 0xFFF0285A, Layout.Shorts, "shares", "likes"),
+    Loops("Loops", "Lo", 0xFFF0285A, Layout.Shorts),
     /** Someone's own network, added by address ([PrivateNet]). */
-    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline, "", "likes");
+    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline);
 
+    val forwards get() = when (this) {
+        Mastodon -> uiText.boostCountLabel
+        Misskey -> uiText.renoteCountLabel
+        Bluesky, Nostr -> uiText.repostCountLabel
+        Lemmy -> uiText.crosspostCountLabel
+        Private -> ""
+        else -> uiText.shareCountLabel
+    }
+
+    val appreciations get() = when (this) {
+        Mastodon -> uiText.favouriteCountLabel
+        Misskey -> uiText.reactionCountLabel
+        Lemmy -> uiText.points
+        Nostr -> uiText.zapCountLabel
+        else -> uiText.likeCountLabel
+    }
 }
 
 

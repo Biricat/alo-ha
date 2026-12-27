@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.Preferences
 import app.marumaru.ui.components.PreferencePicker
 import app.marumaru.ui.components.TextPreferenceWidget
@@ -63,7 +64,7 @@ fun FilterDisplaySheet(
     val pager = rememberPagerState(initialPage = page.ordinal) { SheetPage.entries.size }
     LaunchedEffect(pager.currentPage) { onPage(SheetPage.entries[pager.currentPage]) }
 
-    TabbedDialog(onDismissRequest = onDismiss, tabTitles = SheetPage.entries.map { it.name }, pagerState = pager) { i ->
+    TabbedDialog(onDismissRequest = onDismiss, tabTitles = SheetPage.entries.map { it.label }, pagerState = pager) { i ->
         Column(Modifier.padding(vertical = TabbedDialogPaddings.Vertical).verticalScroll(rememberScrollState())) {
             when (SheetPage.entries[i]) {
                 SheetPage.Filter -> FilterPage(filter, onFilter)
@@ -76,33 +77,33 @@ fun FilterDisplaySheet(
 
 @Composable
 private fun FilterPage(f: FilterSpec, set: (FilterSpec) -> Unit) {
-    if (publicNetworks.size > 1) HeadingItem("Networks")
+    if (publicNetworks.size > 1) HeadingItem(uiText.networks)
     if (publicNetworks.size > 1) publicNetworks.forEach { n ->
         val on = n in f.networks
         CheckboxItem(n.label, on) { set(f.copy(networks = if (on) f.networks - n else f.networks + n)) }
     }
-    HeadingItem("Show")
-    CheckboxItem("Reposts and boosts", f.reposts) { set(f.copy(reposts = !f.reposts)) }
-    CheckboxItem("Replies", f.replies) { set(f.copy(replies = !f.replies)) }
-    CheckboxItem("Only posts with media", f.mediaOnly) { set(f.copy(mediaOnly = !f.mediaOnly)) }
+    HeadingItem(uiText.show)
+    CheckboxItem(uiText.repostsAndBoosts, f.reposts) { set(f.copy(reposts = !f.reposts)) }
+    CheckboxItem(uiText.replies, f.replies) { set(f.copy(replies = !f.replies)) }
+    CheckboxItem(uiText.onlyPostsWithMedia, f.mediaOnly) { set(f.copy(mediaOnly = !f.mediaOnly)) }
     // Content warnings and muted words are set-once: Settings (Content warnings, Muted and blocked).
 }
 
 @Composable
 private fun SortPage(f: FilterSpec, set: (FilterSpec) -> Unit) {
     Column(Modifier.selectableGroup()) {
-        RadioItem("Latest", f.sort == Sort.Latest) { set(f.copy(sort = Sort.Latest)) }
-        RadioItem("Most liked", f.sort == Sort.Top) { set(f.copy(sort = Sort.Top)) }
+        RadioItem(uiText.latest, f.sort == Sort.Latest) { set(f.copy(sort = Sort.Latest)) }
+        RadioItem(uiText.mostLiked, f.sort == Sort.Top) { set(f.copy(sort = Sort.Top)) }
     }
 }
 
 @Composable
 private fun DisplayPage(d: DisplaySpec, set: (DisplaySpec) -> Unit) {
-    SettingsChipRow("Layout") {
-        Layout.entries.forEach { l -> ChoiceChip(selected = d.layout == l, onClick = { set(d.copy(layout = l)) }, label = { Text(l.name) }) }
+    SettingsChipRow(uiText.layout) {
+        Layout.entries.forEach { l -> ChoiceChip(selected = d.layout == l, onClick = { set(d.copy(layout = l)) }, label = { Text(l.label) }) }
     }
-    SettingsChipRow("Media") {
-        MediaMode.entries.forEach { mode -> ChoiceChip(d.media == mode, { set(d.copy(media = mode)) }, { Text(mode.name) }) }
+    SettingsChipRow(uiText.media) {
+        MediaMode.entries.forEach { mode -> ChoiceChip(d.media == mode, { set(d.copy(media = mode)) }, { Text(mode.label) }) }
     }
     // The rest are set-once preferences: Settings → Appearance.
 }
@@ -112,34 +113,35 @@ private fun DisplayPage(d: DisplaySpec, set: (DisplaySpec) -> Unit) {
 fun AppearanceScreen(vm: FeedViewModel) {
     val d = vm.view.display
     val set = { n: DisplaySpec -> vm.updateView(vm.view.copy(display = n, baseDisplay = n)) }
-    Scaffold(topBar = { AppBar(title = "Appearance", navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = uiText.appearance, navigateUp = { vm.pop() }) }) { pad ->
         Preferences(pad) {
-            section("Display")
+            section(uiText.display)
             item {
-                AppearanceChoice("Theme", ThemeMode.entries, d.theme, {
+                AppearanceChoice(uiText.theme, ThemeMode.entries, d.theme, {
                     when (it) {
-                        ThemeMode.System -> "Match system"
-                        ThemeMode.AMOLED -> "Black (AMOLED)"
-                        else -> it.name
+                        ThemeMode.System -> uiText.matchSystem
+                        ThemeMode.AMOLED -> uiText.blackAMOLED
+                        ThemeMode.Light -> uiText.light
+                        ThemeMode.Dark -> uiText.dark
                     }
                 }, vm::setThemeEverywhere)
             }
             item {
-                SliderItem(value = d.textSize, valueRange = 12..22, label = "Text size", valueString = d.textSize.toString(), onChange = { set(d.copy(textSize = it)) })
+                SliderItem(value = d.textSize, valueRange = 12..22, label = uiText.textSize, valueString = d.textSize.toString(), onChange = { set(d.copy(textSize = it)) })
             }
-            section("Posts")
-            item { AppearanceChoice("Density", Spacing.entries, d.spacing) { set(d.copy(spacing = it)) } }
-            item { AppearanceChoice("Network marker", Marker.entries, d.marker) { set(d.copy(marker = it)) } }
-            item { AppearanceChoice("Timestamps", TimeStyle.entries, d.time) { set(d.copy(time = it)) } }
-            item { AppearanceChoice("Avatars", AvatarShape.entries, d.avatar) { set(d.copy(avatar = it)) } }
-            item { SwitchPreferenceWidget(title = "Show counts", checked = d.counts) { set(d.copy(counts = it)) } }
+            section(uiText.posts)
+            item { AppearanceChoice(uiText.density, Spacing.entries, d.spacing, { it.label }) { set(d.copy(spacing = it)) } }
+            item { AppearanceChoice(uiText.networkMarker, Marker.entries, d.marker, { it.label }) { set(d.copy(marker = it)) } }
+            item { AppearanceChoice(uiText.timestamps, TimeStyle.entries, d.time, { it.label }) { set(d.copy(time = it)) } }
+            item { AppearanceChoice(uiText.avatars, AvatarShape.entries, d.avatar, { it.label }) { set(d.copy(avatar = it)) } }
+            item { SwitchPreferenceWidget(title = uiText.showCounts, checked = d.counts) { set(d.copy(counts = it)) } }
         }
     }
 }
 
 @Composable
 private fun <T> AppearanceChoice(
-    label: String, options: List<T>, selected: T, name: (T) -> String = { it.toString() }, onSelect: (T) -> Unit,
+    label: String, options: List<T>, selected: T, name: (T) -> String, onSelect: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     TextPreferenceWidget(
@@ -147,4 +149,50 @@ private fun <T> AppearanceChoice(
         onPreferenceClick = { open = true },
     )
     if (open) PreferencePicker(label, options, selected, name, { open = false }, onSelect)
+}
+
+private val SheetPage.label get() = when (this) {
+    SheetPage.Filter -> uiText.filter
+    SheetPage.Sort -> uiText.sort
+    SheetPage.Display -> uiText.display
+}
+
+private val Layout.label get() = when (this) {
+    Layout.Adaptive -> uiText.adaptive
+    Layout.Timeline -> uiText.timeline
+    Layout.Gallery -> uiText.gallery
+    Layout.Grid -> uiText.grid
+    Layout.Cards -> uiText.cards
+    Layout.Compact -> uiText.compact
+    Layout.Video -> uiText.video
+    Layout.Shorts -> uiText.shorts
+}
+
+private val MediaMode.label get() = when (this) {
+    MediaMode.Full -> uiText.full
+    MediaMode.Thumbnails -> uiText.thumbnails
+    MediaMode.Hidden -> uiText.hidden
+}
+
+private val Spacing.label get() = when (this) {
+    Spacing.Compact -> uiText.compact
+    Spacing.Default -> uiText.defaultLabel
+    Spacing.Roomy -> uiText.roomy
+}
+
+private val Marker.label get() = when (this) {
+    Marker.Badge -> uiText.badge
+    Marker.Stripe -> uiText.stripe
+    Marker.Name -> uiText.name
+    Marker.None -> uiText.none
+}
+
+private val TimeStyle.label get() = when (this) {
+    TimeStyle.Relative -> uiText.relative
+    TimeStyle.Absolute -> uiText.absolute
+}
+
+private val AvatarShape.label get() = when (this) {
+    AvatarShape.Circle -> uiText.circle
+    AvatarShape.Rounded -> uiText.rounded
 }

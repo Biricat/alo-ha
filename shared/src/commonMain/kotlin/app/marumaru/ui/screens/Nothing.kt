@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.features.Sources
 import app.marumaru.net.list
 import app.marumaru.ui.state.FeedViewModel
@@ -13,7 +14,7 @@ import app.marumaru.ui.components.EmptyScreenAction
 /** An error without the part of a feed it came from ("Bluesky · #birds: …", see CustomFeeds.jobs), which people don't need. */
 fun plainError(e: String) = if (" · " in e.substringBefore(": ")) e.substringAfter(": ") else e
 
-fun needsSignIn(errors: List<String>) = errors.isNotEmpty() && errors.all { "Sign in" in it || "signed in" in it }
+fun needsSignIn(errors: List<String>) = errors.isNotEmpty() && errors.all { uiText.signInRequired in it || "Sign in" in it || "signed in" in it }
 
 /**
  * An empty list's message. "Nothing here" only when every source answered; otherwise what went wrong
@@ -25,12 +26,12 @@ fun NothingHere(vm: FeedViewModel, empty: String, errors: List<String>, retry: (
     EmptyScreen(
         when {
             errors.isEmpty() -> empty
-            signIn -> "Sign in to " + errors.map { plainError(it).substringBefore(':') }.distinct().joinToString(", ") + " to see this."
+            signIn -> uiText.signInToSeePosts(errors.map { plainError(it).substringBefore(':') }.distinct().joinToString(", "))
             else -> errors.map(::plainError).distinct().joinToString("\n")
         },
         actions = listOfNotNull(
-            EmptyScreenAction("Sign in", Ix.Add) { vm.push(Route.Accounts) }.takeIf { signIn },
-            retry?.let { r -> EmptyScreenAction("Retry", Ix.Refresh) { r() } },
+            EmptyScreenAction(uiText.signIn, Ix.Add) { vm.push(Route.Accounts) }.takeIf { signIn },
+            retry?.let { r -> EmptyScreenAction(uiText.retry, Ix.Refresh) { r() } },
         ),
     )
 }
