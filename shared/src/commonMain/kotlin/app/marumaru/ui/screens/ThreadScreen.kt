@@ -32,6 +32,7 @@ import app.marumaru.model.ReplySort
 import app.marumaru.model.Spacing
 import app.marumaru.model.commentLabels
 import app.marumaru.model.filtered
+import app.marumaru.model.passesContent
 import app.marumaru.model.labelName
 import app.marumaru.model.personKey
 import app.marumaru.model.pickComments
@@ -153,7 +154,9 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             if (vm.filter.hidesSensitive(f) || vm.filter.hidesSensitive(post)) Text(
                                 uiText.hiddenSensitive,
                                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha(),
-                            ) else TimelinePost(vm.shown(f)) {
+                            ) else if (!f.passesContent(vm.filter) || !post.passesContent(vm.filter)) {
+                                EmptyItem(uiText.hiddenByFilters, uiText.filters) { vm.push(Route.Moderation) }
+                            } else TimelinePost(vm.shown(f)) {
                                 FollowPill(vm, t.focus, Modifier)
                             }
                         }

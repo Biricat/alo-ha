@@ -48,6 +48,9 @@ import app.marumaru.features.Lists
 import app.marumaru.features.Limits
 import app.marumaru.features.Messages
 import app.marumaru.features.Moderation
+import app.marumaru.features.ModerationAction
+import app.marumaru.features.submitModeration
+import app.marumaru.features.hideOnAccount
 import app.marumaru.features.PostActions
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
@@ -60,6 +63,7 @@ import app.marumaru.features.Servers
 import app.marumaru.model.Showcase
 import app.marumaru.features.SignUpResult
 import app.marumaru.features.Social
+import app.marumaru.features.InboxCheck
 import app.marumaru.features.InboxTarget
 import app.marumaru.features.Sources
 import app.marumaru.features.Target
@@ -1188,6 +1192,7 @@ class FeedViewModel : ViewModel() {
         pictureQueue.clear()
         checkUpTo.clear()
         feeds = emptyMap()
+        filter = filter.copy(accountContent = filter.accountContent.filterKeys { key -> accounts.any { it.key == key } })
         pruneFeeds()
     }
 
@@ -1230,12 +1235,13 @@ class FeedViewModel : ViewModel() {
 
     /** Pulls every account's lists ([AccountSync]) into the filter; an account whose server can't be reached keeps its last lists. */
     private suspend fun syncAccountBlocks() {
+        val before = filter.fromAccounts
         val got = withContext(Dispatchers.IO) {
             accounts.map { a -> async { a.key to runCatching { AccountSync.fetch(a, renewed) } } }.awaitAll()
         }
         val keep = accounts.mapTo(HashSet()) { it.key }
         val next = filter.fromAccounts.filterKeys { it in keep }.toMutableMap()
-        got.forEach { (key, r) -> r.onSuccess { b -> if (b == null) next.remove(key) else next[key] = b } }
+        got.forEach { (key, r) -> if (key in keep && filter.fromAccounts[key] == before[key]) r.onSuccess { b -> if (b == null) next.remove(key) else next[key] = b } }
         if (next != filter.fromAccounts) updateFilter(filter.copy(fromAccounts = next))
     }
 
@@ -1458,7 +1464,9 @@ class FeedViewModel : ViewModel() {
         }
         val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching {
             // Muted words also match what's in a picture, so then that has to be known first; else only nudity does.
-            if (filter.muted.isNotEmpty() && understandPosts) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() } else Classify.check(p, priority)
+            val words = filter.muted.isNotEmpty() || p.via?.let { filter.accountContent[it]?.muted?.isNotEmpty() } == true
+            if (understandPosts && words) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() }
+            else Classify.check(p, priority)
         }.getOrNull() }
         // Not looked at (it didn't load, or took too long): the post shows with its pictures covered.
         return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false, covered = !filter.showSensitive, unchecked = !filter.showSensitive)
@@ -1772,7 +1780,9 @@ class FeedViewModel : ViewModel() {
             return error.friendly
         }
         val current = InboxTarget.account(target, accounts) ?: return uiText.alertUnavailable
-        val notice = InboxTarget.resolve(target, current, page) ?: return uiText.alertUnavailable
+        val raw = InboxTarget.resolve(target, current, page) ?: return uiText.alertUnavailable
+        val notice = InboxCheck.labelled(listOf(raw), filter).single()
+        if (InboxTarget.account(target, accounts) == null) return uiText.alertUnavailable
         if (notice.post?.id in deleted || filter.hidesNotice(notice)) return uiText.alertUnavailable
         val post = notice.post
         val person = notice.who
@@ -1797,7 +1807,7 @@ class FeedViewModel : ViewModel() {
             accounts.map { a ->
                 launch {
                     try {
-                        val found = withContext(Dispatchers.IO) { Social.notifications(a, renewed) }
+                        val found = InboxCheck.labelled(withContext(Dispatchers.IO) { Social.notifications(a, renewed) }, filter)
                         if (gathering) early += found else mergeNotices(found)
                     } catch (e: CancellationException) {
                         throw e
@@ -1855,7 +1865,7 @@ class FeedViewModel : ViewModel() {
             todo.map { a ->
                 launch {
                     val oldest = notices.filter { it.id.startsWith(a.key + ":") }.minByOrNull { it.at } ?: return@launch run { inboxEnded += a.key }
-                    val more = runCatching { withContext(Dispatchers.IO) { Social.notifications(a, renewed, oldest) } }.getOrDefault(emptyList())
+                    val more = InboxCheck.labelled(runCatching { withContext(Dispatchers.IO) { Social.notifications(a, renewed, oldest) } }.getOrDefault(emptyList()), filter)
                         .filter { n -> notices.none { it.id == n.id } }
                     if (more.isEmpty()) inboxEnded += a.key else mergeNotices(more)
                 }
@@ -2164,82 +2174,44 @@ class FeedViewModel : ViewModel() {
         null
     }
 
-    suspend fun report(x: Target, reason: ReportReason, comment: String, forward: Boolean): Boolean {
-        val a = x.post?.let { Social.accountFor(it, accounts) } ?: accountOn(x.network, x.host)
-            ?: run { needAccount = uiText.addANetworkAccountToReport(x.network.label); return false }
-        return io { Moderation.report(a, x, reason, comment, forward, renewed) }?.let { message = uiText.reportedThanksForKeepingItSafe; true } ?: false
+    suspend fun report(key: String, x: Target, reason: ReportReason, comment: String, forward: Boolean): Boolean {
+        val accepted = submitModeration({ accounts }, key, x, ModerationAction.Report) { a ->
+            io { Moderation.report(a, x, reason, comment, forward, renewed); true } == true
+        }
+        if (!accepted) return false
+        message = uiText.reportedThanksForKeepingItSafe
+        return true
     }
 
-    /**
-     * Hides [x] everywhere at once, then blocks (or mutes) them on every signed-in account that can reach them:
-     * any fediverse account for fediverse people, your own network's accounts otherwise.
-     */
-    fun block(x: Target, mute: Boolean) {
-        val hiddenKey = personKey(x.network, x.handle, x.host)
-        updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople + hiddenKey))
-        x.post?.let { learn(it, ForYou.Action.NotInterested) }
-        val targets = accounts.filter { canModerate(it, x) }
-        // Muting doesn't ask first, so it can be taken back; blocking asks.
-        if (mute) {
-            var kept = true
-            val muting = viewModelScope.launch { if (targets.count { a -> io { Moderation.mute(a, x, true, renewed) } != null } > 0 && kept) syncAccountBlocks() }
-            return sayWithUndo(uiText.mutedHandle(x.handle)) {
-                kept = false
-                unhide(hiddenKey)
-                viewModelScope.launch {
-                    muting.join()
-                    targets.forEach { a -> io { Moderation.mute(a, x, false, renewed) } }
-                    syncAccountBlocks()
-                }
-            }
-        }
-        if (targets.isEmpty()) return run { message = uiText.blockedHandleOnThisDevice(x.handle) }
-        viewModelScope.launch {
-            val ok = targets.count { a -> io { Moderation.block(a, x, true, renewed) } != null }
-            message = when (ok) {
-                0 -> uiText.blockedHandleOnThisDevice(x.handle)
-                1 -> uiText.blockedHandleOnAccount(x.handle)
-                else -> uiText.blockedHandleOnAccounts(x.handle, ok)
-            }
-            if (ok > 0) syncAccountBlocks()
-        }
+    fun hideHere(x: Target) {
+        val key = personKey(x.network, x.handle, x.host)
+        if (key in filter.hiddenPeople) return
+        updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople + key))
+        sayWithUndo(uiText.blockedHandleOnThisDevice(x.handle)) { unhide(key) }
     }
 
-    /** Whether [a] can block or mute [x] on its server. */
-    fun canModerate(a: Account, x: Target) = when {
-        // These don't take blocks from apps: hiding people here is all there is.
-        a.network in setOf(Network.Private, Network.Hubzilla) || x.network == Network.Private -> false
-        // Mastodon-family, Misskey and Lemmy servers fetch and block anyone on the fediverse.
-        x.network in fediverseNetworks -> a.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy) ||
-            (a.network == x.network && a.host == x.host)
-        else -> a.network == x.network
+    suspend fun moderate(key: String, x: Target, mute: Boolean): Boolean {
+        val action = if (mute) ModerationAction.Mute else ModerationAction.Block
+        val accepted = submitModeration({ accounts }, key, x, action) { account ->
+            io {
+                if (mute) Moderation.mute(account, x, true, renewed)
+                else Moderation.block(account, x, true, renewed)
+                true // A successful server response may have an empty body.
+            } == true
+        }
+        if (!accepted) return false
+        updateFilter(filter.hideOnAccount(key, x))
+        message = if (mute) uiText.mutedHandle(x.handle) else uiText.blockedHandleOnAccount(x.handle)
+        return true
     }
 
-    /** Mutes [w] in every feed here, and on each signed-in account whose network keeps muted words. */
-    fun muteWord(w: String) {
-        if (w.isBlank() || w in filter.muted) return
-        updateFilter(filter.copy(muted = filter.muted + w))
-        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
-        if (targets.isEmpty()) return
-        viewModelScope.launch {
-            val ok = targets.count { a -> io { Moderation.muteWord(a, w, true, renewed) } != null }
-            message = when (ok) {
-                0 -> uiText.mutedWordOnThisDevice(w)
-                1 -> uiText.mutedWordOnAccount(w)
-                else -> uiText.mutedWordOnAccounts(w, ok)
-            }
-            if (ok > 0) syncAccountBlocks()
-        }
-    }
-
-    /** Unmutes [w] here and on the accounts that had it. */
-    fun unmuteWord(w: String) {
-        updateFilter(filter.copy(muted = filter.muted - w))
-        val targets = accounts.filter { Moderation.canMuteWords(it.network) && (it.network != Network.Nostr || it.secret != null) }
-        viewModelScope.launch {
-            targets.forEach { a -> io { Moderation.muteWord(a, w, false, renewed) } }
-            syncAccountBlocks()
-        }
+    /** Local edits never write to a remote account. Server changes are a separate explicit action. */
+    suspend fun changeServerWord(key: String, word: String, on: Boolean): Boolean {
+        val a = accounts.firstOrNull { it.key == key } ?: return false
+        if (word.isBlank() || !Moderation.canMuteWords(a.network) || (a.network == Network.Nostr && a.secret == null)) return false
+        if (io { Moderation.muteWord(a, word, on, renewed); true } != true) return false
+        syncAccountBlocks()
+        return true
     }
 
     fun unhide(key: String) = updateFilter(filter.copy(hiddenPeople = filter.hiddenPeople - key))
@@ -2249,7 +2221,7 @@ class FeedViewModel : ViewModel() {
         val d = cleanHost(domain)
         if (d.isBlank()) return
         updateFilter(filter.copy(blockedDomains = filter.blockedDomains + d))
-        val targets = accounts.filter { Moderation.canBlockServer(it.network) && it.host != d }
+        val targets = app.marumaru.features.serverBlockAccounts(accounts, d, Brand.PRIVATE_SERVER)
         viewModelScope.launch {
             val ok = targets.count { a -> io { Moderation.blockServer(a, d, true, renewed) } != null }
             message = when (ok) {

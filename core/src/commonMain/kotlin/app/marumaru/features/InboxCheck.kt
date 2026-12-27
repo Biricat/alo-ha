@@ -1,6 +1,9 @@
 package app.marumaru.features
 
 import app.marumaru.CommentGuard
+import app.marumaru.ai.Classify
+import app.marumaru.config.Brand
+import kotlinx.coroutines.CancellationException
 import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
 import app.marumaru.model.FilterSpec
@@ -52,6 +55,24 @@ object InboxCheck {
             record(a, Social.notifications(a, renewed = {}), -1)
     }
 
+    /** Apply the same on-device text labels before delivery, inbox display and opening a tap.
+     * Never download notification media for classification. */
+    suspend fun labelled(notices: List<Notice>, filter: FilterSpec): List<Notice> {
+        if (notices.isEmpty() || !Brand.TOPICS ||
+            (!filter.rules(null).hasLabels && filter.accountContent.values.none { it.hasLabels }) ||
+            !keyValues("settings").getBoolean("understandPosts", true)) return notices
+        val posts = notices.mapNotNull { it.post }
+        val labelled = try {
+            Classify.tag(posts, images = false).iterator()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return notices
+        }
+        // Classify.tag preserves input order. An ID can repeat across servers or accounts.
+        return notices.map { n -> if (n.post == null) n else n.copy(post = labelled.next()) }
+    }
+
     suspend fun run(privateWake: Boolean = false, show: (Account, Notice) -> Unit) = checks.withLock {
         if (privateWake && !PrivatePush.enabled()) return@withLock
         val store = AccountStore()
@@ -85,7 +106,7 @@ object InboxCheck {
                 runCatching { CommentGuard.check(accounts.first { it.key == a.key }, notices, renewed) }.getOrDefault(emptySet())
             } else emptySet()
             val session = accounts.first { it.key == a.key }
-            fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(session, it) }
+            labelled(fresh, filter).filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(session, it) }
             record(a, notices, since)
         }
         // PeerTube checks video comments directly. It has no equivalent inbox response to reuse.

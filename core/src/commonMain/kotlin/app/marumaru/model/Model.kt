@@ -244,6 +244,26 @@ enum class ThemeMode { System, Light, Dark, AMOLED }
 /** The theme a new install starts with. */
 val startTheme = when (Brand.START_THEME) { "light" -> ThemeMode.Light; "dark" -> ThemeMode.Dark; "black" -> ThemeMode.AMOLED; else -> ThemeMode.System }
 
+/** Extra rules for posts delivered through a particular account. Existing device-wide rules
+ * and safety lists still apply, including to public posts with no owning account. */
+@Serializable
+data class ContentRules(
+    val muted: List<String> = emptyList(),
+    val hiddenTopics: Set<String> = emptySet(),
+    val hiddenEmotions: Set<String> = emptySet(),
+) {
+    val hasLabels get() = hiddenTopics.isNotEmpty() || hiddenEmotions.isNotEmpty()
+
+    fun hidesText(text: String) = muted.any { it.isNotBlank() && text.contains(it, ignoreCase = true) }
+
+    fun hides(p: Post, trusted: Boolean) =
+        (!trusted && (p.topics.any { it in hiddenTopics } || p.emotion in hiddenEmotions)) ||
+            muted.any { w ->
+                w.isNotBlank() && (p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true ||
+                    p.cw?.contains(w, ignoreCase = true) == true || p.imageLabels.any { it.equals(w, ignoreCase = true) })
+            }
+}
+
 @Serializable
 data class FilterSpec(
     val networks: Set<Network> = Network.entries.toSet(),
@@ -274,7 +294,21 @@ data class FilterSpec(
     val trustedServers: Set<String> = emptySet(),
     /** Blocks, mutes and muted words set on each signed-in account's own network, by Account.key ([AccountSync]). */
     val fromAccounts: Map<String, AccountBlocks> = emptyMap(),
+    val accountContent: Map<String, ContentRules> = emptyMap(),
 ) {
+    private val global by lazy { ContentRules(muted, hiddenTopics, hiddenEmotions) }
+    fun rules(key: String?) = if (key == null) global else accountContent[key] ?: ContentRules()
+    fun withRules(key: String?, rules: ContentRules) = when {
+        key == null -> copy(muted = rules.muted, hiddenTopics = rules.hiddenTopics, hiddenEmotions = rules.hiddenEmotions)
+        rules == ContentRules() -> copy(accountContent = accountContent - key)
+        else -> copy(accountContent = accountContent + (key to rules))
+    }
+
+    fun hidesContent(p: Post, key: String?): Boolean {
+        val trusted = trusts(p)
+        return global.hides(p, trusted) || (key != null && accountContent[key]?.hides(p, trusted) == true)
+    }
+
     /** Every account's blocks together, built once per filter. */
     private val accountBlocks by lazy { AccountBlocks.merge(fromAccounts.values) }
 
@@ -307,8 +341,15 @@ data class FilterSpec(
      * A notification from someone hidden, or about a post that would be hidden for its words: left out of the inbox
      * and never shown as a phone notification.
      */
-    fun hidesNotice(n: Notice) = n.who?.let { hidesAuthor(it.network, it.handle, it.host, it.id) } == true ||
-        n.post?.let { p -> p.handle != "" && listOf(p).filtered(copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, showSensitive = true, cw = CwMode.Show), keepOrder = true).isEmpty() } == true
+    fun hidesNotice(n: Notice): Boolean {
+        // Some networks send just a summary with no post or actor. Notification IDs include the
+        // complete account key, which can itself contain colons.
+        val key = n.post?.via ?: n.who?.via ?: accountContent.keys.firstOrNull { n.id.startsWith("$it:") }
+        return n.who?.let { hidesAuthor(it.network, it.handle, it.host, it.id) } == true ||
+            n.post?.passesContent(this, key) == false ||
+            global.hidesText(n.text) || (key != null && accountContent[key]?.hidesText(n.text) == true) ||
+            accountBlocks.hidesText(n.text)
+    }
 
     /** Every server blocked here or on one of your accounts. */
     fun blockedServers() = blockedDomains + accountBlocks.servers
@@ -478,17 +519,10 @@ val defaultViews = listOf(
     ViewSpec("Shorts", DisplaySpec(layout = Layout.Shorts)),
 )
 
-/** [keepOrder] leaves the order alone, for feeds that are already ranked (For you). */
-
-fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> = filter { p ->
-    // Saved filters from before private networks existed don't list them, so private posts always pass this check.
-    (p.network in f.networks || p.network == Network.Private) &&
-        (f.reposts || p.repostBy == null) &&
-        (f.replies || !p.isReply) &&
-        (!f.mediaOnly || p.media.isNotEmpty()) &&
-        // Marked sensitive by its author (the post or any picture), or found so on the device: hidden. Posts with pictures
-        // only appear once checked, so this never takes away a post already on screen.
-        !f.hidesSensitive(p) &&
+/** Content rules apply everywhere. Feed layout choices such as media-only and hiding replies do not. */
+fun Post.passesContent(f: FilterSpec, account: String? = via): Boolean {
+    val p = this
+    return !f.hidesSensitive(p) &&
         !f.blockedByAccounts(p) &&
         (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
         !f.hidesAuthor(p.network, p.handle, p.host, p.authorId) &&
@@ -497,12 +531,19 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         (p.repostByHandle == null || !f.hidesAuthor(p.network, p.repostByHandle, p.host) && !f.mutesRepostsBy(p.network, p.repostByHandle, p.host)) &&
         (p.quoted == null || !f.hidesAuthor(p.quoted.network, p.quoted.handle, p.quoted.host, p.quoted.authorId)) &&
         (p.parent == null || !f.hidesAuthor(p.parent.network, p.parent.handle, p.parent.host, p.parent.authorId)) &&
-        (f.trusts(p) || (p.topics.none { it in f.hiddenTopics } && p.emotion !in f.hiddenEmotions)) &&
-        !(f.cw == CwMode.Hide && p.cw != null) &&
-        f.muted.none { w ->
-            p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true || p.cw?.contains(w, ignoreCase = true) == true ||
-                p.imageLabels.any { it.equals(w, ignoreCase = true) } || p.quoted?.text?.contains(w, ignoreCase = true) == true
-        }
+        (p.quoted == null || !f.hidesContent(p.quoted, account)) &&
+        !f.hidesContent(p, account) &&
+        !(f.cw == CwMode.Hide && p.cw != null)
+}
+
+/** [keepOrder] leaves the order alone, for feeds that are already ranked (For you). */
+fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> = filter { p ->
+    // Saved filters from before private networks existed don't list them, so private posts always pass this check.
+    (p.network in f.networks || p.network == Network.Private) &&
+        (f.reposts || p.repostBy == null) &&
+        (f.replies || !p.isReply) &&
+        (!f.mediaOnly || p.media.isNotEmpty()) &&
+        p.passesContent(f)
 }.let { list ->
     if (keepOrder) return@let list
     when (f.sort) {
@@ -626,8 +667,10 @@ data class AccountBlocks(
         }
         if (regexes.isEmpty()) return false
         val text = listOfNotNull(p.title, p.cw, p.text, p.quoted?.text).joinToString("\n")
-        return regexes.any { all -> all.all { it.containsMatchIn(text) } }
+        return hidesText(text)
     }
+
+    fun hidesText(text: String) = regexes.any { all -> all.all { it.containsMatchIn(text) } }
 
     companion object {
         fun merge(all: Collection<AccountBlocks>) = AccountBlocks(

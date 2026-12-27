@@ -1,6 +1,7 @@
 package app.marumaru.features
 
 import kotlinx.coroutines.IO
+import app.marumaru.i18n.uiText
 import app.marumaru.net.FormBody
 import app.marumaru.model.Account
 import app.marumaru.model.Network
@@ -35,14 +36,14 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /** Someone (and optionally one of their posts) to report, block or mute. */
-data class Target(val network: Network, val host: String, val authorId: String, val handle: String, val name: String, val post: Post? = null) {
+data class Target(val network: Network, val host: String, val authorId: String, val handle: String, val name: String, val post: Post? = null, val via: String? = post?.via) {
     /** user@host, with the server filled in for local handles like "@alice". */
     val fullHandle get() = handle.removePrefix("@").let { if ('@' in it || network == Network.Bluesky || network == Network.Nostr) it else "$it@$host" }
     val domain get() = fullHandle.substringAfterLast('@').lowercase()
 }
 
 fun Post.target() = Target(network, host, authorId, handle, author, this)
-fun Person.target() = Target(network, host, id, handle, name)
+fun Person.target() = Target(network, host, id, handle, name, via = via)
 
 enum class ReportReason(val label: String, val mastodon: String, val bluesky: String, val peertube: String, val nostr: String) {
     Spam("Spam", "spam", "reasonSpam", "spamOrMisleading", "spam"),
@@ -66,16 +67,28 @@ object Moderation {
 
     /** Private networks and Hubzilla have no way for an app to report, block or mute, or to see what is. */
     fun reachable(n: Network) = n != Network.Private && n != Network.Hubzilla
-    fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube)
+    fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
     fun canBlockServer(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
 
     // ---------- resolving ids on your own server ----------
 
-    private fun mastodonId(a: Account, t: String, x: Target) = if (x.host == a.host) x.authorId else
-        get("https://${a.host}/api/v2/search?${query("q" to "@" + x.fullHandle, "resolve" to "true", "type" to "accounts", "limit" to "1")}", t)["accounts"][0]["id"].str
-            ?: error("${a.host} couldn't find ${x.handle}.")
+    internal fun resolvedId(a: Account, x: Target, hits: List<JsonElement>): String {
+        // A federated search can also return similarly named accounts.
+        val person = hits.firstOrNull { hit ->
+            val acct = hit["acct"].str?.removePrefix("@") ?: return@firstOrNull false
+            val full = if ('@' in acct) acct else "$acct@${a.host}"
+            full.equals(x.fullHandle, ignoreCase = true)
+        }
+        return person["id"].str?.takeIf { it.isNotBlank() } ?: error("${a.host} couldn't find ${x.handle}.")
+    }
 
-    private fun misskeyId(a: Account, t: String, x: Target) = if (x.host == a.host) x.authorId else x.fullHandle.split('@').let { (user, host) ->
+    private fun mastodonId(a: Account, t: String, x: Target): String {
+        if (x.host == a.host && x.network == a.network && x.authorId.isNotBlank()) return x.authorId
+        val q = query("q" to "@" + x.fullHandle, "resolve" to "true", "type" to "accounts", "limit" to "5")
+        return resolvedId(a, x, get("https://${a.host}/api/v2/search?$q", t)["accounts"].list)
+    }
+
+    private fun misskeyId(a: Account, t: String, x: Target) = if (x.host == a.host && x.network == a.network && x.authorId.isNotBlank()) x.authorId else x.fullHandle.split('@').let { (user, host) ->
         post("https://${a.host}/api/users/show", buildJsonObject { put("i", t); put("username", user); if (host != a.host) put("host", host) })["id"].str
     } ?: error("${a.host} couldn't find ${x.handle}.")
 
@@ -164,17 +177,27 @@ object Moderation {
 
     // ---------- people ----------
 
+    /** Some endpoints return no body on success. If they return a relationship, check its state. */
+    internal fun confirmState(response: JsonElement, field: String, on: Boolean) {
+        val state = response[field]?.str ?: return
+        check(state == on.toString()) { uiText.moderationUnconfirmed }
+    }
+
     fun block(a: Account, x: Target, on: Boolean, renewed: Renewed) = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "block" else "unblock"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> confirmState(
+                postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "block" else "unblock"}", token = t), "blocking", on,
+            )
             Network.Bluesky -> if (on) {
                 Social.bskyCreate(a, t, "app.bsky.graph.block", buildJsonObject { put("subject", x.authorId) })
             } else {
                 get("$h/xrpc/app.bsky.actor.getProfile?${query("actor" to x.authorId)}", t)["viewer"]["blocking"].str?.let { Social.bskyDelete(a, t, it) }
             }
             Network.Misskey -> post("$h/api/blocking/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
-            Network.Lemmy -> post("$h/api/v3/user/block", buildJsonObject { put("person_id", lemmyPersonId(a, t, x)); put("block", on) }, t)
+            Network.Lemmy -> confirmState(
+                post("$h/api/v3/user/block", buildJsonObject { put("person_id", lemmyPersonId(a, t, x)); put("block", on) }, t), "blocked", on,
+            )
             Network.PeerTube -> {
                 val acct = peertubeAccount(a, x).let { "${it["name"].str}@${it["host"].str}" }
                 if (on) post("$h/api/v1/users/me/blocklist/accounts", buildJsonObject { put("accountName", acct) }, t)
@@ -190,14 +213,15 @@ object Moderation {
     fun mute(a: Account, x: Target, on: Boolean, renewed: Renewed): Any? = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
-            Network.Mastodon, Network.Pixelfed, Network.Friendica -> postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "mute" else "unmute"}", token = t)
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> confirmState(
+                postForm("$h/api/v1/accounts/${mastodonId(a, t, x)}/${if (on) "mute" else "unmute"}", token = t), "muting", on,
+            )
             Network.Bluesky -> post("$h/xrpc/app.bsky.graph.${if (on) "muteActor" else "unmuteActor"}", buildJsonObject { put("actor", x.authorId) }, t)
             Network.Misskey -> post("$h/api/mute/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", misskeyId(a, t, x)) })
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == x.authorId } + if (on) listOf(listOf("p", x.authorId)) else emptyList() }
             }
-            // Lemmy and PeerTube only block.
-            else -> block(a, x, on, renewed)
+            else -> error("This account does not support muting.")
         }
     }
 
@@ -218,7 +242,11 @@ object Moderation {
                     val mine = v2.getOrThrow().filter { f -> f["keywords"].list.any { it["keyword"].str.equals(word, ignoreCase = true) } }
                     if (on) { if (mine.isEmpty()) postForm("$h/api/v2/filters", "title" to word, *contexts.map { "context[]" to it }.toTypedArray(), "filter_action" to "hide",
                         "keywords_attributes[][keyword]" to word, "keywords_attributes[][whole_word]" to "false", token = t) }
-                    else mine.forEach { f -> delete("$h/api/v2/filters/${f["id"].str}", t) }
+                    else {
+                        // Deleting an entire multi-keyword filter would also unmute unrelated rules.
+                        check(mine.all { it["keywords"].list.size == 1 && it["statuses"].list.isEmpty() }) { uiText.editFilterOnServer }
+                        mine.forEach { f -> delete("$h/api/v2/filters/${f["id"].str}", t) }
+                    }
                 } else {
                     val mine = get("$h/api/v1/filters", t).list.filter { it["phrase"].str.equals(word, ignoreCase = true) }
                     if (on) { if (mine.isEmpty()) postForm("$h/api/v1/filters", "phrase" to word, *contexts.map { "context[]" to it }.toTypedArray(), "irreversible" to "true", "whole_word" to "false", token = t) }
