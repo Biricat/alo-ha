@@ -48,6 +48,16 @@ class FeedRestoreTest {
         assertEquals(first, FeedSnapshot.decode(renewed, "following", stored)?.posts?.single())
     }
 
+    @Test fun editingTheSameCustomTabRejectsItsOldRowsAfterRestart() {
+        val key = "custom|custom|same-id"
+        val before = owner.copy(customRevision = "first")
+        val after = owner.copy(customRevision = "edited")
+        val saved = FeedSnapshot.encode(before, key, 123L, listOf(first))
+        assertNull(FeedSnapshot.decode(after, key, saved))
+        assertNull(FeedSnapshot.decode(after, key, FeedSnapshot.encode(owner, key, 123L, listOf(first))))
+        assertEquals(first, FeedSnapshot.decode(before, key, saved)?.posts?.single())
+    }
+
     @Test fun switchingPublicServersInvalidatesTheOldSnapshot() {
         val a = owner.copy(servers = mapOf("Mastodon" to "one.example"))
         val b = owner.copy(servers = mapOf("Mastodon" to "two.example"))

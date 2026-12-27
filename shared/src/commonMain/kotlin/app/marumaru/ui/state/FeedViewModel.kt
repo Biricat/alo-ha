@@ -187,6 +187,8 @@ data class FeedState(
     val newest: Map<String, String> = emptyMap(),
     /** IDs in the first useful response, whose text can arrive in multiple chunks. */
     val leadIds: Set<String> = emptySet(),
+    /** A single cold-load correction for the ready rows that have not reached the viewport. */
+    val settledTail: List<String> = emptyList(),
     val loadingMore: Boolean = false,
     val pageFailures: Map<String, String> = emptyMap(),
     val completedPages: Int = 0,
@@ -368,13 +370,18 @@ class FeedViewModel : ViewModel() {
     /** Saves [f] (new or edited) and keeps it pinned on Home under its current name. */
     fun saveCustomFeed(f: CustomFeed) {
         customFeeds = customFeeds.filterNot { it.id == f.id } + f
-        prefs.edit { putString("customFeeds", json.encodeToString(customFeeds)) }
         val src = f.asSource()
+        // Filters and hosts can change while the tab keeps its ID and title. Never restore
+        // an old feed on a later offline launch, even if a disk write is still finishing.
+        prefs.edit {
+            putString("customFeeds", json.encodeToString(customFeeds))
+            putString("revision:${src.key}", kotlin.uuid.Uuid.random().toString())
+        }
         pinned = if (pinned.any { it.key == src.key }) pinned.map { if (it.key == src.key) src else it } else pinned + src
         save()
-        feeds = feeds - src.key
-        // Start loading now, so the tab is full by the time you get to it.
-        allTabs.firstOrNull { it.key == src.key }?.let(::refresh)
+        val tab = HomeTab(src.key, src.title, src)
+        invalidateFeed(tab)
+        refresh(tab)
     }
 
     /** Adds [s] to an existing custom feed, or starts a new one called [newName]. */
@@ -512,10 +519,17 @@ class FeedViewModel : ViewModel() {
     }
 
     fun deleteCustomFeed(f: CustomFeed) {
+        val src = f.asSource()
+        invalidateFeed(HomeTab(src.key, src.title, src))
+        feeds = feeds - src.key
         customFeeds = customFeeds.filterNot { it.id == f.id }
-        prefs.edit { putString("customFeeds", json.encodeToString(customFeeds)) }
-        pinned = pinned.filterNot { it.key == f.asSource().key }
+        prefs.edit {
+            putString("customFeeds", json.encodeToString(customFeeds))
+            remove("revision:${src.key}")
+        }
+        pinned = pinned.filterNot { it.key == src.key }
         save()
+        pruneFeeds()
     }
 
     var homePage by mutableIntStateOf(0)
@@ -851,7 +865,12 @@ class FeedViewModel : ViewModel() {
                 // One host may still be finishing its initial page. Others can check for newer
                 // rows even during pagination, which uses entirely separate cursors.
                 val refresh = activeRefresh[tab.key]
-                val available = sourcesFor(tab).filter { refresh == null || refresh.answered(it.key) }
+                // Explicit hosts reuse the software lookup from this tab's first page.
+                // Directory expansion has its own budget and never joins the polling loop.
+                val candidates = if (tab.source?.account == CustomFeed.CUSTOM) {
+                    jobsFor[tab.key].orEmpty().filter { it.key.startsWith("custom-server:") }
+                } else sourcesFor(tab)
+                val available = candidates.filter { refresh == null || refresh.answered(it.key) }
                 val sources = updates.next(available, hostTimings, nowMillis(), running)
                 if (ranked) launch { widen(tab, updates) }
                 val checks = sources.map { source ->
@@ -988,7 +1007,7 @@ class FeedViewModel : ViewModel() {
         jobsFor[tab.key] = jobs
         checkUpTo.remove(tab.key)
         setFeed(tab) {
-            it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), newest = emptyMap(), leadIds = emptySet(), version = version,
+            it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), newest = emptyMap(), leadIds = emptySet(), settledTail = emptyList(), version = version,
                 pageFailures = emptyMap(), completedPages = 0, consumedCursors = emptyMap())
         }
 
@@ -1042,7 +1061,7 @@ class FeedViewModel : ViewModel() {
                 }
             }.joinAll()
             if (activeRefresh[tab.key] !== run) return@coroutineScope
-            val final = run.finish(feed(tab), nowMillis())
+            val final = run.finish(feed(tab), nowMillis(), if (ranked) null else sortOf(tab))
             setFeed(tab) { final }
             if (reader != null && reader === visibleForYou) {
                 val group = publicCopies(visibleRows(final.posts), profileLinks)
@@ -1061,7 +1080,6 @@ class FeedViewModel : ViewModel() {
     internal val previewQueue = PreviewQueue(viewModelScope, allowed = { canPrepareFeed && !app.marumaru.platform.savingPower() })
     private fun cancelPrefetch() = previewQueue.cancel()
 
-    /** [posts] sorted as Home's sort asks. Each batch is sorted on its own and added below, so a feed never reshuffles. */
     /** A custom feed's own order, else yours. */
     private fun sortOf(tab: HomeTab) = customFor(tab)?.order?.let { if (it == FeedStep.Order.Active) Sort.Top else Sort.Latest } ?: filter.sort
 
@@ -1144,6 +1162,7 @@ class FeedViewModel : ViewModel() {
                 if (current()) hostTimings.failure(host, operation, connection, elapsed, failure)
                 return null
             }
+            if (generation == feedGeneration && page.retryAfterMs > 0) hostTimings.limit(host, page.retryAfterMs)
             return HostPage(page, elapsed, cached, connection)
         }
 
@@ -1427,6 +1446,7 @@ class FeedViewModel : ViewModel() {
         private set
     private fun owner(key: String): FeedOwner {
         val owner = FeedOwner(accounts, feedGeneration)
+        if (key.startsWith("${CustomFeed.CUSTOM}|")) return owner.copy(customRevision = prefs.getString("revision:$key", null))
         if (key != AllTab.key && key != ForYouTab.key) return owner
         return owner.copy(servers = Sources.all(accounts).mapNotNull { source ->
             source.host?.let { source.key to it }
@@ -1549,8 +1569,8 @@ class FeedViewModel : ViewModel() {
 
     fun updateFilter(f: FilterSpec) {
         Discover.blockedServers = f.blockedServers()
-        // Choosing a different sort is the one time a feed is re-sorted; otherwise new posts only ever go below.
-        if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key || key.startsWith("custom")) st else st.copy(posts = inOrder(st.posts, f.sort)) }
+        // Only a deliberate sort change can reorder rows the reader has already seen.
+        if (f.sort != filter.sort) feeds = feeds.mapValues { (key, st) -> if (key == ForYouTab.key || key.startsWith("custom")) st else st.copy(posts = inOrder(st.posts, f.sort), settledTail = emptyList()) }
         filter = f
         save()
     }
@@ -2270,6 +2290,11 @@ class FeedViewModel : ViewModel() {
     private val seenFile = joinPath(filesDir(), "seen.txt")
     private val seenIds: LinkedHashSet<String> = runCatching { LinkedHashSet(readFileText(seenFile).lines().filter { it.isNotBlank() }) }.getOrDefault(LinkedHashSet())
     private var seenDirty = 0
+
+    fun markSeen(tab: HomeTab, p: Post) {
+        activeRefresh[tab.key]?.exposed(p.id)
+        markSeen(p)
+    }
 
     fun markSeen(p: Post) {
         markSeenId(p.id)

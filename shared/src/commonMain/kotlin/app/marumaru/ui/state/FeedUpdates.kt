@@ -126,11 +126,7 @@ internal class FeedUpdates(private val matches: () -> Boolean = { true }) {
         }
         // A slower server can still supply the first row after another has filled the buffer.
         val rows = visible(candidates)
-        pending = when {
-            ranked -> rows
-            sort == Sort.Top -> rows.sortedByDescending { it.appreciations ?: 0 }
-            else -> rows.sortedByDescending { it.createdAt }
-        }.take(LIMIT)
+        pending = (if (ranked) rows else rows.sortedWith(sort.unreadOrder())).take(LIMIT)
         return pending.count { row -> before.none { it.id == row.id } }
     }
 

@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.features.CustomFeeds
+import app.marumaru.features.CustomSource
 import app.marumaru.features.Feeds
 import app.marumaru.features.Sources
 import app.marumaru.networks.private.PrivateNet
@@ -111,6 +113,60 @@ class FeedUpdatesTest {
         assertTrue(timings.readPage("api.invalid:8443") { true })
         now += 120_001
         assertTrue(timings.readPage(host) { true })
+    }
+
+    @Test fun singleHostKeywordLimitsKeepRowsAndEachWordsPosition() = runBlocking {
+        val source = CustomSource(CustomSource.Kind.Keyword, "one,two,three")
+        val token = "next\twith\nlines"
+        val page = CustomFeeds.eachWord(source, null) { word, _ ->
+            when (word.value) {
+                "one" -> Page(listOf(post("visible")), token)
+                "two" -> throw HttpError(429, "", "Busy", "300")
+                else -> throw HttpError(429, "", "Busy", "120")
+            }
+        }
+        assertEquals(listOf("visible"), page.posts.map { it.id })
+        assertEquals(300_000L, page.retryAfterMs)
+        timings.limit("one.example", page.retryAfterMs)
+        now += 299_999
+        assertFalse(timings.eligible("one.example:443"))
+        assertTrue(timings.eligible("one.example:8443"))
+        assertTrue(timings.eligible("two.example"))
+        now++
+        val next = timings.readPage("one.example") {
+            CustomFeeds.eachWord(source, requireNotNull(page.next)) { word, cursor ->
+                if (word.value == "one") {
+                    assertEquals(token, cursor)
+                    throw HttpError(429, "", "Busy")
+                }
+                assertNull(cursor)
+                Page(listOf(post(word.value)), null)
+            }
+        }
+        assertEquals(listOf("two", "three"), next.posts.map { it.id })
+        assertEquals(60_000L, next.retryAfterMs)
+        val last = CustomFeeds.eachWord(source, requireNotNull(next.next)) { word, cursor ->
+            assertEquals("one", word.value)
+            assertEquals(token, cursor)
+            Page(listOf(post("last")), null)
+        }
+        assertEquals("last", last.posts.single().id)
+        assertNull(last.next)
+        assertEquals(0L, last.retryAfterMs)
+    }
+
+    @Test fun allFailedTagsKeepTheLongestRetryOnInitialAndOlderPages() = runBlocking {
+        val source = CustomSource(CustomSource.Kind.Tag, "one,two")
+        val first = CustomFeeds.eachWord(source, null) { word, _ -> Page(emptyList(), word.value) }
+        for (cursor in listOf(null, requireNotNull(first.next))) {
+            val error = runCatching {
+                CustomFeeds.eachWord(source, cursor) { word, _ ->
+                    if (word.value == "one") throw HttpError(500, "", "Unavailable")
+                    throw HttpError(429, "", "Busy", "300")
+                }
+            }.exceptionOrNull()
+            assertEquals("300", (error as? HttpError)?.retryAfter)
+        }
     }
 
     @Test fun newerAndOlderPositionsStayWithTheServingAccount() {
@@ -253,6 +309,16 @@ class FeedUpdatesTest {
                 buffer.offer(page, emptyList(), emptySet(), ranked = false) { rows -> rows.filterNot { it.id == "hidden" } }
             }
             assertEquals(listOf(newest) + fast.dropLast(1), buffer.pending)
+        }
+    }
+
+    @Test fun matchingTimesAndScoresUseTheSameOrderAcrossHostsOnBothSorts() {
+        val a = post("a").copy(host = "a.example", appreciations = 4)
+        val b = post("b").copy(host = "b.example", appreciations = 4)
+        for (sort in Sort.entries) for (pages in listOf(listOf(a, b), listOf(b, a))) {
+            val buffer = FeedUpdates()
+            pages.forEach { buffer.offer(listOf(it), emptyList(), emptySet(), ranked = false, sort = sort) }
+            assertEquals(listOf(a, b), buffer.pending)
         }
     }
 

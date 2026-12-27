@@ -411,16 +411,38 @@ fun Loading(modifier: Modifier = Modifier) {
     }
 }
 
+/** Reorder ready, unseen slots once. Keep delayed pictures, hidden IDs and the read prefix in place. */
+internal class TailOrder {
+    private var applied: List<String> = emptyList()
+
+    fun apply(order: MutableList<String>, tail: List<String>) {
+        if (tail == applied) return
+        applied = tail
+        if (tail.isEmpty()) return
+        val movable = tail.toHashSet()
+        // A delayed picture can be below its original position. Never sort across that anchor.
+        val start = order.indexOfLast { it !in movable } + 1
+        if (start >= order.lastIndex) return
+        val slots = order.subList(start, order.size)
+        val present = slots.toHashSet()
+        var index = 0
+        for (id in tail) if (id in present) slots[index++] = id
+    }
+}
+
 /**
  * The posts of [all] that can be shown, in an order that never moves anything already on screen. A post shows as soon
  * as it's ready (no pictures to check, or checked); one that becomes ready after posts below it are showing joins at
  * the end instead of pushing in between, and one that comes before everything shown (a refresh) joins at the top.
  */
 @Composable
-fun rememberSteady(all: List<Post>, leadIds: Set<String> = emptySet()): List<Post> {
+fun rememberSteady(
+    all: List<Post>, leadIds: Set<String> = emptySet(), settledTail: List<String> = emptyList(),
+): List<Post> {
+    val settled = remember { TailOrder() }
     val order = remember { mutableListOf<String>() }
     val pending = remember { mutableSetOf<String>() }
-    return remember(all, leadIds) {
+    return remember(all, leadIds, settledTail) {
         val ready = all.filter { !it.picturesPending }
         val byId = ready.associateBy { it.id }
         val place = all.withIndex().associate { (i, p) -> p.id to i }
@@ -440,6 +462,7 @@ fun rememberSteady(all: List<Post>, leadIds: Set<String> = emptySet()): List<Pos
         } else order.addAll(below.map { it.id })
         pending.clear()
         if (leadIds.isNotEmpty()) all.forEach { if (it.picturesPending && it.id in leadIds) pending += it.id }
+        settled.apply(order, settledTail)
         order.mapNotNull { byId[it] }
     }
 }

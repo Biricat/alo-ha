@@ -2,6 +2,16 @@ package app.marumaru.ui.state
 
 import app.marumaru.ai.Classify
 import app.marumaru.model.Post
+import app.marumaru.model.Sort
+
+/** A tied score or timestamp should not give priority to whichever server replied first. */
+internal fun Sort.unreadOrder(): Comparator<Post> {
+    val primary = when (this) {
+        Sort.Latest -> compareByDescending<Post> { it.createdAt }
+        Sort.Top -> compareByDescending<Post> { it.appreciations ?: 0 }.thenByDescending { it.createdAt }
+    }
+    return primary.thenBy { it.host }.thenBy { it.via }
+}
 
 /** Cached checks must restore the actual labels and cover before the first eligible frame. */
 internal fun Post.preparePictures(saved: Classify.Saved?, showSensitive: Boolean): Post =
@@ -32,6 +42,12 @@ internal class FeedRefresh(
     private var advanced = false
     private var leadSource: String? = null
     private var succeeded = false
+    private val exposed = mutableSetOf<String>()
+
+    /** Includes partially visible rows, even if the reader has since scrolled back up. */
+    fun exposed(id: String) {
+        if (original.isEmpty() && !keepIfEmpty) exposed += id
+    }
 
     enum class RecommendationNotice { CaughtUp, NoNewSuggestions }
 
@@ -113,13 +129,28 @@ internal class FeedRefresh(
         )
     }
 
-    fun finish(state: FeedState, now: Long): FeedState {
+    // On a cold load, a fast server wins the first frame, not the entire unread list.
+    // Preserve the prefix through the furthest row exposed in any layout. A cached feed,
+    // recommendations, and pages already extended by the reader keep their own ordering.
+    private fun settle(state: FeedState, sort: Sort): FeedState {
+        if (keepIfEmpty || original.isNotEmpty() || finished.size < 2 ||
+            state.completedPages != 0 || state.loadingMore || state.posts.any { it.id !in received }
+        ) return state
+        val start = state.posts.indexOfLast { it.id in exposed } + 1
+        val tail = state.posts.drop(start)
+        val sorted = tail.sortedWith(sort.unreadOrder().thenBy { it.id })
+        if (sorted == tail) return state
+        return state.copy(posts = state.posts.take(start) + sorted,
+            settledTail = sorted.filterNot { it.picturesPending }.map { it.id })
+    }
+
+    fun finish(state: FeedState, now: Long, sort: Sort? = null): FeedState {
         if (version != state.version) return state
         val empty = received.isEmpty() && state.errors.isEmpty()
         return state.copy(
             posts = if (empty && !keepIfEmpty) state.posts.filterNot { it.id in original } else state.posts,
             loading = false, loaded = true,
             updatedAt = if (succeeded || empty) now else state.updatedAt,
-        )
+        ).let { if (sort == null) it else settle(it, sort) }
     }
 }

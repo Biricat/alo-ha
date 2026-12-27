@@ -15,20 +15,28 @@ import app.marumaru.model.domainBlocked
 import app.marumaru.model.filtered
 import app.marumaru.model.personKey
 import app.marumaru.model.threadsDomains
+import app.marumaru.net.HttpError
 import app.marumaru.net.Job
 import app.marumaru.net.Page
 import app.marumaru.net.Paged
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.enc
 import app.marumaru.net.get
+import app.marumaru.net.hostRetryDelay
 import app.marumaru.net.job
 import app.marumaru.net.json
 import app.marumaru.net.list
+import app.marumaru.net.normalizedServer
 import app.marumaru.net.post
+import app.marumaru.net.query
 import app.marumaru.net.str
 import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.networks.loops.Loops
+import app.marumaru.networks.peertube.peertubePost
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -253,11 +261,15 @@ data class CustomFeed(
 object CustomFeeds {
 
     /** What software a server runs, from its NodeInfo. */
-    fun software(host: String): Network {
+    fun software(host: String): Network = software(host, sameServer = false)
+
+    private fun software(host: String, sameServer: Boolean): Network {
         val links = get("https://$host/.well-known/nodeinfo")["links"].list
         // Servers can list other links too (PeerTube adds its ActivityPub actor); take the newest NodeInfo schema.
         val href = links.filter { it["rel"].str.orEmpty().contains("nodeinfo.diaspora.software/ns/schema") }.maxByOrNull { it["rel"].str.orEmpty() }?.get("href").str
-        val info = get(href ?: error("$host doesn't say what it runs."))
+        if (href == null) error("$host doesn't say what it runs.")
+        if (sameServer && !sameServerLink(host, href)) error("$host lists its software on a different server.")
+        val info = get(href)
         val name = info["software"]["name"].str.orEmpty().lowercase()
         return when {
             name in setOf("misskey", "sharkey", "firefish", "iceshrimp", "cherrypick", "foundkey", "calckey") -> Network.Misskey
@@ -286,14 +298,58 @@ object CustomFeeds {
         }
     }
 
-    /**
-     * The paged jobs behind [feed], labelled for errors: one per source, or for a hashtag or keyword looked up
-     * everywhere one per network, so a network that's slow to answer doesn't hold up the others.
-     */
-    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.flatMap { s -> perNetwork(s).map { s to it } }.mapIndexed { index, (s, part) ->
+    internal fun sameServerLink(host: String, href: String): Boolean {
+        if (!href.startsWith("https://", true)) return false
+        val authority = href.drop(8).substringBefore('/').substringBefore('?').substringBefore('#')
+        return normalizedServer(authority).let { it.isNotEmpty() && it == normalizedServer(host) }
+    }
+
+    /** An explicit server gets its own results, failure and cursor. Only unrestricted searches split by network. */
+    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.flatMap { s -> perNetwork(s).map { s to it } }.flatMapIndexed { index, (s, part) ->
+        if (s.servers.isNotEmpty() && (s.kind == CustomSource.Kind.Tag || s.kind == CustomSource.Kind.Keyword)) {
+            return@flatMapIndexed serverJobs(s, accounts, { software(it, sameServer = true) }) { n, host, readers, cursor ->
+                serverPage(feed, s, n, host, readers, renewed, cursor)
+            }
+        }
         val label = if (part !== s) "${part.networks.first().label} · ${s.title}" else s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()
-        job(label, key = "custom:$index:$label") { cursor ->
+        listOf(job(label, key = "custom:$index:$label") { cursor ->
             load(part, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
+        })
+    }
+
+    internal fun serverJobs(
+        source: CustomSource, accounts: List<Account>,
+        detect: (String) -> Network, read: suspend (Network, String, List<Account>, String?) -> Page,
+    ): List<Job> {
+        val hosts = source.servers.map { cleanHost(it.lowercase()) }.distinctBy(::normalizedServer)
+        return hosts.mapNotNull { host ->
+            val authority = normalizedServer(host).ifEmpty { return@mapNotNull null }
+            // Normalization is only for scheduling. Never broaden the credentials accepted by the client.
+            val readers = accounts.filter { it.host == host && it.network in publicNetworks }
+            // A freshly edited feed must not share the old one's in-flight response, even for the same host.
+            val key = "custom-server:${kotlin.uuid.Uuid.random()}"
+            // Building a tab's jobs runs on Main. Resolve on the first read and keep it for that job's later pages.
+            val software by lazy { detect(host) }
+            job("${source.title} · $authority", authority, source.kind.name, key) { cursor ->
+                withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val n = software
+                    if (n !in publicNetworks || source.networks.isNotEmpty() && n !in source.networks) {
+                        error("$authority runs ${n.label}, outside this feed's networks.")
+                    }
+                    val signedIn = readers.filter { it.network == n }
+                    // Only use backends that send the query to this exact server.
+                    when (n) {
+                        Network.Mastodon, Network.Pixelfed, Network.Misskey, Network.PeerTube -> Unit
+                        Network.Friendica -> if (source.kind == CustomSource.Kind.Tag && signedIn.isEmpty()) error("Sign in to see tags on $authority.")
+                        Network.Loops -> if (source.kind == CustomSource.Kind.Keyword && signedIn.isEmpty()) error("Sign in to search $authority.")
+                        Network.Lemmy -> if (source.kind == CustomSource.Kind.Tag) error("$authority doesn't support hashtag searches.")
+                        else -> error("${Brand.NAME} can't search this server for ${source.title}.")
+                    }
+                    read(n, host, signedIn, cursor)
+                }
+            }
+        }.ifEmpty {
+            listOf(job(source.title, key = "custom-server:${kotlin.uuid.Uuid.random()}") { error("Enter a valid server address.") })
         }
     }
 
@@ -326,8 +382,19 @@ object CustomFeeds {
 
     /** One page of [s] from one server, [host] running [n], already filtered as [feed] shows it. */
     suspend fun serverPage(feed: CustomFeed, s: CustomSource, n: Network, host: String, accounts: List<Account>, renewed: Renewed, cursor: String?): Page =
-        eachWord(s, cursor) { w, c -> if (s.kind == CustomSource.Kind.Tag) Links.tagPage("${n.name}|$host", w.value, accounts, renewed, c) else keyword("${n.name}|$host", w.value, accounts, renewed, c) }
-            .let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
+        eachWord(s, cursor) { w, c ->
+            when {
+                s.kind != CustomSource.Kind.Tag -> keyword("${n.name}|$host", w.value, accounts, renewed, c)
+                n == Network.PeerTube -> {
+                    // Links.tagPage uses a global index. An explicit host must answer for itself.
+                    val start = c?.toIntOrNull() ?: 0
+                    val q = query("tagsOneOf" to w.value, "count" to "30", "sort" to "-publishedAt", "start" to start.toString())
+                    val videos = get("https://$host/api/v1/search/videos?$q")["data"].list
+                    Page(videos.map { peertubePost(host, it, null) }, (start + videos.size).toString().takeIf { videos.isNotEmpty() })
+                }
+                else -> Links.tagPage("${n.name}|$host", w.value, accounts, renewed, c)
+            }
+        }.let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
 
     /**
      * Several words or tags in one entry: each is looked up on its own and the pages merge; the cursor carries each
@@ -336,13 +403,31 @@ object CustomFeeds {
     suspend fun eachWord(s: CustomSource, cursor: String?, load: suspend (CustomSource, String?) -> Page): Page {
         val words = s.words
         if (words.size <= 1) return load(s.copy(value = words.firstOrNull() ?: s.value), cursor)
-        val todo = if (cursor == null) words.map { it to null } else cursor.lines().mapNotNull { l -> l.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to unpack(it[1]) } }
+        // An empty packed position retries a word that was limited on its very first page.
+        val todo = if (cursor == null) words.map { it to null } else cursor.lines().mapNotNull { line ->
+            line.split('\t', limit = 2).takeIf { it.size == 2 }?.let { it[0] to unpack(it[1]).ifEmpty { null } }
+        }
         return kotlinx.coroutines.coroutineScope {
-            val pages = todo.map { (w, c) -> async(kotlinx.coroutines.Dispatchers.IO) { w to runCatching { load(s.copy(value = w), c) } } }.let { kotlinx.coroutines.awaitAll(*it.toTypedArray()) }
-            if (cursor == null && pages.all { it.second.isFailure }) throw pages.first().second.exceptionOrNull()!!
+            val pages = todo.map { (word, position) ->
+                async(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { load(s.copy(value = word), position) }
+                        .onFailure { if (it is CancellationException) throw it }
+                }
+            }.awaitAll()
+            // A sibling's successful page cannot lift this server's longest Retry-After.
+            fun limit(error: Throwable) = maxOf(hostRetryDelay(error), if ((error as? HttpError)?.code == 429) 60_000L else 0L)
+            val limited = pages.mapNotNull { it.exceptionOrNull() }.maxByOrNull(::limit)
+            val got = pages.mapNotNull { it.getOrNull() }
+            if (got.isEmpty() && limited != null) throw limited
+            val next = pages.mapIndexedNotNull { index, result ->
+                val (word, position) = todo[index]
+                val token = result.fold({ it.next }, { if (limit(it) > 0) position.orEmpty() else position })
+                token?.let { "$word\t${pack(it)}" }
+            }
             Page(
-                pages.flatMap { it.second.getOrNull()?.posts.orEmpty() }.distinctBy { it.id }.sortedByDescending { it.createdAt },
-                pages.mapNotNull { (w, r) -> r.getOrNull()?.next?.let { "$w\t${pack(it)}" } }.joinToString("\n").ifEmpty { null },
+                got.flatMap { it.posts }.distinctBy { it.id }.sortedByDescending { it.createdAt },
+                next.joinToString("\n").ifEmpty { null },
+                retryAfterMs = maxOf(limited?.let(::limit) ?: 0L, got.maxOfOrNull { it.retryAfterMs } ?: 0L),
             )
         }
     }

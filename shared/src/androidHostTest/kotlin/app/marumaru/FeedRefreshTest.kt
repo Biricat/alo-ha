@@ -9,6 +9,9 @@ import app.marumaru.model.Layout
 import app.marumaru.model.Media
 import app.marumaru.model.Network
 import app.marumaru.model.Post
+import app.marumaru.model.Sort
+import app.marumaru.ui.screens.TailOrder
+import kotlin.time.Duration.Companion.seconds
 import app.marumaru.model.filtered
 import app.marumaru.ui.screens.feedRows
 import app.marumaru.ui.state.interactionKey
@@ -27,6 +30,41 @@ class FeedRefreshTest {
     private val first = post("a")
     private val other = post("b")
     private val start = FeedState(loading = true, version = 12)
+
+    @Test fun coldFeedsSettleOnlyBeyondTheFurthestVisiblePostInEitherArrivalOrder() {
+        val a = post("a").copy(createdAt = Epoch + 1.seconds, appreciations = 4)
+        val b = post("b").copy(createdAt = Epoch + 2.seconds, appreciations = 1)
+        val c = b.copy(id = "c")
+        for (sort in Sort.entries) for (reversed in listOf(false, true)) for (seen in listOf(false, true)) {
+            val run = FeedRefresh(12)
+            val pages = listOf(listOf(a), listOf(c, b)).let { if (reversed) it.reversed() else it }
+            val prefix = if (seen) listOf(post("one"), post("two")) else emptyList()
+            var state = run.arrive(start, prefix + pages.first(), setOf(pages.first().first().id), 1)
+            state = run.sourceDone(state, "first", "p1")
+            prefix.reversed().forEach { run.exposed(it.id) }
+            state = run.arrive(state, pages.last(), emptySet(), 2)
+            state = run.sourceDone(state, "second", "p2")
+            val done = run.finish(state, 3, sort)
+            val expected = prefix + if (sort == Sort.Latest) listOf(b, c, a) else listOf(a, b, c)
+            assertEquals(expected, done.posts)
+            assertEquals(state.next, done.next)
+            val rendered = state.posts.map { it.id }.toMutableList()
+            TailOrder().apply(rendered, done.settledTail)
+            assertEquals(expected.map { it.id }, rendered)
+        }
+    }
+
+    @Test fun settlingDoesNotMoveDelayedPicturesOrReapplyAfterReveal() {
+        val order = mutableListOf("first", "b", "photo", "c", "a")
+        val settled = TailOrder()
+        val tail = listOf("a", "b", "c")
+        settled.apply(order, tail)
+        assertEquals(listOf("first", "b", "photo", "a", "c"), order)
+        order.add(0, "new")
+        order.remove("photo")
+        settled.apply(order, tail)
+        assertEquals(listOf("new", "first", "b", "a", "c"), order)
+    }
 
     @Test fun firstHostsSplitPageStaysTogetherAboveCachedPosts() {
         val cached = List(40) { post("old$it") }
