@@ -24,15 +24,18 @@ internal data class FeedSnapshot(
     companion object {
         private const val LIMIT = 60
 
+        private fun cacheable(tab: String, p: Post) =
+            !p.picturesPending && (tab != ForYouTab.key || p.publicRecommendation())
+
         fun encode(owner: FeedOwner, tab: String, time: Long, posts: List<Post>): String =
-            json.encodeToString(FeedSnapshot(owner, tab, time, posts.asSequence().filterNot { it.picturesPending }.take(LIMIT).toList()))
+            json.encodeToString(FeedSnapshot(owner, tab, time, posts.asSequence().filter { cacheable(tab, it) }.take(LIMIT).toList()))
 
         // The filename is just an index. Check the full identity, even on a filename collision.
         // Old bare post lists have no owner and cannot safely be restored.
         fun decode(owner: FeedOwner, tab: String, text: String): FeedSnapshot? =
             runCatching { json.decodeFromString<FeedSnapshot>(text) }.getOrNull()?.takeIf {
                 it.tab == tab && it.owner == owner && it.updatedAt > 0 && it.posts.size in 1..LIMIT &&
-                    it.posts.none { post -> post.picturesPending }
+                    it.posts.all { post -> cacheable(tab, post) }
             }
     }
 }

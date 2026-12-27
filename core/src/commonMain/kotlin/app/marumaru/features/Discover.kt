@@ -156,12 +156,14 @@ object Discover {
 
     /**
      * [n]'s servers past yours: the big ones, then every other server in its directory (biggest first). Blocking;
-     * a directory that can't be reached just leaves the second list empty.
+     * a directory that can't be reached just leaves the second list empty. [cachedOnly] skips directory downloads.
      */
-    fun beyond(n: Network, a: Account?): Pair<List<String>, List<String>> {
+    fun beyond(n: Network, a: Account?, cachedOnly: Boolean = false): Pair<List<String>, List<String>> {
         val big = big(n, a)
         val seen = (yours(n, a) + big).toMutableSet()
-        val all = directories[n] ?: runCatching { Servers.directory(n).map { it.domain.lowercase() }.filter { it.isNotBlank() } }.getOrNull()?.also { directories[n] = it }.orEmpty()
+        val all = directories[n] ?: if (cachedOnly) emptyList() else runCatching {
+            Servers.directory(n).map { it.domain.lowercase() }.filter { it.isNotBlank() }
+        }.getOrNull()?.also { directories[n] = it }.orEmpty()
         return big to all.filter { allowed(it) && seen.add(it) }
     }
 
@@ -169,14 +171,14 @@ object Discover {
     private val trendingSeen = ConcurrentHashMap<String, Pair<Long, List<Post>>>()
 
     /** One page of what's trending on server [host] of [n] (Mastodon, Misskey, Pixelfed); [a]'s token is used when it's [a]'s server. */
-    fun trendingOn(n: Network, host: String, a: Account?, onCacheHit: () -> Unit = {}): List<Post> {
+    fun trendingOn(n: Network, host: String, a: Account?, maxBytes: Long? = null, onCacheHit: () -> Unit = {}): List<Post> {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
         trendingSeen[key]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { onCacheHit(); return it.second }
         return when (n) {
-            Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
-            Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
-            Network.Misskey -> post("https://$host/api/notes/featured", buildJsonObject { put("limit", 20); mine?.let { put("i", it.token) } }).list.map { misskeyPost(it, host, mine?.key) }
+            Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token, maxBytes).list.map { mastodonPost(n, host, it, mine?.key) }
+            Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token, maxBytes).list.map { mastodonPost(n, host, it, mine?.key) }
+            Network.Misskey -> post("https://$host/api/notes/featured", buildJsonObject { put("limit", 20); mine?.let { put("i", it.token) } }, maxBytes = maxBytes).list.map { misskeyPost(it, host, mine?.key) }
             else -> emptyList()
         }.also {
             val now = nowMillis()

@@ -3,7 +3,12 @@ package app.marumaru
 import app.marumaru.features.ProfileLinks
 import app.marumaru.features.publicCopies
 import app.marumaru.model.Epoch
+import app.marumaru.model.FilterSpec
 import app.marumaru.model.Layout
+import app.marumaru.ui.state.FeedUpdates
+import app.marumaru.ui.state.distinctUpdates
+import app.marumaru.ui.state.unreadCount
+import app.marumaru.ui.state.visiblePool
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.ui.screens.feedRows
@@ -78,5 +83,44 @@ class UnreadRecommendationsTest {
         val skip = skips(visible, seen = setOf(first.id, pending.id, hidden.id))
         assertEquals(setOf(first.id), skip)
         assertEquals(listOf("pending", hidden.id, "b", "c"), all.filterNot { it.id in skip }.map { it.id })
+    }
+
+    @Test fun aWholeScreenOfRelaysOrFilteredPostsCannotStarveTheNextUsableRow() {
+        val first = post("a")
+        val next = post("next")
+        val relays = List(12) { relay(first).copy(id = "via-$it") }
+        val hidden = List(12) { post("hidden-$it").copy(lang = "fr") }
+        val updates = FeedUpdates()
+        val filter = FilterSpec(hiddenLanguages = setOf("fr"))
+        updates.offer(relays + hidden + next, listOf(first), emptySet(), ranked = true) { rows ->
+            val visible = visiblePool(rows, filter, Layout.Timeline, emptySet(), emptyMap())
+            distinctUpdates(listOf(first), visible, ProfileLinks(), ranked = true, emptySet())
+        }
+        assertEquals(listOf(next), updates.pending)
+    }
+
+    @Test fun countOnlyDistinctVisibleUnseenPublicRowsAfterAnEditOrDeletion() {
+        val a = post("a")
+        val b = post("b")
+        val posts = listOf(a, relay(a), b, relay(b), post("hidden"), post("removed"), post("c"),
+            post("pending").copy(picturesPending = true), post("covered").copy(covered = true),
+            post("members").copy(network = Network.Private), post("restricted").copy(visibility = "private"))
+        val rows = visiblePool(posts, FilterSpec(hiddenLanguages = setOf("fr")), Layout.Timeline,
+            setOf("removed"), mapOf("hidden" to post("hidden").copy(lang = "fr")))
+        val pool = publicCopies(rows, ProfileLinks())
+        assertEquals(3, pool.unreadCount(emptySet(), emptySet()))
+        assertEquals(1, pool.unreadCount(setOf("a"), setOf(relay(b).id)))
+        assertEquals(listOf(b, post("c")), distinctUpdates(emptyList(), rows, ProfileLinks(), true, setOf("a")))
+    }
+
+    @Test fun anAlternateCopyCannotReturnAfterAdvancingPastItsRepresentative() {
+        val a = post("a")
+        val b = post("b")
+        val seen = mutableSetOf(a.id)
+        val page = listOf(a, relay(a), b)
+        seen += skips(page, seen = seen)
+        val updates = FeedUpdates()
+        updates.offer(listOf(relay(a), post("c")), listOf(b), seen, ranked = true)
+        assertEquals(listOf(post("c")), updates.pending)
     }
 }

@@ -53,6 +53,7 @@ import app.marumaru.features.PostActions
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
 import app.marumaru.features.ProfileLinks
+import app.marumaru.features.publicCopies
 import app.marumaru.features.followAccount
 import app.marumaru.features.Renewed
 import app.marumaru.features.ReportReason
@@ -768,7 +769,7 @@ class FeedViewModel : ViewModel() {
             chosen == filter && layout == view.display.layout && reader == profileKey && !savingData && onlineConnection()
         fun current() = valid() && !app.marumaru.platform.savingPower()
         kotlinx.coroutines.coroutineScope {
-            if (current()) launch { widen(tab) }
+            if (current()) launch { widen(tab, updates) }
             checkForUpdates(tab, updates, ::valid, ::current, ranked)
         }
     }
@@ -789,6 +790,7 @@ class FeedViewModel : ViewModel() {
             if (count < FeedUpdates.LIMIT && activeRefresh[tab.key] == null && !feed(tab).loadingMore) {
                 val sources = updates.next(sourcesFor(tab), hostTimings, nowMillis())
                 kotlinx.coroutines.coroutineScope {
+                    if (ranked) launch { widen(tab, updates) }
                     sources.forEach { source ->
                         launch {
                             try {
@@ -800,7 +802,11 @@ class FeedViewModel : ViewModel() {
                                 updates.awaitIdle()
                                 if (!current()) return@launch
                                 val known = (feed(tab).posts + updates.pending).mapTo(mutableSetOf()) { it.id }
-                                val candidates = page.posts.filter { it.id !in seenIds && known.add(it.id) }.take(FeedUpdates.LIMIT)
+                                // Scan beyond a full screen of muted or repeated posts, but bound model work.
+                                val candidates = page.posts.asSequence().filter {
+                                    it.id !in seenIds && (!ranked || it.publicRecommendation() && it.id !in shownForYou) &&
+                                        it.id !in deleted && known.add(it.id)
+                                }.take(3 * FeedUpdates.LIMIT).toList().filtered(filter, keepOrder = true)
                                 if (candidates.isEmpty()) return@launch
                                 val tagged = Page(candidates, null).tagged().posts
                                 if (!current()) return@launch
@@ -809,8 +815,9 @@ class FeedViewModel : ViewModel() {
                                 suspend fun stage(posts: List<Post>) {
                                     if (posts.isEmpty() || !current()) return
                                     val ordered = if (ranked) rankPage(posts, append = false) else inOrder(posts, sortOf(tab))
-                                    val allowed = eligible(ordered)
-                                    if (current()) updates.offer(ordered.filter { it.id in allowed }, feed(tab).posts, seenIds, ranked)
+                                    if (current()) updates.offer(ordered, feed(tab).posts, seenIds, ranked) {
+                                        visibleUpdates(tab, it)
+                                    }
                                 }
                                 stage(ready)
                                 // Only a few thumbnails merit speculative checks. A slow check never
@@ -838,20 +845,21 @@ class FeedViewModel : ViewModel() {
         }
     }
 
+    private fun visibleRows(posts: List<Post>) = visiblePool(posts, filter, view.display.layout, deleted, overrides)
+
+    private fun visibleUpdates(tab: HomeTab, candidates: List<Post>): List<Post> {
+        if (candidates.isEmpty()) return emptyList()
+        return distinctUpdates(visibleRows(feed(tab).posts), visibleRows(candidates), profileLinks, tab == ForYouTab, shownForYou)
+    }
+
     internal fun readyUpdates(tab: HomeTab, updates: FeedUpdates): List<Post> {
         if (updates.pending.isEmpty()) return emptyList()
         val current = feed(tab).posts
-        val allowed = eligible(updates.pending)
         val newest = if (tab == ForYouTab) null else current.maxOfOrNull { it.createdAt }
         val fresh = updates.pending.filter { p ->
-            p.id in allowed && p.id !in seenIds && current.none { it.id == p.id } &&
-                (newest == null || p.createdAt > newest)
+            p.id !in seenIds && current.none { it.id == p.id } && (newest == null || p.createdAt > newest)
         }
-        if (fresh.isEmpty()) return emptyList()
-        val displayed = current.filterNot { it.picturesPending }.filtered(filter, keepOrder = true)
-        val merged = app.marumaru.features.publicCopies(feedRows(displayed, view.display.layout, deleted, overrides) + fresh, profileLinks)
-        val visible = merged.rows.takeLast(fresh.size).mapTo(mutableSetOf()) { it.id }
-        val rows = fresh.filter { it.id in visible }
+        val rows = visibleUpdates(tab, fresh)
         return if (tab == ForYouTab) rows else inOrder(rows, sortOf(tab))
     }
 
@@ -864,11 +872,11 @@ class FeedViewModel : ViewModel() {
             if (tab != ForYouTab || current.loading) return false
             // The next screen can already be present below the fold. Advance only on an
             // explicit pull, leaving the ranking, hidden rows and pending checks intact.
-            val matching = current.posts.filterNot { it.picturesPending }.filtered(filter, keepOrder = true)
-            val displayed = feedRows(matching, view.display.layout, deleted, overrides)
-            val grouped = app.marumaru.features.publicCopies(displayed, profileLinks)
+            val grouped = publicCopies(visibleRows(current.posts), profileLinks)
             val skip = recommendationSkips(grouped, shownForYou, seenIds)
             if (skip.isEmpty()) return false
+            // Remember alternate IDs of a displayed public row without teaching a second impression.
+            skip.forEach(::markSeenId)
             learnFromSkipped()
             val remaining = current.posts.filterNot { it.id in skip }
             // No network request completed. Keep the original timestamp and any error.
@@ -953,7 +961,7 @@ class FeedViewModel : ViewModel() {
             setFeed(tab) { final }
             if (pulled && ranked && final.errors.isEmpty() && final.posts.isNotEmpty() &&
                 final.posts.none { it.picturesPending } && homeTabs.getOrNull(homePage) == tab &&
-                eligible(final.posts).all { it in seenIds || it in shownForYou }
+                publicCopies(visibleRows(final.posts), profileLinks).unreadCount(shownForYou, seenIds) == 0
             ) message = uiText.caughtUpForNow
         } finally {
             if (activeRefresh[tab.key] === run) activeRefresh.remove(tab.key)
@@ -1022,6 +1030,7 @@ class FeedViewModel : ViewModel() {
      * so ask the already known hosts independently. Only the main dispatcher changes the feed or timings. */
     private suspend fun widenHosts(
         tab: HomeTab, version: Int, n: Network, custom: Pair<CustomFeed, CustomSource>? = null,
+        reserve: List<String>? = null,
     ) = kotlinx.coroutines.coroutineScope {
         val generation = feedGeneration
         val account = accounts.firstOrNull { it.network == n }
@@ -1042,7 +1051,7 @@ class FeedViewModel : ViewModel() {
                 kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) {
                     if (custom == null) {
                         val posts = interruptible(Dispatchers.IO) {
-                            Discover.trendingOn(n, host, account) { cached = true }
+                            Discover.trendingOn(n, host, account, maxBytes = reserve?.let { RESERVE_HOST_BYTES }) { cached = true }
                         }
                         Page(posts, null)
                     } else withContext(Dispatchers.IO) {
@@ -1081,23 +1090,40 @@ class FeedViewModel : ViewModel() {
                 }
                 val known = feed(tab).posts.mapTo(HashSet()) { if (custom == null) it.id else it.url ?: it.id }
                 val fresh = page.posts.filter { p ->
-                    if (custom == null) p.id !in seenIds && known.add(p.id) else known.add(p.url ?: p.id)
+                    when {
+                        custom != null -> known.add(p.url ?: p.id)
+                        reserve != null -> p.publicRecommendation() && p.id !in shownForYou && p.id !in seenIds && known.add(p.id)
+                        else -> p.id !in seenIds && known.add(p.id)
+                    }
                 }
+                val candidates = if (reserve == null) fresh else visibleUpdates(tab, fresh.take(3 * FeedUpdates.LIMIT))
                 if (!result.fromCache && result.connection == connectionClass()) {
-                    val useful = fresh.filtered(filter, keepOrder = true).count { it.id !in seenIds }
+                    val useful = if (reserve != null) candidates.size else fresh.filtered(filter, keepOrder = true).count { it.id !in seenIds }
                     hostTimings.record(host, result.ms, useful, operation = operation, returned = page.posts.size)
                 }
-                if (fresh.isEmpty()) return@readHosts
-                val tagged = Page(fresh, null).tagged().posts
+                if (candidates.isEmpty()) return@readHosts
+                val tagged = Page(candidates, null).tagged().posts
                 if (!current() || !allowed(host)) return@readHosts
                 val posts = if (tab == ForYouTab) rankPage(tagged) else tagged
                 if (!current() || !allowed(host)) return@readHosts
                 added += posts.size
-                if (tab == ForYouTab) setFeed(tab) { it.copy(posts = (it.posts + posts).distinctBy { p -> p.id }) }
-                else appendBelow(tab, version, posts)
+                if (tab == ForYouTab) {
+                    // Other hosts can fill the reserve while this response is being ranked.
+                    val currentPosts = feed(tab).posts
+                    val pool = publicCopies(visibleRows(currentPosts), profileLinks)
+                    val room = FeedUpdates.LIMIT - pool.unreadCount(shownForYou, seenIds)
+                    if (room <= 0) return@readHosts
+                    val eligible = visibleUpdates(tab, posts).mapTo(hashSetOf()) { it.id }
+                    val batch = posts.filter { it.picturesPending || it.id in eligible }.take(room)
+                    setFeed(tab) { it.copy(posts = (it.posts + batch).distinctBy { p -> p.id }) }
+                } else appendBelow(tab, version, posts)
             }
         }
 
+        if (reserve != null) {
+            collect(reserve)
+            return@coroutineScope
+        }
         val initial = Discover.big(n, account)
         launch { collect(initial) }
         val rest = directorySlots.withPermit {
@@ -1113,15 +1139,34 @@ class FeedViewModel : ViewModel() {
     // Only the foreground Home page broadens its pool. A cover or background transition cancels
     // outstanding work. Retain a cooldown across brief trips into a thread.
     private val lastWiden = mutableMapOf<String, Long>()
-    private suspend fun widen(tab: HomeTab) {
+    private suspend fun widen(tab: HomeTab, updates: FeedUpdates) {
         if (tab != AllTab && tab != ForYouTab) return
-        val now = nowMillis()
-        if (lastWiden[tab.key]?.let { now - it in 0L until 120_000L } == true) return
-        lastWiden[tab.key] = now
+        fun coolingDown() = lastWiden[tab.key]?.let { nowMillis() - it in 0L until 120_000L } == true
+        if (coolingDown()) return
         val version = feed(tab).version
+        val generation = feedGeneration
+        firstScreenReady()
+        if (coolingDown() || version != feed(tab).version || generation != feedGeneration || savingData ||
+            !onlineConnection() || app.marumaru.platform.savingPower()
+        ) return
+        if (tab == ForYouTab) {
+            val pool = publicCopies(visibleRows(feed(tab).posts + updates.pending), profileLinks)
+            if (pool.unreadCount(shownForYou, seenIds) >= FeedUpdates.LIMIT) return
+        }
+        lastWiden[tab.key] = nowMillis()
         kotlinx.coroutines.coroutineScope {
-            firstScreenReady()
-            Discover.fediverse.forEach { n -> launch { widenHosts(tab, version, n) } }
+            if (tab == AllTab) {
+                Discover.fediverse.forEach { n -> launch { widenHosts(tab, version, n) } }
+            } else {
+                // Consult only directories already available. Each selected host gets one bounded read.
+                val providers = Discover.fediverse.map { n ->
+                    val (big, others) = Discover.beyond(n, accounts.firstOrNull { it.network == n }, cachedOnly = true)
+                    n to (big + others)
+                }
+                reserveHosts(providers, hostTimings).groupBy({ it.first }, { it.second }).forEach { (n, hosts) ->
+                    launch { widenHosts(tab, version, n, reserve = hosts) }
+                }
+            }
         }
     }
 
@@ -1237,7 +1282,9 @@ class FeedViewModel : ViewModel() {
         val shown = shownForYou.toSet()
         val following = forYouInNetwork.toSet()
         val model = forYou
-        return withContext(Dispatchers.Default) { model.rank(posts, shown, following, preceding) }
+        val ranked = withContext(Dispatchers.Default) { model.rank(posts.filter { it.publicRecommendation() }, shown, following, preceding) }
+        // A different server or a scroll may have credited these while the model ran.
+        return ranked.filter { it.id !in seenIds && it.id !in shownForYou }
     }
 
     /** Loads the next page from every source that still has one. Called as the list nears its end. */
@@ -2127,8 +2174,10 @@ class FeedViewModel : ViewModel() {
     private val seenIds: LinkedHashSet<String> = runCatching { LinkedHashSet(readFileText(seenFile).lines().filter { it.isNotBlank() }) }.getOrDefault(LinkedHashSet())
     private var seenDirty = 0
 
-    fun markSeen(p: Post) {
-        if (!seenIds.add(p.id)) return
+    fun markSeen(p: Post) = markSeenId(p.id)
+
+    private fun markSeenId(id: String) {
+        if (!seenIds.add(id)) return
         while (seenIds.size > 5000) seenIds.remove(seenIds.first())
         if (++seenDirty >= 25) saveSeen()
     }
@@ -3348,7 +3397,7 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch {
             firstScreenReady()
             refreshInbox()
-            if (!savingData) loadDiscover()
+            // DiscoverScreen starts its own directory and trend reads on first visit.
             loadModerates()
         }
     }

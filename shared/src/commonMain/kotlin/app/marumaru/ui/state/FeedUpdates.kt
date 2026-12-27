@@ -5,7 +5,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
-import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.net.Job
 
@@ -42,13 +41,17 @@ internal class FeedUpdates {
         return selected
     }
 
-    fun offer(posts: List<Post>, current: List<Post>, seen: Set<String>, ranked: Boolean) {
+    fun offer(
+        posts: List<Post>, current: List<Post>, seen: Set<String>, ranked: Boolean,
+        visible: (List<Post>) -> List<Post> = { it },
+    ) {
         val existing = current.mapTo(mutableSetOf()) { it.id }
         val newest = current.maxOfOrNull { it.createdAt }
-        pending = (pending + posts).asSequence().filter {
+        val candidates = (pending + posts).filter {
             !it.picturesPending && it.id !in seen && existing.add(it.id) &&
-                if (ranked) it.network != Network.Private else newest == null || it.createdAt > newest
-        }.take(LIMIT).toList()
+                if (ranked) it.publicRecommendation() else newest == null || it.createdAt > newest
+        }
+        pending = visible(candidates).take(LIMIT)
     }
 
     fun delayAfter(found: Boolean): Long {
@@ -57,7 +60,7 @@ internal class FeedUpdates {
     }
 
     fun retain(ready: List<Post>) {
-        if (pending.size != ready.size) pending = ready
+        pending = ready
     }
 
     fun clear() { pending = emptyList() }

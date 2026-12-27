@@ -1,9 +1,46 @@
 package app.marumaru.ui.state
 
 import app.marumaru.features.PostOptions
+import app.marumaru.features.ProfileLinks
 import app.marumaru.features.PublicCopies
+import app.marumaru.features.publicCopies
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Layout
+import app.marumaru.model.filtered
+import app.marumaru.ui.screens.feedRows
 import app.marumaru.model.Network
 import app.marumaru.model.Post
+
+internal fun Post.publicRecommendation() = network != Network.Private && !PostOptions.restricted(this)
+
+private fun Post.readyRecommendation() = publicRecommendation() && !picturesPending && !unchecked && !covered
+
+/** Apply the latest moderation and layout before spending a slot on an update. */
+internal fun visiblePool(
+    posts: List<Post>, filter: FilterSpec, layout: Layout, deleted: Set<String>, overrides: Map<String, Post>,
+): List<Post> {
+    val checked = posts.map { overrides[it.id] ?: it }.filterNot { it.picturesPending }
+    return feedRows(checked.filtered(filter, keepOrder = true), layout, deleted, emptyMap())
+}
+
+internal fun PublicCopies.unreadCount(shown: Set<String>, seen: Set<String>): Int {
+    fun read(p: Post) = p.id in shown || p.id in seen
+    return rows.count { it.readyRecommendation() && !read(it) && sources[it.id].orEmpty().none(::read) }
+}
+
+/** Existing rows and earlier candidates win over another copy arriving from a different host. */
+internal fun distinctUpdates(
+    current: List<Post>, candidates: List<Post>, profiles: ProfileLinks, ranked: Boolean, shown: Set<String>,
+): List<Post> {
+    val ids = current.mapTo(hashSetOf()) { it.id }
+    val fresh = candidates.filter { (!ranked || it.readyRecommendation()) && ids.add(it.id) }
+    if (fresh.isEmpty()) return emptyList()
+    val candidateIds = fresh.mapTo(hashSetOf()) { it.id }
+    val grouped = publicCopies(current + fresh, profiles)
+    return grouped.rows.filter { row ->
+        row.id in candidateIds && (!ranked || row.id !in shown && grouped.sources[row.id].orEmpty().none { it.id in shown })
+    }
+}
 
 /**
  * On a manual pull with no staged posts, advance only if the first visible recommendation was
@@ -16,9 +53,7 @@ internal fun recommendationSkips(displayed: PublicCopies, shown: Set<String>, se
     val skip = mutableSetOf<String>()
     var hasUnread = false
     for (row in displayed.rows) {
-        if (row.network == Network.Private || PostOptions.restricted(row) ||
-            row.picturesPending || row.unchecked || row.covered
-        ) {
+        if (!row.readyRecommendation()) {
             // Removing earlier rows would put this protected row first.
             if (!hasUnread) return emptySet()
             continue

@@ -65,4 +65,15 @@ class FeedRestoreTest {
         val saved = FeedSnapshot.encode(owner, "following", 123L, source)
         assertEquals(source.drop(4).take(60), FeedSnapshot.decode(owner, "following", saved)?.posts)
     }
+
+    @Test fun privateAndFollowersOnlyRowsStayOutOfRecommendationsIncludingOlderSnapshots() {
+        val public = first.copy(network = Network.Mastodon, id = "public")
+        val restricted = public.copy(id = "followers", visibility = "private")
+        val pool = listOf(first, restricted, public)
+        val stored = FeedSnapshot.encode(owner, "foryou", 123L, pool)
+        assertEquals(listOf(public), FeedSnapshot.decode(owner, "foryou", stored)?.posts)
+        val previous = FeedSnapshot.encode(owner, "following", 123L, pool)
+        assertEquals(pool, FeedSnapshot.decode(owner, "following", previous)?.posts)
+        assertNull(FeedSnapshot.decode(owner, "foryou", previous.replace("following", "foryou")))
+    }
 }
