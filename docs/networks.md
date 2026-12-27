@@ -11,7 +11,7 @@ The table tracks the current client code. Live server behavior is unverified unl
 | Misskey | Public notes if allowed by server, browser sign-in | Text and photos | Emoji, renote | Text, photos, polls, threads | Mute, block, report, block server |
 | Pixelfed | Public photos, browser sign-in | Text and photos | Favorite, boost if allowed by server | Photo required for new posts | Mute, block, report, block server |
 | Lemmy | Communities, account sign-in | Comments with text or photos | Vote, downvotes depend on server. Gap in reposts | Title and community required, photos embedded in body | Block, report a post or comment, block server |
-| PeerTube | Videos, account sign-in | Text comments. Gap opening nested discussions | Rate video. Gaps in comment likes and reposts | Video and title required, server needs a channel | Block channel owner, report, block server |
+| PeerTube | Videos, account sign-in | Text comments, nested discussions and retry | Rate video. Gaps in comment likes and reposts | Video and title required, server needs a channel | Block channel owner, report, block server |
 | Loops | Videos, browser sign-in. Server requires sign-in for search | Text comments | Like video or comment. Gap in reposts | Video required. Gap in video picker for a Loops-only destination | Block on same server, report |
 | Nostr | Public notes, public key for reading, signing key for writing | Text | Reaction, repost. Gap in undoing a repost | Text and threads. Gap in photo uploads | Mute list, public report event. Relays decide what to accept |
 
@@ -26,6 +26,12 @@ Browse a public feed before signing in. Open a profile, then use Accounts to con
 ### Reply
 
 Open a post from a feed. Reply with a short unique phrase and, where listed, a small test photo. Open the comment in its thread and reply again. Check the parent and media from the other account. Disconnect while loading the next page, reconnect and retry. Earlier replies should remain in place. See [conversation loading and actions](../core/src/commonMain/kotlin/app/marumaru/features/Social.kt).
+
+#### PeerTube comment check
+
+From a video in the feed, open a top-level comment, then a reply to it. Confirm the replies belong to the selected branch. A server rejection should leave the original comment and a Retry button in place. Retry after restoring access and check that replies appear once.
+
+The [regression cases](../core/src/androidHostTest/kotlin/app/marumaru/PeerTubeDiscussionTest.kt) use video 42 and comment 17. Previously opening that comment loaded the list for video 17. The app now requests the [comment tree](https://docs.joinpeertube.org/api-rest-reference.html#operation/getVideoCommentThread) for video 42 and thread 17. Recent servers may return only the first few children. Opening a comment requests more of its own replies as needed.
 
 ### React
 
