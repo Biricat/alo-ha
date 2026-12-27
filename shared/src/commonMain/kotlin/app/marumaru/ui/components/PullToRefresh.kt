@@ -16,9 +16,13 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshState
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import app.marumaru.ui.platform.iosNavigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +34,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -51,16 +54,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.marumaru.config.Brand
 import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.screens.LocalCovered
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.main
 import app.marumaru.ui.theme.markHasColors
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 
 /** Only the visible page's pull drives the shared Home header. */
 @Stable
 class HeaderRefresh {
-    internal var pull by mutableStateOf<PullToRefreshState?>(null)
+    internal var pull by mutableStateOf<RefreshDrag?>(null)
     internal var refreshing by mutableStateOf(false)
 }
 
@@ -72,56 +75,63 @@ fun RefreshBox(
     header: HeaderRefresh? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val state = rememberPullToRefreshState()
     val still = reduceMotion()
-    // Give even a cached response time to register, without delaying the data or a slow request's completion.
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    val latest by rememberUpdatedState(onRefresh)
+    val threshold = with(LocalDensity.current) { (if (iosNavigation) 120.dp else 152.dp).toPx() }
     var released by remember { mutableStateOf(false) }
+    val state = remember(threshold, still, haptic) {
+        RefreshDrag(threshold, scope, still,
+            thresholdFeedback = { haptic.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate) },
+            request = { released = true; latest() },
+        )
+    }
+    // Brief feedback for a cache hit. Never make the user wait for a full rotation.
     LaunchedEffect(released) {
         if (released) {
-            delay(if (still) 300L else REFRESH_ROUND.coerceAtMost(900).toLong())
+            delay(260L)
             released = false
         }
     }
     val busy = isRefreshing || released
+    val covered = LocalCovered.current
+    SideEffect {
+        if (covered) state.cancelDrag()
+        state.setRefreshing(busy)
+    }
     val lift = remember { Animatable(1f) }
     if (header != null) {
         DisposableEffect(header, state) {
             header.pull = state
-            onDispose { header.pull = null; header.refreshing = false }
+            onDispose {
+                if (header.pull === state) {
+                    header.pull = null
+                    header.refreshing = false
+                }
+            }
         }
         SideEffect { header.refreshing = busy }
-        // Once released the header carries the feedback. Close the space above the feed independently.
         LaunchedEffect(busy) {
-            if (busy) lift.animateTo(0f, tween(210))
-            else {
-                snapshotFlow { state.distanceFraction }.first { it <= 0f }
-                lift.snapTo(1f)
-            }
+            lift.animateTo(if (busy) 0f else 1f, tween(if (still) 0 else 180))
         }
     }
     val gap = 60.dp
-    PullToRefreshBox(
-        isRefreshing = busy,
-        onRefresh = { released = true; onRefresh() },
-        state = state,
-        modifier = modifier.clipToBounds(),
-        indicator = {
-            if (header == null) {
-                Refreshing(state, busy, still, Modifier.align(Alignment.TopCenter).size(42.dp).graphicsLayer {
-                    val distance = state.distanceFraction
-                    translationY = (gap.toPx() * distance - size.height) / 2f
-                    alpha = eased(distance / 0.55f)
-                })
-            }
-        },
-    ) {
+    Box(modifier.clipToBounds().then(if (covered) Modifier else Modifier.nestedScroll(state))) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             translationY = when {
                 header == null -> gap.toPx() * state.distanceFraction
                 still -> 0f
-                else -> 14.dp.toPx() * state.distanceFraction.coerceAtMost(1.45f) * lift.value
+                else -> 14.dp.toPx() * state.distanceFraction * lift.value
             }
         }, content = content)
+        if (header == null) {
+            Refreshing(state, busy, still, Modifier.align(Alignment.TopCenter).size(42.dp).graphicsLayer {
+                val distance = state.distanceFraction
+                translationY = (gap.toPx() * distance - size.height) / 2f
+                alpha = eased(distance / 0.55f)
+            })
+        }
     }
 }
 
@@ -151,7 +161,7 @@ fun LogoName(refresh: HeaderRefresh, modifier: Modifier = Modifier) {
                 if (state != null) Refreshing(state, refresh.refreshing, still, Modifier.fillMaxSize())
             }
             Text(
-                if (still && refresh.refreshing) "Refreshing…" else Brand.NAME,
+                if (still && refresh.refreshing) uiText.refreshing else Brand.NAME,
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).onSizeChanged { wordWidth = it.width }.graphicsLayer {
@@ -165,7 +175,7 @@ fun LogoName(refresh: HeaderRefresh, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Refreshing(state: PullToRefreshState, refreshing: Boolean, still: Boolean, modifier: Modifier) {
+private fun Refreshing(state: RefreshDrag, refreshing: Boolean, still: Boolean, modifier: Modifier) {
     val visible by remember(state) { derivedStateOf { state.distanceFraction > 0f } }
     if (!visible) return
     val round = remember(state) { Animatable(0f) }

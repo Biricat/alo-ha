@@ -162,8 +162,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -428,7 +426,6 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
-    val haptics = LocalHapticFeedback.current
     val c = MaterialTheme.colorScheme
     val ios = iosNavigation
     Column(Modifier.background(if (ios) c.background else c.surfaceContainerLow)) {
@@ -456,10 +453,8 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                             onClickLabel = if (post) uiText.newPost else uiText.openTab(t.label),
                             onLongClickLabel = t.longPress.takeIf { menu },
                             onClick = { onTap(t) },
-                            onLongClick = if (!menu) null else ({
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPress(t)
-                            }),
+                            // combinedClickable already performs the platform long-press feedback.
+                            onLongClick = if (!menu) null else ({ onLongPress(t) }),
                         )
                         .heightIn(min = if (ios) 54.dp else 72.dp)
                         .alpha(if (!pressed) 1f else if (ios) .55f else .72f),
@@ -557,18 +552,15 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     // Pinned feeds load the first time their tab is shown.
     LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
     Column(Modifier.fillMaxSize()) {
-        // A pull ends when new posts arrive or the request finishes. Background loads leave the header alone.
+        // A thumbnail or classification can update the post list while the request is still running.
         var pulled by remember(tab.key) { mutableStateOf(false) }
-        var postsAtPull by remember(tab.key) { mutableStateOf<List<Post>?>(null) }
-        LaunchedEffect(pulled, state.posts, state.loading) {
-            if (pulled && (state.posts !== postsAtPull || !state.loading)) {
-                pulled = false
-                postsAtPull = null
-            }
+        LaunchedEffect(pulled, state.loading, current) {
+            if (pulled && (!state.loading || !current)) pulled = false
+            if (!current) refresh.pull?.cancelDrag()
         }
         RefreshBox(
             isRefreshing = pulled,
-            onRefresh = { postsAtPull = state.posts; pulled = true; vm.refresh(tab, force = true) },
+            onRefresh = { pulled = true; vm.refresh(tab, force = true) },
             modifier = Modifier.fillMaxSize(),
             header = refresh,
         ) {
