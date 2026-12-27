@@ -2,6 +2,8 @@
 
 An Android app for reading and posting on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr from one place. You can sign in to any of them, or browse without an account.
 
+See what’s planned for Alo-ha on the [public roadmap](https://github.com/users/alekoii/projects/1/views/2).
+
 <p>
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_welcome.png" width="19%" alt="Welcome screen with the networks Alo-ha supports">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_for_you.png" width="19%" alt="Picking topics for the For you feed">
