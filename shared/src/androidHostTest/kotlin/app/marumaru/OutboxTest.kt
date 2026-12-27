@@ -254,6 +254,39 @@ class OutboxTest {
         assertEquals(retry.selected, reopened.selected)
     }
 
+    @Test fun successfulRetryKeepsAnUnselectedUnknownOutcomeForReview() = runBlocking {
+        val calls = mutableListOf<Account>()
+        val retry = withPhoto.copy(
+            owners = setOf(mia.key), selected = setOf(mia.key), review = setOf(lee.key),
+            only = setOf(lee.key, mia.key),
+        )
+        val queue = outbox { author, payload ->
+            calls += author
+            assertEquals(mia, author)
+            assertTrue(payload.audiences.isEmpty())
+            null
+        }
+        val uploads = PhotoUploads()
+        assertTrue(queue.enqueue(retry, listOf(mia), uploads) {
+            Draft(retry.text, images = listOf(ImageAttachment(byteArrayOf(1), "A wave")))
+        })
+        assertEquals(setOf(mia.key), queue.active.single().original.owners)
+        queue.active.single().job.join()
+        assertEquals(listOf(mia), calls)
+        assertEquals(listOf(setOf(mia.key)), posted)
+        val restored = json.decodeFromString<List<SavedDraft>>(json.encodeToString(flushed)).single()
+        assertTrue(restored.pendingSend)
+        assertEquals(setOf(lee.key), restored.review)
+        assertEquals(restored.review, restored.owners)
+        assertEquals(restored.review, restored.only)
+        assertEquals(emptySet<String>(), restored.selected)
+        assertEquals(withPhoto.photos, restored.photos)
+        assertEquals(saved.audiences, restored.audiences)
+        assertTrue(restored.availableTo(listOf(lee)))
+        assertFalse(restored.availableTo(listOf(mia)))
+        assertSame(uploads, queue.uploads(restored.savedAt))
+    }
+
     @Test fun cancelledOrRejectedRetriesKeepEarlierLostResponsesUntilSuccess() = runBlocking {
         var attempts = 0
         val queue = outbox { _, _ ->

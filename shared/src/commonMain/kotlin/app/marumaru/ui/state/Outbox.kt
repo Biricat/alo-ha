@@ -98,7 +98,7 @@ internal class Outbox(
         }
         val pending = draft.copy(owners = keys, pendingSend = true)
         val post = SendingPost(pending, uploads)
-        if (!attempt(uiText.couldntSaveDraft) { save(pending) }) return false
+        if (!attempt(uiText.couldntSaveDraft) { checkpoint(pending) }) return false
         forget(draft.savedAt)
         active += post
         post.job = scope.launch(start = CoroutineStart.LAZY) {
@@ -134,7 +134,10 @@ internal class Outbox(
     }
 
     private fun checkpoint(pending: SavedDraft) {
-        if (pending.owners.isEmpty()) delete(pending) else save(pending)
+        // The active send names only the chosen accounts. Recovery also belongs to accounts
+        // with a lost response, even when this retry deliberately left them unselected.
+        val owners = pending.owners + pending.review
+        if (owners.isEmpty()) delete(pending) else save(pending.copy(owners = owners))
     }
 
     private suspend fun deliver(post: SendingPost, keys: Set<String>, prepare: suspend () -> Draft) {
@@ -186,7 +189,7 @@ internal class Outbox(
                 val review = result.reviewAfter(previousReview, setOf(key))
                 pending = pending.copy(
                     owners = remaining, selected = remaining, audiences = pending.audiences.draftAudiences(remaining, review),
-                    only = pending.only?.intersect(remaining), review = review,
+                    only = pending.only?.intersect(remaining + review), review = review,
                 )
                 checkpoint(pending)
             }
@@ -198,7 +201,7 @@ internal class Outbox(
             currentCoroutineContext().ensureActive()
             attempt(uiText.couldntSaveDraft) { checkpoint(pending) }
         }
-        if (pending.owners.isNotEmpty()) receipts[id] = post.uploads
+        if (pending.owners.isNotEmpty() || pending.review.isNotEmpty()) receipts[id] = post.uploads
         attempt(uiText.couldntSaveDraft) { flush() }
         currentCoroutineContext().ensureActive()
         if (successes.isNotEmpty()) attempt(uiText.postedRefreshFailed) { posted(post.original, successes) }
