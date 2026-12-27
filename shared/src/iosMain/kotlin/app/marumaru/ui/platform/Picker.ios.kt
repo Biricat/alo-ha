@@ -24,6 +24,7 @@ import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
 import platform.Foundation.dataWithContentsOfFile
 import platform.PhotosUI.PHPickerConfiguration
+import platform.PhotosUI.PHPickerConfigurationSelectionOrdered
 import platform.PhotosUI.PHPickerFilter
 import platform.PhotosUI.PHPickerResult
 import platform.PhotosUI.PHPickerViewController
@@ -38,26 +39,49 @@ import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
+private fun removeCopy(path: String) {
+    NSFileManager.defaultManager.removeItemAtPath(path, null)
+}
+
 private class PickerDelegate(
     var kind: PickKind,
-    var importing: (Boolean) -> Unit,
+    var importing: ((() -> Unit)?) -> Unit,
     var onFailure: () -> Unit,
     var onPicked: (List<PickedFile>) -> Unit,
 ) : NSObject(), PHPickerViewControllerDelegateProtocol {
     var active = true
+    private var pending: PickerImport? = null
+
+    private fun cancel(batch: PickerImport) {
+        if (pending !== batch) return
+        pending = null
+        batch.cancel()
+        importing(null)
+    }
+
+    fun dispose() {
+        active = false
+        pending?.let(::cancel)
+    }
 
     override fun picker(picker: PHPickerViewController, didFinishPicking: List<*>) {
         picker.dismissViewControllerAnimated(true, null)
         val results = didFinishPicking.filterIsInstance<PHPickerResult>()
         if (!active || results.isEmpty()) return
-        importing(true)
+        pending?.let(::cancel)
+        val batch = PickerImport(results.size, ::removeCopy) { files ->
+            pending = null
+            importing(null)
+            if (files.isNotEmpty()) onPicked(files)
+            if (files.size != results.size) onFailure()
+        }
+        pending = batch
+        importing { cancel(batch) }
         val draft = kind != PickKind.Image
         val type = if (kind == PickKind.Video) UTTypeMovie else UTTypeImage
-        val got = arrayOfNulls<PickedFile>(results.size)
-        var left = results.size
         results.forEachIndexed { i, r ->
             // The provider owns the original and removes it when the callback returns.
-            r.itemProvider.loadFileRepresentationForTypeIdentifier(type.identifier) { url, _ ->
+            val progress = r.itemProvider.loadFileRepresentationForTypeIdentifier(type.identifier) { url, _ ->
                 val copy = url?.let { u ->
                     val ext = u.pathExtension?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,12}")) }
                     val name = kotlin.uuid.Uuid.random().toString() + (ext?.let { ".$it" } ?: "")
@@ -66,16 +90,9 @@ private class PickerDelegate(
                         if (NSFileManager.defaultManager.copyItemAtURL(u, NSURL.fileURLWithPath(dest), null)) dest else null
                     }
                 }
-                dispatch_async(dispatch_get_main_queue()) {
-                    got[i] = copy?.let(::PickedFile)
-                    if (--left == 0 && active) {
-                        importing(false)
-                        val picked = got.filterNotNull()
-                        if (picked.isNotEmpty()) onPicked(picked)
-                        if (picked.size != results.size) onFailure()
-                    }
-                }
+                dispatch_async(dispatch_get_main_queue()) { batch.received(i, copy) }
             }
+            batch.onCancel { progress.cancel() }
         }
     }
 }
@@ -90,14 +107,14 @@ private fun readFile(path: String): ByteArray {
 actual fun rememberPicker(
     kind: PickKind,
     max: Int,
-    importing: (Boolean) -> Unit,
+    importing: ((() -> Unit)?) -> Unit,
     onFailure: () -> Unit,
     onPicked: (List<PickedFile>) -> Unit,
 ): () -> Unit {
     val delegate = remember { PickerDelegate(kind, importing, onFailure, onPicked) }
     DisposableEffect(delegate) {
         delegate.active = true
-        onDispose { delegate.active = false }
+        onDispose { delegate.dispose() }
     }
     delegate.kind = kind
     delegate.importing = importing
@@ -106,6 +123,7 @@ actual fun rememberPicker(
     return {
         val config = PHPickerConfiguration().apply {
             setFilter(if (kind == PickKind.Video) PHPickerFilter.videosFilter else PHPickerFilter.imagesFilter)
+            if (kind == PickKind.Images && max > 1) setSelection(PHPickerConfigurationSelectionOrdered)
             setSelectionLimit(max.toLong())
         }
         val picker = PHPickerViewController(config).apply { setDelegate(delegate) }

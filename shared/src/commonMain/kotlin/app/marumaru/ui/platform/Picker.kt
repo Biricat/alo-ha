@@ -4,16 +4,25 @@ import androidx.compose.runtime.Composable
 import app.marumaru.features.VideoAttachment
 
 /** A photo or video the person picked: its address on the device (a content:// link on Android, a file path on iOS). */
-class PickedFile(val ref: String)
+class PickedFile(val ref: String, internal val discardCopy: () -> Unit = {})
+
+/** Only reject fresh picker results. Never delete existing draft files or provider originals. */
+internal fun List<PickedFile>.withinLimit(room: Int): List<PickedFile> {
+    drop(room).forEach { it.discardCopy() }
+    return take(room)
+}
 
 enum class PickKind { Image, Images, Video }
 
-/** The system's photo and video picker; [max] above 1 lets [PickKind.Images] pick several. */
+/**
+ * The system picker. [max] above 1 lets [PickKind.Images] pick several.
+ * [importing] receives a cancel action while files are being copied, then null.
+ */
 @Composable
 expect fun rememberPicker(
     kind: PickKind,
     max: Int = 1,
-    importing: (Boolean) -> Unit = {},
+    importing: ((() -> Unit)?) -> Unit = {},
     onFailure: () -> Unit = {},
     onPicked: (List<PickedFile>) -> Unit,
 ): () -> Unit

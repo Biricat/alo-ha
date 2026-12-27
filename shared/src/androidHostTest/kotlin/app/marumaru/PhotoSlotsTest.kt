@@ -6,6 +6,9 @@ import app.marumaru.features.PostOptions
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.ui.screens.photoSlots
+import app.marumaru.ui.platform.PickedFile
+import app.marumaru.ui.platform.PickerImport
+import app.marumaru.ui.platform.withinLimit
 import app.marumaru.ui.state.DraftPhoto
 import app.marumaru.ui.state.SavedDraft
 import org.junit.Assert.assertEquals
@@ -26,6 +29,42 @@ class PhotoSlotsTest {
         assertEquals(0, photoSlots(listOf(standard.copy(network = Network.Private)), true, 0))
     }
 
+    @Test fun lateAndPartialCopiesRespectTapOrderAndOnlyOverflowIsDiscarded() {
+        val removed = mutableListOf<String>()
+        var kept = emptyList<PickedFile>()
+        val batch = PickerImport(4, { removed += it }) { kept = it.withinLimit(2) }
+        batch.received(3, "fourth")
+        batch.received(2, "third")
+        batch.received(1, null)
+        assertEquals(emptyList<PickedFile>(), kept)
+        batch.received(0, "first")
+        assertEquals(listOf("first", "third"), kept.map { it.ref })
+        batch.cancel()
+        kept.forEach { it.discardCopy() }
+        assertEquals(listOf("fourth"), removed)
+    }
+
+    @Test fun cancellingRemovesCompletedAndLateCopiesWithoutSendingAnyToTheDraft() {
+        val removed = mutableListOf<String>()
+        val batch = PickerImport(3, { removed += it }) { error("Cancelled selection was delivered") }
+        var stops = 0
+        batch.onCancel { stops++ }
+        batch.received(1, "finished")
+        batch.cancel()
+        batch.cancel()
+        batch.received(0, "late")
+        batch.received(2, null)
+        assertEquals(1, stops)
+        assertEquals(listOf("finished", "late"), removed)
+    }
+
+    @Test fun noRoomReleasesEveryNewCopyWithoutTouchingProviderFiles() {
+        val discarded = mutableListOf<String>()
+        val files = listOf(PickedFile("local") { discarded += "local" }, PickedFile("content://provider/item"))
+        assertEquals(emptyList<PickedFile>(), files.withinLimit(0))
+        assertEquals(listOf("local"), discarded)
+    }
+
     @Test fun recheckBeforeAddingToARestoredDraft() {
         val original = listOf(DraftPhoto("a", "Beach"), DraftPhoto("b", "Waves"))
         val draft = SavedDraft("Hello", photos = original)
@@ -33,7 +72,10 @@ class PhotoSlotsTest {
         fun slots() = photoSlots(listOf(standard), true, draft.photos.size) { _, replying -> if (replying) limit else 4 }
         assertEquals(2, slots())
         limit = 3
-        val result = listOf(DraftPhoto("c"), DraftPhoto("d")).take(slots())
+        val discarded = mutableListOf<String>()
+        val selection = listOf("c", "d").map { ref -> PickedFile(ref) { discarded += ref } }
+        val result = selection.withinLimit(slots()).map { DraftPhoto(it.ref) }
+        assertEquals(listOf("d"), discarded)
         assertEquals(listOf(DraftPhoto("c")), result)
         assertEquals(0, photoSlots(listOf(single), false, draft.photos.size))
         assertNotNull(PostOptions.blocker(single, Draft(draft.text, images = draft.photos.map { ImageAttachment(ByteArray(0), it.alt) })))

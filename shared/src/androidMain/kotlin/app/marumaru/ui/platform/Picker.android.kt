@@ -24,7 +24,7 @@ import java.io.ByteArrayOutputStream
 actual fun rememberPicker(
     kind: PickKind,
     max: Int,
-    importing: (Boolean) -> Unit,
+    importing: ((() -> Unit)?) -> Unit,
     onFailure: () -> Unit,
     onPicked: (List<PickedFile>) -> Unit,
 ): () -> Unit = when (kind) {

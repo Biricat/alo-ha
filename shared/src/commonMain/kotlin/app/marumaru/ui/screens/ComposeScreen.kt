@@ -35,6 +35,7 @@ import app.marumaru.features.MediaFit
 import app.marumaru.ui.platform.rememberPicker
 import app.marumaru.ui.platform.PickKind
 import app.marumaru.ui.platform.PickedFile
+import app.marumaru.ui.platform.withinLimit
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.marumaru.features.Draft
 import app.marumaru.features.DraftPoll
@@ -286,7 +287,7 @@ fun ComposeScreen(
     // More posts after this one, each replying to the last: a thread.
     val thread = remember(savedAt) { ThreadParts(restored?.parts.orEmpty()) }
     val parts = thread.texts
-    var video by remember { mutableStateOf(restored?.video?.let(::PickedFile)) }
+    var video by remember { mutableStateOf(restored?.video?.let { PickedFile(it) }) }
     var poll by remember {
         mutableStateOf(restored?.poll?.let { old ->
             PollDraft().apply {
@@ -327,32 +328,8 @@ fun ComposeScreen(
     val canPoll = targets.isNotEmpty() && targets.all(PostOptions::poll) && editing == null
     val photosOk = available > 0 && editing == null && video == null && (poll == null || targets.none { it.network == Network.Mastodon })
     // A selection limit of zero means unlimited on iOS. Keep the launcher registered but disabled.
-    var importing by remember { mutableStateOf(false) }
-    val importState: (Boolean) -> Unit = { importing = it }
-    val pickFailed: () -> Unit = { vm.message = uiText.attachmentUnavailable }
-    val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1), importState, pickFailed) { uris ->
-        // Limits may have arrived since launch. Some system pickers also ignore the maximum.
-        val room = slots()
-        if (uris.size > room) vm.message = if (room == 0) uiText.noPhotoSlots else uiText.photosThatFit(room)
-        uris.take(room).forEach {
-            vm.pickedAttachment(it.ref)
-            images += PickedImage(it)
-        }
-    }
-    val pickVideo = rememberPicker(PickKind.Video, importing = importState, onFailure = pickFailed) { files ->
-        files.firstOrNull()?.let { file ->
-            vm.pickedAttachment(file.ref)
-            video = file
-        }
-    }
-    var opened by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (photos && !opened) {
-            opened = true
-            if (canVideo) pickVideo() else if (photosOk) pickImages()
-        }
-    }
-
+    var cancelImport by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val importing = cancelImport != null
     LaunchedEffect(selected) { vm.loadLimits(targets) }
     // Selections belong to accounts. Never copy visibility from another destination.
     val audiences = remember {
@@ -419,13 +396,43 @@ fun ComposeScreen(
     val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank() || cwOn && cw.isNotBlank()
     val review = restored?.review.orEmpty()
     var confirmRetry by remember { mutableStateOf(false) }
-    val snapshot = SavedDraft(
+    fun currentDraft() = SavedDraft(
         text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts,
         audiences.draftAudiences(selected, review), selected, only, replyTo, quote, group,
         images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, draft.poll, lang,
         review = review,
         owners = selected.ifEmpty { restored?.owners?.takeIf { it.isNotEmpty() } ?: choices.map { it.key }.toSet() },
     )
+    val snapshot = currentDraft()
+    val importState: ((() -> Unit)?) -> Unit = { cancelImport = it }
+    val pickFailed: () -> Unit = { vm.message = uiText.attachmentUnavailable }
+    val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1), importState, pickFailed) { uris ->
+        // Limits may have arrived since launch. Some system pickers also ignore the maximum.
+        val room = slots()
+        if (uris.size > room) vm.message = if (room == 0) uiText.noPhotoSlots else uiText.photosThatFit(room)
+        val accepted = uris.withinLimit(room)
+        accepted.forEach {
+            vm.pickedAttachment(it.ref)
+            images += PickedImage(it)
+        }
+        // The picker may finish after ON_PAUSE. Persist before the next frame or typing delay.
+        if (accepted.isNotEmpty()) vm.saveDraft(currentDraft())
+    }
+    val pickVideo = rememberPicker(PickKind.Video, importing = importState, onFailure = pickFailed) { files ->
+        files.withinLimit(1).firstOrNull()?.let { file ->
+            vm.pickedAttachment(file.ref)
+            video = file
+            vm.saveDraft(currentDraft())
+        }
+    }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (photos && !opened) {
+            opened = true
+            if (canVideo) pickVideo() else if (photosOk) pickImages()
+        }
+    }
+
     val keep by rememberUpdatedState {
         if (!sent && !sending && editing == null) {
             if (hasContent || snapshot.hasMedia || parts.any { it.isNotBlank() }) vm.saveDraft(snapshot)
@@ -458,14 +465,14 @@ fun ComposeScreen(
     var leaving by remember { mutableStateOf(false) }
     // Not while it's being sent: you'd never know whether it went out.
     val close: () -> Unit = {
-        if (!sending && !sent) {
+        if (!sending && !sent && cancelImport == null) {
             if (unsaved) {
                 focusManager.clearFocus()
                 leaving = true
             } else onClose()
         }
     }
-    BackHandler(enabled = (unsaved || sending) && !LocalCovered.current) { close() }
+    BackHandler(enabled = (unsaved || sending || importing) && !LocalCovered.current) { close() }
 
     val send: () -> Unit = publish@{
         if (!ready || sending || sent) return@publish
@@ -592,10 +599,12 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(if (largeType) 80.dp else 96.dp)) {
-                if (iosNavigation && !largeType) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(uiText.close, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val action = cancelImport ?: close
+                val label = if (importing) uiText.cancel else uiText.close
+                if (iosNavigation && !largeType) TextButton(onClick = action, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(label, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                else IconButton(onClick = close, enabled = !locked) { Icon(Ix.Close, uiText.close) }
+                else IconButton(onClick = action, enabled = !locked) { Icon(Ix.Close, label) }
             }
             Text(
                 when {
@@ -935,7 +944,7 @@ fun ComposeScreen(
         onDismiss = { pickingGroup = false; runCatching { focus.requestFocus() } },
     )
 
-    if (leaving) {
+    if (leaving && !importing) {
         var saving by remember { mutableStateOf(false) }
         val draftable = editing == null && snapshot.hasContent
         ActionDialog(
