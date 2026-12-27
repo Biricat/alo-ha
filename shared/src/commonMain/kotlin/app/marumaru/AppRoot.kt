@@ -693,7 +693,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             }
         }
         RefreshBox(
-            isRefreshing = pulled,
+            isRefreshing = pulled && state.loading,
             onRefresh = { if (!reveal()) { pulled = true; vm.refresh(tab, force = true) } },
             modifier = Modifier.fillMaxSize(),
             header = refresh,
@@ -708,7 +708,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     if (Has.deviceFollows) uiText.emptyFollowingLocal else uiText.emptyFollowing,
                     actions = listOfNotNull(EmptyScreenAction(uiText.followSomeone, Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction(uiText.addAccount, Ix.Accounts, onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading && !pulled -> LateLoading() // the first posts usually land within about a second
+                // A fast failure is provisional until every source has answered.
+                posts.isEmpty() && state.loading -> { if (!pulled) LateLoading() }
                 posts.isEmpty() && state.pageFailures.isNotEmpty() -> NothingHere(vm, "", state.pageFailures.values.toList()) {
                     vm.loadMore(tab, retry = true)
                 }
@@ -726,7 +727,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     actions = listOf(EmptyScreenAction(uiText.retry, Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
-                posts.isEmpty() && (matching.isNotEmpty() || state.loading && !pulled) -> LateLoading()
+                posts.isEmpty() && matching.isNotEmpty() -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     uiText.nothingMatchesYourFilters,
                     actions = listOf(EmptyScreenAction(uiText.filters, Ix.Filter, onOpenSheet)),

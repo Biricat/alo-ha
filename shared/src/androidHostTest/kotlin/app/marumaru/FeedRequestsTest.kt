@@ -20,22 +20,46 @@ class FeedRequestsTest {
         val requests = FeedRequests()
         val key = FollowingTab.key
         val first = Job()
-        requests.refresh(key, false, false) { first }
-        requests.refresh(key, true, true) { error("Second pull restarted a loading feed") }
-        requests.refresh(key, false, false) { error("Already refreshing") }
+        requests.refresh(key) { first }
+        requests.refresh(key) { error("Second pull restarted a loading feed") }
+        requests.refresh(key) { error("Already refreshing") }
         assertTrue(first.isActive)
         requests.invalidate(key, FeedState(loading = true))
         assertTrue(first.isCancelled)
         val changed = Job()
-        requests.refresh(key, false, false) { changed }
+        requests.refresh(key) { changed }
         requests.clear()
         assertTrue(changed.isCancelled)
+    }
+
+    @Test fun aPullAfterFirstDrawKeepsTheSlowerHostAliveUntilItDeliversItsCursor() {
+        val requests = FeedRequests()
+        val job = Job()
+        val key = FollowingTab.key
+        requests.refresh(key) { job }
+        val run = FeedRefresh(1)
+        val first = Post("first", Network.Mastodon, "Lan", "@lan", null, Epoch, "Fast")
+        val other = first.copy(id = "second", text = "Slow")
+        var feed = run.arrive(FeedState(loading = true, version = 1), listOf(first), setOf(first.id), 10)
+        feed = run.sourceDone(feed, "one", "a")
+        assertFalse(feed.loading)
+        requests.refresh(key) { error("Pull replaced the unfinished second host") }
+        assertTrue(job.isActive)
+        feed = run.arrive(feed, listOf(other), setOf(other.id), 50)
+        feed = run.sourceDone(feed, "two", "b")
+        assertEquals(listOf(first, other), feed.posts)
+        assertEquals(mapOf("one" to "a", "two" to "b"), feed.next)
+        job.complete()
+        val next = Job()
+        requests.refresh(key) { next }
+        requests.clear()
+        assertTrue(next.isCancelled)
     }
 
     @Test fun changingDeviceFollowsDropsStaleRowsAndCursorsOnlyInAffectedFeeds() {
         val requests = FeedRequests()
         val unrelated = Job()
-        requests.refresh(AllTab.key, false, false) { unrelated }
+        requests.refresh(AllTab.key) { unrelated }
         assertEquals(setOf(FollowingTab, ForYouTab), deviceFollowTabs.toSet())
         val post = Post("id", Network.Mastodon, "Lan", "@lan", null, Epoch, "Repost")
         val source = "local:mastodon:old.example"
@@ -46,7 +70,7 @@ class FeedRequestsTest {
             val loading = Job()
             val paging = Job()
             val widening = Job()
-            requests.refresh(tab.key, false, false) { loading }
+            requests.refresh(tab.key) { loading }
             requests.paging[tab.key] = paging
             requests.widening[tab.key] = widening
             val after = requests.invalidate(tab.key, before)

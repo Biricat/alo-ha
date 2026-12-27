@@ -34,6 +34,25 @@ class UnreadRecommendationsTest {
     private fun skips(posts: List<Post>, shown: Set<String> = emptySet(), seen: Set<String> = emptySet()) =
         recommendationSkips(publicCopies(posts, ProfileLinks()), shown, seen)
 
+    @Test fun aFastPublicCopyLeavesTheCurrentRowFirstUntilANewPostArrives() {
+        val current = post("a")
+        val copy = relay(current)
+        val next = post("b")
+        val profiles = ProfileLinks()
+        val run = FeedRefresh(1, listOf(current))
+        var state = FeedState(version = 1, posts = listOf(current), loading = true)
+        fun deliver(p: Post) {
+            val ready = distinctUpdates(state.posts, listOf(p), profiles, false, emptySet())
+            state = run.arrive(state, listOf(p), ready.map { it.id }.toSet(), 10L)
+        }
+        deliver(copy)
+        assertTrue(state.loading)
+        assertEquals(listOf(current), publicCopies(state.posts, profiles).rows)
+        deliver(next)
+        assertTrue(!state.loading)
+        assertEquals(listOf(next, current), publicCopies(state.posts, profiles).rows)
+    }
+
     @Test fun noAdvanceIfEmptyAlreadyUnreadOrExhausted() {
         val page = listOf(post("a"), post("b"))
         assertTrue(skips(emptyList()).isEmpty())

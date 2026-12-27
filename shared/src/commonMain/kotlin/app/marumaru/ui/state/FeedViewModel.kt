@@ -127,7 +127,6 @@ import app.marumaru.networks.nostr.NostrSign
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.screens.AutoplayMode
-import app.marumaru.ui.screens.feedRows
 import app.marumaru.ui.screens.meteredConnection
 import app.marumaru.ui.screens.onlineConnection
 import kotlinx.coroutines.sync.withPermit
@@ -703,7 +702,7 @@ class FeedViewModel : ViewModel() {
 
     /** Join an active load on repeated pulls. Never restart an unfinished first page. */
     fun refresh(tab: HomeTab, force: Boolean = false) {
-        requests.refresh(tab.key, force, feed(tab).loading) {
+        requests.refresh(tab.key) {
             if (force) refreshInbox() // a pull looks for anything new, notifications too
             viewModelScope.launch { refreshSources(tab, sourcesFor(tab), force) }
         }
@@ -768,9 +767,15 @@ class FeedViewModel : ViewModel() {
         return page
     }
 
-    private fun eligible(posts: List<Post>): Set<String> {
-        val checked = posts.filterNot { it.picturesPending }.filtered(filter, keepOrder = true)
-        return feedRows(checked, view.display.layout, deleted, overrides).mapTo(mutableSetOf()) { it.id }
+    private fun eligible(current: List<Post>, posts: List<Post>): Set<String> {
+        val ready = visibleRows(posts)
+        val layout = view.display.layout
+        if (ready.isEmpty() || current.isEmpty() || layout == Layout.Grid || layout == Layout.Shorts) {
+            return ready.mapTo(mutableSetOf()) { it.id }
+        }
+        // PostFeed groups public copies. A relay of the current first row cannot end a pull.
+        return distinctUpdates(visibleRows(current), ready, profileLinks, ranked = false, emptySet())
+            .mapTo(mutableSetOf()) { it.id }
     }
 
     internal fun pageLatencyMs(tab: HomeTab): Long? {
@@ -951,7 +956,7 @@ class FeedViewModel : ViewModel() {
                 rankPage(posts.filter { it.id !in seenIds && it.id !in shownForYou }, append = !feed(tab).loading)
             } else posts
             if (activeRefresh[tab.key] !== run || batch.isEmpty()) return
-            val ready = eligible(batch)
+            val ready = if (feed(tab).loading) eligible(feed(tab).posts, batch) else emptySet()
             setFeed(tab) { state ->
                 run.arrive(state, batch, ready, nowMillis()) { p -> !ranked || p.id !in seenIds && p.id !in shownForYou }
             }
@@ -1286,7 +1291,7 @@ class FeedViewModel : ViewModel() {
                 val updated = s.copy(posts = s.posts.map { p -> all[p.id]?.let { p.applyPictureResult(it) } ?: p })
                 if (s.loading) {
                     val checked = updated.posts.filter { it.id in all && !it.picturesPending }
-                    activeRefresh[tab.key]?.checked(updated, eligible(checked), nowMillis()) ?: updated
+                    activeRefresh[tab.key]?.checked(updated, eligible(s.posts, checked), nowMillis()) ?: updated
                 } else updated
             }
             // Taking it easy, and little of what was checked passed the filters: look further, or the feed looks empty.

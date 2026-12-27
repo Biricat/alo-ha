@@ -51,7 +51,11 @@ internal class FeedRefresh(
                 val changed = state.posts.filter { original[it.id] !== it }.mapTo(hashSetOf()) { it.id }
                 batch.filterNot { it.id in changed } + state.posts.filter(keepPrevious)
             }
-            !advanced -> batch.filterNot { it.id in original } + state.posts
+            // Check incoming pictures near the top, but keep existing public copies first.
+            !advanced -> {
+                val (pending, hidden) = batch.filterNot { it.id in original }.partition { it.picturesPending }
+                pending + state.posts + hidden
+            }
             else -> state.posts + batch
         }
         return state.copy(

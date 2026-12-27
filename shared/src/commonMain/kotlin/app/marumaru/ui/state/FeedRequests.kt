@@ -11,8 +11,9 @@ internal class FeedRequests {
     val widening = mutableMapOf<String, Job>()
     private val groups = listOf(refreshing, paging, widening)
 
-    fun refresh(key: String, force: Boolean, loading: Boolean, start: () -> Job) {
-        if (refreshing[key]?.isActive == true && (!force || loading)) return
+    fun refresh(key: String, start: () -> Job) {
+        // The header settles as soon as one source wins. Other sources still own live cursors.
+        if (refreshing[key]?.isActive == true) return
         cancel(key)
         refreshing[key] = start()
     }
