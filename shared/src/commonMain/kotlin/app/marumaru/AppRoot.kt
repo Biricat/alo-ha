@@ -1,6 +1,7 @@
 package app.marumaru
 
 import app.marumaru.i18n.uiText
+import androidx.lifecycle.repeatOnLifecycle
 import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.platform.iosNavigation
 import androidx.compose.material3.LocalRippleConfiguration
@@ -259,6 +260,13 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 
 @Composable
 fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            launch { vm.checkCommentsWhileVisible() }
+            launch { vm.syncBlocksWhileVisible() }
+        }
+    }
     val language = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
     androidx.compose.runtime.SideEffect { app.marumaru.i18n.useInterfaceLanguage(language) }
     // Every link in the app goes through here: tags, mentions and post links open in Alo-ha, the rest in the browser.
