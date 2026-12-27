@@ -50,6 +50,10 @@ private val Settle = spring<Float>(dampingRatio = 1f, stiffness = 950f, visibili
 private val Slide = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 private val Sheet = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
+/** A gesture that catches a half-open screen owns the remaining travel, including reversals. */
+internal fun backProgress(origin: Float, fraction: Float) =
+    origin.coerceIn(0f, 1f) * (1f - fraction.coerceIn(0f, 1f))
+
 /**
  * Keep each route in its original composition so Back restores scroll, drafts and loaded content.
  * Only retain a popped screen for a single Back. Stack resets and in-place link resolutions are immediate.
@@ -87,7 +91,7 @@ internal fun RouteStack(stack: List<Route>, onBack: () -> Unit, content: @Compos
                 if (current !== progress || still || layers.last() is Route.YouTube) return@collect
                 // Catch a push or a cancelled swipe where it is, without easing under the finger.
                 val start = origin ?: progress.value.also { origin = it }
-                val p = (start - back).coerceIn(0f, 1f)
+                val p = backProgress(start, back)
                 tracking = true
                 tracker.addPosition(clock.elapsedNow().inWholeMilliseconds, Offset(p, 0f))
                 progress.snapTo(p)
@@ -96,9 +100,9 @@ internal fun RouteStack(stack: List<Route>, onBack: () -> Unit, content: @Compos
             // The event collector itself has been cancelled. Restore from its last frame in
             // the screen's scope, where another swipe can immediately interrupt the spring.
             if (origin != null && current === progress) scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                tracking = false
                 progress.animateTo(1f, Settle, initialVelocity = tracker.calculateVelocity().x.coerceIn(0f, 8f))
                 arrived = true
-                tracking = false
             }
             throw cancelled
         }
@@ -108,7 +112,13 @@ internal fun RouteStack(stack: List<Route>, onBack: () -> Unit, content: @Compos
         }
     }
     LaunchedEffect(progress, leaving, still) {
-        if (!leaving && arrived) return@LaunchedEffect
+        if (!leaving) {
+            // The same route can reopen before its exit finishes. Reuse the current frame,
+            // discarding the previous swipe's momentum and input shield.
+            tracking = false
+            releaseVelocity = null
+            if (arrived && progress.value == 1f) return@LaunchedEffect
+        }
         val duration = when {
             still -> 95
             media -> if (leaving) 130 else 170
@@ -116,7 +126,9 @@ internal fun RouteStack(stack: List<Route>, onBack: () -> Unit, content: @Compos
             else -> if (leaving) 160 else 210
         }
         val velocity = releaseVelocity
-        if (leaving && !still && velocity != null) {
+        if (!leaving && arrived && !still) {
+            progress.animateTo(1f, Settle)
+        } else if (leaving && !still && velocity != null) {
             progress.animateTo(0f, Settle, initialVelocity = velocity)
         } else {
             progress.animateTo(if (leaving) 0f else 1f, tween(duration, easing = if (sheet && !still) Sheet else Slide))
