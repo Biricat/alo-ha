@@ -46,7 +46,22 @@ data class Media(
     val video: Boolean = false,
     val durationSec: Int? = null,
     val alt: String? = null,
-)
+) {
+    /** Some servers repeat the movie URL as its own thumbnail. Never pass it to an image loader. */
+    val preview: String? get() = thumb?.takeIf {
+        it.isNotBlank() && it != url && (!video || when (it.substringBefore('?').substringAfterLast('.').lowercase()) {
+            "mp4", "webm", "m3u8", "mov", "m4v", "mpd" -> false
+            else -> true
+        })
+    }
+
+    fun feedImage(savingData: Boolean, hidden: Boolean = false): String? = when {
+        savingData && hidden -> null
+        video || savingData -> preview
+        !hidden && url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> url
+        else -> preview ?: url
+    }
+}
 
 @Serializable
 data class Post(

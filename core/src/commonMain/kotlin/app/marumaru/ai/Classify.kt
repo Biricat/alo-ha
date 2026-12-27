@@ -138,7 +138,7 @@ object Classify {
     }
 
     /** The pictures of [p] that get looked at: two at most, by thumbnail (GIFs and videos by their still). */
-    private fun looked(p: Post) = p.media.take(2).mapNotNull { m -> m.thumb ?: m.url.takeIf { !m.video } }
+    private fun looked(p: Post) = p.media.take(2).mapNotNull { m -> m.preview ?: m.url.takeIf { !m.video } }
 
     /**
      * [p] with its pictures checked for nudity and nothing else: all it needs before it can show. What's in them is

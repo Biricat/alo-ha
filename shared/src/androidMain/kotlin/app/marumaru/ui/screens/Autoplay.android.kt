@@ -54,14 +54,30 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
+/** One callback for the process. Assume metered until we hear about the active default network. */
+private object Metered : ConnectivityManager.NetworkCallback() {
+    var now by mutableStateOf(true)
+        private set
+
+    init {
+        AppContext.context.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(this)
+    }
+
+    override fun onAvailable(network: android.net.Network) { now = true }
+    override fun onCapabilitiesChanged(network: android.net.Network, capabilities: NetworkCapabilities) {
+        now = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+    override fun onLost(network: android.net.Network) { now = true }
+}
+
+internal actual fun meteredConnection() = Metered.now
+
 /** Whether videos may play on their own right now: the setting, the connection, and Android's "remove animations". */
 actual fun autoplayAllowed(mode: AutoplayMode): Boolean {
     val ctx = AppContext.context
     if (mode == AutoplayMode.Never) return false
     if (Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return false
-    if (mode == AutoplayMode.Always) return true
-    val cm = ctx.getSystemService(ConnectivityManager::class.java)
-    return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
+    return mode == AutoplayMode.Always || !meteredConnection()
 }
 
 /** An ExoPlayer for [m], following the app-wide mute setting, resuming where you left off and remembering where you stop. */
@@ -121,7 +137,7 @@ internal actual fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier:
             modifier = Modifier.matchParentSize(),
         )
         // The thumbnail stays on top until the first frame is actually drawn.
-        if (!firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.matchParentSize())
+        if (!firstFrame) coil3.compose.AsyncImage(m.preview, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.matchParentSize())
         Box(Modifier.matchParentSize().clickable(onClickLabel = "Watch", onClick = onOpen))
         left?.let { s ->
             androidx.compose.material3.Text(

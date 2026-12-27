@@ -119,6 +119,7 @@ import app.marumaru.networks.nostr.NostrSign
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.screens.AutoplayMode
+import app.marumaru.ui.screens.meteredConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -542,6 +543,15 @@ class FeedViewModel : ViewModel() {
     var pushOn by mutableStateOf(Brand.FCM && settings.getBoolean("privatePush", false))
         private set
 
+    var dataSaver by mutableStateOf(settings.getBoolean("dataSaver", false))
+        private set
+    val savingData get() = dataSaver && meteredConnection()
+
+    fun changeDataSaver(on: Boolean) {
+        dataSaver = on
+        settings.edit { putBoolean("dataSaver", on) }
+    }
+
     var notificationsOn by mutableStateOf(Brand.NOTIFICATIONS && settings.getBoolean("notifications", false))
         private set
 
@@ -624,8 +634,10 @@ class FeedViewModel : ViewModel() {
         Browse.hosts = browseHosts
         if (notificationsOn && pushOn) Background.push?.invoke(true)
         rememberMyPictures()
-        if (Has.publicNetworks) refresh(AllTab)
-        if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
+        if (!savingData) {
+            if (Has.publicNetworks) refresh(AllTab)
+            if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
+        }
         refreshMyPictures()
     }
 
@@ -714,25 +726,49 @@ class FeedViewModel : ViewModel() {
 
     /** Image URLs already sent to the image cache. */
     private val prefetched = HashSet<String>()
+    private val downloads = mutableMapOf<String, coil3.request.Disposable>()
+
+    private fun cancelPrefetch() {
+        val active = synchronized(prefetched) {
+            prefetched.removeAll(downloads.keys)
+            downloads.values.toList().also { downloads.clear() }
+        }
+        active.forEach { it.dispose() }
+    }
+
+    init {
+        viewModelScope.launch {
+            androidx.compose.runtime.snapshotFlow { savingData }.collect { if (it) cancelPrefetch() }
+        }
+    }
 
     /**
      * The pictures and avatars of [posts] start downloading now, into the image cache, so they're already there when
      * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
      */
     fun prefetchImages(posts: List<Post>) {
+        if (savingData) return
         val ctx = platformContext()
         val loader = coil3.SingletonImageLoader.get(ctx)
         synchronized(prefetched) {
+            if (savingData) return@synchronized
             if (prefetched.size > 50_000) prefetched.clear()
             posts.forEach { p ->
                 // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
                 val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
-                val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
-                    listOfNotNull(p.avatar, p.card?.image) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
+                val urls = media.mapNotNull { it.feedImage(false) } +
+                    listOfNotNull(p.avatar, p.card?.image) +
+                    listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.feedImage(false) } }
                 urls.forEach { u ->
-                    if (prefetched.add(u)) loader.enqueue(
-                        coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
-                    )
+                    if (prefetched.add(u)) {
+                        val call = loader.enqueue(
+                            coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
+                        )
+                        downloads[u] = call
+                        call.job.invokeOnCompletion {
+                            synchronized(prefetched) { if (downloads[u] === call) downloads.remove(u) }
+                        }
+                    }
                 }
             }
         }
@@ -888,6 +924,7 @@ class FeedViewModel : ViewModel() {
             val here = place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000
             var done = checkOne(post, here)
             land(tab, done)
+            if (savingData) return@launch
             if (done.unchecked) {
                 // Once more, when what's on screen has loaded: by then the picture usually has too.
                 kotlinx.coroutines.delay(Timing.CHECK_AGAIN_MS)
@@ -1294,6 +1331,10 @@ class FeedViewModel : ViewModel() {
      */
     suspend fun checkOne(p: Post, priority: Int = 0): Post {
         if (!p.picturesPending) return p
+        // No speculative classifier downloads. Keep unchecked media covered until an explicit reveal.
+        if (savingData && !Classify.picturesKnown(p.id)) {
+            return p.copy(picturesPending = false, covered = true, unchecked = true)
+        }
         val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching {
             // Muted words also match what's in a picture, so then that has to be known first; else only nudity does.
             if (filter.muted.isNotEmpty() && understandPosts) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() } else Classify.check(p, priority)
@@ -1728,6 +1769,7 @@ class FeedViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        cancelPrefetch()
         saveSeen()
         super.onCleared()
     }
@@ -2154,6 +2196,7 @@ class FeedViewModel : ViewModel() {
      * swapped later; the model keeps downloading, so the next posts in that language are translated.
      */
     private suspend fun pretranslate(posts: List<Post>) {
+        if (savingData) return
         val todo = withContext(Dispatchers.Main) { posts.filter { wantsTranslation(it) && translations[it.id]?.isSuccess != true } }
         if (todo.isEmpty()) return
         // Every language seen gets its model downloading now, not after the wait below runs out.
@@ -2282,6 +2325,7 @@ class FeedViewModel : ViewModel() {
 
     /** Called as a post is shown: translates it when auto-translate is on and it's in another language. */
     fun autoTranslate(p: Post) {
+        if (savingData) return
         val lang = langOf(p)
         if (p.id !in checkedLangs) return
         if (autoTranslate && p.id !in originals && !translations.containsKey(p.id) && Lang.canTranslate(lang) &&
@@ -2873,7 +2917,12 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { json.decodeFromString<Map<String, String>>(readFileText(translationsFile)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }
-        refresh(ForYouTab)
-        viewModelScope.launch { firstScreenReady(); refreshInbox(); loadDiscover(); loadModerates() }
+        if (!savingData) refresh(ForYouTab)
+        viewModelScope.launch {
+            firstScreenReady()
+            refreshInbox()
+            if (!savingData) loadDiscover()
+            loadModerates()
+        }
     }
 }
