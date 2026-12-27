@@ -1,0 +1,126 @@
+name: Android package footprint
+on:
+  pull_request:
+    paths: ['.github/workflows/package-footprint.yml']
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: 'Earlier main commit (full SHA, defaults to the parent of #86)'
+        type: string
+      candidate:
+        description: 'Later main commit (full SHA, defaults to #86)'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'alekoii/alo-ha' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BEFORE: ${{ inputs.baseline || '183c37e0912bf27d3059906e6361295408a75a31' }}
+      AFTER: ${{ inputs.candidate || '4233bec723fd71c60f9cfeb8db0b0540e17b38e8' }}
+      ANDROID_NDK: /usr/local/lib/android/sdk/ndk/30.0.16248370
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      BRAND_FOLDER: none
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: main, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17 }
+      - name: Build two release APKs with the runner's throwaway debug key
+        shell: bash
+        run: |
+          [[ "$BEFORE" =~ ^[a-f0-9]{40}$ && "$AFTER" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$BEFORE" "$AFTER"
+          git merge-base --is-ancestor "$AFTER" HEAD
+          for side in BEFORE AFTER; do
+            git worktree add --detach "$RUNNER_TEMP/release" "${!side}"
+            (
+              cd "$RUNNER_TEMP/release"
+              test ! -e keystore.properties
+              native/bergamot/build.sh x86_64
+              ./gradlew --no-daemon --no-build-cache :app:assembleRelease
+              cp app/build/outputs/apk/release/app-x86_64-release.apk "$RUNNER_TEMP/$side.apk"
+            )
+            git worktree remove --force "$RUNNER_TEMP/release"
+          done
+      - name: Measure both fresh installs on one Android 15 AOSP emulator
+        shell: bash
+        run: |
+          sudo setfacl -m "u:$(whoami):rw" /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          image='system-images;android-35;default;x86_64'
+          sdkmanager "platform-tools" "emulator" "$image"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name size --device pixel_5 --package "$image" --path "$ANDROID_AVD_HOME/size.avd"
+          "$ANDROID_HOME/emulator/emulator" -avd size -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$RUNNER_TEMP/boot.log" 2>&1 &
+          trap 'adb emu kill || true' EXIT
+          trap 'tail -50 "$RUNNER_TEMP/boot.log"' ERR
+          timeout 180 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+          adb shell cmd connectivity airplane-mode enable
+          # Only the temporary AOSP device can read all package directories.
+          adb root
+          timeout 60 adb wait-for-device
+          adb shell id -u | grep -qx 0
+          adb shell getprop ro.product.cpu.abi | grep -qx x86_64
+          for side in BEFORE AFTER; do
+            adb install "$RUNNER_TEMP/$side.apk"
+            adb shell cmd package compile -f -m verify com.aloha.app
+            adb shell '
+              set -e
+              pkg=com.aloha.app
+              apk=$(pm path "$pkg")
+              apk=${apk#package:}
+              test -f "$apk"
+              du -sk "${apk%/*}"
+              for dir in /data/user/0 /data/user_de/0 /data/misc/profiles/cur/0 /data/misc/profiles/ref; do
+                if [ -d "$dir/$pkg" ]; then du -sk "$dir/$pkg"; fi
+              done
+            ' | tee "$RUNNER_TEMP/$side.kib"
+            adb uninstall com.aloha.app
+          done
+      - name: Compare download and disk bytes
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          tmp = Path(os.environ['RUNNER_TEMP'])
+          def measure(side):
+              apk = tmp / f'{side}.apk'
+              with ZipFile(apk) as archive:
+                  entries = {item.filename: item.compress_size for item in archive.infolist()}
+              disk = [int(row.split()[0]) * 1024 for row in (tmp / f'{side}.kib').read_text().splitlines()]
+              sizes = {
+                  'APK download': apk.stat().st_size,
+                  'Native libraries': sum(n for f, n in entries.items() if f.startswith('lib/')),
+                  '↳ Bergamot': entries['lib/x86_64/libmarumaru_bergamot.so'],
+                  '↳ Language detection': entries['lib/x86_64/libmarumaru_lid.so'],
+                  'Bundled models': sum(n for f, n in entries.items() if f.endswith(('.tflite', '.ftz'))),
+                  'DEX bytecode': sum(n for f, n in entries.items() if f.endswith('.dex')),
+              }
+              sizes['Other files, signing and alignment'] = sizes['APK download'] - sum(
+                  sizes[key] for key in ('Native libraries', 'Bundled models', 'DEX bytecode'))
+              return sizes | {
+                  'Installed code and APK': disk[0],
+                  'App data and profiles': sum(disk[1:]),
+                  'Installed total': sum(disk),
+              }
+
+          before, after = measure('BEFORE'), measure('AFTER')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out:
+              print('### Android 15 · x86_64 · release', file=out)
+              print('APK entries use their packaged sizes. Installed bytes are allocated blocks after ART verification, before first launch.\n', file=out)
+              print(f"| Bytes | Before `{os.environ['BEFORE'][:12]}` | After `{os.environ['AFTER'][:12]}` | Change |", file=out)
+              print('|---|---:|---:|---:|', file=out)
+              for key, old in before.items():
+                  new = after[key]
+                  print(f'| {key} | {old:,} | {new:,} | {new-old:+,} |', file=out)
+                  print(f"{key} {old} -> {new} ({new-old:+})")
