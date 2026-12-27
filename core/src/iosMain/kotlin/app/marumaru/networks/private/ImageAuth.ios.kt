@@ -9,7 +9,8 @@ val ImageAuth = createClientPlugin("ImageAuth") {
     onRequest { req, _ ->
         val session = req.headers[PrivateNet.IMAGE_SESSION_HEADER]
         req.headers.remove(PrivateNet.IMAGE_SESSION_HEADER)
-        PrivateNet.imageToken(req.url.host, req.url.protocol == URLProtocol.HTTPS, session)
+        val authority = if (req.url.port == 443) req.url.host else "${req.url.host}:${req.url.port}"
+        PrivateNet.imageToken(authority, req.url.protocol == URLProtocol.HTTPS, session)
             ?.takeIf { req.headers[HttpHeaders.Authorization] == null }
             ?.let { req.headers.append(HttpHeaders.Authorization, "Bearer $it") }
     }

@@ -29,6 +29,7 @@ import app.marumaru.net.get
 import app.marumaru.net.int
 import app.marumaru.net.json
 import app.marumaru.net.list
+import app.marumaru.net.normalizedServer
 import app.marumaru.net.post
 import app.marumaru.net.postMultipart
 import app.marumaru.net.send
@@ -99,6 +100,9 @@ object PrivateNet {
         // Names for headers and labels before any request has been made.
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
     }
+
+    /** For skipping previews only. A normalized match must never grant access to credentials. */
+    fun privateImageServer(server: String) = imageSessions.keys.any { normalizedServer(it) == server }
 
     private val jsonType = "application/json".toMediaType()
 

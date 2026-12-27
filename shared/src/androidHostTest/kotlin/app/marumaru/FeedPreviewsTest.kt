@@ -124,6 +124,42 @@ class FeedPreviewsTest {
         }
     }
 
+    @Test fun aPrivateImageSessionOnlyBlocksItsOwnHttpsAuthority() = runBlocking {
+        val user = Account(Network.Private, "cdn.example", "@reader", "test")
+        val allowed = Preview("https://cdn.example:8443/public", 360, 360)
+        val blocked = Preview("https://cdn.example:443/private", 360, 360)
+        val calls = mutableListOf<Preview>()
+        val queue = PreviewQueue(this, { true }) { calls += it }
+        try {
+            PrivateNet.useAccounts(listOf(user))
+            val session = checkNotNull(PrivateNet.imageSession(user.host))
+            assertNull(PrivateNet.imageToken("cdn.example:8443", true, session))
+            queue.update(this, listOf(blocked, allowed))
+            coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+            assertEquals(listOf(allowed), calls)
+            for (alias in listOf("cdn.example:443", "CDN.example.:0443")) {
+                PrivateNet.useAccounts(listOf(user.copy(host = alias)))
+                assertNull(previewServer("https://cdn.example/private"))
+                assertNull(previewServer("https://CDN.example.:443/private"))
+                assertEquals("cdn.example:8443", previewServer(allowed.url))
+            }
+            PrivateNet.useAccounts(listOf(user.copy(host = "cdn.example:08443")))
+            assertNull(previewServer(allowed.url))
+            assertEquals("cdn.example", previewServer("https://cdn.example/public"))
+        } finally {
+            queue.cancel()
+            PrivateNet.useAccounts(emptyList())
+        }
+    }
+
+    @Test fun ambiguousOrMalformedImageOriginsAreNeverSpeculative() {
+        for (authority in listOf("user@cdn.example:8443", "cdn.example:", "cdn.example:0", "cdn.example:08443",
+            "cdn.example:+8443", "cdn.example:65536", "cdn.example:8443:443", "cdn.example\\other", "cdn.example :8443")) {
+            assertNull(authority, previewServer("https://$authority/photo"))
+        }
+        assertNull(previewServer("http://cdn.example:8443/photo"))
+    }
+
     @Test fun twoServersOverlapButEachServerIsSerialAndDuplicateUrlsAreSkipped() = runBlocking {
         val a1 = Preview(thumb(1), 360, 360)
         val a2 = Preview("https://PHOTOS.example:443/2.jpg", 360, 360)
