@@ -266,9 +266,14 @@ fun ComposeScreen(
     LaunchedEffect(selected) { vm.loadLimits(targets) }
     // Private networks with audiences: start on your own default there; changeable per post.
     val audiences = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    var pickingAudience by remember { mutableStateOf<String?>(null) }
     val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { it.network == Network.Private && PrivateNet.of(it).audiences.isNotEmpty() }
     LaunchedEffect(audienceTargets.map { it.key }) {
-        audienceTargets.filter { it.key !in audiences }.forEach { a -> vm.defaultAudience(a)?.let { audiences[a.key] = it } }
+        audienceTargets.filter { it.key !in audiences }.forEach { a ->
+            val default = vm.defaultAudience(a)
+            // A selection or restored draft wins over a late server response.
+            if (default != null && a.key !in audiences) audiences[a.key] = default
+        }
     }
     val needsTitle = replyTo == null && editing == null && targets.any { it.network == Network.Lemmy || it.network == Network.PeerTube } ||
         (editing?.network == Network.Lemmy && editing.title != null)
@@ -398,7 +403,8 @@ fun ComposeScreen(
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard)) {
+    val behindPicker = if (pickingAudience != null) Modifier.clearAndSetSemantics {} else Modifier
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker)) {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -638,8 +644,10 @@ fun ComposeScreen(
                 audienceTargets.forEach { a ->
                     AudienceButton(
                         PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
-                        onOpen = { focusManager.clearFocus() }, onDone = { runCatching { focus.requestFocus() } },
-                    ) { audiences[a.key] = it }
+                    ) {
+                        if (iosNavigation) focusManager.clearFocus()
+                        pickingAudience = a.key
+                    }
                 }
             }
             Row(
@@ -665,6 +673,32 @@ fun ComposeScreen(
                 LanguageTool(lang, detected) { lang = it }
             }
             if (iosNavigation) draftsButton() else submitButton()
+        }
+    }
+
+    audienceTargets.firstOrNull { it.key == pickingAudience }?.let { a ->
+        val dismiss = {
+            pickingAudience = null
+            if (iosNavigation) runCatching { focus.requestFocus() }
+            Unit
+        }
+        val options: @Composable () -> Unit = {
+            AudienceOptions(PrivateNet.of(a), audiences[a.key]) {
+                audiences[a.key] = it
+                dismiss()
+            }
+        }
+        if (iosNavigation) {
+            AdaptiveSheet(onDismissRequest = dismiss, content = options)
+        } else {
+            // The route already fits above the IME. Keep this sheet in its window so opening
+            // and dismissing it never moves the keyboard or changes the active thread field.
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f))) {
+                AdaptiveSheet(
+                    isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
+                    enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
+                )
+            }
         }
     }
 
@@ -841,28 +875,29 @@ private fun grouped(n: Int) = n.toString().reversed().chunked(3).joinToString(",
 
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable
-private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit, onDone: () -> Unit, onPick: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit) {
     val label = net.audiences.firstOrNull { it.id == chosen }?.label ?: "…"
     Row(
-        Modifier.clip(CircleShape).clickable(onClickLabel = "Choose who sees this on ${net.name}") { onOpen(); open = true }.padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.clip(CircleShape).clickable(onClickLabel = "Choose who sees this on ${net.name}", onClick = onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
         Text((if (named) net.name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
-    if (open) AdaptiveSheet(onDismissRequest = { open = false; onDone() }) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-            Text("Who can see this", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            net.audiences.forEach { o ->
-                Row(
-                    Modifier.fillMaxWidth().selectable(o.id == chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id); open = false; onDone() }.padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Icon(audienceIcon(o.id), null, Modifier.size(22.dp))
-                    Text(o.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    RadioMark(o.id == chosen)
-                }
+}
+
+@Composable
+private fun AudienceOptions(net: NetManifest, chosen: String?, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Text("Who can see this", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        net.audiences.forEach { o ->
+            Row(
+                Modifier.fillMaxWidth().selectable(o.id == chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id) }.padding(horizontal = 24.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Icon(audienceIcon(o.id), null, Modifier.size(22.dp))
+                Text(o.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                RadioMark(o.id == chosen)
             }
         }
     }
