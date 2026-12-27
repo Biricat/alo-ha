@@ -171,6 +171,9 @@ data class FeedState(
     val version: Int = 0,
 ) {
     val hasMore get() = next.isNotEmpty()
+
+    /** A successful empty response is authoritative. A failed offline refresh can still show saved posts. */
+    internal fun acceptsSavedPosts() = posts.isEmpty() && (!loaded || errors.isNotEmpty())
 }
 
 /** Screens pushed over the tabs. */
@@ -1024,10 +1027,21 @@ class FeedViewModel : ViewModel() {
     private val feedDir = joinPath(cacheDir(), "feeds")
     private fun feedFile(key: String) = joinPath(feedDir, key.hashCode().toUInt().toString() + ".json")
 
-    private fun restoreFeeds() = allTabs.forEach { tab ->
-        val posts = runCatching { json.decodeFromString<List<Post>>(readFileText(feedFile(tab.key))) }.getOrNull() ?: return@forEach
-        // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
-        setFeed(tab) { it.copy(posts = posts) }
+    // Read the first visible tab at launch. Other tabs pay for decoding their saved posts only when opened.
+    private val savedTabs = allTabs.mapTo(mutableSetOf()) { it.key }
+    private val startupAccounts = accounts.map { it.key }
+
+    internal fun restoreFeed(tab: HomeTab) {
+        if (!savedTabs.remove(tab.key) || !feed(tab).acceptsSavedPosts()) return
+        if (accounts.map { it.key } != startupAccounts) return
+        viewModelScope.launch {
+            val posts = withContext(Dispatchers.IO) {
+                runCatching { json.decodeFromString<List<Post>>(readFileText(feedFile(tab.key))) }.getOrNull()
+            }
+            // The first network result or an account change may have beaten the disk read.
+            if (posts.isNullOrEmpty() || accounts.map { it.key } != startupAccounts || tab !in allTabs) return@launch
+            if (feed(tab).acceptsSavedPosts()) setFeed(tab) { it.copy(posts = posts) }
+        }
     }
 
     private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
@@ -1037,7 +1051,7 @@ class FeedViewModel : ViewModel() {
     }
 
     // Here, not in the first init: properties initialise top to bottom, and this needs the ones above.
-    init { restoreFeeds() }
+    init { restoreFeed(homeTabs.first()) }
 
     private fun setFeed(tab: HomeTab, f: (FeedState) -> FeedState) {
         val before = feed(tab)
