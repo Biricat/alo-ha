@@ -70,4 +70,24 @@ class FeedRefreshTest {
         assertFalse(empty.loading)
         assertEquals(50L, empty.updatedAt)
     }
+
+    @Test fun repeatedRowsDoNotBeatAnotherHostsFirstNewResult() {
+        val run = FeedRefresh(12)
+        val cached = start.copy(posts = listOf(first.copy(liked = true)))
+        val repeat = run.arrive(cached, listOf(first), setOf("a"), 10)
+        assertTrue(repeat.loading)
+        assertEquals(cached.posts, repeat.posts)
+        assertTrue(run.checked(repeat, setOf("a"), 40).loading)
+        val fresh = run.arrive(repeat, listOf(other), setOf("b"), 80)
+        assertEquals(listOf(other) + cached.posts, fresh.posts)
+        assertFalse(fresh.loading)
+    }
+
+    @Test fun emptyRecommendationsKeepTheCurrentListReadable() {
+        val run = FeedRefresh(12, keepIfEmpty = true)
+        val cached = start.copy(posts = listOf(first))
+        val done = run.finish(run.sourceDone(cached, "server", null), 100)
+        assertEquals(cached.posts, done.posts)
+        assertFalse(done.loading)
+    }
 }

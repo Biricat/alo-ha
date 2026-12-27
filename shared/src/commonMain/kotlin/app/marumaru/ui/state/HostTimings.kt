@@ -59,19 +59,17 @@ internal class HostTimings(
     fun estimate(host: String, operation: String = "trends", connectionClass: String = connection()): Long? =
         recent(Key(server(host), operation, connectionClass), clock())?.ms
 
+    fun priority(host: String, operation: String, connectionClass: String = connection()): Int {
+        val sample = recent(Key(server(host), operation, connectionClass), clock()) ?: return 0
+        return if (sample.useful >= 0.5) -(sample.useful * 1_000_000 / sample.ms).toInt() else sample.ms.toInt()
+    }
+
     /** Speculative reads only. Reserve every fourth slot for a rotating host, even a previously slow one. */
     fun order(hosts: List<String>, operation: String = "trends", connectionClass: String = connection()): List<String> {
         val now = clock()
         val candidates = hosts.distinctBy(::server).filter { (retryAt[server(it)] ?: 0L) <= now }
         if (candidates.size < 2) return candidates
-        val preferred = candidates.sortedBy { h ->
-            val sample = recent(Key(server(h), operation, connectionClass), now)
-            when {
-                sample == null -> 0
-                sample.useful >= 0.5 -> -(sample.useful * 1_000_000 / sample.ms).toInt()
-                else -> sample.ms.toInt()
-            }
-        }
+        val preferred = candidates.sortedBy { priority(it, operation, connectionClass) }
         if (candidates.size <= 3) return preferred
         val start = rotation % candidates.size
         rotation = (rotation + 1) % 1_000_000

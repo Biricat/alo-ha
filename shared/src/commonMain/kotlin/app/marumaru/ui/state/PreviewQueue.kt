@@ -6,18 +6,37 @@ import app.marumaru.ui.platform.platformContext
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.size.Precision
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 internal data class Preview(val url: String, val width: Int, val height: Int)
 
-internal fun publicPreview(url: String): Boolean {
-    if (!url.startsWith("https://", ignoreCase = true)) return false
-    val host = urlHost(url)?.lowercase() ?: return false
-    return PrivateNet.imageSession(host) == null
+/** A thumbnail may live on a different server than its post. Group by the serving
+ * authority and never send speculative requests to a signed-in private host. */
+internal fun previewServer(url: String): String? {
+    if (!url.startsWith("https://", ignoreCase = true)) return null
+    val host = urlHost(url)?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+    val authority = url.drop(8).substringBefore('/').substringBefore('?').substringBefore('#').lowercase()
+    if ('@' in authority || '\\' in authority) return null
+    val rawPort = authority.substringAfterLast(']').substringAfterLast(':', "")
+    val port = if (rawPort.isEmpty()) 443 else rawPort.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+    val name = host.trimEnd('.')
+    val server = if (port == 443) name else "$name:$port"
+    if (PrivateNet.imageSession(host) != null || PrivateNet.imageSession(name) != null ||
+        PrivateNet.imageSession(authority) != null || PrivateNet.imageSession("$name:$port") != null) return null
+    return server
 }
+
+internal fun publicPreview(url: String) = previewServer(url) != null
 
 private suspend fun warm(request: Preview) {
     val ctx = platformContext()
@@ -37,6 +56,9 @@ internal class PreviewQueue(
     private val allowed: () -> Boolean,
     private val fetch: suspend (Preview) -> Unit = ::warm,
 ) {
+    // Cancellation is asynchronous. Do not overlap a replacement with transfers
+    // still unwinding from a previous window, even when several feeds flip quickly.
+    private val window = Mutex()
     private var owner: Any? = null
     private var work: Job? = null
 
@@ -44,14 +66,34 @@ internal class PreviewQueue(
         if (requests.isEmpty()) return cancel(feed)
         cancel()
         owner = feed
+        val groups = requests.distinctBy { it.url }.groupBy { previewServer(it.url) }
         work = scope.launch {
             // Let visible AsyncImages start first. Don't chase a fling through several screens.
             delay(100)
-            for (request in requests) {
-                if (!allowed()) break
-                // Recheck after any suspension. Protected media is memory-only and must
-                // be requested by its actual row with the current account and exact size.
-                if (publicPreview(request.url)) fetch(request)
+            window.withLock { loadWindow(groups) }
+        }
+    }
+
+    private suspend fun loadWindow(groups: Map<String?, List<Preview>>) = coroutineScope {
+        val slots = Semaphore(2)
+        // Each server runs serially. Take a permit per image so a slow host
+        // cannot block unrelated previews behind another of its own requests.
+        for ((server, items) in groups) {
+            if (server == null) continue
+            launch {
+                for (request in items) slots.withPermit {
+                    if (!isActive || !allowed()) return@launch
+                    // Sign-in or a change of account can happen while waiting for a permit.
+                    if (previewServer(request.url) == server) {
+                        try {
+                            fetch(request)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            // Speculation is best effort. The visible row can still retry.
+                        }
+                    }
+                }
             }
         }
     }

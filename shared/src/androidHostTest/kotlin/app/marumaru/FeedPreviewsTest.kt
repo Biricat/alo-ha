@@ -11,6 +11,7 @@ import app.marumaru.ui.screens.previewWindow
 import app.marumaru.ui.screens.requests
 import app.marumaru.ui.state.Preview
 import app.marumaru.ui.state.PreviewQueue
+import app.marumaru.ui.state.previewServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
@@ -97,6 +98,112 @@ class FeedPreviewsTest {
             assertEquals(listOf(one, one), calls)
         } finally {
             queue.cancel()
+        }
+    }
+
+    @Test fun groupByImageOriginIgnoringPathQueryCaseAndDefaultPort() {
+        assertEquals("cdn.example", previewServer("https://CDN.example.:443/one?other=host:8443"))
+        assertEquals("cdn.example:8443", previewServer("https://cdn.example:8443/two"))
+        assertNull(previewServer("http://cdn.example/a"))
+        assertNull(previewServer("https://user@cdn.example/a"))
+        try {
+            PrivateNet.useAccounts(listOf(Account(Network.Private, "cdn.example:8443", "@reader", "test")))
+            assertNull(previewServer("https://cdn.example:8443/private"))
+        } finally {
+            PrivateNet.useAccounts(emptyList())
+        }
+    }
+
+    @Test fun twoServersOverlapButEachServerIsSerialAndDuplicateUrlsAreSkipped() = runBlocking {
+        val a1 = Preview(thumb(1), 360, 360)
+        val a2 = Preview("https://PHOTOS.example:443/2.jpg", 360, 360)
+        val b = Preview("https://second.example/image", 360, 360)
+        val c = Preview("https://third.example/image", 360, 360)
+        val holdA = CompletableDeferred<Unit>()
+        val holdB = CompletableDeferred<Unit>()
+        val busy = CompletableDeferred<Unit>()
+        val third = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        val calls = mutableListOf<Preview>()
+        val queue = PreviewQueue(this, { true }) { item ->
+            calls += item
+            if (calls.size == 2) busy.complete(Unit)
+            when (item) {
+                a1 -> holdA.await()
+                b -> holdB.await()
+                c -> third.complete(Unit)
+                a2 -> finished.complete(Unit)
+                else -> error("Unexpected preview")
+            }
+        }
+        try {
+            queue.update(this, listOf(a1, a2, b, b, c))
+            withTimeout(3000) { busy.await() }
+            assertEquals(listOf(a1, b), calls)
+            holdB.complete(Unit)
+            withTimeout(3000) { third.await() }
+            assertEquals(listOf(a1, b, c), calls)
+            holdA.complete(Unit)
+            withTimeout(3000) { finished.await() }
+            assertEquals(listOf(a1, b, c, a2), calls)
+        } finally {
+            queue.cancel()
+        }
+    }
+
+    @Test fun replacingAWindowCancelsBothHostsAndTheirWaitingRequests() = runBlocking {
+        val a = Preview(thumb(1), 360, 360)
+        val b = Preview("https://second.example/image", 360, 360)
+        val c = Preview("https://third.example/image", 360, 360)
+        val replacement = Preview(thumb(2), 360, 360)
+        val busy = CompletableDeferred<Unit>()
+        val done = CompletableDeferred<Unit>()
+        val calls = mutableListOf<Preview>()
+        var cancelled = 0
+        val queue = PreviewQueue(this, { true }) {
+            calls += it
+            if (it == replacement) done.complete(Unit)
+            else {
+                if (calls.size == 2) busy.complete(Unit)
+                try { awaitCancellation() } finally { cancelled++ }
+            }
+        }
+        try {
+            queue.update(Any(), listOf(a, b, c))
+            withTimeout(3000) { busy.await() }
+            queue.update(Any(), listOf(replacement))
+            withTimeout(3000) { done.await() }
+            assertEquals(2, cancelled)
+            assertEquals(listOf(a, b, replacement), calls)
+        } finally {
+            queue.cancel()
+        }
+    }
+
+    @Test fun signedInWhileWaitingDoesNotDispatchAndAnErrorDoesNotStopTheNextPreview() = runBlocking {
+        val a = Preview(thumb(1), 360, 360)
+        val b = Preview("https://second.example/image", 360, 360)
+        val c = Preview("https://third.example/image", 360, 360)
+        val d = Preview("https://second.example/recovery", 360, 360)
+        val release = CompletableDeferred<Unit>()
+        val busy = CompletableDeferred<Unit>()
+        val calls = mutableListOf<Preview>()
+        val queue = PreviewQueue(this, { true }) {
+            calls += it
+            if (calls.size == 2) busy.complete(Unit)
+            release.await()
+            if (it == b) error("Offline")
+        }
+        try {
+            queue.update(this, listOf(a, b, c, d))
+            withTimeout(3000) { busy.await() }
+            PrivateNet.useAccounts(listOf(Account(Network.Private, "third.example", "@reader", "test")))
+            release.complete(Unit)
+            coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+            assertEquals(listOf(a, b, d), calls)
+        } finally {
+            queue.cancel()
+            PrivateNet.useAccounts(emptyList())
         }
     }
 }

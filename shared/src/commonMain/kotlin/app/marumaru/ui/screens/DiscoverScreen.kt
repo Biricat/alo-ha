@@ -248,7 +248,7 @@ private fun mixed(vm: FeedViewModel): DiscoverPage? {
     return DiscoverPage(
         // The whole fediverse's trends first, then each network's.
         topics = steady("topics", (vm.fediverseTrends + weave({ it.topics }, 5)).distinctBy { it.name.lowercase() }) { it.name.lowercase() },
-        people = steady("people", weave({ it.people }, 3)) { "${it.network}:${it.id}" },
+        people = steady("people", weave({ it.people }, 3)) { "${it.network}:${it.host}:${it.id}" },
         showcases = steady("showcases", weave({ it.showcases }, 2)) { "${it.network}:${it.kind}:${it.param}" },
         links = steady("links", weave({ it.links }, 4)) { it.url },
         // Every network's popular posts, interleaved one by one, including pages loaded while scrolling.
@@ -297,7 +297,7 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                     section("People to follow")
                     item {
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(people.distinctBy { "${it.network}:${it.id}" }, key = { "${it.network}:${it.id}" }) { p -> PersonCard(vm, p) }
+                            items(people.distinctBy { "${it.network}:${it.host}:${it.id}" }, key = { "${it.network}:${it.host}:${it.id}" }) { p -> PersonCard(vm, p) }
                         }
                     }
                 }

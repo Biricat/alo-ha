@@ -15,10 +15,20 @@ import kotlinx.serialization.json.JsonPrimitive
 /** One page of a feed and the cursor for the next, or null when the source has nothing older. */
 data class Page(val posts: List<Post>, val next: String?)
 
-/** A labelled source that loads a page given the previous page's cursor (null for the first page). */
-typealias Job = Pair<String, suspend (String?) -> Page>
+/** A cursor belongs to a particular timeline. Neither the display label nor the serving host
+ * alone identifies it. Multi-host sources have no single latency to attribute. */
+class Job(
+    val key: String, val load: suspend (String?) -> Page, val label: String,
+    val host: String?, val operation: String,
+) {
+    operator fun component1() = key
+    operator fun component2() = load
+}
 
-fun job(label: String, load: suspend (String?) -> Page): Job = label to load
+fun job(
+    label: String, host: String? = null, operation: String = "feed", key: String = label,
+    load: suspend (String?) -> Page,
+): Job = Job(key, load, label, host, operation)
 
 /** Each network pages differently; these hide that behind a string cursor. Blocking; run on Dispatchers.IO. */
 object Paged {

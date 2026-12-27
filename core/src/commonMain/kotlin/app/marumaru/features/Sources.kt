@@ -50,12 +50,22 @@ object Sources {
 
     /** Following: each signed-in account's home timeline. */
     fun following(accounts: List<Account>, onRefreshed: (Account) -> Unit): List<Job> =
-        accounts.map { a -> job("${networkName(a.network, a.host)} (${a.handle})") { cursor -> home(a, onRefreshed, cursor) } }
+        accounts.map { a ->
+            job("${networkName(a.network, a.host)} (${a.handle})", a.host.takeUnless { a.network == Network.Nostr || a.network == Network.Private },
+                "following", "following:${a.key}") { cursor -> home(a, onRefreshed, cursor) }
+        }
 
     /** All: public posts from every network, from your own server where you have one. */
-    fun all(accounts: List<Account>): List<Job> = publicNetworks.map { n ->
+    fun all(accounts: List<Account>, renewed: Renewed = {}): List<Job> = publicNetworks.map { n ->
         val a = accounts.firstOrNull { it.network == n }
-        job(n.label) { cursor -> public(n, a, cursor) }
+        val host = when (n) {
+            Network.Nostr, Network.Hubzilla, Network.Private -> null
+            Network.Bluesky -> a?.host ?: "public.api.bsky.app"
+            else -> a?.host ?: Browse.host(n)
+        }
+        job(n.label, host, "public", "public:${n.name}:$host") { cursor ->
+            public(n, a, cursor, renewed, server = host)
+        }
     }
 
     private const val TL = "tl:"
@@ -63,7 +73,10 @@ object Sources {
     /** A timeline page whose cursor keeps the "tl:" prefix; a server that won't share its timeline just ends the feed. */
     private suspend fun timeline(first: Boolean = false, load: suspend () -> Page): Page =
         // After trends it just ends the list; as the first page, the reason (sign-in needed, say) is passed on.
-        runCatching { load() }.getOrElse { if (it is kotlinx.coroutines.CancellationException || first) throw it else Page(emptyList(), null) }
+        runCatching { load() }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException || first || it !is HttpError || it.code !in listOf(401, 403, 404)) throw it
+            Page(emptyList(), null)
+        }
             .let { p -> p.copy(next = p.next?.let { TL + it }) }
 
     /** Bluesky's API as [a] when signed in (so results carry your likes and follows), else the public AppView. */
@@ -71,15 +84,15 @@ object Sources {
         if (a == null) block("https://public.api.bsky.app", null) else authed(a, renewed) { t -> block("https://${a.host}", t) }
 
     /** One page of [n]'s public "popular" feed; Discover's Popular posts page through the same source. */
-    suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}): Page = when (n) {
+    suspend fun public(n: Network, a: Account?, cursor: String?, renewed: Renewed = {}, server: String? = null): Page = when (n) {
         Network.Bluesky -> bsky(a, renewed) { base, t -> Paged.bluesky(base, "app.bsky.feed.getFeed?feed=at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot&limit=30", t, a?.key, cursor) }
         // Trending lists are short (a few dozen posts). When one runs out, the feed carries on with everything the
         // server sees from across the fediverse (its federated timeline): the cursor switches to "tl:<timeline cursor>".
-        Network.Mastodon, Network.Friendica -> (a?.host ?: Browse.host(n)).let { h ->
+        Network.Mastodon, Network.Friendica -> (a?.host ?: server ?: Browse.host(n)).let { h ->
             if (cursor?.startsWith(TL) == true) timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
             else Paged.mastodonOffset(n, h, "/api/v1/trends/statuses?limit=30", a?.token, a?.key, cursor).let { p -> if (p.posts.isEmpty()) timeline(first = cursor == null) { Paged.mastodon(n, h, "/api/v1/timelines/public?limit=30", a?.token, a?.key, null) } else p }
         }
-        Network.Pixelfed -> (a?.host ?: Browse.host(n)).let { h ->
+        Network.Pixelfed -> (a?.host ?: server ?: Browse.host(n)).let { h ->
             if (cursor == null) {
                 val list = get("https://$h/api/pixelfed/v2/discover/posts/trending?range=daily", a?.token).list
                 Page(list.map { mastodonPost(n, h, it, a?.key) }, TL)
@@ -87,7 +100,7 @@ object Sources {
                 timeline { Paged.mastodon(n, h, "/api/v1/timelines/public?remote=true&limit=30", a?.token, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
             }
         }
-        Network.Misskey -> (a?.host ?: Browse.host(n)).let { h ->
+        Network.Misskey -> (a?.host ?: server ?: Browse.host(n)).let { h ->
             val body = buildJsonObject { put("limit", 30); a?.let { put("i", it.token) } }
             if (cursor?.startsWith(TL) == true) timeline { Paged.misskey(h, "notes/global-timeline", body, a?.key, cursor.removePrefix(TL).ifEmpty { null }) }
             else Paged.misskey(h, "notes/featured", body, a?.key, cursor).let { p ->
@@ -95,9 +108,9 @@ object Sources {
                 if (p.posts.isEmpty() || p.next == null || p.next == cursor) p.copy(next = TL) else p
             }
         }
-        Network.Lemmy -> Paged.lemmy(a?.host ?: Browse.host(n), "sort=Hot&type_=All", a?.token, a?.key, cursor)
-        Network.PeerTube -> Paged.peertube(a?.host ?: Browse.host(n), "videos?sort=-trending", null, a?.key, cursor)
-        Network.Loops -> Loops.public(a?.host ?: Browse.host(n), a, cursor)
+        Network.Lemmy -> Paged.lemmy(a?.host ?: server ?: Browse.host(n), "sort=Hot&type_=All", a?.token, a?.key, cursor)
+        Network.PeerTube -> Paged.peertube(a?.host ?: server ?: Browse.host(n), "videos?sort=-trending", null, a?.key, cursor)
+        Network.Loops -> Loops.public(a?.host ?: server ?: Browse.host(n), a, cursor)
         Network.Hubzilla -> Groups.hubzillaPublic(cursor)
         Network.Private -> Page(emptyList(), null)
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)

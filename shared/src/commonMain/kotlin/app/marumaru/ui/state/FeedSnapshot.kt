@@ -8,7 +8,7 @@ import kotlinx.serialization.encodeToString
 
 /** The same tab can serve different people, including several members of one private server. */
 @Serializable
-internal data class FeedOwner(val keys: List<String>, val preferred: List<String>, val generation: Long) {
+internal data class FeedOwner(val keys: List<String>, val preferred: List<String>, val generation: Long, val servers: Map<String, String> = emptyMap()) {
     constructor(accounts: List<Account>, generation: Long) : this(
         accounts.map { it.key }, accounts.filter { it.preferred }.map { it.key }, generation,
     )

@@ -290,9 +290,9 @@ object CustomFeeds {
      * The paged jobs behind [feed], labelled for errors: one per source, or for a hashtag or keyword looked up
      * everywhere one per network, so a network that's slow to answer doesn't hold up the others.
      */
-    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.flatMap { s -> perNetwork(s).map { s to it } }.map { (s, part) ->
+    fun jobs(feed: CustomFeed, accounts: List<Account>, renewed: Renewed): List<Job> = feed.sources.flatMap { s -> perNetwork(s).map { s to it } }.mapIndexed { index, (s, part) ->
         val label = if (part !== s) "${part.networks.first().label} · ${s.title}" else s.title + s.where.takeIf { it.isNotEmpty() && it != "Everywhere" }?.let { " ($it)" }.orEmpty()
-        job(label) { cursor ->
+        job(label, key = "custom:$index:$label") { cursor ->
             load(part, accounts, renewed, cursor).let { p -> p.copy(posts = p.posts.filter { feed.keeps(s, it) }) }
         }
     }

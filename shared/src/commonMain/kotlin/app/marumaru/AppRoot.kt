@@ -113,6 +113,8 @@ import app.marumaru.ui.screens.WikiScreen
 import app.marumaru.ui.screens.YouScreen
 import app.marumaru.ui.screens.YoutubeScreen
 import app.marumaru.ui.screens.rememberSteady
+import app.marumaru.ui.state.AllTab
+import app.marumaru.ui.state.FeedUpdates
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.FollowingTab
 import app.marumaru.ui.state.ForYouTab
@@ -623,11 +625,33 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     LaunchedEffect(homeTaps) { if (homeTaps != lastTap) { lastTap = homeTaps; if (current) scrollToTop++ } }
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
-    LaunchedEffect(tab.key, vm.feedGeneration, if (tab == ForYouTab) vm.profileKey else null) {
+    LaunchedEffect(tab.key, vm.feedGeneration, vm.browseHosts, if (tab == ForYouTab) vm.profileKey else null) {
         vm.restoreFeed(tab)
         if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) {
             vm.refresh(tab)
         }
+    }
+    val updates = remember(tab.key, vm.feedGeneration, state.version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, vm.localFollows) {
+        FeedUpdates()
+    }
+    val active = current && !LocalCovered.current && state.loaded && !state.loading &&
+        (tab == FollowingTab || tab == AllTab || tab == ForYouTab)
+    if (active && !vm.savingData && app.marumaru.ui.screens.onlineConnection()) {
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(updates, lifecycle) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { vm.prepareUpdates(tab, updates) }
+        }
+    }
+    val available by remember(updates) {
+        androidx.compose.runtime.derivedStateOf { vm.readyUpdates(tab, updates).isNotEmpty() }
+    }
+    // A deliberate reveal opens on the new first row, even if the reader was pages down.
+    var revealId by remember(tab.key) { mutableIntStateOf(0) }
+    fun reveal(): Boolean {
+        if (!vm.revealUpdates(tab, updates)) return false
+        scrollToTop = 0
+        revealId++
+        return true
     }
     Column(Modifier.fillMaxSize()) {
         // A thumbnail or classification can update the post list while the request is still running.
@@ -653,7 +677,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
         }
         RefreshBox(
             isRefreshing = pulled,
-            onRefresh = { pulled = true; vm.refresh(tab, force = true) },
+            onRefresh = { if (!reveal()) { pulled = true; vm.refresh(tab, force = true) } },
             modifier = Modifier.fillMaxSize(),
             header = refresh,
         ) {
@@ -682,11 +706,29 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     uiText.nothingMatchesYourFilters,
                     actions = listOf(EmptyScreenAction(uiText.filters, Ix.Filter, onOpenSheet)),
                 )
-                else -> PostFeed(
-                    vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
-                    groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
-                    current = current,
-                )
+                else -> androidx.compose.runtime.key(revealId) {
+                    PostFeed(
+                        vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
+                        groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
+                        current = current,
+                    )
+                }
+            }
+            if (active && available) {
+                Surface(
+                    onClick = { reveal() },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    shape = CircleShape, color = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Ix.ArrowUp, null, Modifier.size(16.dp))
+                        Text(if (tab == ForYouTab) uiText.morePosts else uiText.newPosts, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
         }
     }
