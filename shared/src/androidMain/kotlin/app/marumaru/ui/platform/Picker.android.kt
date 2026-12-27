@@ -23,8 +23,17 @@ import java.io.ByteArrayOutputStream
 @Composable
 actual fun rememberPicker(kind: PickKind, max: Int, onPicked: (List<PickedFile>) -> Unit): () -> Unit = when (kind) {
     PickKind.Images -> {
-        val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(max)) { uris -> onPicked(uris.map { PickedFile(it.toString()) }) }
-        ({ pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+        // Keep both launchers registered if a server limit changes while the picker is open.
+        val single = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            uri?.let { onPicked(listOf(PickedFile(it.toString()))) }
+        }
+        val multiple = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(max.coerceAtLeast(2))) { uris ->
+            onPicked(uris.map { PickedFile(it.toString()) })
+        }
+        ({
+            val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            if (max == 1) single.launch(request) else multiple.launch(request)
+        })
     }
     PickKind.Image, PickKind.Video -> {
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let { u -> onPicked(listOf(PickedFile(u.toString()))) } }
