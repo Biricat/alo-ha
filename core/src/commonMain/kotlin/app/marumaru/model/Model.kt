@@ -491,7 +491,16 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
     }
 }
 
-enum class ReplySort(val label: String) { Top("Top"), Liked("Most liked"), Newest("Newest"), Oldest("Oldest") }
+enum class ReplySort {
+    Top, Liked, Newest, Oldest;
+
+    val label get() = when (this) {
+        Top -> uiText.sortTop
+        Liked -> uiText.mostLiked
+        Newest -> uiText.sortNewest
+        Oldest -> uiText.sortOldest
+    }
+}
 
 /**
  * Sorts a thread's replies (flattened depth-first, depth 1 = direct reply) without breaking it apart:
