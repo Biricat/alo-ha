@@ -62,6 +62,7 @@ fun mastodonPost(n: Network, host: String, outer: JsonElement, via: String?): Po
         appreciations = s["favourites_count"].int,
         repostBy = if (boost != null) outer["account"].let { it["display_name"].str?.ifBlank { null } ?: it["username"].str } else null,
         repostByHandle = if (boost != null) outer["account"]["acct"].str?.let { "@$it" } else null,
+        visibility = s["visibility"].str,
         isReply = s["in_reply_to_id"] != null,
         replyingTo = s["in_reply_to_account_id"].str?.let { id ->
             s["mentions"].list.firstOrNull { it["id"].str == id }?.get("acct").str?.let { "@$it" }

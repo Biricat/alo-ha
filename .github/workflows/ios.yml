@@ -42,7 +42,7 @@ jobs:
         run: |
           command -v xcodegen || brew install xcodegen
           ./generate.sh
-      - name: Build
+      - name: Archive an unsigned release
         run: |
           set -o pipefail
           # Kotlin/Native's release linker outgrows the local 4 GB heap during devirtualization.
@@ -50,7 +50,26 @@ jobs:
           mkdir -p "$HOME/.gradle"
           printf '\norg.gradle.jvmargs=-Xmx5632m -Dfile.encoding=UTF-8\norg.gradle.workers.max=2\n' >> "$HOME/.gradle/gradle.properties"
           xcodebuild -workspace Aloha.xcworkspace -scheme Aloha -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -vE '^\s*(cd|export|builtin-|/Applications)' 
+            -derivedDataPath build -archivePath "$RUNNER_TEMP/Aloha.xcarchive" CODE_SIGNING_ALLOWED=NO archive | grep -vE '^\s*(cd|export|builtin-|/Applications)'
+      - name: Verify the archived app
+        run: |
+          set -eu
+          app="$RUNNER_TEMP/Aloha.xcarchive/Products/Applications/Aloha.app"
+          read_key() { plutil -extract "$1" raw -o - "$app/Info.plist"; }
+          check_setting() {
+            if [ "$(read_key "$1")" != "$(../config/get.sh "$2")" ]; then
+              echo "::error::$1 in the archive differs from $2"
+              exit 1
+            fi
+          }
+          check_setting CFBundleIdentifier app.id
+          check_setting CFBundleShortVersionString app.version
+          check_setting CFBundleVersion app.versionCode
+          xcrun lipo "$app/$(read_key CFBundleExecutable)" -verify_arch arm64
+          for asset in universal_sentence_encoder.tflite nsfw_mobilenet.tflite classifiers.json; do
+            test -s "$app/$asset" || { echo "::error::Missing or empty resource $asset"; exit 1; }
+          done
+          echo "Verified unsigned arm64 archive for $(read_key CFBundleShortVersionString) ($(read_key CFBundleVersion)), including bundle ID and bundled models." >> "$GITHUB_STEP_SUMMARY"
       - name: Pack the generated project
         run: |
           tar czf "$RUNNER_TEMP/iphone.tgz" Aloha.xcodeproj Aloha.xcworkspace Pods -C .. shared/build/xcode-frameworks
