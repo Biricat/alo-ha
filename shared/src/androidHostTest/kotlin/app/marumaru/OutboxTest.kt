@@ -53,6 +53,7 @@ class OutboxTest {
         delete: (SavedDraft) -> Unit = { done -> drafts = drafts.filterNot { it.savedAt == done.savedAt } },
         posted: (SavedDraft, Set<String>) -> Unit = { _, success -> this@OutboxTest.posted += success },
         publish: (suspend (Draft, Account, List<String>) -> PublishResult)? = null,
+        beginTask: (() -> Unit) -> () -> Unit = { {} },
         send: suspend (Account, Draft) -> Post?,
     ) = Outbox(
         this, account = { key -> listOf(lee, mia, videoAccount).find { it.key == key } },
@@ -60,7 +61,77 @@ class OutboxTest {
         publish = { draft, author, more -> publish?.invoke(draft, author, more) ?: publishDestinations(draft, listOf(author), more, send) },
         report = { reports += it },
         rememberDestinations = { defaults = it },
+        beginTask = beginTask,
     )
+
+    @Test fun aBurstSharesOneBackgroundTaskAndOldExpiryCannotStopAnotherPost() = runBlocking {
+        val expiry = mutableListOf<() -> Unit>()
+        var ended = 0
+        val queue = outbox(beginTask = { expire ->
+            expiry.add(expire)
+            return@outbox { ended++ }
+        }) { _, _ -> null }
+        repeat(2) { i ->
+            assertTrue(queue.enqueue(saved.copy(savedAt = i.toLong() + 1), listOf(lee), PhotoUploads()) { Draft("Hello") })
+        }
+        assertEquals(1, expiry.size)
+        queue.active.toList().forEach { it.job.join() }
+        assertEquals(1, ended)
+        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) { Draft("Hello") })
+        expiry.first().invoke()
+        queue.active.single().job.join()
+        assertEquals(2, ended)
+        assertEquals(3, posted.size)
+        assertTrue(drafts.isEmpty())
+    }
+
+    @Test fun expiryStopsQueuedPostsAndKeepsOnlyUnconfirmedDestinationsForReview() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        lateinit var expire: () -> Unit
+        var ended = 0
+        val sent = mutableListOf<String>()
+        val queue = outbox(beginTask = { callback ->
+            expire = callback
+            return@outbox { ended++ }
+        }) { author, _ ->
+            sent += author.key
+            if (author == mia) {
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            null
+        }
+        val both = saved.copy(selected = setOf(lee.key, mia.key))
+        assertTrue(queue.enqueue(both, listOf(lee, mia), PhotoUploads()) { Draft("Hello") })
+        assertTrue(queue.enqueue(saved.copy(savedAt = 2), listOf(lee), PhotoUploads()) { error("queued") })
+        started.await()
+        val jobs = queue.active.map { it.job }
+        expire()
+        assertEquals(1, ended)
+        assertTrue(queue.active.isEmpty())
+        expire()
+        jobs.forEach { it.join() }
+        assertEquals(1, ended)
+        assertEquals(listOf(lee.key, mia.key), sent)
+        val interrupted = drafts.single { it.savedAt == 1L }
+        assertEquals(setOf(mia.key), interrupted.owners)
+        assertEquals(interrupted.owners, interrupted.review)
+        assertTrue(drafts.single { it.savedAt == 2L }.review.isEmpty())
+        assertTrue(drafts.all { it.pendingSend })
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test fun immediateExpiryEndsOnceWithoutStartingPreparation() = runBlocking {
+        var ended = 0
+        val queue = outbox(beginTask = { expire ->
+            expire()
+            return@outbox { ended++ }
+        }) { _, _ -> error("expired") }
+        assertFalse(queue.enqueue(saved, listOf(lee), PhotoUploads()) { error("expired") })
+        assertEquals(1, ended)
+        assertTrue(queue.active.isEmpty())
+        assertTrue(drafts.single().review.isEmpty())
+    }
 
     @Test fun sendContinuesOutsideTheComposerAndPreservesTheConfirmedSelection() = runBlocking {
         val start = CompletableDeferred<Unit>()

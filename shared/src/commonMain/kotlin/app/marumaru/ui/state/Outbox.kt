@@ -24,6 +24,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** The outbox owns one finite background task while confirmed posts are in flight. */
+internal expect fun beginBackgroundSend(expire: () -> Unit): () -> Unit
+
 internal class SendingPost(val original: SavedDraft, val uploads: PhotoUploads) {
     lateinit var job: Job
     var preparing by mutableStateOf(false)
@@ -51,7 +54,10 @@ internal class Outbox(
     private val posted: (SavedDraft, Set<String>) -> Unit,
     private val report: (String) -> Unit = {},
     private val rememberDestinations: (Set<String>) -> Unit = {},
+    private val beginTask: (() -> Unit) -> () -> Unit = ::beginBackgroundSend,
 ) {
+    private class SendTask(var end: (() -> Unit)? = null)
+    private var task: SendTask? = null
     private val worker = Mutex()
     val active = mutableStateListOf<SendingPost>()
     private val receipts = mutableMapOf<Long, PhotoUploads>()
@@ -99,7 +105,16 @@ internal class Outbox(
             worker.withLock { deliver(post, keys, prepare) }
         }
         // Cancellation can precede dispatch, in which case the coroutine body's finally never runs.
-        post.job.invokeOnCompletion { active.remove(post) }
+        post.job.invokeOnCompletion { finished(post) }
+        if (active.isNotEmpty() && task == null) {
+            val current = SendTask()
+            task = current
+            val end = beginTask {
+                // A late callback from an earlier batch must never stop a later post.
+                if (task === current) close()
+            }
+            if (task === current) current.end = end else end()
+        }
         if (!post.job.start()) return false
         // The next composer can open immediately, before this or any earlier send finishes.
         if (draft.replyTo == null && draft.quote == null && draft.only == null && group == null && draft.community.isBlank()) {
@@ -198,10 +213,18 @@ internal class Outbox(
         }
     }
 
+    private fun finished(post: SendingPost) {
+        if (!active.remove(post) || active.isNotEmpty()) return
+        val last = task
+        task = null
+        last?.end?.invoke()
+    }
+
     private fun stop(post: SendingPost) {
         post.uploads.abandon()
         post.job.cancel()
-        active.remove(post)
+        // Release the OS task immediately even if an in-flight HTTP call is still unwinding.
+        finished(post)
     }
 
     fun disconnect(key: String, drafts: List<SavedDraft>) {
@@ -209,5 +232,6 @@ internal class Outbox(
         drafts.filter { it.involves(key) }.forEach { forget(it.savedAt) }
     }
 
-    fun close() = active.toList().forEach(::stop)
+    // Stop waiting jobs before releasing the worker. Recovery uses the saved checkpoints.
+    fun close() = active.toList().asReversed().forEach(::stop)
 }
