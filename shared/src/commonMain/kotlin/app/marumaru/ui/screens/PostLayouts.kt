@@ -105,6 +105,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.withStyle
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.zIndex
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.FlowRow
@@ -454,7 +456,7 @@ fun VideoCard(p: Post) {
         val first = p.media.firstOrNull()
         // Each video in its own shape (known before it loads, so nothing jumps): an upright one stays upright, centred
         // on black and no taller than [TALL_VIDEO], instead of being cropped to a wide frame.
-        val aspect = first?.aspect?.coerceIn(9f / 16f, 21f / 9f) ?: (16f / 9f)
+        val aspect = first?.validAspect?.coerceIn(9f / 16f, 21f / 9f) ?: (16f / 9f)
         when {
             first != null && aspect < 1f -> Box(Modifier.fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
                 val frame = Modifier.height(TALL_VIDEO).aspectRatio(aspect, matchHeightConstraintsFirst = true)
@@ -624,7 +626,7 @@ private fun QuotedPost(q: Post) {
         q.title?.let { Text(it, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         if (q.text.isNotBlank()) PostBody(q, maxLines = 6, style = MaterialTheme.typography.bodyMedium)
         q.media.firstOrNull()?.let { m ->
-            MediaImage(q, m, Modifier.fillMaxWidth().aspectRatio((m.aspect ?: 1.6f).coerceIn(1f, 2f)).clip(RoundedCornerShape(8.dp)), opensViewer = false)
+            MediaImage(q, m, Modifier.fillMaxWidth().aspectRatio((m.validAspect ?: 1.6f).coerceIn(1f, 2f)).clip(RoundedCornerShape(8.dp)), opensViewer = false)
         }
     }
 }
@@ -837,8 +839,8 @@ private fun CwGate(p: Post, content: @Composable () -> Unit) {
     if (open) content()
 }
 
-/** The shape to lay [m] out at: the network's, else measured once loaded, else 3:2 until then. Long images keep their height (down to 1:3). */
-fun mediaAspect(m: Media) = (m.aspect ?: measuredAspect[m.url] ?: 1.5f).coerceIn(0.33f, 2f)
+/** Keep the original frame throughout a row's lifetime. A later visit can reuse a measured ratio. */
+fun mediaAspect(m: Media) = (m.validAspect ?: measuredAspect[m.url] ?: 1.5f).coerceIn(0.33f, 2f)
 
 @Composable
 fun MediaImage(
@@ -857,16 +859,35 @@ fun MediaImage(
         if (model == null && !hidden && !m.video && opensViewer) {
             Text(uiText.tapToLoadPhoto, Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelLarge)
         }
-        AsyncImage(
-            model = model,
-            contentDescription = if (hidden) null else m.alt?.takeIf { it.isNotBlank() }
-                ?: uiText.attachmentPosition(if (m.video) uiText.video else uiText.image, localizedInteger(index + 1), localizedInteger(p.media.size.coerceAtLeast(1))),
-            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
-            onSuccess = { s ->
-                if (m.aspect == null) s.painter.intrinsicSize.takeIf { it.width > 0 && it.height > 0 }?.let { measuredAspect[m.url] = it.width / it.height }
-            },
-            modifier = Modifier.fillMaxSize().then(if (hidden) Modifier.blur(32.dp) else Modifier),
-        )
+        if (model != null) key(p.id, p.via, index, model, hidden) {
+            var attempt by remember { mutableStateOf(0) }
+            // Retry recreates only this painter. A callback from an earlier attempt cannot affect it.
+            key(attempt) {
+                var loading by remember { mutableStateOf(true) }
+                var failed by remember { mutableStateOf(false) }
+                val hash = p.loadingHash(m, hidden, model)
+                if (hash != null && loading) PhotoPreview(hash, Modifier.fillMaxSize())
+                AsyncImage(
+                    model = model,
+                    contentDescription = if (hidden) null else m.alt?.takeIf { it.isNotBlank() }
+                        ?: uiText.attachmentPosition(if (m.video) uiText.video else uiText.image, localizedInteger(index + 1), localizedInteger(p.media.size.coerceAtLeast(1))),
+                    contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+                    onSuccess = { s ->
+                        loading = false
+                        failed = false
+                        if (m.validAspect == null) {
+                            val size = s.painter.intrinsicSize
+                            if (size.width > 0 && size.height > 0) measuredAspect[m.url] = size.width / size.height
+                        }
+                    },
+                    onError = { loading = false; failed = true },
+                    modifier = Modifier.fillMaxSize().then(if (hidden) Modifier.blur(32.dp) else Modifier),
+                )
+                if (failed && !hidden && !m.video) {
+                    RetryPhoto(index, p.media.size.coerceAtLeast(1), Modifier.align(Alignment.Center).zIndex(1f)) { attempt++ }
+                }
+            }
+        }
         if (hidden) {
             // The dark scrim keeps sensitive media covered on Android < 12, where blur() does nothing.
             Box(
@@ -883,6 +904,29 @@ fun MediaImage(
             }
         }
         if (showBadges && !hidden && !m.alt.isNullOrBlank()) AltBadge(m.alt!!, Modifier.align(Alignment.BottomStart))
+    }
+}
+
+@Composable
+private fun RetryPhoto(index: Int, total: Int, modifier: Modifier, retry: () -> Unit) {
+    val label = uiText.retryPhoto(localizedInteger(index + 1), localizedInteger(total))
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val compact = maxWidth < 112.dp || maxHeight < 84.dp
+        Row(
+            Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)
+                .clickable(role = Role.Button, onClick = retry)
+                .semantics { contentDescription = label }
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                .padding(horizontal = if (compact) 0.dp else 16.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ix.Refresh, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+            if (!compact) Text(
+                uiText.retry, modifier = Modifier.padding(start = 8.dp).clearAndSetSemantics {},
+                color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge,
+            )
+        }
     }
 }
 
@@ -938,15 +982,15 @@ private fun MediaBlock(p: Post) {
                 val m = p.media.first()
                 // Like Threads: tall media is never taller than the column is wide; it narrows instead, whole and left-aligned.
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val a = mediaAspect(m)
+                    val a = remember(m.url, m.validAspect) { mediaAspect(m) }
                     val h = minOf(maxWidth / a, maxWidth)
                     val mod = Modifier.width(h * a).height(h).clip(shape)
-                    if (m.video) InlineVideo(p, m, mod) else MediaImage(p, m, mod)
+                    if (m.video) InlineVideo(p, m, mod) else MediaImage(p, m, mod, crop = m.validAspect != null)
                 }
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(p.media) { m ->
-                        MediaImage(p, m, Modifier.height(260.dp).aspectRatio((m.aspect ?: 0.8f).coerceIn(0.56f, 1.5f)).clip(shape))
+                        MediaImage(p, m, Modifier.height(260.dp).aspectRatio((m.validAspect ?: 0.8f).coerceIn(0.56f, 1.5f)).clip(shape))
                     }
                 }
             }
@@ -1155,7 +1199,7 @@ fun VideoPost(p: Post, modifier: Modifier) {
     Box(modifier.background(Color.Black).clickable(onClickLabel = uiText.openLabel) { env.open(p) }.postActions(p)) {
         val first = p.media.firstOrNull()
         if (first != null) {
-            MediaImage(p, first, Modifier.fillMaxSize(), crop = first.aspect?.let { it < 1f } ?: true)
+            MediaImage(p, first, Modifier.fillMaxSize(), crop = first.validAspect?.let { it < 1f } ?: true)
         } else {
             QuoteCard(p, Modifier.fillMaxSize())
         }

@@ -46,6 +46,7 @@ data class Media(
     val video: Boolean = false,
     val durationSec: Int? = null,
     val alt: String? = null,
+    val blurHash: String? = null,
 ) {
     /** Some servers repeat the movie URL as its own thumbnail. Never pass it to an image loader. */
     val preview: String? get() = thumb?.takeIf {
