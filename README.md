@@ -62,6 +62,8 @@ open iosApp/Aloha.xcworkspace
 
 Select the **Aloha** target in Xcode. Under **Signing & Capabilities**, choose your development team. Select your iPhone as the run destination and press **Run**.
 
+For a release build, follow the [iPhone archive and device checklist](docs/ios-release.md).
+
 ## Docs
 
 - [Private networks](docs/private-networks.md): run your own network and use it from Alo-ha.
