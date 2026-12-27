@@ -134,7 +134,7 @@ private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
     // A deliberate play applies only to this viewing. Keep the player mounted on pause to hold its frame.
     var manual by remember(p.id, m.url, active) { mutableStateOf(false) }
     var paused by remember(p.id, m.url) { mutableStateOf(false) }
-    val hasPlayer = active && (manual || !paused && autoplayAllowed(vm.autoplay))
+    val hasPlayer = active && (manual || !paused && !vm.savingData && autoplayAllowed(vm.autoplay))
     val showPlay = !hasPlayer || paused
     Box(Modifier.fillMaxSize()) {
         // The picture fills the screen, cropped, like the video over it; it stays until the first frame is drawn.

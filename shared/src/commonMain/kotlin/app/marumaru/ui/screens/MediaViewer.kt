@@ -120,13 +120,16 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 Box(Modifier.fillMaxSize().clickable { conceal = false }, contentAlignment = Alignment.Center) {
                     Text("Sensitive · tap to show", color = Color.White)
                 }
+            } else if (vm.savingData && pager.settledPage != i) {
+                // An adjacent page composed in advance is not a request for the original.
+                m.preview?.let { AsyncImage(it, m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             } else if (!m.video) {
                 ZoomableImage(m) { zoomed = it }
             } else if (pager.settledPage == i) {
                 // Dispose the previous decoder after a swipe. Prefetch only the light poster on either side.
                 androidx.compose.runtime.key(m.url) { VideoPage(vm, post, m, playing = resumed && !covered) }
             } else {
-                m.thumb?.let { AsyncImage(it, m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                m.preview?.let { AsyncImage(it, m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
         }
         if (!showControls) return@Box // hide the controls while dragging
