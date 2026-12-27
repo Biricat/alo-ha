@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.CircularProgressIndicator
+import app.marumaru.ui.components.ActivityIndicator
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
@@ -137,11 +137,12 @@ fun PostFeed(
     /** Called as a post leaves the screen, with how long it was on it. */
     onDwell: ((Post, Long) -> Unit)? = null,
 ) {
+    val still = app.marumaru.ui.platform.reduceMotion()
     val seen by rememberUpdatedState(onSeen)
     val dwell by rememberUpdatedState(onDwell)
     val loadMore by rememberUpdatedState(onLoadMore)
     val footer = @Composable {
-        if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+        if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
     val visual = display.layout in setOf(Layout.Gallery, Layout.Grid, Layout.Video, Layout.Shorts)
@@ -164,7 +165,7 @@ fun PostFeed(
                 Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell) }
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
-                    LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
+                    LaunchedEffect(scrollToTop) { if (scrollToTop > 0) { if (still) state.scrollToItem(0) else state.animateScrollToItem(0) } }
                     // Fresh posts that land on top are shown when you were at the top; further down, nothing moves. Asked for before the
                     // list is laid out again: afterwards it has already held on to the post that was first.
                     val was = remember { arrayOf(posts.firstOrNull()?.id) }
@@ -188,7 +189,7 @@ fun PostFeed(
                 }
                 else -> {
                     val state = rememberLazyListState()
-                    LaunchedEffect(scrollToTop) { if (scrollToTop > 0) state.animateScrollToItem(0) }
+                    LaunchedEffect(scrollToTop) { if (scrollToTop > 0) { if (still) state.scrollToItem(0) else state.animateScrollToItem(0) } }
                     // Fresh posts that land on top are shown when you were at the top; further down, nothing moves. Asked for before the
                     // list is laid out again: afterwards it has already held on to the post that was first.
                     val was = remember { arrayOf(posts.firstOrNull()?.id) }
@@ -258,16 +259,13 @@ fun LateLoading() {
     if (late) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loading() }
 }
 
-/** The one loading indicator: a small spinner, centred, instead of a bar across the screen. */
+/** The standalone loading state can use text when motion is reduced. */
 @Composable
 fun Loading(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().padding(vertical = 20.dp), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            Modifier.size(22.dp).semantics { contentDescription = "Loading" },
-            strokeWidth = 2.dp,
-            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-            trackColor = androidx.compose.ui.graphics.Color.Transparent,
-        )
+        if (app.marumaru.ui.platform.reduceMotion()) {
+            androidx.compose.material3.Text(app.marumaru.i18n.uiText.loading)
+        } else ActivityIndicator(Modifier.size(22.dp))
     }
 }
 

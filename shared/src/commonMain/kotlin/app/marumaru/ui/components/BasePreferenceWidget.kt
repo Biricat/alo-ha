@@ -108,6 +108,9 @@ internal fun Modifier.highlightBackground(highlighted: Boolean): Modifier {
             highlightFlag = false
         }
     }
+    if (app.marumaru.ui.platform.reduceMotion()) {
+        return if (highlightFlag) background(MaterialTheme.colorScheme.onSurface.copy(alpha = .08f)) else this
+    }
     val highlight by animateColorAsState(
         targetValue = if (highlightFlag) {
             MaterialTheme.colorScheme.surfaceTint.copy(alpha = .12f)

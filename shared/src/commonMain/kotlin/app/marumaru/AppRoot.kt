@@ -2,6 +2,8 @@ package app.marumaru
 
 import app.marumaru.i18n.uiText
 import app.marumaru.ui.platform.reduceMotion
+import app.marumaru.ui.platform.LocalReduceMotion
+import app.marumaru.ui.platform.systemReduceMotion
 import app.marumaru.ui.platform.iosNavigation
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.runtime.CompositionLocalProvider
@@ -244,7 +246,8 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     }
     val scheme = remember(mode, dark) {
         when {
-            mode == ThemeMode.AMOLED -> DarkScheme.branded(0xFF000000L, Brand.darkText, Brand.darkMuted)
+            mode == ThemeMode.AMOLED -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
+                .copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color.Black, surfaceDim = Color.Black)
             dark -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
             else -> LightScheme.branded(Brand.lightBackground, Brand.lightText, Brand.lightMuted)
         }.readableLabels()
@@ -254,6 +257,7 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         // Keep the focus indicator for people navigating with a keyboard.
         val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
         CompositionLocalProvider(
+            LocalReduceMotion provides systemReduceMotion(),
             LocalRippleConfiguration provides if (keyboard) LocalRippleConfiguration.current else null,
             content = content,
         )

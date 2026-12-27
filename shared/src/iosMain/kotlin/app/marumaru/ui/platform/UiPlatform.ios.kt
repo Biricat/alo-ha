@@ -85,6 +85,20 @@ actual fun YoutubePlayer(id: String, modifier: Modifier) = UIKitView(
 )
 
 @Composable
-actual fun reduceMotion(): Boolean = platform.UIKit.UIAccessibilityIsReduceMotionEnabled()
+internal actual fun systemReduceMotion(): Boolean {
+    val still = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(platform.UIKit.UIAccessibilityIsReduceMotionEnabled())
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val center = platform.Foundation.NSNotificationCenter.defaultCenter
+        val observer = center.addObserverForName(
+            platform.UIKit.UIAccessibilityReduceMotionStatusDidChangeNotification,
+            null, platform.Foundation.NSOperationQueue.mainQueue,
+        ) { still.value = platform.UIKit.UIAccessibilityIsReduceMotionEnabled() }
+        still.value = platform.UIKit.UIAccessibilityIsReduceMotionEnabled()
+        onDispose { center.removeObserver(observer) }
+    }
+    return still.value
+}
 
 actual val iosNavigation = true
