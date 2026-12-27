@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -59,6 +60,13 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
 
+/** A fast reversal towards the resting position cancels even a long swipe. */
+internal fun dismissMedia(distance: Float, height: Int, velocity: Float, density: Float): Boolean {
+    if (height <= 0 || abs(distance) < 12f * density) return false
+    if (abs(velocity) > 1100f * density) return distance * velocity > 0f
+    return abs(distance) >= height * 0.2f
+}
+
 /** Full-screen photos (pinch or double-tap to zoom, swipe between them) and video playback. */
 @Composable
 fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boolean) {
@@ -85,6 +93,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
             if (zoomed || covered) return@pointerInput
             val tracker = VelocityTracker()
             fun restore(velocity: Float) {
+                settling?.cancel()
                 if (still) drag = 0f else settling = scope.launch {
                     animate(drag, 0f, initialVelocity = velocity, animationSpec = spring(stiffness = 550f)) { y, _ -> drag = y }
                 }
@@ -101,8 +110,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 onDragCancel = { restore(0f) },
                 onDragEnd = {
                     val velocity = tracker.calculateVelocity().y
-                    val flick = abs(velocity) > 1100.dp.toPx() && drag * velocity > 0f
-                    if (abs(drag) >= size.height * 0.2f || (flick && abs(drag) >= 12.dp.toPx())) {
+                    if (dismissMedia(drag, size.height, velocity, density)) {
                         // Continue the throw through the route's short fade, without delaying back.
                         if (!still) settling = scope.launch {
                             val target = drag + sign(drag) * size.height * 0.2f
@@ -118,7 +126,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
             val m = post.media[i]
             if (hidden(m)) {
                 Box(Modifier.fillMaxSize().clickable { conceal = false }, contentAlignment = Alignment.Center) {
-                    Text("Sensitive · tap to show", color = Color.White)
+                    Text(uiText.sensitiveTapToShow, color = Color.White)
                 }
             } else if (vm.savingData && pager.settledPage != i) {
                 // An adjacent page composed in advance is not a request for the original.
@@ -137,12 +145,12 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.pop() }) { Icon(Ix.Close, "Close", tint = Color.White) }
+            IconButton(onClick = { vm.pop() }) { Icon(Ix.Close, uiText.close, tint = Color.White) }
             if (post.media.size > 1) Text("${pager.currentPage + 1} / ${post.media.size}", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Box(Modifier.weight(1f))
             // A private network's pictures open only here: a browser isn't signed in to it.
             post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }?.url?.takeIf { post.network != Network.Private }?.let { u ->
-                IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, "Open original", tint = Color.White) }
+                IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, uiText.openOriginal, tint = Color.White) }
             }
         }
         post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }?.alt?.takeIf { it.isNotBlank() }?.let { alt ->

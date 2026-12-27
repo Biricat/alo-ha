@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.marumaru.ui.platform.iosNavigation
 import app.marumaru.ui.theme.mainText
+import androidx.compose.foundation.border
+import app.marumaru.ui.theme.Ix
 
 /** Keep the identity, focus and autofill modifiers on the editor on both platforms. */
 @Composable
@@ -44,15 +46,23 @@ fun AppField(
     colors: TextFieldColors? = null,
 ) {
     val c = MaterialTheme.colorScheme
+    val trailing: (@Composable () -> Unit)? = if (isError) {
+        {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ix.Danger, null, Modifier.size(20.dp), tint = c.error)
+                trailingIcon?.invoke()
+            }
+        }
+    } else trailingIcon
     if (!iosNavigation) {
         OutlinedTextField(
             value, onValueChange, modifier, enabled, readOnly, label = label, placeholder = placeholder,
-            leadingIcon = leadingIcon, trailingIcon = trailingIcon, supportingText = supportingText,
+            leadingIcon = leadingIcon, trailingIcon = trailing, supportingText = supportingText,
             isError = isError, visualTransformation = visualTransformation, keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
             shape = shape, colors = colors ?: OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = c.mainText, focusedLabelColor = c.mainText, cursorColor = c.mainText,
-                unfocusedBorderColor = c.onSurfaceVariant.copy(alpha = .56f),
+                unfocusedBorderColor = c.onSurfaceVariant,
             ),
         )
         return
@@ -79,7 +89,12 @@ fun AppField(
                 }) { ProvideTextStyle(MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp), label) }
                 Row(
                     Modifier.fillMaxWidth().background(colors?.unfocusedContainerColor ?: c.surfaceContainerHigh, shape)
-                        .heightIn(min = 46.dp).padding(start = if (leadingIcon == null) 13.dp else 0.dp, end = if (trailingIcon == null) 13.dp else 0.dp),
+                        .then(when {
+                            isError -> Modifier.border(2.dp, c.error, shape)
+                            focused -> Modifier.border(2.dp, accent, shape)
+                            else -> Modifier
+                        })
+                        .heightIn(min = 46.dp).padding(start = if (leadingIcon == null) 13.dp else 0.dp, end = if (trailing == null) 13.dp else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CompositionLocalProvider(LocalContentColor provides muted) {
@@ -88,7 +103,7 @@ fun AppField(
                             if (value.isEmpty() && placeholder != null) ProvideTextStyle(MaterialTheme.typography.bodyLarge, placeholder)
                             editor()
                         }
-                        if (trailingIcon != null) Box(Modifier.widthIn(min = 44.dp), Alignment.Center) { trailingIcon() }
+                        if (trailing != null) Box(Modifier.widthIn(min = 44.dp), Alignment.Center) { trailing() }
                     }
                 }
                 if (supportingText != null) CompositionLocalProvider(LocalContentColor provides if (isError) c.error else muted) {

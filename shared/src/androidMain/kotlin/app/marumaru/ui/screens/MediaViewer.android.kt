@@ -62,11 +62,13 @@ import coil3.compose.AsyncImage
 internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean) {
     val ctx = LocalContext.current
     var url by remember { mutableStateOf<Result<String>?>(null) }
+    val quality = currentVideoQuality(vm, m.aspect)
     LaunchedEffect(m.url) {
-        url = runCatching { vm.playableUrl(post, m) }
+        url = runCatching { vm.playableUrl(post, m, quality.shortSide) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
     val player = remember { ExoPlayer.Builder(ctx).build() }
+    LaunchedEffect(player, quality, m.aspect) { player.limitQuality(quality, (m.aspect ?: 1f) < 1f) }
     DisposableEffect(player) {
         onDispose {
             vm.saveVideoPosition(m.url, player.currentPosition, player.duration)

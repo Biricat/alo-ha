@@ -58,12 +58,15 @@ import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
 import app.marumaru.ui.theme.NetIcons
 import app.marumaru.ui.theme.tint
+import app.marumaru.ui.theme.readableOn
+import androidx.compose.ui.graphics.compositeOver
 import app.marumaru.ui.components.padding
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.DropdownMenuItem
+import app.marumaru.ui.components.MenuAction
+import app.marumaru.ui.components.menuTrigger
 import app.marumaru.ui.components.Menu
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
@@ -108,6 +111,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -281,10 +286,12 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 RichName(p.author, p, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleSmall)
                 env.op?.takeIf { it.id != p.id && it.network == p.network && it.authorId == p.authorId }?.let {
+                    val colors = MaterialTheme.colorScheme
+                    val badge = colors.tertiary.copy(alpha = .14f).compositeOver(colors.surface)
                     Text(
                         uiText.author,
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.background(MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.tertiary.readableOn(badge, colors.onSurface),
+                        modifier = Modifier.background(badge, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 1.dp)
                             .semantics { contentDescription = uiText.authorOfThePost },
                     )
                 }
@@ -301,7 +308,7 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                         modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = uiText.openAddress(full)) { env.vm?.openGroupOf(p) },
                     )
                 }
-                if (env.display.marker == Marker.Name) Text(HomeSoftware.of(p).let { networkName(it, if (it == p.network) p.host else p.authorDomain) }, color = HomeSoftware.of(p).tint, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (env.display.marker == Marker.Name) Text(HomeSoftware.of(p).let { networkName(it, if (it == p.network) p.host else p.authorDomain) }, color = HomeSoftware.of(p).tint.readableOn(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.onSurface), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 Text(timeLabel(p.createdAt, env.display.time), color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
             // The account's handle sits right under the name, e.g. @someone@mastodon.social.
@@ -325,17 +332,13 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     var dialog by remember { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Box(
-        modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = uiText.moreOptionsForThisPost) { open = true },
+        modifier.size(40.dp).clip(CircleShape).menuTrigger(uiText.moreOptionsForThisPost) { open = true },
         contentAlignment = Alignment.Center,
     ) {
         Icon(Ix.More, uiText.moreOptions, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Menu(expanded = open, onDismissRequest = { open = false }) {
             fun item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) = @Composable {
-                DropdownMenuItem(
-                    text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                    leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
-                    onClick = { open = false; action() },
-                )
+                MenuAction(label, icon, danger) { open = false; action() }
             }
             val own = vm?.owner(p)
             val actors = vm?.let { Social.actors(p, it.accounts) }.orEmpty()
@@ -466,6 +469,7 @@ private fun Reactions(p: Post) {
     val env = LocalPostEnv.current
     val vm = env.vm ?: return
     if (!vm.showReactions || p.reactions.isEmpty()) return
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val shown = p.reactions.take(10)
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         shown.forEach { r ->
@@ -474,7 +478,12 @@ private fun Reactions(p: Post) {
                 Modifier.clip(RoundedCornerShape(50))
                     .background(if (r.mine) MaterialTheme.colorScheme.main.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.main else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                    .clickable(onClickLabel = if (r.mine) uiText.removeYourLabelReaction(label) else uiText.reactWithLabel(label)) { vm.react(p, r.emoji) }
+                    .clickable(onClickLabel = if (r.mine) uiText.removeYourLabelReaction(label) else uiText.reactWithLabel(label)) {
+                        fun mine() = vm.shown(p).reactions.any { it.emoji == r.emoji && it.mine }
+                        val before = mine()
+                        vm.react(p, r.emoji)
+                        feedback.reactionChanged(before, mine())
+                    }
                     .semantics(mergeDescendants = true) { contentDescription = if (r.mine) uiText.myReaction(label, localizedInteger(r.count)) else uiText.reactionTotal(label, localizedInteger(r.count)) }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -592,19 +601,24 @@ private fun QuotedPost(q: Post) {
     }
 }
 
+private fun canForward(p: Post, vm: FeedViewModel?) =
+    p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
+            (p.network in Social.fediverse && vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
+
 /** TalkBack actions on a whole post, so a post's buttons don't each need to be found by swiping. */
 @Composable
 private fun Modifier.postActions(p: Post): Modifier {
     val env = LocalPostEnv.current
     val actions = buildList {
         add(CustomAccessibilityAction(p.network.reactionAction(p.liked)) { env.like(p); true })
+        if (p.network == Network.Lemmy) add(CustomAccessibilityAction(if (p.disliked) uiText.removeDownvote else uiText.downvote) { env.downvote(p); true })
         add(CustomAccessibilityAction(uiText.reply) { env.reply(p); true })
-        if (p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey)) add(CustomAccessibilityAction(p.network.forwardAction(p.reposted)) { env.repost(p); true })
+        if (canForward(p, env.vm)) add(CustomAccessibilityAction(p.network.forwardAction(p.reposted)) { env.repost(p); true })
         env.vm?.takeIf { p.network in PostActions.canBookmark }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) uiText.removeBookmark else uiText.bookmark) { vm.toggleBookmark(p); true }) }
         add(CustomAccessibilityAction(uiText.openProfile) { env.openProfile(p); true })
         if (p.network != Network.Private) add(CustomAccessibilityAction(uiText.share) { env.share(p); true })
     }
-    return semantics { customActions = actions }
+    return semantics(mergeDescendants = true) { isTraversalGroup = true; customActions = actions }
 }
 
 /** A poll: vote by tapping an option (or several, then Vote), results once you've voted or it closed. */
@@ -728,24 +742,15 @@ fun Counts(p: Post) {
         }
         Stat(Ix.Message, p.replies, { uiText.countReplies(it) }, false, uiText.reply) { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
-        val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
-            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
+        val boostable = canForward(p, env.vm)
         val quotable = p.network != Network.Private && env.vm != null
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwardAction(false)
             Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, { p.network.forwardCount(it) }, p.reposted, if (boostable) uiText.verbOrQuote(verb) else uiText.quote) { menu = true }
             Menu(menu, { menu = false }) {
-                if (boostable) DropdownMenuItem(
-                    text = { Text(p.network.forwardAction(p.reposted)) },
-                    leadingIcon = { Icon(Ix.Repeat, null, Modifier.size(20.dp)) },
-                    onClick = { menu = false; env.repost(p) },
-                )
-                if (quotable) DropdownMenuItem(
-                    text = { Text(uiText.quote) },
-                    leadingIcon = { Icon(Ix.QuoteUp, null, Modifier.size(20.dp)) },
-                    onClick = { menu = false; env.vm?.push(Route.Compose(null, quote = p)) },
-                )
+                if (boostable) MenuAction(p.network.forwardAction(p.reposted), Ix.Repeat) { menu = false; env.repost(p) }
+                if (quotable) MenuAction(uiText.quote, Ix.QuoteUp) { menu = false; env.vm?.push(Route.Compose(null, quote = p)) }
             }
         }
         // Private posts don't travel: no reposts (not boostable) and no sharing out.
@@ -768,6 +773,7 @@ private fun Stat(icon: ImageVector, n: Int?, describe: ((Int) -> String)?, activ
             .clickable(role = Role.Button, onClick = onClick)
             .sizeIn(minWidth = target, minHeight = target)
             .semantics(mergeDescendants = true) {
+                if (active) selected = true
                 contentDescription = listOfNotNull(action, n?.let { describe?.invoke(it) }, if (active) uiText.yours else null).joinToString(", ")
             }
             .padding(horizontal = 2.dp, vertical = 6.dp),
@@ -822,7 +828,8 @@ fun MediaImage(
         }
         AsyncImage(
             model = model,
-            contentDescription = if (hidden) null else m.alt,
+            contentDescription = if (hidden) null else m.alt?.takeIf { it.isNotBlank() }
+                ?: uiText.attachmentPosition(if (m.video) uiText.video else uiText.image, localizedInteger(index + 1), localizedInteger(p.media.size.coerceAtLeast(1))),
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
             onSuccess = { s ->
                 if (m.aspect == null) s.painter.intrinsicSize.takeIf { it.width > 0 && it.height > 0 }?.let { measuredAspect[m.url] = it.width / it.height }
@@ -929,7 +936,7 @@ private val Spacing.vertical get() = when (this) {
  * [divider]: the hairline under it; off inside a comment chain, where the thread line joins the posts.
  * [lineUp] / [lineDown]: a thread line into / out of the avatar, joining it to the post above / below.
  */
-fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, lineDown: Boolean = false) {
+fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, lineDown: Boolean = false, authorAction: (@Composable () -> Unit)? = null) {
     val env = LocalPostEnv.current
     // A reply in a feed comes with the post it answers: that first, joined by a thread line (an opened thread shows it anyway).
     if (p.parent != null && env.op == null) {
@@ -954,6 +961,7 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 RepostLine(p)
                 Meta(p)
+                authorAction?.invoke()
                 CwGate(p) {
                     p.title?.let { Text(it, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge) }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -1,6 +1,7 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.ui.components.AppSwitch
+import app.marumaru.i18n.uiText
 
 import app.marumaru.ui.components.AppField
 
@@ -84,7 +85,7 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
     title = { Text(title) },
     text = { Text(text) },
     confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm, color = MaterialTheme.colorScheme.error) } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text(uiText.cancel) } },
 )
 
 /**

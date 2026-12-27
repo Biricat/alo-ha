@@ -220,12 +220,24 @@ object Feeds {
     }
 
     /** A playable stream for [m]. PeerTube media point at the watch page, so ask the server for its HLS playlist or MP4. */
-    fun playableUrl(p: Post, m: Media): String {
+    fun playableUrl(p: Post, m: Media, shortSide: Int): String {
         if (p.network == Network.Loops) return if (m.url == p.url) Loops.stream(p) else m.url
         if (p.network != Network.PeerTube) return m.url
         val v: JsonElement = get("https://${p.host}/api/v1/videos/${p.nativeId}")
-        return v["streamingPlaylists"][0]["playlistUrl"].str
-            ?: v["files"].list.maxByOrNull { it["resolution"]["id"].int ?: 0 }?.get("fileUrl").str
-            ?: error(uiText.noPlayableStream)
+        return peerTubeStream(v, shortSide) ?: error(uiText.noPlayableStream)
+    }
+
+    /** Prefer adaptive playback. For progressive downloads fit the display, falling back to the
+     * smallest larger file, then an unlabelled source if no resolutions are provided. */
+    internal fun peerTubeStream(video: JsonElement, shortSide: Int): String? {
+        val playlists = video["streamingPlaylists"].list
+        playlists.firstNotNullOfOrNull { it["playlistUrl"].str?.takeIf(String::isNotBlank) }?.let { return it }
+        val files = (video["files"].list + playlists.flatMap { it["files"].list }).mapNotNull { file ->
+            val url = file["fileUrl"].str?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            (file["resolution"]["id"].int ?: -1) to url
+        }
+        val sizes = files.filter { it.first > 0 }
+        return (sizes.filter { it.first <= shortSide }.maxByOrNull { it.first }
+            ?: sizes.minByOrNull { it.first } ?: files.firstOrNull())?.second
     }
 }

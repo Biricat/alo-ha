@@ -46,9 +46,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import app.marumaru.ui.components.ActionDialog
 import app.marumaru.ui.components.Menu
-import androidx.compose.material3.DropdownMenuItem
+import app.marumaru.ui.components.MenuAction
+import app.marumaru.ui.components.menuTrigger
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -236,15 +236,17 @@ fun AccountsScreen(vm: FeedViewModel) {
 private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, open: Boolean, onOpen: (Boolean) -> Unit, onAddKey: () -> Unit, onBackup: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { onOpen(true) }) { Icon(Ix.More, uiText.optionsForHandle(a.handle)) }
+        Box(Modifier.size(48.dp).menuTrigger(uiText.optionsForHandle(a.handle)) { onOpen(true) }, contentAlignment = Alignment.Center) {
+            Icon(Ix.More, uiText.optionsForHandle(a.handle))
+        }
         Menu(open, { onOpen(false) }) {
-            if (several && !a.preferred) DropdownMenuItem(text = { Text(uiText.useForDiscoverAndAll) }, onClick = { onOpen(false); vm.setPreferred(a) })
-            if (a.network == Network.Nostr && a.secret == null) DropdownMenuItem(text = { Text(uiText.addPrivateKeyToPost) }, onClick = { onOpen(false); onAddKey() })
-            if (a.network == Network.Nostr && a.secret != null) DropdownMenuItem(text = { Text(uiText.backUpKey) }, onClick = { onOpen(false); onBackup() })
-            DropdownMenuItem(text = { Text(uiText.editProfile) }, onClick = { onOpen(false); vm.push(Route.EditProfile(a.key)) })
-            if (Lists.supported(a.network)) DropdownMenuItem(text = { Text(uiText.lists) }, onClick = { onOpen(false); vm.push(Route.ListsOf(a.key)) })
-            if (AccountTools.hasFollowRequests(a.network)) DropdownMenuItem(text = { Text(uiText.followRequests) }, onClick = { onOpen(false); vm.push(Route.FollowRequests(a.key)) })
-            DropdownMenuItem(text = { Text(uiText.signOut, color = MaterialTheme.colorScheme.error) }, onClick = { onOpen(false); confirm = true })
+            if (several && !a.preferred) MenuAction(uiText.useForDiscoverAndAll, Ix.Star) { onOpen(false); vm.setPreferred(a) }
+            if (a.network == Network.Nostr && a.secret == null) MenuAction(uiText.addPrivateKeyToPost, Ix.Key) { onOpen(false); onAddKey() }
+            if (a.network == Network.Nostr && a.secret != null) MenuAction(uiText.backUpKey, Ix.Shield) { onOpen(false); onBackup() }
+            MenuAction(uiText.editProfile, Ix.Edit) { onOpen(false); vm.push(Route.EditProfile(a.key)) }
+            if (Lists.supported(a.network)) MenuAction(uiText.lists, Ix.Feeds) { onOpen(false); vm.push(Route.ListsOf(a.key)) }
+            if (AccountTools.hasFollowRequests(a.network)) MenuAction(uiText.followRequests, Ix.UserAdd) { onOpen(false); vm.push(Route.FollowRequests(a.key)) }
+            MenuAction(uiText.signOut, Ix.Logout, danger = true) { onOpen(false); confirm = true }
         }
     }
     if (confirm) ConfirmDialog(
