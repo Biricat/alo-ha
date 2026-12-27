@@ -915,8 +915,7 @@ class FeedViewModel : ViewModel() {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (error: Exception) {
-                            // A signed-out account says nothing about other readers on this server.
-                            if (error.accountFailure()) countAttempt = false
+                            if (error.sourceOnlyFailure()) countAttempt = false
                         } finally {
                             running.remove(host)
                             if (countAttempt && isActive && current() && (useful > 0 || updates.pending.size < FeedUpdates.LIMIT)) {

@@ -260,6 +260,9 @@ data class CustomFeed(
 /** Loads custom feed sources from whichever networks they live on. Suspend/blocking; run on Dispatchers.IO. */
 object CustomFeeds {
 
+    /** No search was sent. This source cannot be used, even when the server is healthy. */
+    class UnavailableSource(message: String) : IllegalStateException(message)
+
     /** What software a server runs, from its NodeInfo. */
     fun software(host: String): Network = software(host, sameServer = false)
 
@@ -280,7 +283,7 @@ object CustomFeeds {
             name == "friendica" -> Network.Friendica
             name == "hubzilla" -> Network.Hubzilla
             name in setOf("mastodon", "gotosocial", "akkoma", "pleroma", "hometown", "glitch-soc", "snac") -> Network.Mastodon
-            else -> error("$host runs ${name.ifBlank { "something" }} ${Brand.NAME} can't read yet.")
+            else -> throw UnavailableSource("$host runs ${name.ifBlank { "something" }} ${Brand.NAME} can't read yet.")
         }
     }
 
@@ -321,29 +324,33 @@ object CustomFeeds {
         source: CustomSource, accounts: List<Account>,
         detect: (String) -> Network, read: suspend (Network, String, List<Account>, String?) -> Page,
     ): List<Job> {
-        val hosts = source.servers.map { cleanHost(it.lowercase()) }.distinctBy(::normalizedServer)
-        return hosts.mapNotNull { host ->
-            val authority = normalizedServer(host).ifEmpty { return@mapNotNull null }
-            // Normalization is only for scheduling. Never broaden the credentials accepted by the client.
-            val readers = accounts.filter { it.host == host && it.network in publicNetworks }
+        val byHost = accounts.filter {
+            it.network in publicNetworks && (source.networks.isEmpty() || it.network in source.networks)
+        }.groupBy { it.host }
+        val hosts = source.servers.map { cleanHost(it.lowercase()) }.groupBy(::normalizedServer)
+        return hosts.mapNotNull { (authority, aliases) ->
+            if (authority.isEmpty()) return@mapNotNull null
+            // Prefer an explicitly named sign-in, but never give its token to a different spelling.
+            val discoveryHost = aliases.firstOrNull { it in byHost } ?: aliases.first()
             // A freshly edited feed must not share the old one's in-flight response, even for the same host.
             val key = "custom-server:${kotlin.uuid.Uuid.random()}"
             // Building a tab's jobs runs on Main. Resolve on the first read and keep it for that job's later pages.
-            val software by lazy { detect(host) }
+            val software by lazy { detect(discoveryHost) }
             job("${source.title} · $authority", authority, source.kind.name, key) { cursor ->
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val n = software
                     if (n !in publicNetworks || source.networks.isNotEmpty() && n !in source.networks) {
-                        error("$authority runs ${n.label}, outside this feed's networks.")
+                        throw UnavailableSource("$authority runs ${n.label}, outside this feed's networks.")
                     }
-                    val signedIn = readers.filter { it.network == n }
+                    val host = aliases.firstOrNull { name -> byHost[name]?.any { it.network == n } == true } ?: discoveryHost
+                    val signedIn = byHost[host].orEmpty().filter { it.network == n }
                     // Only use backends that send the query to this exact server.
                     when (n) {
                         Network.Mastodon, Network.Pixelfed, Network.Misskey, Network.PeerTube -> Unit
-                        Network.Friendica -> if (source.kind == CustomSource.Kind.Tag && signedIn.isEmpty()) error("Sign in to see tags on $authority.")
-                        Network.Loops -> if (source.kind == CustomSource.Kind.Keyword && signedIn.isEmpty()) error("Sign in to search $authority.")
-                        Network.Lemmy -> if (source.kind == CustomSource.Kind.Tag) error("$authority doesn't support hashtag searches.")
-                        else -> error("${Brand.NAME} can't search this server for ${source.title}.")
+                        Network.Friendica -> if (source.kind == CustomSource.Kind.Tag && signedIn.isEmpty()) throw UnavailableSource("Sign in to see tags on $authority.")
+                        Network.Loops -> if (source.kind == CustomSource.Kind.Keyword && signedIn.isEmpty()) throw UnavailableSource("Sign in to search $authority.")
+                        Network.Lemmy -> if (source.kind == CustomSource.Kind.Tag) throw UnavailableSource("$authority doesn't support hashtag searches.")
+                        else -> throw UnavailableSource("${Brand.NAME} can't search this server for ${source.title}.")
                     }
                     read(n, host, signedIn, cursor)
                 }

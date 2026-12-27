@@ -1,5 +1,6 @@
 package app.marumaru.ui.state
 
+import app.marumaru.features.CustomFeeds
 import app.marumaru.net.HttpError
 import app.marumaru.platform.nowMillis
 import app.marumaru.net.hostRetryDelay
@@ -64,7 +65,7 @@ internal class HostTimings(
 
     /** A network handoff makes latency ambiguous, but cannot lift a server's Retry-After. */
     fun failure(host: String, operation: String, startedOn: String, elapsedMs: Long, error: Throwable?) {
-        if (error?.accountFailure() == true) return
+        if (error?.sourceOnlyFailure() == true) return
         val retryAfterMs = error?.let(::hostRetryDelay) ?: 0L
         if (startedOn != connection() && retryAfterMs <= 0L && (error as? HttpError)?.code != 429) return
         if (retryAfterMs > 0L || (error as? HttpError)?.code == 429) {
@@ -182,9 +183,9 @@ internal class HostTimings(
 /** Reading older rows says nothing about how often the server has new posts. Never store the cursor. */
 internal fun pagingOperation(operation: String) = "$operation:older"
 
-/** Match the expired-token response handled by Sources.authed. Explicit rate limits still apply. */
-internal fun Throwable.accountFailure() = this is HttpError && retryAfter.isNullOrBlank() &&
-    (code == 401 || code == 403 || code == 400 && "Expired" in body)
+/** A local restriction or expired sign-in says nothing about other reads. Explicit rate limits still apply. */
+internal fun Throwable.sourceOnlyFailure() = this is CustomFeeds.UnavailableSource ||
+    this is HttpError && retryAfter.isNullOrBlank() && (code == 401 || code == 403 || code == 400 && "Expired" in body)
 
 /** Workers inherit the caller's serial dispatcher. Only the read switches to IO.
  * All active tabs share the same request budget. A slow server never gates the next ready result. */

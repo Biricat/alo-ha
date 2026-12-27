@@ -40,6 +40,31 @@ class CustomServerJobsTest {
         }
     }
 
+    @Test fun aliasesNeverHideAnExplicitSignInOrBorrowItWhenListedAlone() = runBlocking {
+        if (Network.Friendica !in publicNetworks) return@runBlocking
+        val author = Account(Network.Friendica, "garden.example", "@a", "fixture")
+        val alias = "garden.example:443"
+        val accounts = listOf(author.copy(network = Network.Private, host = alias),
+            author.copy(network = Network.Mastodon, host = alias),
+            author.copy(host = "garden.example:8443"), author)
+        val reads = mutableListOf<String>()
+        fun job(servers: List<String>) = CustomFeeds.serverJobs(tag.copy(servers = servers), accounts, {
+            Network.Friendica
+        }) { _, host, readers, _ ->
+            reads += host
+            assertEquals(listOf(author), readers)
+            Page(emptyList(), null)
+        }.single()
+        for (servers in listOf(listOf(alias, author.host), listOf(author.host, alias))) {
+            val search = job(servers)
+            assertEquals(author.host, search.host)
+            search.load(null)
+        }
+        val error = runCatching { job(listOf(alias)).load(null) }.exceptionOrNull()
+        assertTrue(error is CustomFeeds.UnavailableSource)
+        assertEquals(listOf(author.host, author.host), reads)
+    }
+
     @Test fun slowServerCannotHoldAnotherServersPagesOrBorrowItsReader() = runBlocking {
         if (Network.Mastodon !in publicNetworks) return@runBlocking
         val author = Account(Network.Mastodon, "garden.example", "@a", "fixture")
@@ -91,7 +116,7 @@ class CustomServerJobsTest {
                 reads++
                 Page(emptyList(), null)
             }.single()
-            assertTrue(runCatching { job.load(null) }.isFailure)
+            assertTrue(runCatching { job.load(null) }.exceptionOrNull() is CustomFeeds.UnavailableSource)
         }
         assertEquals(0, reads)
     }

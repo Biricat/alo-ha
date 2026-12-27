@@ -1,6 +1,9 @@
 package app.marumaru
 
+import app.marumaru.features.CustomFeeds
 import app.marumaru.net.HttpError
+import app.marumaru.net.job
+import app.marumaru.ui.state.FeedUpdates
 import app.marumaru.ui.state.HostTimings
 import app.marumaru.ui.state.pagingOperation
 import app.marumaru.net.hostRetryDelay
@@ -89,6 +92,20 @@ class HostTimingsTest {
         times.record(host, 5, 0, operation = older)
         assertNull(times.pageLatency(host, "following"))
         assertEquals(HostTimings.Outcome.Fresh, times.lastAttempt(host, "following")?.outcome)
+    }
+
+    @Test fun unsupportedCustomSourceDoesNotPauseFollowingOnTheSameHost() {
+        val now = 1_000L
+        val times = HostTimings(clock = { now })
+        val host = "garden.example"
+        val following = job("Home", host, "following") { error("No network read expected") }
+        times.record(host, 120, 3, operation = "following")
+        times.failure("$host:443", "Tag", "default", 5, CustomFeeds.UnavailableSource("Unsupported tag"))
+        assertNull(times.lastAttempt(host, "Tag"))
+        assertEquals(120L, times.estimate(host, "following"))
+        assertEquals(listOf(following), FeedUpdates().next(listOf(following), times, now))
+        times.failure(host, "Tag", "default", 5, HttpError(429, "", "Busy", "300"))
+        assertTrue(FeedUpdates().next(listOf(following), times, now).isEmpty())
     }
 
     @Test fun oneExpiredAccountCannotSuspendOtherReadsOnTheSameServer() {
