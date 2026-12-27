@@ -31,8 +31,24 @@ class PublicCopiesTest {
         assertEquals(listOf(linked, first), publicCopies(listOf(linked, first), profiles).sources[linked.id])
     }
 
+    @Test fun preserveOriginalDestinationsAndUngroupWhenEvidenceChanges() {
+        val masto = Person(Network.Mastodon, "42", "Lia", "@lia", null, "origin.example", "https://bsky.app/profile/lia.example")
+        val sky = Person(Network.Bluesky, "did:plc:lia", "Lia", "@lia.example", null, "bsky.app", "https://origin.example/@lia")
+        val profiles = ProfileLinks().observed(masto).observed(sky)
+        val home = first.copy(authorId = masto.id, via = "home-account", nativeId = "123")
+        val remote = linked.copy(authorId = sky.id, via = "other-account", nativeId = "345")
+        val posts = listOf(home, remote)
+        val grouped = publicCopies(posts, profiles)
+        assertEquals(listOf(home), grouped.rows)
+        assertEquals(posts, grouped.sources.getValue(home.id))
+        assertEquals(posts, publicCopies(posts, profiles.observed(sky.copy(bio = ""))).rows)
+        assertEquals(2, publicCopies(listOf(home, remote.copy(authorId = "did:plc:other")), profiles).rows.size)
+        assertEquals(2, publicCopies(listOf(home, remote.copy(visibility = "private")), profiles).rows.size)
+    }
+
     @Test fun keepUnconfirmedAndRestrictedPostsSeparate() {
         listOf(relay.copy(handle = "@someone"), relay.copy(quoted = first), relay.copy(publicUri = null),
+            relay.copy(visibility = "followers"), relay.copy(visibility = "unlisted"), relay.copy(handle = "@"),
             relay.copy(network = Network.Private), relay.copy(covered = true), relay.copy(cw = "Warning")
         ).forEach { assertEquals(2, publicCopies(listOf(first, it), ProfileLinks()).rows.size) }
         fun status(visibility: String) = publicStatusUri(Json.parseToJsonElement(

@@ -13,6 +13,7 @@ import app.marumaru.features.Messages
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
 import app.marumaru.features.UserList
+import app.marumaru.features.ownsProfile
 import app.marumaru.features.target
 import app.marumaru.model.Layout
 import app.marumaru.model.Network
@@ -158,7 +159,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             }
         }
         // Mutuals are yours to check: shown only on your own profiles.
-        val mine = vm.accounts.any { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
+        val own = vm.accounts.firstOrNull { it.ownsProfile(person) }
         val stats = listOfNotNull(
             person.posts?.let { uiText.countPosts(it, compact(it)) },
             person.followers?.let { uiText.countFollowers(it, compact(it)) },
@@ -169,7 +170,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             val ref = ProfileRef(person.network, person.host, person.id, person.via)
             androidx.compose.foundation.layout.FlowRow(Modifier.offset(x = (-8).dp), verticalArrangement = Arrangement.Center) {
                 person.posts?.let { Text(uiText.countPosts(it, compact(it)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) }
-                listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (mine) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
+                listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (own != null) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
                     Text(
                         when {
                             n == null -> kind.label.lowercase()
@@ -208,7 +209,6 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
                 TextButton(onClick = { vm.unhide(key) }) { Text("Unhide") }
             }
         }
-        val own = vm.accounts.firstOrNull { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (own != null) {
                 OutlinedButton(onClick = { vm.push(Route.EditProfile(own.key)) }, modifier = Modifier.weight(1f)) { Text("Edit profile") }

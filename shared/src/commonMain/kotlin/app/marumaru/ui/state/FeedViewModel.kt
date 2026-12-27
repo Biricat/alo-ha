@@ -52,6 +52,7 @@ import app.marumaru.features.PostActions
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
 import app.marumaru.features.ProfileLinks
+import app.marumaru.features.followAccount
 import app.marumaru.features.Renewed
 import app.marumaru.features.ReportReason
 import app.marumaru.features.SearchResults
@@ -617,7 +618,7 @@ class FeedViewModel : ViewModel() {
     var localFollows by mutableStateOf(settings.getString("localFollows", null)?.let { runCatching { json.decodeFromString<List<LocalFollow>>(it) }.getOrNull() }.orEmpty())
         private set
 
-    fun followsLocally(p: Person) = localFollows.any { it.network == p.network && personKey(it.network, it.handle) == personKey(p.network, p.handle) }
+    fun followsLocally(p: Person) = localFollows.any { personKey(it.network, it.handle, it.host) == personKey(p.network, p.handle, p.host) }
 
     /** Whether a follow button makes sense: anyone public can be followed on this device; private networks need their account. */
     fun canFollow(p: Person) = when {
@@ -629,7 +630,7 @@ class FeedViewModel : ViewModel() {
     fun isFollowing(p: Person) = p.isFollowing == true || followsLocally(p)
 
     private fun setLocalFollow(p: Person, on: Boolean) {
-        localFollows = localFollows.filterNot { personKey(it.network, it.handle) == personKey(p.network, p.handle) } +
+        localFollows = localFollows.filterNot { personKey(it.network, it.handle, it.host) == personKey(p.network, p.handle, p.host) } +
             (if (on) listOf(LocalFollow(p.network, p.host, p.id, p.handle, p.name, p.avatar)) else emptyList())
         settings.edit { putString("localFollows", json.encodeToString(localFollows)) }
         refresh(FollowingTab)
@@ -1417,7 +1418,11 @@ class FeedViewModel : ViewModel() {
     val followKnown = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 
     suspend fun follow(person: Person, on: Boolean): Person? {
-        val a = accounts.firstOrNull { it.key == person.via } ?: accounts.firstOrNull { it.network == person.network }
+        val a = person.followAccount(accounts)
+        if (a == null && (person.via != null || person.network == Network.Private)) {
+            message = uiText.signedOutSignInAgain
+            return null
+        }
         // No account there (or one that can't sign, like a read-only Nostr key), or followed here already: on this device.
         if (a == null || (a.network == Network.Nostr && a.secret == null) || (!on && followsLocally(person))) {
             setLocalFollow(person, on)

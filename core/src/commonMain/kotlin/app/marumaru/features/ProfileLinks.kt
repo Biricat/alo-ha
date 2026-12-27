@@ -38,9 +38,14 @@ class ProfileLinks private constructor(private val entries: List<Evidence>) {
     internal fun sameAuthor(a: Post, b: Post): Boolean {
         val left = authorAddress(a.network, a.handle, a.host)
         val right = authorAddress(b.network, b.handle, b.host)
-        if (a.network == b.network && left == right) return true
+        if (a.network == b.network && left == right) {
+            // A recycled handle cannot link two authors with different IDs on the same server.
+            return a.host != b.host || a.authorId.isBlank() || b.authorId.isBlank() || a.authorId == b.authorId
+        }
         fun find(post: Post, address: String) = entries.firstOrNull {
-            it.profile.ref.network == post.network && it.profile.address == "@$address"
+            val ref = it.profile.ref
+            ref.network == post.network && it.profile.address == "@$address" &&
+                (ref.host != post.host || post.authorId.isBlank() || ref.id == post.authorId)
         }
         val source = find(a, left) ?: return false
         val other = find(b, right) ?: return false

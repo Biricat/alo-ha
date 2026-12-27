@@ -523,9 +523,10 @@ private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
 @Composable
 private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
     if (p.network == Network.Private || vm.owner(p) != null) return
-    val key = personKey(p.network, p.handle)
+    val address = personKey(p.network, p.handle, p.host)
+    val key = "$address|${p.via.orEmpty()}"
     // Followed on this device before the post opened: nothing to offer. Followed from here: stays, so you can undo.
-    val localBefore = remember(key) { vm.localFollows.any { personKey(it.network, it.handle) == key } }
+    val localBefore = remember(key) { vm.localFollows.any { personKey(it.network, it.handle, it.host) == address } }
     if (localBefore) return
     // Following when the post opened (as far as we know): nothing to offer. Followed from here: stays, so you can undo.
     val followedBefore = remember(key) { vm.followKnown[key] == true }

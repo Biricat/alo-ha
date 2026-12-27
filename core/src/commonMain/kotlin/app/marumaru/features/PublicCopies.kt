@@ -12,7 +12,8 @@ private val attribution = Regex("""(?i)^(?:cross-?posted from|originally posted 
 
 private fun Post.canonical(): String? {
     if (network == Network.Private || quoted != null || repostBy != null || isReply || url?.startsWith("https://") != true) return null
-    if (sensitive || cw != null || picturesPending || covered || unchecked) return null
+    if (visibility != null && visibility != "public") return null
+    if (handle.removePrefix("@").isBlank() || sensitive || cw != null || picturesPending || covered || unchecked) return null
     val uri = publicUri?.takeIf { it.startsWith("https://") || (network == Network.Bluesky && it.startsWith("at://")) } ?: return null
     val address = authorAddress(network, handle, host)
     if (address.isBlank()) return null
