@@ -10,6 +10,11 @@ on:
       - 'config/**'
       - 'buildSrc/**'
   workflow_dispatch:
+    inputs:
+      translation:
+        description: Download the public Spanish to English model and translate a sample
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,5 +69,20 @@ jobs:
             echo "Running offline journey with $brand"
             BRAND_FOLDER="$brand" ./gradlew -PjourneyTest=true -Pandroid.testInstrumentationRunnerArguments.native=true :app:connectedDebugAndroidTest
           done
+      - name: Check translation with a downloaded model
+        if: github.event_name == 'workflow_dispatch' && inputs.translation
+        timeout-minutes: 12
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb shell cmd connectivity airplane-mode disable
+          adb logcat -c
+          if ! ./gradlew -PjourneyTest=true \
+            -Pandroid.testInstrumentationRunnerArguments.class=app.marumaru.TranslationRuntimeTest \
+            -Pandroid.testInstrumentationRunnerArguments.translation=true :app:connectedDebugAndroidTest; then
+            # Gradle only prints a local report link on instrumentation failures.
+            adb logcat -d -s TestRunner:E AndroidRuntime:E Alo-ha:W
+            find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec grep -h -A12 -E '<(failure|error)[ >]' {} + || true
+            exit 1
+          fi
       - if: always()
         run: $ANDROID_HOME/platform-tools/adb emu kill || true

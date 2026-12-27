@@ -27,6 +27,12 @@ if [ ! -d "$WORK/src/inference" ]; then
   (cd "$WORK/src/inference" && patch -p1 < "$HERE/android.patch")
 fi
 
+# Also populate existing sparse checkouts created before x86_64 used Ruy.
+ruy="$WORK/src/inference/marian-fork/src/3rd_party/ruy"
+if [ ! -f "$ruy/third_party/cpuinfo/CMakeLists.txt" ]; then
+  git -C "$ruy" submodule update --init --depth 1 third_party/cpuinfo
+fi
+
 if [ ! -d "$WORK/fasttext/src" ]; then
   rm -rf "$WORK/fasttext"
   git clone -q https://github.com/facebookresearch/fastText.git "$WORK/fasttext"
