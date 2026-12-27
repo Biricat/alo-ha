@@ -19,6 +19,16 @@ import kotlinx.coroutines.sync.withLock
 object InboxCheck {
     private val checks = Mutex()
 
+    /** Wait for any in-flight check before clearing its cursor and removing the last delivered alert. */
+    suspend fun forget(account: Account, clearAlerts: (Account) -> Unit) = checks.withLock {
+        if (AccountStore().load().any { it.key == account.key }) return@withLock
+        keyValues("push").edit {
+            remove(account.key)
+            remove("ids:" + account.key)
+        }
+        clearAlerts(account)
+    }
+
     internal fun fresh(notices: List<Notice>, since: Long, ids: Set<String>?): List<Notice> =
         if (since < 0) emptyList() else notices.filter {
             val at = it.at.toEpochMilliseconds()

@@ -49,4 +49,16 @@ class DraftRecoveryTest {
         assertEquals("Old", old.text)
         assertNull(old.selected)
     }
+
+    @Test fun signingOutScopesKeptAndDeletedDraftsIncludingReplyContext() {
+        val other = author.copy(handle = "@mo")
+        val shared = draft.copy(selected = setOf(author.key, other.key))
+        val separate = SavedDraft("Separate", owners = setOf(other.key))
+        val reply = separate.copy(replyTo = target.copy(via = author.key))
+        val saved = listOf(shared, separate, reply)
+        assertEquals(listOf(separate), saved.filter { it.availableTo(listOf(other)) })
+        assertEquals(saved, saved.filter { it.availableTo(listOf(author, other)) })
+        assertEquals(listOf(separate), saved.filterNot { it.involves(author.key) })
+        assertTrue(separate.copy(review = setOf(author.key)).involves(author.key))
+    }
 }

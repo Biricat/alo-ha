@@ -23,6 +23,7 @@ fun openUrl(url: String) { links.tryEmit(url) }
 fun MainViewController() = ComposeUIViewController {
     // The background checks, as AlohaApp sets them on Android.
     remember {
+        Background.clearAlerts = IosBackground::clearAlerts
         Background.schedule = { inbox, guardOnly ->
             if (inbox || guardOnly) IosBackground.schedule() else IosBackground.cancel()
         }

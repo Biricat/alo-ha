@@ -2,6 +2,9 @@ package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.AppField
+import app.marumaru.ui.components.CheckboxItem
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 
 import androidx.compose.ui.draw.clip
 import app.marumaru.ui.components.PasswordField
@@ -249,11 +252,32 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, open: B
             MenuAction(uiText.signOut, Ix.Logout, danger = true) { onOpen(false); confirm = true }
         }
     }
-    if (confirm) ConfirmDialog(
-        uiText.signOutOfHandle(a.handle),
-        if (a.network == Network.Nostr && a.secret != null) uiText.removeNostrKeyWarning else uiText.canSignAgainAnyTime,
-        uiText.signOut, { confirm = false },
-    ) { vm.remove(a) }
+    if (confirm) {
+        val hasDrafts = vm.hasDraftsFor(a)
+        var deleteDrafts by remember(a.key) { mutableStateOf(false) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text(uiText.signOutOfHandle(a.handle)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(a.host, style = MaterialTheme.typography.labelLarge)
+                    if (a.network == Network.Nostr && a.secret != null) Text(uiText.removeNostrKeyWarning)
+                    Text(uiText.signOutLocalData)
+                    if (hasDrafts) {
+                        CheckboxItem(uiText.deleteAccountDrafts, deleteDrafts) { deleteDrafts = !deleteDrafts }
+                        Text(if (deleteDrafts) uiText.deleteSharedDraftWarning else uiText.draftsKeptOnDevice,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { confirm = false; vm.remove(a, hasDrafts && deleteDrafts) }) {
+                    Text(uiText.signOut, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text(uiText.cancel) } },
+        )
+    }
 }
 
 /** Sign in to [n] on [host]: in the browser for OAuth networks, otherwise with the fields each network needs. */

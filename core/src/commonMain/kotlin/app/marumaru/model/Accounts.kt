@@ -61,7 +61,7 @@ class AccountStore {
         return legacy
     }
 
-    fun save(list: List<Account>) = prefs.edit {
+    fun save(list: List<Account>, commit: Boolean = false) = prefs.edit(commit = commit) {
         putString("sealed", Vault.seal(json.encodeToString(list)))
         remove("list")
     }

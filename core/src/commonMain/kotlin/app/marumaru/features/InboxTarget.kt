@@ -9,8 +9,10 @@ import app.marumaru.platform.sha256
 object InboxTarget {
     private fun digest(value: String) = sha256(value.encodeToByteArray()).toHexString()
 
+    fun prefix(account: Account) = digest(account.key) + "."
+
     fun id(account: Account, event: Notice): String =
-        digest(account.key) + "." + digest(event.id)
+        prefix(account) + digest(event.id)
 
     fun account(id: String, accounts: List<Account>): Account? {
         if (id.length != 129 || id[64] != '.') return null

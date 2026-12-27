@@ -36,9 +36,13 @@ data class SavedDraft(
     val hasMedia get() = photos.isNotEmpty() || video != null || poll != null
     val hasContent get() = hasMedia || text.isNotBlank() || title.isNotBlank() || cw.isNotBlank() || parts.any { it.isNotBlank() }
 
+    fun involves(key: String) = key in owners || key in selected.orEmpty() || key in audiences ||
+        key in only.orEmpty() || key in review || replyTo?.via == key || quote?.via == key
+
     fun availableTo(accounts: List<Account>): Boolean {
         val keys = accounts.mapTo(mutableSetOf()) { it.key }
-        return keys.containsAll(owners) && keys.containsAll(selected.orEmpty()) && keys.containsAll(audiences.keys) && keys.containsAll(only.orEmpty())
+        return keys.containsAll(review) && listOfNotNull(replyTo?.via, quote?.via).all { it in keys } &&
+            keys.containsAll(owners) && keys.containsAll(selected.orEmpty()) && keys.containsAll(audiences.keys) && keys.containsAll(only.orEmpty())
     }
 
     fun answers(post: Post) = replyTo?.let { it.network == post.network && it.host == post.host && it.id == post.id } == true
