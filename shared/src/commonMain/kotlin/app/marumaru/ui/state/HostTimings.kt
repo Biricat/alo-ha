@@ -17,33 +17,65 @@ internal class HostTimings(
     private data class Key(val host: String, val operation: String, val connection: String)
     private data class Reading(val ms: Long, val useful: Double, val at: Long)
     private val samples = linkedMapOf<Key, Reading>()
+    enum class Outcome { Fresh, Empty, NoMatches, Failed }
+    data class Attempt(val outcome: Outcome, val elapsedMs: Long, val at: Long)
+    private val attempts = linkedMapOf<Key, Attempt>()
     // Retry-After applies even if the connection changes.
     private val retryAt = linkedMapOf<String, Long>()
-    private var rotation = 0
+    // Independent turns for interleaved directories and operations. Key each pool by its first host.
+    private val rotation = linkedMapOf<Key, Int>()
 
     fun clear() {
         samples.clear()
+        attempts.clear()
         retryAt.clear()
-        rotation = 0
+        rotation.clear()
     }
 
-    private fun server(host: String) = host.trim().lowercase().trimEnd('.')
+    /** Input is the bare authority of an HTTPS request. Never key a reading by a URL or credentials. */
+    fun server(host: String): String {
+        val value = host.trim().lowercase()
+        if (value.any { it.isWhitespace() || it.isISOControl() || it in "/\\@?#" }) return ""
+        // Colons inside an IPv6 literal are part of its address.
+        val hasPort = value.lastIndexOf(':') > value.lastIndexOf(']')
+        val name = (if (hasPort) value.substringBeforeLast(':') else value).trimEnd('.')
+        if (name.isEmpty()) return ""
+        if (name.startsWith('[')) {
+            if (!name.endsWith(']') || ':' !in name) return ""
+        } else if (name.any { it in ":[]" }) return ""
+        if (!hasPort) return name
+        val digits = value.substringAfterLast(':')
+        if (digits.any { it !in '0'..'9' }) return ""
+        val port = digits.toIntOrNull()?.takeIf { it in 1..65535 } ?: return ""
+        return if (port == 443) name else "$name:$port"
+    }
+
     private fun recent(key: Key, now: Long) = samples[key]?.takeIf { now - it.at in 0L until 30 * 60_000L }
 
     fun record(
         host: String, elapsedMs: Long, useful: Int, failed: Boolean = false, retryAfterMs: Long = 0L,
-        operation: String = "trends", connectionClass: String = connection(),
+        operation: String = "trends", connectionClass: String = connection(), returned: Int = useful,
     ) {
         val name = server(host)
-        if (name.isEmpty() || name.any { it in "/@?#" }) return
+        if (name.isEmpty()) return
         val now = clock()
+        val key = Key(name, operation, connectionClass)
+        val outcome = when {
+            failed -> Outcome.Failed
+            useful > 0 -> Outcome.Fresh
+            returned > 0 -> Outcome.NoMatches
+            else -> Outcome.Empty
+        }
+        attempts.remove(key)
+        attempts[key] = Attempt(outcome, elapsedMs.coerceAtLeast(0), now)
+        if (attempts.size > 512) attempts.remove(attempts.keys.first())
         if (failed) {
+            // A fast error is not a fast page. Do not update latency, yield, or the last success time.
             val until = now + retryAfterMs.coerceIn(60_000L, 86_400_000L)
-            retryAt[name] = maxOf(retryAt[name] ?: 0L, until)
+            retryAt[name] = maxOf(retryAt.remove(name) ?: 0L, until)
             if (retryAt.size > 512) retryAt.remove(retryAt.keys.first())
             return
         }
-        val key = Key(name, operation, connectionClass)
         val prior = recent(key, now)
         val ms = elapsedMs.coerceIn(1L, 60_000L)
         val count = useful.coerceIn(0, 8).toDouble()
@@ -54,37 +86,43 @@ internal class HostTimings(
         if (samples.size > 512) samples.remove(samples.keys.first())
     }
 
-    fun eligible(host: String): Boolean = (retryAt[server(host)] ?: 0L) <= clock()
+    fun eligible(host: String): Boolean = server(host).let { it.isNotEmpty() && (retryAt[it] ?: 0L) <= clock() }
+
+    fun lastAttempt(host: String, operation: String = "trends"): Attempt? =
+        attempts[Key(server(host), operation, connection())]?.takeIf { clock() - it.at in 0L until 30 * 60_000L }
 
     fun estimate(host: String, operation: String = "trends", connectionClass: String = connection()): Long? =
         recent(Key(server(host), operation, connectionClass), clock())?.ms
 
-    fun priority(host: String, operation: String, connectionClass: String = connection()): Int {
-        val sample = recent(Key(server(host), operation, connectionClass), clock()) ?: return 0
+    fun priority(host: String, operation: String, connectionClass: String = connection()): Int =
+        priority(Key(server(host), operation, connectionClass), clock())
+
+    private fun priority(key: Key, now: Long): Int {
+        if (key.host.isEmpty() || (retryAt[key.host] ?: 0L) > now) return Int.MAX_VALUE
+        val sample = recent(key, now) ?: return 0
         return if (sample.useful >= 0.5) -(sample.useful * 1_000_000 / sample.ms).toInt() else sample.ms.toInt()
     }
 
-    /** Speculative reads only. Reserve every fourth slot for a rotating host, even a previously slow one. */
+    /** Home takes just three hosts. Keep two preferred reads and rotate the third through the rest. */
     fun order(hosts: List<String>, operation: String = "trends", connectionClass: String = connection()): List<String> {
         val now = clock()
-        val candidates = hosts.distinctBy(::server).filter { (retryAt[server(it)] ?: 0L) <= now }
-        if (candidates.size < 2) return candidates
-        val preferred = candidates.sortedBy { priority(it, operation, connectionClass) }
-        if (candidates.size <= 3) return preferred
-        val start = rotation % candidates.size
-        rotation = (rotation + 1) % 1_000_000
-        val result = linkedSetOf<String>()
-        var next = 0
-        var fair = start
-        while (result.size < candidates.size) {
-            if (result.size % 4 == 3) {
-                while (!result.add(candidates[fair % candidates.size])) fair++
-                fair++
-            } else {
-                while (!result.add(preferred[next++])) { /* already in a rotating slot */ }
-            }
+        val seen = hashSetOf<String>()
+        // Score each authority once at the same instant. Keep its original spelling for the request.
+        val candidates = hosts.mapNotNull { host ->
+            val name = server(host)
+            if (!seen.add(name)) return@mapNotNull null
+            val score = priority(Key(name, operation, connectionClass), now)
+            if (score == Int.MAX_VALUE) null else host to score
         }
-        return result.toList()
+        val ordered = candidates.sortedBy { it.second }.mapTo(mutableListOf()) { it.first }
+        if (ordered.size <= 3) return ordered
+        val pool = Key(server(hosts.first()), operation, connectionClass)
+        val turn = rotation.remove(pool) ?: 0
+        rotation[pool] = (turn + 1) % (ordered.size - 2)
+        if (rotation.size > 512) rotation.remove(rotation.keys.first())
+        val index = 2 + turn % (ordered.size - 2)
+        ordered.add(2, ordered.removeAt(index))
+        return ordered
     }
 }
 

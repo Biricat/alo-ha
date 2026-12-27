@@ -697,7 +697,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                 posts.isEmpty() && state.pageFailures.isNotEmpty() -> NothingHere(vm, "", state.pageFailures.values.toList()) {
                     vm.loadMore(tab, retry = true)
                 }
-                posts.isEmpty() && matching.isEmpty() && state.hasMore && !state.loading && vm.view.display.layout != app.marumaru.model.Layout.Shorts ->
+                posts.isEmpty() && matching.isEmpty() && state.hasMore && !state.loading ->
                     PostFeed(vm, posts, vm.view.display, vm.filter.cw, resetKey = state.version,
                         onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
                         current = current, pageInfo = PageInfo(true, vm.pageLatencyMs(tab), state.completedPages, current))
@@ -716,14 +716,16 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     uiText.nothingMatchesYourFilters,
                     actions = listOf(EmptyScreenAction(uiText.filters, Ix.Filter, onOpenSheet)),
                 )
-                else -> androidx.compose.runtime.key(revealId) {
-                    PostFeed(
-                        vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
-                        groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
-                        current = current, pageRetry = vm.pageRetry(tab),
-                        pageInfo = PageInfo(state.hasMore || pending, vm.pageLatencyMs(tab), state.completedPages, current && !state.loading),
-                    )
-                }
+                else -> PostFeed(
+                    vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop,
+                    onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
+                    groupCopies = true, forYou = tab == ForYouTab,
+                    onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen,
+                    onDwell = if (tab == ForYouTab) vm::dwelled else null,
+                    resetKey = state.version, revealId = revealId, onScrolling = updates::scrolling,
+                    current = current, pageRetry = vm.pageRetry(tab),
+                    pageInfo = PageInfo(state.hasMore || pending, vm.pageLatencyMs(tab), state.completedPages, current && !state.loading),
+                )
             }
             if (active && available) {
                 Surface(

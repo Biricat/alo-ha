@@ -666,7 +666,7 @@ class FeedViewModel : ViewModel() {
             f.network == Network.Bluesky -> account?.host ?: "public.api.bsky.app"
             else -> f.host
         }
-        job("@${f.handle.removePrefix("@")}", host, "profile", "local:${f.network}:${f.host}:${f.id}") { cursor ->
+        job("@${f.handle.removePrefix("@")}", host, "profile", "local:${f.network}:${f.host}:${f.id}:${account?.key}") { cursor ->
             Social.profilePosts(f.ref, account, renewed, cursor)
         }
     }
@@ -709,6 +709,11 @@ class FeedViewModel : ViewModel() {
         }
     }
 
+    private val firstPages = FirstPages(viewModelScope)
+
+    private suspend fun firstPage(source: Job, previous: List<Post>) =
+        firstPages.read(feedGeneration, source) { readSource(source, null, previous) }
+
     /** Keep transport timing separate from the time spent classifying and ranking posts locally. */
     private suspend fun readSource(source: Job, cursor: String?, previous: List<Post> = emptyList()): Page {
         val host = source.host ?: return withContext(Dispatchers.IO) { source.load(cursor) }
@@ -730,7 +735,7 @@ class FeedViewModel : ViewModel() {
             val ms = start.elapsedNow().inWholeMilliseconds
             val known = previous.mapTo(mutableSetOf()) { it.id }
             val useful = page.posts.filtered(filter, keepOrder = true).count { it.id !in seenIds && it.id !in deleted && known.add(it.id) }
-            hostTimings.record(host, ms, useful, operation = source.operation)
+            hostTimings.record(host, ms, useful, operation = source.operation, returned = page.posts.size)
         }
         return page
     }
@@ -742,8 +747,12 @@ class FeedViewModel : ViewModel() {
 
     internal fun pageLatencyMs(tab: HomeTab): Long? {
         val cursors = feed(tab).next
-        return jobsFor[tab.key].orEmpty().mapNotNull { source ->
-            if (source.key in cursors) source.host?.let { hostTimings.estimate(it, source.operation) } else null
+        // An empty page in 10 ms gives no indication that new rows can arrive that quickly.
+        val sources = jobsFor[tab.key].orEmpty().filter { it.key in cursors && it.key !in feed(tab).pageFailures }
+        return sources.mapNotNull { source ->
+            val host = source.host ?: return@mapNotNull null
+            if (hostTimings.lastAttempt(host, source.operation)?.outcome == HostTimings.Outcome.Fresh)
+                hostTimings.estimate(host, source.operation) else null
         }.minOrNull()
     }
 
@@ -770,6 +779,7 @@ class FeedViewModel : ViewModel() {
         val age = nowMillis() - (feed(tab).updatedAt ?: nowMillis())
         kotlinx.coroutines.delay((30_000L - age).coerceIn(300L, 30_000L))
         while (valid()) {
+            updates.awaitIdle()
             if (!current()) {
                 kotlinx.coroutines.delay(120_000)
                 continue
@@ -782,10 +792,12 @@ class FeedViewModel : ViewModel() {
                     sources.forEach { source ->
                         launch {
                             try {
+                                updates.awaitIdle()
                                 val page = backgroundSlots.withPermit {
                                     if (!current()) return@launch
-                                    readSource(source, null, feed(tab).posts + updates.pending)
+                                    firstPage(source, feed(tab).posts + updates.pending)
                                 }
+                                updates.awaitIdle()
                                 if (!current()) return@launch
                                 val known = (feed(tab).posts + updates.pending).mapTo(mutableSetOf()) { it.id }
                                 val candidates = page.posts.filter { it.id !in seenIds && known.add(it.id) }.take(FeedUpdates.LIMIT)
@@ -909,7 +921,7 @@ class FeedViewModel : ViewModel() {
                 val label = source.key
                 launch {
                     try {
-                        val page = readSource(source, null, previous)
+                        val page = firstPage(source, previous)
                         val ordered = if (ranked) page.posts else inOrder(page.posts, sortOf(tab))
                         // Do only the first screen of classification up front. Preserve the original
                         // translation decision for each post without making its neighbours wait.
@@ -1070,7 +1082,7 @@ class FeedViewModel : ViewModel() {
                 }
                 if (!result.fromCache && result.connection == connectionClass()) {
                     val useful = fresh.filtered(filter, keepOrder = true).count { it.id !in seenIds }
-                    hostTimings.record(host, result.ms, useful, operation = operation)
+                    hostTimings.record(host, result.ms, useful, operation = operation, returned = page.posts.size)
                 }
                 if (fresh.isEmpty()) return@readHosts
                 val tagged = Page(fresh, null).tagged().posts
@@ -1089,7 +1101,10 @@ class FeedViewModel : ViewModel() {
             if (!current()) return@coroutineScope
             withContext(Dispatchers.IO) { Discover.beyond(n, account).second }
         }
-        if (current()) collect(rest - initial.toSet())
+        if (current()) {
+            val started = initial.mapTo(mutableSetOf(), hostTimings::server)
+            collect(rest.filterNot { hostTimings.server(it) in started })
+        }
     }
 
     // Only the foreground Home page broadens its pool. A cover or background transition cancels
@@ -3330,7 +3345,7 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { json.decodeFromString<Map<String, String>>(readFileText(translationsFile)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }
-        if (!savingData) refresh(ForYouTab)
+        if (Has.forYou && !savingData) refresh(ForYouTab)
         viewModelScope.launch {
             firstScreenReady()
             refreshInbox()

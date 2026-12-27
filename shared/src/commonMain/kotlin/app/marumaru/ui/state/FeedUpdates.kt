@@ -3,6 +3,8 @@ package app.marumaru.ui.state
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.net.Job
@@ -11,6 +13,12 @@ import app.marumaru.net.Job
 internal class FeedUpdates {
     var pending by mutableStateOf(emptyList<Post>())
         private set
+    private var moving by mutableStateOf(false)
+    fun scrolling(active: Boolean) { moving = active }
+    suspend fun awaitIdle() {
+        if (moving) snapshotFlow { moving }.first { !it }
+    }
+
     private var quiet = 0
     private val lastHost = mutableMapOf<String, Long>()
     private val last = mutableMapOf<String, Long>()
@@ -18,7 +26,7 @@ internal class FeedUpdates {
     // Two different servers at most per pass. Even a host that usually returns repeats gets a turn.
     fun next(sources: List<Job>, timings: HostTimings, now: Long): List<Job> {
         if (pending.size >= LIMIT) return emptyList()
-        fun Job.server() = host.orEmpty().trim().lowercase().trimEnd('.')
+        fun Job.server() = timings.server(host.orEmpty())
         val ordered = sources.groupBy { it.server() }.mapNotNull { (host, jobs) ->
             if (host.isEmpty() || !timings.eligible(host) || lastHost[host]?.let { now - it in 0L until 45_000L } == true) null
             else jobs.minWith(compareBy<Job> { last[it.key] ?: Long.MIN_VALUE }

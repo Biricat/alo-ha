@@ -103,7 +103,7 @@ class FeedUpdatesTest {
     @Test fun cooldownAppliesToTheWholeServerAcrossAccountsAndOperationsButNotOtherPorts() {
         val one = source("Social.example.", "following", "account:one")
         val two = source("social.example", "following", "account:two")
-        val publicFeed = source("SOCIAL.example")
+        val publicFeed = source("SOCIAL.example:443")
         val alternate = source("social.example:8443")
         val timelines = listOf(one, two, publicFeed)
         val first = updates.next(timelines, timings, now).single()

@@ -39,9 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -55,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.currentStateAsState
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Taller than wide: what the Shorts view shows. Videos whose shape the network doesn't give are left out. */
 fun Media.isVertical() = video && aspect != null && aspect!! < 0.9f
@@ -68,7 +65,7 @@ fun Post.shortVideo() = media.firstOrNull { it.isVertical() }
  * tapping it pauses. Who posted it and what they wrote sit at the bottom, the actions down the right.
  */
 @Composable
-fun ShortsFeed(
+internal fun ShortsFeed(
     vm: FeedViewModel,
     posts: List<Post>,
     scrollToTop: Int,
@@ -77,10 +74,14 @@ fun ShortsFeed(
     onLoadMore: (() -> Unit)?,
     onSeen: ((Post) -> Unit)?,
     onDwell: ((Post, Long) -> Unit)?,
-    current: Boolean = true,
+    current: Boolean,
+    pageInfo: PageInfo?,
+    paging: PageLookahead,
+    revealId: Int,
+    onScrolling: ((Boolean) -> Unit)?,
 ) {
     val pager = rememberPagerState { posts.size }
-    val loadMore by rememberUpdatedState(onLoadMore)
+    FeedViewport(revealId, onScrolling, { pager.isScrollInProgress }) { pager.requestScrollToPage(0) }
     val still = reduceMotion()
     LaunchedEffect(scrollToTop) {
         if (scrollToTop > 0) {
@@ -88,9 +89,9 @@ fun ShortsFeed(
         }
     }
     LaunchedEffect(resetKey) { if (resetKey > 0 && pager.currentPage < 2) pager.scrollToPage(0) }
-    // The next page well before the end; with no vertical videos yet this keeps asking until some come (or the feed ends).
-    LaunchedEffect(pager, posts.size, loadingMore) {
-        snapshotFlow { pager.currentPage >= posts.size - 4 }.distinctUntilChanged().collect { if (it && !loadingMore) loadMore?.invoke() }
+    if (current) paging.Observe(pageInfo, posts.size, loadingMore, vm.savingData, onLoadMore) {
+        val index = pager.settledPage
+        PageViewport(index, (index + 2).coerceAtMost(posts.lastIndex), posts.size, 1, pager.lastScrolledBackward)
     }
     if (posts.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -114,7 +115,7 @@ fun ShortsFeed(
         },
         beyondViewportPageCount = 1, key = { posts[it].id },
     ) { i ->
-        ShortPage(vm, posts[i], playing = onScreen && !covered && i == pager.settledPage)
+        ShortPage(vm, posts[i], playing = current && onScreen && !covered && i == pager.settledPage)
     }
 }
 

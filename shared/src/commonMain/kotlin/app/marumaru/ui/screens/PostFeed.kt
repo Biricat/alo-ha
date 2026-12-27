@@ -145,6 +145,27 @@ internal fun TrackVisiblePosts(
     }
 }
 
+/** A manual reveal goes to the first new row without tearing down the list or its image loaders. */
+@Composable
+internal fun FeedViewport(
+    revealId: Int, onScrolling: ((Boolean) -> Unit)?, scrolling: () -> Boolean, toTop: () -> Unit,
+) {
+    val previous = remember { intArrayOf(revealId) }
+    SideEffect {
+        if (previous[0] != revealId) {
+            previous[0] = revealId
+            toTop()
+        }
+    }
+    if (onScrolling != null) {
+        val moving by rememberUpdatedState(scrolling)
+        LaunchedEffect(onScrolling) {
+            try { snapshotFlow { moving() }.collect(onScrolling) }
+            finally { onScrolling(false) }
+        }
+    }
+}
+
 /** An error in an older page keeps the existing rows and their scroll state on screen. */
 class PageRetry(val message: String, val retry: () -> Unit)
 
@@ -175,6 +196,8 @@ fun PostFeed(
     groupCopies: Boolean = false,
     /** Changes on each refresh; the list then scrolls back to the top. */
     resetKey: Int = 0,
+    revealId: Int = 0,
+    onScrolling: ((Boolean) -> Unit)? = null,
     /** Called once for each post that scrolls into view (For you learns from what you scroll past). */
     onSeen: ((Post) -> Unit)? = null,
     /** Called as a post leaves the screen, with how long it was on it. */
@@ -183,7 +206,7 @@ fun PostFeed(
 ) {
     val still = app.marumaru.ui.platform.reduceMotion()
     val loadMore by rememberUpdatedState(onLoadMore.takeIf { pageRetry == null })
-    val paging = remember(resetKey, vm.feedGeneration, display.layout) { PageLookahead() }
+    val paging = remember(resetKey, revealId, vm.feedGeneration, display.layout) { PageLookahead() }
     val headerRows = if (header == null) 0 else 1
     val footer = @Composable {
         if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
@@ -208,11 +231,15 @@ fun PostFeed(
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides autoplay) {
             when (display.layout) {
                 Layout.Shorts -> Box(modifier.fillMaxSize()) {
-                    ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, loadMore, onSeen, onDwell, current)
-                    if (pageRetry != null && !loadingMore) androidx.compose.material3.Surface(Modifier.align(Alignment.BottomCenter)) { footer() }
+                    ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, loadMore, onSeen, onDwell,
+                        current, pageInfo, paging, revealId, onScrolling)
+                    if (!loadingMore && (pageRetry != null || paging.manual && pageInfo?.hasNext == true)) {
+                        androidx.compose.material3.Surface(Modifier.align(Alignment.BottomCenter)) { footer() }
+                    }
                 }
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
+                    FeedViewport(revealId, onScrolling, { state.isScrollInProgress }) { state.requestScrollToItem(0) }
                     PreparePreviews(vm, posts, display, current) {
                         if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
                             val rows = info.visibleItemsInfo
@@ -252,6 +279,7 @@ fun PostFeed(
                 }
                 else -> {
                     val state = rememberLazyListState()
+                    FeedViewport(revealId, onScrolling, { state.isScrollInProgress }) { state.requestScrollToItem(0) }
                     PreparePreviews(vm, posts, display, current) {
                         if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
                             val rows = info.visibleItemsInfo

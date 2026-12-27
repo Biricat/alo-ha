@@ -63,7 +63,7 @@ object Sources {
             Network.Bluesky -> a?.host ?: "public.api.bsky.app"
             else -> a?.host ?: Browse.host(n)
         }
-        job(n.label, host, "public", "public:${n.name}:$host") { cursor ->
+        job(n.label, host, "public", "public:${n.name}:$host:${a?.key}") { cursor ->
             public(n, a, cursor, renewed, server = host)
         }
     }
