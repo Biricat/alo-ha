@@ -254,8 +254,7 @@ sealed interface Route {
 
 class FeedViewModel : ViewModel() {
     // Declared first: init code further down already loads tabs.
-    /** Each tab's load in progress, so a pull can start it over. */
-    private val refreshing = mutableMapOf<String, kotlinx.coroutines.Job>()
+    private val requests = FeedRequests()
     private val activeRefresh = mutableMapOf<String, FeedRefresh>()
 
     private val prefs = keyValues("home")
@@ -511,7 +510,6 @@ class FeedViewModel : ViewModel() {
 
     // Declared before init: init starts the first refresh, which records its sources here.
     /** The sources behind each tab, kept so the next pages come from the same ones. */
-    private val paging = mutableMapOf<String, kotlinx.coroutines.Job>()
     private val jobsFor = mutableMapOf<String, List<Job>>()
 
 
@@ -566,12 +564,7 @@ class FeedViewModel : ViewModel() {
         // Pending learning and saves keep their original model, including on a quick switch back.
         forYou = rankingModels.getOrPut(next) { ForYou(next) }
         forYouSummary = forYou.summary()
-        val tab = ForYouTab.key
-        listOf(refreshing, paging, widening).forEach { it.remove(tab)?.cancel() }
-        activeRefresh.remove(tab)
-        jobsFor.remove(tab)
-        savedTabs.remove(tab)
-        feeds = feeds - tab
+        invalidateFeed(ForYouTab)
         seenInForYou.clear()
         shownForYou.clear()
         engaged.clear()
@@ -641,11 +634,24 @@ class FeedViewModel : ViewModel() {
     /** Following someone, here or through your account. */
     fun isFollowing(p: Person) = p.isFollowing == true || followsLocally(p)
 
+    private var followRevision = settings.getLong("localFollowRevision", 0L)
+
     private fun setLocalFollow(p: Person, on: Boolean) {
+        if (followsLocally(p) == on) return
         localFollows = localFollows.filterNot { personKey(it.network, it.handle, it.host) == personKey(p.network, p.handle, p.host) } +
             (if (on) listOf(LocalFollow(p.network, p.host, p.id, p.handle, p.name, p.avatar)) else emptyList())
-        settings.edit { putString("localFollows", json.encodeToString(localFollows)) }
+        followRevision++
+        settings.edit {
+            putString("localFollows", json.encodeToString(localFollows))
+            putLong("localFollowRevision", followRevision)
+        }
+        // A repost may be from a different author. Rebuild just the two feeds that mix local sources.
+        deviceFollowTabs.forEach(::invalidateFeed)
+        pruneFeeds()
+        forYouInNetwork.clear()
+        forYouFollowing = emptySet()
         refresh(FollowingTab)
+        if (homeTabs.getOrNull(homePage) == ForYouTab) refresh(ForYouTab)
     }
 
     /** Follows "@user@server", a Bluesky handle or an npub on this device. Returns an error to show, or null. */
@@ -685,14 +691,22 @@ class FeedViewModel : ViewModel() {
         rememberMyPictures()
     }
 
+    private fun invalidateFeed(tab: HomeTab) {
+        val key = tab.key
+        activeRefresh.remove(key)
+        jobsFor.remove(key)
+        savedTabs.remove(key)
+        lastWiden.remove(key)
+        checkUpTo.remove(key)
+        feeds = feeds + (key to requests.invalidate(key, feed(tab)))
+    }
+
     /** Join an active load on repeated pulls. Never restart an unfinished first page. */
     fun refresh(tab: HomeTab, force: Boolean = false) {
-        if (refreshing[tab.key]?.isActive == true && (!force || feed(tab).loading)) return
-        if (force) refreshInbox() // a pull looks for anything new, notifications too
-        refreshing.remove(tab.key)?.cancel()
-        paging.remove(tab.key)?.cancel()
-        widening.remove(tab.key)?.cancel()
-        refreshing[tab.key] = viewModelScope.launch { refreshSources(tab, sourcesFor(tab), force) }
+        requests.refresh(tab.key, force, feed(tab).loading) {
+            if (force) refreshInbox() // a pull looks for anything new, notifications too
+            viewModelScope.launch { refreshSources(tab, sourcesFor(tab), force) }
+        }
     }
 
     private fun sourcesFor(tab: HomeTab): List<Job> {
@@ -727,9 +741,8 @@ class FeedViewModel : ViewModel() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (generation == feedGeneration && connection == connectionClass()) {
-                hostTimings.record(host, start.elapsedNow().inWholeMilliseconds, 0, failed = true,
-                    retryAfterMs = hostRetryDelay(e), operation = source.operation)
+            if (generation == feedGeneration) {
+                hostTimings.failure(host, source.operation, connection, start.elapsedNow().inWholeMilliseconds, hostRetryDelay(e))
             }
             throw e
         }
@@ -1008,9 +1021,6 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    /** The background pass of each tab that reaches past your own servers ([widen]). */
-    private val widening = mutableMapOf<String, kotlinx.coroutines.Job>()
-
     /** Posts the background pass adds to one tab from each network; past this, a feed is long enough to scroll for a while. */
     private val wideMax = 60
 
@@ -1024,8 +1034,8 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch {
             androidx.compose.runtime.snapshotFlow { !onlineConnection() || savingData }.collect { paused ->
                 if (paused) {
-                    widening.values.forEach { it.cancel() }
-                    widening.clear()
+                    requests.widening.values.forEach { it.cancel() }
+                    requests.widening.clear()
                 }
             }
         }
@@ -1073,9 +1083,7 @@ class FeedViewModel : ViewModel() {
             }
             val elapsed = start.elapsedNow().inWholeMilliseconds
             if (page == null) {
-                if (current() && connection == connectionClass()) {
-                    hostTimings.record(host, elapsed, 0, failed = true, retryAfterMs = retry, operation = operation)
-                }
+                if (current()) hostTimings.failure(host, operation, connection, elapsed, retry)
                 return null
             }
             return HostPage(page, elapsed, cached, connection)
@@ -1185,9 +1193,9 @@ class FeedViewModel : ViewModel() {
 
     /** Each server with a cursor remains independently pageable in the custom feed. */
     private fun widenCustom(tab: HomeTab, feed: CustomFeed) {
-        widening.remove(tab.key)?.cancel()
+        requests.widening.remove(tab.key)?.cancel()
         val version = feed(tab).version
-        widening[tab.key] = viewModelScope.launch {
+        requests.widening[tab.key] = viewModelScope.launch {
             firstScreenReady()
             feed.sources.forEach { source ->
                 CustomFeeds.everyServerOf(feed, source).forEach { n ->
@@ -1306,7 +1314,7 @@ class FeedViewModel : ViewModel() {
         val generation = feedGeneration
         fun current() = feedGeneration == generation && feed(tab).version == state.version
         if (jobs.isEmpty()) return
-        paging[tab.key] = viewModelScope.launch {
+        requests.paging[tab.key] = viewModelScope.launch {
             setFeed(tab) { it.copy(loadingMore = true) }
             jobs.map { source ->
                 val label = source.key
@@ -1349,10 +1357,7 @@ class FeedViewModel : ViewModel() {
             source.host?.let { source.key to it }
         }.toMap())
     }
-    private fun fileName(key: String): String {
-        val scope = if (key == ForYouTab.key) "-${forYou.scopeId}" else ""
-        return "$feedGeneration-${key.hashCode().toUInt()}$scope.json"
-    }
+    private fun fileName(key: String) = feedFileName(key, feedGeneration, forYou.scopeId, followRevision)
 
     // Read only the first visible feed at startup. Never replace a newer result with a slow read.
     private val savedTabs = allTabs.mapTo(mutableSetOf()) { it.key }
@@ -1404,10 +1409,7 @@ class FeedViewModel : ViewModel() {
         lastWiden.clear()
         feedGeneration++
         prefs.edit { putLong("feedGeneration", feedGeneration) }
-        listOf(refreshing, paging, widening).forEach { jobs ->
-            jobs.values.forEach { it.cancel() }
-            jobs.clear()
-        }
+        requests.clear()
         cancelPrefetch()
         activeRefresh.clear()
         jobsFor.clear()
@@ -3101,13 +3103,7 @@ class FeedViewModel : ViewModel() {
         settings.edit { putString("browse", json.encodeToString(browseHosts)) }
         forgetDiscover(n)
         // A saved public timeline and its cursor belong to the host that produced them.
-        listOf(AllTab, ForYouTab).forEach { tab ->
-            listOf(refreshing, paging, widening).forEach { it.remove(tab.key)?.cancel() }
-            activeRefresh.remove(tab.key)
-            jobsFor.remove(tab.key)
-            savedTabs.remove(tab.key)
-            feeds = feeds - tab.key
-        }
+        listOf(AllTab, ForYouTab).forEach(::invalidateFeed)
         message = uiText.browsingNetworkFromHost(n.label, cleanHost(host))
         refresh(AllTab)
         if (homeTabs.getOrNull(homePage) == ForYouTab) refresh(ForYouTab)

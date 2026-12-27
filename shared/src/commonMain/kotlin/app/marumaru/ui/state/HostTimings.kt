@@ -52,6 +52,13 @@ internal class HostTimings(
 
     private fun recent(key: Key, now: Long) = samples[key]?.takeIf { now - it.at in 0L until 30 * 60_000L }
 
+    /** A network handoff makes latency ambiguous, but cannot lift a server's Retry-After. */
+    fun failure(host: String, operation: String, startedOn: String, elapsedMs: Long, retryAfterMs: Long) {
+        if (startedOn != connection() && retryAfterMs <= 0L) return
+        record(host, elapsedMs, 0, failed = true, retryAfterMs = retryAfterMs,
+            operation = operation, connectionClass = startedOn)
+    }
+
     fun record(
         host: String, elapsedMs: Long, useful: Int, failed: Boolean = false, retryAfterMs: Long = 0L,
         operation: String = "trends", connectionClass: String = connection(), returned: Int = useful,

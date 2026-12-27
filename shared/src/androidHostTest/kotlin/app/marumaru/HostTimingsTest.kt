@@ -16,6 +16,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostTimingsTest {
+    @Test fun aRateLimitReceivedDuringAHandoffStillPausesTheServer() {
+        var now = 1_000L
+        var network = "wifi"
+        val times = HostTimings(clock = { now }, connection = { network })
+        val start = network
+        network = "metered"
+        val retry = hostRetryDelay(HttpError(429, "", "Slow down", "300"))
+        times.failure("busy.example", "following", start, 340L, retry)
+        times.failure("disconnected.example", "public", start, 180L, 0L)
+        assertNull(times.lastAttempt("busy.example", "following"))
+        assertTrue(times.eligible("disconnected.example"))
+        now += 299_999
+        assertFalse(times.eligible("busy.example:443"))
+        network = start
+        assertEquals(HostTimings.Outcome.Failed, times.lastAttempt("busy.example", "following")?.outcome)
+        assertNull(times.lastAttempt("disconnected.example", "public"))
+        assertFalse(times.eligible("busy.example"))
+        now++
+        assertTrue(times.eligible("busy.example"))
+    }
+
     @Test fun hostsPortsOperationsAndConnectionsAreIndependent() {
         var connection = "wifi"
         val times = HostTimings(clock = { 1000L }, connection = { connection })

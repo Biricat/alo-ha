@@ -42,3 +42,10 @@ internal data class FeedSnapshot(
 
 /** Only the feeds cache is eligible for pruning. */
 internal expect fun pruneFeedFiles(keep: Set<String>)
+
+/** A saved local feed remains valid only for the same set of on-device follows. */
+internal fun feedFileName(key: String, generation: Long, profile: String, followRevision: Long): String {
+    val scope = if (key == ForYouTab.key) "-$profile" else ""
+    val follows = if (followRevision != 0L && deviceFollowTabs.any { it.key == key }) "-f$followRevision" else ""
+    return "$generation-${key.hashCode().toUInt()}$scope$follows.json"
+}

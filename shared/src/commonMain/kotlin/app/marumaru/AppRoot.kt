@@ -301,6 +301,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
     SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+        val live = rememberFeedUpdates(vm)
         // Keep the header and You on the same profile, independent of posting preferences.
         val profile = vm.accounts.firstOrNull { it.key == vm.profileKey } ?: vm.accounts.firstOrNull()
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -389,7 +390,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
             ) { pad ->
                 places.SaveableStateProvider(tab.name) {
                     when (tab) {
-                        Tab.Home -> HomeScreen(vm, profile, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
+                        Tab.Home -> HomeScreen(vm, profile, pad, scrollToTop, live, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
                         Tab.Discover -> DiscoverScreen(vm, pad)
                         Tab.Compose -> Unit // opens over the tabs
                         Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
@@ -556,9 +557,25 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
     }
 }
 
+/** Keep up to three small buffers when another bottom tab replaces Home. FeedPage still owns
+ * polling, so leaving Home cancels every outstanding check. Never save posts in the activity bundle. */
+@Composable
+private fun rememberFeedUpdates(vm: FeedViewModel): Map<String, FeedUpdates> {
+    return listOf(FollowingTab, AllTab, ForYouTab).associate { tab ->
+        val version by remember(vm, tab.key) { androidx.compose.runtime.derivedStateOf { vm.feed(tab).version } }
+        val follows = if (tab == AllTab) null else vm.localFollows
+        tab.key to remember(vm, tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, follows) {
+            FeedUpdates()
+        }
+    }
+}
+
 /** Home: the app bar, then Following / All tabs that swipe sideways. */
 @Composable
-fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+private fun HomeScreen(
+    vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scrollToTop: Int,
+    live: Map<String, FeedUpdates>, onOpenSheet: () -> Unit, onAddAccount: () -> Unit,
+) {
     val tabs = vm.homeTabs
     // Remember the open tab across bottom-tab switches, which dispose this screen.
     val still = reduceMotion()
@@ -566,14 +583,6 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
     LaunchedEffect(pager.currentPage) { vm.homePage = pager.currentPage }
     val scope = rememberCoroutineScope()
     val refresh = remember(tabs.map { it.key }) { tabs.associate { it.key to HeaderRefresh() } }
-    // Keep the three live feeds' small update buffers across swipes. Keeping entire
-    // neighbouring pages composed also starts image requests for their offscreen rows.
-    val live = listOf(FollowingTab, AllTab, ForYouTab).associate { tab ->
-        val version by remember(vm, tab.key) { androidx.compose.runtime.derivedStateOf { vm.feed(tab).version } }
-        tab.key to remember(tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, vm.localFollows) {
-            FeedUpdates()
-        }
-    }
     val currentTab = tabs[pager.currentPage.coerceIn(tabs.indices)]
     // Only what this button's sheet changes: blocks and hidden languages have their own places in Settings.
     val filtered = vm.filter.let { f -> FilterSpec().let { d -> f.networks != d.networks || f.reposts != d.reposts || f.replies != d.replies || f.mediaOnly != d.mediaOnly } }
