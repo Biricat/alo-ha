@@ -1341,7 +1341,7 @@ class FeedViewModel : ViewModel() {
             }
             // What's in the pictures (topics, For you) can wait until everything that's about to show is checked.
             if (understandPosts && !done.nudity && done.imageLabels.isEmpty() && !shouldEaseOff()) {
-                runCatching { Classify.tag(listOf(done), images = true, LATER + here) }.getOrNull()?.firstOrNull()?.let { named -> if (named.imageLabels.isNotEmpty()) land(tab, done.copy(imageLabels = named.imageLabels)) }
+                runCatching { Classify.tag(listOf(done.ownPictures()), images = true, LATER + here) }.getOrNull()?.firstOrNull()?.let { named -> if (named.imageLabels.isNotEmpty()) land(tab, done.copy(imageLabels = named.imageLabels)) }
             }
         } }
     }
@@ -1787,7 +1787,7 @@ class FeedViewModel : ViewModel() {
         }
         val checked = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) {
             try {
-                val result = Classify.check(p, priority) ?: return@withTimeoutOrNull null
+                val result = Classify.check(p.ownPictures(), priority) ?: return@withTimeoutOrNull null
                 // Muted words can match the picture labels too.
                 if (needsImageLabels(p)) Classify.tag(listOf(result), images = true, priority).first() else result
             } catch (cancelled: CancellationException) {
@@ -1816,9 +1816,10 @@ class FeedViewModel : ViewModel() {
     suspend fun labelled(t: Thread): List<Post> = quickLabels(t.ancestors + t.focus + t.replies.map { it.first })
 
     /** Posts with media that haven't been checked yet, marked so they wait for [checkOne] (see [tagged]). */
-    private fun withPicturesPending(posts: List<Post>) = posts.map { post ->
-        if (!understandImages || post.media.isEmpty() || filter.trusts(post)) post
-        else post.preparePictures(Classify.cachedPictures(post, needsImageLabels(post)), filter.showSensitive)
+    private fun withPicturesPending(posts: List<Post>) = posts.map(::preparePictures)
+
+    internal fun preparePictures(post: Post) = post.preparePictures(filter, understandImages) {
+        Classify.cachedPictures(it, needsImageLabels(it))
     }
 
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */

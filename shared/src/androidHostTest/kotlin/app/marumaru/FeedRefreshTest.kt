@@ -20,6 +20,7 @@ import app.marumaru.ui.state.FeedRefresh.RecommendationNotice
 import app.marumaru.ui.state.FeedState
 import app.marumaru.ui.state.appendPage
 import app.marumaru.ui.state.applyPictureResult
+import app.marumaru.ui.state.ownPictures
 import app.marumaru.ui.state.preparePictures
 import app.marumaru.ui.state.finishPictureCheck
 import app.marumaru.ui.state.withLike
@@ -201,6 +202,34 @@ class FeedRefreshTest {
         assertNull(run.recommendationNotice(done.copy(posts = listOf(first.copy(picturesPending = true))), true, 0))
         val last = done.appendPage("fast", "older", listOf(first), "older")
         assertEquals(RecommendationNotice.CaughtUp, run.recommendationNotice(last, true, 0))
+    }
+
+    @Test fun attachmentsUseTheirOwnTrustAndReaderEvenInAnAlreadyCheckedRow() {
+        val photo = Media("photo", null, 1f)
+        val quote = other.copy(handle = "@guest", via = "reader", media = listOf(photo))
+        val wrapper = first.copy(quoted = quote)
+        val rules = FilterSpec(trustedPeople = setOf("Mastodon:lee"))
+        val seen = mutableListOf<Post>()
+        fun prepare(p: Post) = p.preparePictures(rules, true) {
+            seen += it
+            if (it.via == "reader" && it.media == listOf(photo)) Classify.Saved(nudity = true) else null
+        }
+        assertSame(wrapper, prepare(wrapper))
+        val trusted = first.copy(media = listOf(photo))
+        assertSame(trusted, prepare(trusted))
+        assertSame(quote, quote.preparePictures(rules, false) { error("Checks disabled") })
+        val checked = prepare(quote)
+        assertTrue(checked.covered && checked.nudity)
+        assertFalse(checked.picturesPending)
+        val switched = quote.copy(via = "other")
+        val edited = quote.copy(media = listOf(Media("edited", null, 1f)))
+        assertTrue(prepare(switched).picturesPending)
+        assertTrue(prepare(edited).picturesPending)
+        assertEquals(listOf(quote, switched, edited), seen)
+        assertSame(quote, quote.ownPictures())
+        val outer = wrapper.copy(media = listOf(photo))
+        assertEquals(trusted, outer.ownPictures())
+        assertSame(quote, outer.copy(picturesPending = true).finishPictureCheck(trusted, false).quoted)
     }
 
     @Test fun timeoutReleasesOnlyTextUntilARealVerdictArrives() {

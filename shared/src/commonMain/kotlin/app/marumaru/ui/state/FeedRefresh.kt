@@ -1,6 +1,7 @@
 package app.marumaru.ui.state
 
 import app.marumaru.ai.Classify
+import app.marumaru.model.FilterSpec
 import app.marumaru.model.Post
 import app.marumaru.model.Sort
 
@@ -12,6 +13,14 @@ internal fun Sort.unreadOrder(): Comparator<Post> {
     }
     return primary.thenBy { it.host }.thenBy { it.via }
 }
+
+/** An attachment belongs to the post that supplied it, even inside a quote or reply. */
+internal inline fun Post.preparePictures(filter: FilterSpec, enabled: Boolean, cached: (Post) -> Classify.Saved?): Post =
+    if (!enabled || media.isEmpty() || filter.trusts(this)) this
+    else preparePictures(cached(this), filter.showSensitive)
+
+/** The classifier also follows quotes. Check each displayed post separately, under its own rules. */
+internal fun Post.ownPictures(): Post = if (quoted == null) this else copy(quoted = null)
 
 /** Cached checks must restore the actual labels and cover before the first eligible frame. */
 internal fun Post.preparePictures(saved: Classify.Saved?, showSensitive: Boolean): Post =
