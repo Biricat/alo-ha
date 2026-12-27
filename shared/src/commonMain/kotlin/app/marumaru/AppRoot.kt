@@ -266,7 +266,7 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
+fun App(vm: FeedViewModel, openInbox: String? = null, onInboxOpened: () -> Unit = {}) {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(vm, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
@@ -287,7 +287,7 @@ fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit
 }
 
 @Composable
-private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () -> Unit) {
+private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () -> Unit) {
     // Setup is always on black.
     SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
@@ -302,7 +302,16 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         val snackbar = remember { SnackbarHostState() }
         val top = vm.stack.lastOrNull()
         val scope = rememberCoroutineScope()
-        LaunchedEffect(openInbox) { if (openInbox) { tab = Tab.Inbox; vm.stack.clear(); onInboxOpened() } }
+        var alertError by remember(openInbox) { mutableStateOf<String?>(null) }
+        LaunchedEffect(openInbox) {
+            val target = openInbox ?: return@LaunchedEffect
+            sheetOpen = false
+            inboxFilterOpen = false
+            tab = Tab.Inbox
+            vm.stack.clear()
+            if (target.isNotEmpty()) alertError = vm.openAlert(target)
+            if (alertError == null) onInboxOpened()
+        }
 
         val version = appVersion()
         LaunchedEffect(Unit) { vm.checkForUpdate(version) }
@@ -319,6 +328,17 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         val open: (Tab) -> Unit = { t -> if (t == Tab.Compose) vm.push(Route.Compose(null)) else tab = t }
         // Each tab keeps its place (scroll, search, page) while you're on another.
         val places = rememberSaveableStateHolder()
+        // A combined inbox may contain other accounts' messages. Wait for an explicit dismissal
+        // before showing it if the receiving account or event is no longer available.
+        if (!openInbox.isNullOrEmpty()) {
+            BackHandler(onBack = onInboxOpened)
+            Surface(Modifier.fillMaxSize()) {
+                val failure = alertError
+                if (failure == null) LateLoading()
+                else EmptyScreen(failure, actions = listOf(EmptyScreenAction(uiText.close, Ix.Close, onInboxOpened)))
+            }
+            return@AlohaTheme
+        }
         vm.needAccount?.let { why ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { vm.needAccount = null },

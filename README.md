@@ -64,6 +64,7 @@ Select the **Aloha** target in Xcode. Under **Signing & Capabilities**, choose y
 
 ## Docs
 
+- [Notifications by network](docs/notifications.md) covers inbox events, background checks and privacy.
 - [Private networks](docs/private-networks.md): run your own network and use it from Alo-ha.
 - [Build your own app on Alo-ha](docs/forking.md): your name, icons, colors, networks and features, with updates from here. In public or in private.
 - [Sign and publish the Android app](docs/signing.md): your key, APKs, and the bundle for Google Play.

@@ -55,5 +55,5 @@ fun MainViewController() = ComposeUIViewController {
             }
         }
     }
-    App(vm, IosBackground.openInbox) { IosBackground.openInbox = false }
+    App(vm, IosBackground.openInbox) { IosBackground.openInbox = null }
 }

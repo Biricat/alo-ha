@@ -58,6 +58,7 @@ import app.marumaru.features.Servers
 import app.marumaru.model.Showcase
 import app.marumaru.features.SignUpResult
 import app.marumaru.features.Social
+import app.marumaru.features.InboxTarget
 import app.marumaru.features.Sources
 import app.marumaru.features.Target
 import app.marumaru.features.Thread
@@ -1694,6 +1695,29 @@ class FeedViewModel : ViewModel() {
         private set
     var inboxKinds by mutableStateOf(NoticeKind.entries.toSet())
 
+    /** Only fresh, still-visible events can open a conversation. Never guess from a bare post ID. */
+    internal suspend fun openAlert(target: String): String? {
+        val reader = InboxTarget.account(target, accounts) ?: return uiText.alertUnavailable
+        val page = try {
+            withContext(Dispatchers.IO) { Social.notifications(reader, renewed) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return error.friendly
+        }
+        val current = InboxTarget.account(target, accounts) ?: return uiText.alertUnavailable
+        val notice = InboxTarget.resolve(target, current, page) ?: return uiText.alertUnavailable
+        if (notice.post?.id in deleted || filter.hidesNotice(notice)) return uiText.alertUnavailable
+        val post = notice.post
+        val person = notice.who
+        when {
+            post != null -> push(Route.ThreadOf(post.copy(via = current.key)))
+            notice.kind == NoticeKind.Follow && person != null -> openProfile(person.copy(via = current.key))
+            else -> return uiText.alertUnavailable
+        }
+        return null
+    }
+
     fun refreshInbox() {
         if (inboxLoading || accounts.isEmpty()) return
         viewModelScope.launch {
@@ -1728,9 +1752,10 @@ class FeedViewModel : ViewModel() {
      * place), the rest below, each part newest first. Notifications already shown stay where they are.
      */
     private fun mergeNotices(found: List<Notice>) {
-        Pictures.heardPeople(found.mapNotNull { it.who })
+        val current = found.filter { n -> accounts.any { a -> n.network == a.network && n.id.startsWith(a.key + ":") } }
+        Pictures.heardPeople(current.mapNotNull { it.who })
         val known = notices.mapTo(HashSet()) { it.id }
-        val fresh = found.distinctBy { it.id }.filter { it.id !in known }.sortedByDescending { it.at }
+        val fresh = current.distinctBy { it.id }.filter { it.id !in known }.sortedByDescending { it.at }
         if (fresh.isEmpty()) return
         val top = notices.firstOrNull()?.at
         val (newer, older) = if (top == null) fresh to emptyList() else fresh.partition { it.at > top }
@@ -2932,6 +2957,8 @@ class FeedViewModel : ViewModel() {
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
+        notices = notices.filterNot { it.id.startsWith(a.key + ":") }
+        inboxErrors = emptyList()
         forgetFeeds()
         PrivateNet.useAccounts(accounts)
         if (a.network == Network.Private) {
