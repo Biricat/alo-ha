@@ -582,7 +582,8 @@ private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawB
 @Composable
 private fun ShowReplies(hidden: List<Post>) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
+        // Keep the button's touch bounds inside its row so expansion preserves the focus position.
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Box(Modifier.width(36.dp)) {
