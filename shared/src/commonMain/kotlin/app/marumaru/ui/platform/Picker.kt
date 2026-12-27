@@ -25,3 +25,6 @@ expect fun videoAttachment(f: PickedFile): VideoAttachment
 expect fun fileName(f: PickedFile): String?
 
 expect fun canReadAttachment(f: PickedFile): Boolean
+
+/** The original size when the picker exposes it, without loading the file. */
+expect fun pickedSize(f: PickedFile): Long?

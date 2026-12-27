@@ -2,6 +2,10 @@ package app.marumaru.ui.platform
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import app.marumaru.features.MediaFit
+import app.marumaru.i18n.uiText
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,16 +40,52 @@ actual fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray {
     ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, bounds) }
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
-    val bitmap = ctx.contentResolver.openInputStream(uri).use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-        ?: error("unsupported image")
-    var quality = 90
-    while (true) {
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-        if (out.size() <= maxBytes || quality <= 40) return out.toByteArray()
-        quality -= 10
+    val decoded = ctx.contentResolver.openInputStream(uri).use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: error("unsupported image")
+    val orientation = runCatching {
+        ctx.contentResolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1) }
+    }.getOrNull()
+    // The JPEG copy has no EXIF. Apply the source transform, including mirrored camera images.
+    val transform = Matrix().apply {
+        when (orientation) {
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> setRotate(180f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> { setRotate(90f); postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_90 -> setRotate(90f)
+            ExifInterface.ORIENTATION_TRANSVERSE -> { setRotate(-90f); postScale(-1f, 1f) }
+            ExifInterface.ORIENTATION_ROTATE_270 -> setRotate(-90f)
+        }
+    }
+    var bitmap = if (transform.isIdentity) decoded else
+        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, transform, true)
+    if (bitmap !== decoded) decoded.recycle()
+    try {
+        while (true) {
+            val out = ByteArrayOutputStream()
+            for (quality in 90 downTo 50 step 10) {
+                out.reset()
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) { uiText.imageCannotFit }
+                if (out.size() <= maxBytes) return out.toByteArray()
+            }
+            val longest = maxOf(bitmap.width, bitmap.height)
+            val side = MediaFit.smallerSide(longest, out.size(), maxBytes) ?: error(uiText.imageCannotFit)
+            val scaled = Bitmap.createScaledBitmap(bitmap, maxOf(1, bitmap.width * side / longest),
+                maxOf(1, bitmap.height * side / longest), true)
+            if (bitmap !== scaled) bitmap.recycle()
+            bitmap = scaled
+        }
+    } finally {
+        bitmap.recycle()
     }
 }
+
+actual fun pickedSize(f: PickedFile): Long? = runCatching {
+    AppContext.context.contentResolver.query(Uri.parse(f.ref), arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+        if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it >= 0 } else null
+    }
+}.getOrNull()
 
 actual fun fileName(f: PickedFile): String? =
     AppContext.context.contentResolver.query(Uri.parse(f.ref), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
@@ -55,7 +95,7 @@ actual fun videoAttachment(f: PickedFile): VideoAttachment {
     val ctx = AppContext.context
     val uri = Uri.parse(f.ref)
     val type = ctx.contentResolver.getType(uri) ?: "video/mp4"
-    val size = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c -> if (c.moveToFirst()) c.getLong(0) else -1L } ?: -1L
+    val size = pickedSize(f) ?: -1L
     val body = object : RequestBody() {
         override fun contentType() = type.toMediaTypeOrNull()
         override fun contentLength() = size
@@ -63,7 +103,7 @@ actual fun videoAttachment(f: PickedFile): VideoAttachment {
             ctx.contentResolver.openInputStream(uri)!!.source().use { sink.writeAll(it) }
         }
     }
-    return VideoAttachment(app.marumaru.net.RequestBody(type, native = body), fileName(f) ?: "video.mp4")
+    return VideoAttachment(app.marumaru.net.RequestBody(type, native = body), fileName(f) ?: "video.mp4", size.takeIf { it >= 0 })
 }
 
 actual fun canReadAttachment(f: PickedFile): Boolean = runCatching {

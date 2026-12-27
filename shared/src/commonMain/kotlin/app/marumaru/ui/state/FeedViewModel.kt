@@ -1282,6 +1282,8 @@ class FeedViewModel : ViewModel() {
     /** The most characters a post from [a] can have; null when its server has no limit or doesn't say. */
     fun limit(a: Account): Int? { limitsRead; return Limits.of(a) }
 
+    fun imageLimit(a: Account): Int { limitsRead; return Limits.imageBytes(a) }
+
     fun photoLimit(a: Account, replying: Boolean): Int {
         limitsRead
         return app.marumaru.features.PostOptions.photos(a, replying)

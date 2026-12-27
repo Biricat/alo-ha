@@ -40,7 +40,7 @@ internal suspend fun publishDestinations(
                 continue
             }
             failed[account.key] = e.friendly
-            val rejected = e is HttpError && e.code in 400..499 && e.code !in setOf(408, 409)
+            val rejected = e is app.marumaru.features.MediaTooLarge || e is HttpError && e.code in 400..499 && e.code !in setOf(408, 409)
             if (posted > 0 || (!rejected && !failedToConnect(e))) review += account.key
         } finally {
             draft.uploads?.finish()

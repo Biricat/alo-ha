@@ -5,6 +5,11 @@ package app.marumaru.ui.platform
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import app.marumaru.features.VideoAttachment
+import app.marumaru.features.MediaFit
+import app.marumaru.i18n.uiText
+import platform.Foundation.NSFileSize
+import platform.Foundation.NSNumber
+import platform.UIKit.UIGraphicsImageRendererFormat
 import app.marumaru.net.RequestBody
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
@@ -78,19 +83,31 @@ actual fun rememberPicker(kind: PickKind, max: Int, onPicked: (List<PickedFile>)
 actual fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray {
     val src = UIImage.imageWithContentsOfFile(f.ref) ?: error("unsupported image")
     val (w0, h0) = src.size.useContents { width to height }
-    val scale = minOf(1.0, 2048.0 / maxOf(w0, h0))
-    val w = w0 * scale
-    val h = h0 * scale
-    val img = UIGraphicsImageRenderer(CGSizeMake(w, h)).imageWithActions { _ -> src.drawInRect(CGRectMake(0.0, 0.0, w, h)) }
-    var quality = 0.9
-    while (true) {
-        val d = UIImageJPEGRepresentation(img, quality) ?: error("couldn't encode the image")
-        if (d.length.toInt() <= maxBytes || quality <= 0.4) {
-            return ByteArray(d.length.toInt()).also { b -> b.usePinned { platform.posix.memcpy(it.addressOf(0), d.bytes, d.length) } }
+    val longest = maxOf(w0, h0)
+    var side = minOf(2048, longest.toInt())
+    val format = UIGraphicsImageRendererFormat().apply { scale = 1.0 }
+    while (side > 0) {
+        val w = maxOf(1.0, w0 * side / longest)
+        val h = maxOf(1.0, h0 * side / longest)
+        // Drawing applies the source orientation. A scale of 1 keeps the cap in pixels on Retina screens.
+        val img = UIGraphicsImageRenderer(size = CGSizeMake(w, h), format = format).imageWithActions {
+            src.drawInRect(CGRectMake(0.0, 0.0, w, h))
         }
-        quality -= 0.1
+        var size = 0
+        for (quality in 90 downTo 50 step 10) {
+            val d = UIImageJPEGRepresentation(img, quality / 100.0) ?: error(uiText.imageCannotFit)
+            size = d.length.toInt()
+            if (size <= maxBytes) {
+                return ByteArray(size).also { b -> b.usePinned { platform.posix.memcpy(it.addressOf(0), d.bytes, d.length) } }
+            }
+        }
+        side = MediaFit.smallerSide(side, size, maxBytes) ?: break
     }
+    error(uiText.imageCannotFit)
 }
+
+actual fun pickedSize(f: PickedFile): Long? =
+    (NSFileManager.defaultManager.attributesOfItemAtPath(f.ref, null)?.get(NSFileSize) as? NSNumber)?.longLongValue
 
 // shortcut: the video is read into memory for upload; stream it from the file once the iOS client can.
 actual fun videoAttachment(f: PickedFile): VideoAttachment = VideoAttachment(RequestBody("video/mp4", readFile(f.ref)), fileName(f) ?: "video.mp4")

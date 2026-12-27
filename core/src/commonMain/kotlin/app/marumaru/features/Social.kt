@@ -96,7 +96,7 @@ data class SearchResults(val posts: List<Post>, val people: List<Person>, val er
 class ImageAttachment(val bytes: ByteArray, val alt: String)
 
 /** A video to upload (PeerTube), streamed from the picker so it never sits in memory. */
-class VideoAttachment(val body: RequestBody, val name: String)
+class VideoAttachment(val body: RequestBody, val name: String, val size: Long? = body.bytes?.size?.toLong())
 
 @kotlinx.serialization.Serializable
 data class DraftPoll(val options: List<String>, val hours: Int = 24, val multiple: Boolean = false)
@@ -961,7 +961,16 @@ object Social {
                 null
             } else {
                 val v = d.video!!
-                val channel = get("$h/api/v1/users/me", t)["videoChannels"][0]["id"].str ?: error(uiText.createChannel(a.host))
+                val profile = get("$h/api/v1/users/me", t)
+                val channel = profile["videoChannels"][0]["id"].str ?: error(uiText.createChannel(a.host))
+                if (v.size != null && MediaFit.videoRoom(profile, null) != null) {
+                    val used = try {
+                        get("$h/api/v1/users/me/video-quota-used", t)
+                    } catch (e: HttpError) {
+                        if (e.code == 404) null else throw e
+                    }
+                    if (MediaFit.tooLarge(v.size, MediaFit.videoRoom(profile, used))) throw MediaTooLarge(uiText.videoOverQuota)
+                }
                 val r = postMultipart(
                     "$h/api/v1/videos/upload",
                     listOfNotNull("channelId" to channel, "name" to d.title!!.trim(), "privacy" to "1", d.text.takeIf { it.isNotBlank() }?.let { "description" to it },
