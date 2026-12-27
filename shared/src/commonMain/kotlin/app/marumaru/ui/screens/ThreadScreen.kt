@@ -8,7 +8,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.style.TextDirection
 import app.marumaru.ui.components.ChoiceChip
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.marumaru.ui.components.hideKeyboardOnDrag
@@ -76,6 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -223,14 +229,29 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.comments(
 ) {
     val rows = layout.rows
     val lines = layout.lines
-    items(rows.size, key = { rows[it].key }) { i ->
+    items(rows.size, key = { rows[it].slot }) { i ->
         val r = rows[i]
-        Box(Modifier.fillMaxWidth().threadLines(r.level, lines[i], spacing).padding(start = ThreadIndent * r.level)) {
-            if (r.post != null) {
+        // Keep the same accessibility node at the fold when its first reply replaces the button.
+        // The rest of the post, including its actions, stays independently navigable.
+        val disclosure = when {
+            r.post == null -> Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClickLabel = uiText.showMoreReplies(r.hidden.size)) { onOpen(r.key) }
+                .semantics {
+                    stateDescription = uiText.hidden
+                    expand { onOpen(r.key); true }
+                }
+            r.revealed > 0 -> Modifier.semantics {
+                liveRegion = LiveRegionMode.Polite
+                stateDescription = uiText.countReplies(r.revealed)
+            }
+            else -> Modifier
+        }
+        Box(Modifier.fillMaxWidth().threadLines(r.level, lines[i], spacing).padding(start = ThreadIndent * r.level).then(disclosure)) {
+            if (r.post != null) key(r.key) {
                 val current = vm.shown(r.post)
                 val post = if (current.replyingTo == r.post.replyingTo) current else current.copy(replyingTo = r.post.replyingTo)
                 TimelinePost(post, divider = rows.getOrNull(i + 1)?.level?.let { it == 0 } ?: true)
-            } else ShowReplies(r.hidden) { onOpen(r.key) }
+            } else ShowReplies(r.hidden)
         }
     }
 }
@@ -473,27 +494,40 @@ private fun ReplyAs(vm: FeedViewModel, account: Account, all: List<Account>, onP
 }
 
 /** One row under a post: a comment, or a fold standing in for the [hidden] replies under the comment above. */
-internal data class CommentRow(val key: String, val level: Int, val post: Post? = null, val hidden: List<Post> = emptyList())
+internal data class CommentRow(
+    val key: String, val level: Int, val post: Post? = null, val hidden: List<Post> = emptyList(),
+    // Only the first visible child inherits the fold's list slot. Post state is still keyed by post ID.
+    val slot: String = key, val revealed: Int = 0,
+)
 
 /** Comments at level 2 and deeper fold away under their level-1 comment until its key is in [opened]. */
 internal fun commentRows(comments: List<Pair<Post, Int>>, opened: Set<String>): List<CommentRow> {
     val out = mutableListOf<CommentRow>()
     var folded: MutableList<Post>? = null
     var foldKey: String? = null
+    var firstRevealed = -1
     fun flush() {
         folded?.let { out += CommentRow(requireNotNull(foldKey), 2, hidden = it) }
+        if (firstRevealed in out.indices) {
+            out[firstRevealed] = out[firstRevealed].copy(slot = requireNotNull(foldKey), revealed = out.size - firstRevealed)
+        }
+        firstRevealed = -1
         folded = null
         foldKey = null
     }
     for ((p, level) in comments) {
-        if (level >= 2 && foldKey != null) {
+        if (level >= 2 && foldKey != null && firstRevealed < 0) {
             val hidden = folded ?: mutableListOf<Post>().also { folded = it }
             hidden += p
             continue
         }
         if (level <= 1) flush()
         out += CommentRow("down:" + p.id, level, p)
-        if (level == 1 && "more:" + p.id !in opened) foldKey = "more:" + p.id
+        if (level == 1) {
+            val slot = "more:" + p.id
+            foldKey = slot
+            if (slot in opened) firstRevealed = out.size
+        }
     }
     flush()
     return out
@@ -546,10 +580,9 @@ private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawB
 
 /** The fold: who replied, as a small stack of faces, and "Show replies". */
 @Composable
-private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
+private fun ShowReplies(hidden: List<Post>) {
     Row(
-        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = uiText.showMoreReplies(hidden.size), onClick = onOpen)
-            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Box(Modifier.width(36.dp)) {
