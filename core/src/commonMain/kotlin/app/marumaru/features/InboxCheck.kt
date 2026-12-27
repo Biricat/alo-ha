@@ -5,6 +5,7 @@ import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Notice
+import app.marumaru.model.Network
 import app.marumaru.model.NoticeKind
 import app.marumaru.net.json
 import app.marumaru.platform.keyValues
@@ -45,6 +46,13 @@ object InboxCheck {
         if (privateWake && !PrivatePush.enabled()) return@withLock
         val store = AccountStore()
         var accounts = store.load()
+        val renewed: Renewed = { updated ->
+            accounts = accounts.map { if (it.key == updated.key) updated else it }
+            store.save(accounts)
+        }
+        // A private wake never starts public moderation work. On a timed run use the same Bluesky
+        // response for both features, including replies older than the notification cursor.
+        val moderate = !privateWake && CommentGuard.rules() != null
         val seen = keyValues("push")
         // Blocks and mutes (yours and your accounts') apply to phone notifications too.
         val filter = keyValues("home").getString("filter", null)
@@ -53,16 +61,21 @@ object InboxCheck {
             if (privateWake && !PrivatePush.owns(a)) continue
             val notices = runCatching {
                 withContext(Dispatchers.IO) {
-                    Social.notifications(a, renewed = { renewed -> accounts = accounts.map { if (it.key == renewed.key) renewed else it }; store.save(accounts) })
+                    Social.notifications(a, renewed)
                 }
             }.getOrNull() ?: continue
             val since = seen.getLong(a.key, -1)
             // The first run only records where we are, so installing doesn't flood the shade.
             val fresh = fresh(notices, since, seen.getStringSet("ids:" + a.key, null))
-            val removed = runCatching { CommentGuard.check(a, fresh) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) } }.getOrDefault(emptySet())
+            val removed = if (moderate && a.network == Network.Bluesky) {
+                runCatching { CommentGuard.check(a, notices, renewed) }.getOrDefault(emptySet())
+            } else emptySet()
             fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(a, it) }
             record(a, notices, since)
         }
+        // PeerTube checks video comments directly. It has no equivalent inbox response to reuse.
+        if (moderate) CommentGuard.run(accounts.filter { it.network == Network.PeerTube }, renewed)
+        Unit
     }
 
     data class Preview(val title: String, val text: String)

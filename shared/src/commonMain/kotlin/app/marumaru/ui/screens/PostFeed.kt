@@ -110,9 +110,6 @@ fun ScaledText(display: DisplaySpec, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(base.density, base.fontScale * display.textSize / 15f), content = content)
 }
 
-/** How many posts past the screen get translated in advance. */
-private const val TRANSLATE_AHEAD = 12
-
 /**
  * A list of posts in any layout. [header] scrolls with the list (profile header etc.);
  * the Video layout pages full-screen and has no header.
@@ -145,18 +142,9 @@ fun PostFeed(
         if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
-    val visual = display.layout in setOf(Layout.Gallery, Layout.Grid, Layout.Video, Layout.Shorts)
-    // One entry per post: the same post can arrive twice (a pinned post that's also in the timeline, a repost of
-    // something already shown), and duplicate keys would crash the list.
-    val posts = when {
-        // The Video view is only videos.
-        display.layout == Layout.Video -> all.filter { p -> p.media.any { it.video } }
-        // Shorts is only vertical videos.
-        display.layout == Layout.Shorts -> all.filter { it.shortVideo() != null }
-        // Gallery and Grid are pictures only: text posts never show there.
-        visual -> all.filter { it.media.isNotEmpty() }
-        else -> all
-    }.filter { it.id !in vm.deleted }.distinctBy { it.id }.map(vm::shown)
+    val posts = remember(all, display.layout, vm.deleted, vm.overrides) {
+        feedRows(all, display.layout, vm.deleted, vm.overrides)
+    }
 
     ScaledText(display) {
         val autoplay = remember { AutoplayFocus() }
@@ -205,23 +193,24 @@ fun PostFeed(
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 }
                             .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
                     }
-                    LaunchedEffect(state, posts) {
-                        // Since when each post has been on screen; when it leaves, how long it stayed is the dwell.
-                        val since = HashMap<Any, Long>()
-                        snapshotFlow { state.layoutInfo.visibleItemsInfo.map { it.key } }.collect { keys ->
-                            seen?.let { f -> keys.forEach { k -> posts.firstOrNull { it.id == k }?.let(f) } }
-                            val now = nowMillis()
-                            keys.forEach { if (it !in since) since[it] = now }
-                            (since.keys - keys.toSet()).forEach { k ->
-                                val t = since.remove(k) ?: return@forEach
-                                dwell?.let { d -> posts.firstOrNull { it.id == k }?.let { d(it, now - t) } }
-                            }
+                    val headerRows = if (header == null) 0 else 1
+                    if (onSeen != null || onDwell != null) {
+                        // Appending more rows must not restart the timer for a post that is still visible.
+                        val visible = remember(state) { VisiblePosts() }
+                        LaunchedEffect(state, posts, headerRows) {
+                            snapshotFlow { state.layoutInfo.visibleItemsInfo.mapNotNull { row ->
+                                posts.getOrNull(row.index - headerRows)?.takeIf { it.id == row.key }
+                            } }.collect { rows -> visible.update(rows, nowMillis(), seen, dwell) }
                         }
                     }
-                    // Translate ahead: the next posts are checked and translated before they scroll into view.
-                    LaunchedEffect(state, posts) {
-                        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.distinctUntilChanged().collect { last ->
-                            posts.drop((last - 1).coerceAtLeast(0)).take(TRANSLATE_AHEAD).forEach { p -> vm.ensureLang(p); p.quoted?.let(vm::ensureLang) }
+                    // Read a fixed window. Copying the entire tail of the feed here gets expensive on long lists.
+                    LaunchedEffect(state, posts, headerRows) {
+                        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
+                            for (i in translationWindow(last - headerRows, posts.size)) {
+                                val post = posts[i]
+                                vm.ensureLang(post)
+                                post.quoted?.let(vm::ensureLang)
+                            }
                         }
                     }
                     LazyColumn(modifier.fillMaxSize(), state, contentPadding) {

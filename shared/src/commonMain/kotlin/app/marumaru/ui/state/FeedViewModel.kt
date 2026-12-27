@@ -119,6 +119,7 @@ import app.marumaru.networks.nostr.NostrSign
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.screens.AutoplayMode
+import app.marumaru.ui.screens.meteredConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -130,7 +131,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.joinAll
@@ -171,6 +172,9 @@ data class FeedState(
     val version: Int = 0,
 ) {
     val hasMore get() = next.isNotEmpty()
+
+    /** A successful empty response is authoritative. A failed offline refresh can still show saved posts. */
+    internal fun acceptsSavedPosts() = posts.isEmpty() && (!loaded || errors.isNotEmpty())
 }
 
 /** Screens pushed over the tabs. */
@@ -539,6 +543,15 @@ class FeedViewModel : ViewModel() {
     var pushOn by mutableStateOf(Brand.FCM && settings.getBoolean("privatePush", false))
         private set
 
+    var dataSaver by mutableStateOf(settings.getBoolean("dataSaver", false))
+        private set
+    val savingData get() = dataSaver && meteredConnection()
+
+    fun changeDataSaver(on: Boolean) {
+        dataSaver = on
+        settings.edit { putBoolean("dataSaver", on) }
+    }
+
     var notificationsOn by mutableStateOf(Brand.NOTIFICATIONS && settings.getBoolean("notifications", false))
         private set
 
@@ -619,11 +632,12 @@ class FeedViewModel : ViewModel() {
         Lang.keepIn()
         nostrRelays = relays
         Browse.hosts = browseHosts
-        if (notificationsOn) Background.scheduleInbox(true)
         if (notificationsOn && pushOn) Background.push?.invoke(true)
         rememberMyPictures()
-        if (Has.publicNetworks) refresh(AllTab)
-        if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
+        if (!savingData) {
+            if (Has.publicNetworks) refresh(AllTab)
+            if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
+        }
         refreshMyPictures()
     }
 
@@ -712,25 +726,49 @@ class FeedViewModel : ViewModel() {
 
     /** Image URLs already sent to the image cache. */
     private val prefetched = HashSet<String>()
+    private val downloads = mutableMapOf<String, coil3.request.Disposable>()
+
+    private fun cancelPrefetch() {
+        val active = synchronized(prefetched) {
+            prefetched.removeAll(downloads.keys)
+            downloads.values.toList().also { downloads.clear() }
+        }
+        active.forEach { it.dispose() }
+    }
+
+    init {
+        viewModelScope.launch {
+            androidx.compose.runtime.snapshotFlow { savingData }.collect { if (it) cancelPrefetch() }
+        }
+    }
 
     /**
      * The pictures and avatars of [posts] start downloading now, into the image cache, so they're already there when
      * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
      */
     fun prefetchImages(posts: List<Post>) {
+        if (savingData) return
         val ctx = platformContext()
         val loader = coil3.SingletonImageLoader.get(ctx)
         synchronized(prefetched) {
+            if (savingData) return@synchronized
             if (prefetched.size > 50_000) prefetched.clear()
             posts.forEach { p ->
                 // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
                 val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
-                val urls = media.map { m -> if (!m.video && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true)) m.url else m.thumb ?: m.url } +
-                    listOfNotNull(p.avatar, p.card?.image) + listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.thumb ?: it.url } }
+                val urls = media.mapNotNull { it.feedImage(false) } +
+                    listOfNotNull(p.avatar, p.card?.image) +
+                    listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.feedImage(false) } }
                 urls.forEach { u ->
-                    if (prefetched.add(u)) loader.enqueue(
-                        coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
-                    )
+                    if (prefetched.add(u)) {
+                        val call = loader.enqueue(
+                            coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
+                        )
+                        downloads[u] = call
+                        call.job.invokeOnCompletion {
+                            synchronized(prefetched) { if (downloads[u] === call) downloads.remove(u) }
+                        }
+                    }
                 }
             }
         }
@@ -886,6 +924,7 @@ class FeedViewModel : ViewModel() {
             val here = place + if (homeTabs.getOrNull(homePage) == tab) 0 else 100_000
             var done = checkOne(post, here)
             land(tab, done)
+            if (savingData) return@launch
             if (done.unchecked) {
                 // Once more, when what's on screen has loaded: by then the picture usually has too.
                 kotlinx.coroutines.delay(Timing.CHECK_AGAIN_MS)
@@ -1024,10 +1063,21 @@ class FeedViewModel : ViewModel() {
     private val feedDir = joinPath(cacheDir(), "feeds")
     private fun feedFile(key: String) = joinPath(feedDir, key.hashCode().toUInt().toString() + ".json")
 
-    private fun restoreFeeds() = allTabs.forEach { tab ->
-        val posts = runCatching { json.decodeFromString<List<Post>>(readFileText(feedFile(tab.key))) }.getOrNull() ?: return@forEach
-        // Not "loaded": the tab still refreshes when shown; the saved posts stay until the first source answers.
-        setFeed(tab) { it.copy(posts = posts) }
+    // Read the first visible tab at launch. Other tabs pay for decoding their saved posts only when opened.
+    private val savedTabs = allTabs.mapTo(mutableSetOf()) { it.key }
+    private val startupAccounts = accounts.map { it.key }
+
+    internal fun restoreFeed(tab: HomeTab) {
+        if (!savedTabs.remove(tab.key) || !feed(tab).acceptsSavedPosts()) return
+        if (accounts.map { it.key } != startupAccounts) return
+        viewModelScope.launch {
+            val posts = withContext(Dispatchers.IO) {
+                runCatching { json.decodeFromString<List<Post>>(readFileText(feedFile(tab.key))) }.getOrNull()
+            }
+            // The first network result or an account change may have beaten the disk read.
+            if (posts.isNullOrEmpty() || accounts.map { it.key } != startupAccounts || tab !in allTabs) return@launch
+            if (feed(tab).acceptsSavedPosts()) setFeed(tab) { it.copy(posts = posts) }
+        }
     }
 
     private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
@@ -1037,7 +1087,7 @@ class FeedViewModel : ViewModel() {
     }
 
     // Here, not in the first init: properties initialise top to bottom, and this needs the ones above.
-    init { restoreFeeds() }
+    init { restoreFeed(homeTabs.first()) }
 
     private fun setFeed(tab: HomeTab, f: (FeedState) -> FeedState) {
         val before = feed(tab)
@@ -1281,6 +1331,10 @@ class FeedViewModel : ViewModel() {
      */
     suspend fun checkOne(p: Post, priority: Int = 0): Post {
         if (!p.picturesPending) return p
+        // No speculative classifier downloads. Keep unchecked media covered until an explicit reveal.
+        if (savingData && !Classify.picturesKnown(p.id)) {
+            return p.copy(picturesPending = false, covered = true, unchecked = true)
+        }
         val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching {
             // Muted words also match what's in a picture, so then that has to be known first; else only nudity does.
             if (filter.muted.isNotEmpty() && understandPosts) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() } else Classify.check(p, priority)
@@ -1715,6 +1769,7 @@ class FeedViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        cancelPrefetch()
         saveSeen()
         super.onCleared()
     }
@@ -2141,6 +2196,7 @@ class FeedViewModel : ViewModel() {
      * swapped later; the model keeps downloading, so the next posts in that language are translated.
      */
     private suspend fun pretranslate(posts: List<Post>) {
+        if (savingData) return
         val todo = withContext(Dispatchers.Main) { posts.filter { wantsTranslation(it) && translations[it.id]?.isSuccess != true } }
         if (todo.isEmpty()) return
         // Every language seen gets its model downloading now, not after the wait below runs out.
@@ -2269,6 +2325,7 @@ class FeedViewModel : ViewModel() {
 
     /** Called as a post is shown: translates it when auto-translate is on and it's in another language. */
     fun autoTranslate(p: Post) {
+        if (savingData) return
         val lang = langOf(p)
         if (p.id !in checkedLangs) return
         if (autoTranslate && p.id !in originals && !translations.containsKey(p.id) && Lang.canTranslate(lang) &&
@@ -2353,7 +2410,6 @@ class FeedViewModel : ViewModel() {
     fun updateCommentRules(r: CommentRules) {
         commentRules = r
         settings.edit(commit = true) { putString("commentRules", json.encodeToString(r)) }
-        Background.scheduleGuard()
     }
 
     // Private networks can add features after you sign in; re-read each one's description at startup.
@@ -2367,13 +2423,49 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    // While the app is open, comment rules are checked every 2 minutes; in the background every 15 ([GuardWorker]).
+    private fun pollingPlan() = pollingPlan(
+        accounts.map { it.network }, notificationsOn, commentRules.on && commentRules.action == RuleAction.Remove,
+    )
+
     init {
-        Background.scheduleGuard()
         viewModelScope.launch {
-            kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS) // let the app finish starting first
+            androidx.compose.runtime.snapshotFlow { pollingPlan() }.collect { plan ->
+                Background.schedule(plan.inbox, plan.guardOnly)
+            }
+        }
+    }
+
+    private var lastBlockSync: Pair<Set<String>, TimeSource.Monotonic.ValueTimeMark>? = null
+
+    /** Resume the existing interval on foregrounding. Account changes still sync immediately. */
+    internal suspend fun syncBlocksWhileVisible() {
+        androidx.compose.runtime.snapshotFlow { accounts.map { it.key }.toSet() }.collectLatest { keys ->
+            val last = lastBlockSync
+            if (keys.isNotEmpty() && last != null && last.first == keys) {
+                kotlinx.coroutines.delay(Timing.BLOCK_SYNC_EVERY_MS - last.second.elapsedNow().inWholeMilliseconds)
+            }
             while (true) {
-                if (commentRules.on && commentRules.action == RuleAction.Remove) runCatching { CommentGuard.run(accounts, renewed) }
+                syncAccountBlocks() // also clears stale filters on sign-out
+                lastBlockSync = keys to TimeSource.Monotonic.markNow()
+                if (keys.isEmpty()) return@collectLatest
+                kotlinx.coroutines.delay(Timing.BLOCK_SYNC_EVERY_MS)
+            }
+        }
+    }
+
+    /** Only the platform job should wake the app while it is in the background. */
+    internal suspend fun checkCommentsWhileVisible() {
+        androidx.compose.runtime.snapshotFlow { pollingPlan().guard }.collectLatest { enabled ->
+            if (!enabled) return@collectLatest
+            kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS)
+            while (true) {
+                try {
+                    CommentGuard.run(accounts, renewed)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // A transient failure is retried on the next interval.
+                }
                 kotlinx.coroutines.delay(Timing.GUARD_EVERY_MS)
             }
         }
@@ -2656,7 +2748,6 @@ class FeedViewModel : ViewModel() {
         if (!on && pushOn) setPrivatePush(false)
         notificationsOn = on
         settings.edit { putBoolean("notifications", on) }
-        Background.scheduleInbox(on)
     }
 
     // ---------- servers and sign-up ----------
@@ -2823,19 +2914,15 @@ class FeedViewModel : ViewModel() {
     // labels and languages load, every Home tab and Discover fetch, and their pictures get checked and downloaded.
     init {
         Classify.warmUp()
-        // Each account's blocks, mutes and muted words from its own network: now, whenever accounts change, and every half hour.
-        viewModelScope.launch {
-            androidx.compose.runtime.snapshotFlow { accounts.map { it.key }.toSet() }.distinctUntilChanged().collectLatest {
-                while (true) {
-                    syncAccountBlocks()
-                    kotlinx.coroutines.delay(Timing.BLOCK_SYNC_EVERY_MS)
-                }
-            }
-        }
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { json.decodeFromString<Map<String, String>>(readFileText(translationsFile)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
         }
-        refresh(ForYouTab)
-        viewModelScope.launch { firstScreenReady(); refreshInbox(); loadDiscover(); loadModerates() }
+        if (!savingData) refresh(ForYouTab)
+        viewModelScope.launch {
+            firstScreenReady()
+            refreshInbox()
+            if (!savingData) loadDiscover()
+            loadModerates()
+        }
     }
 }

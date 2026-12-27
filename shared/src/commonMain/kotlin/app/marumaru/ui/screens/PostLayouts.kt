@@ -504,6 +504,12 @@ private fun Attachments(p: Post) {
     p.quoted?.let { return QuotedPost(it) }
     val link = remember(p.id) { Links.firstPostLink(p) }
     val vm = env.vm
+    if (vm?.savingData == true) {
+        // Keep explicit video taps and the server's text. Skip speculative page and card image requests.
+        val id = remember(p.id) { Web.firstYoutube(p) }
+        if (id != null) YoutubeCard(id) else p.card?.let { LinkCardView(it.copy(image = null)) }
+        return
+    }
     if (link != null && vm != null) {
         LaunchedEffect(link) { vm.linkedPost(link) }
         vm.linked[link]?.let { return QuotedPost(it) }
@@ -527,7 +533,7 @@ private fun Attachments(p: Post) {
 private fun YoutubeCard(id: String) {
     val env = LocalPostEnv.current
     val vm = env.vm
-    if (vm != null) LaunchedEffect(id) { vm.youtubeInfo(id) }
+    if (vm != null && !vm.savingData) LaunchedEffect(id) { vm.youtubeInfo(id) }
     val info = vm?.youtube?.get(id)
     val shape = RoundedCornerShape(12.dp)
     // Plays right here in the post: the still turns into YouTube's player.
@@ -538,7 +544,7 @@ private fun YoutubeCard(id: String) {
     ) {
         if (playing) YoutubePlayer(id, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
         else Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
-            AsyncImage("https://i.ytimg.com/vi/$id/hqdefault.jpg", null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            if (vm?.savingData != true) AsyncImage("https://i.ytimg.com/vi/$id/hqdefault.jpg", null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.Center).size(56.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Ix.PlayBold, uiText.play, tint = Color.White)
             }
@@ -815,13 +821,13 @@ fun MediaImage(
         modifier.clip(RoundedCornerShape(0.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
             .then(if (opensViewer && !hidden) Modifier.clickable(onClickLabel = if (m.video) uiText.playVideo else uiText.viewImage) { env.openMedia(p, index) } else Modifier),
     ) {
+        val saving = env.vm?.savingData == true
+        val model = m.feedImage(saving, hidden)
+        if (model == null && !hidden && !m.video && opensViewer) {
+            Text(uiText.tapToLoadPhoto, Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelLarge)
+        }
         AsyncImage(
-            model = when {
-                // Never fetch a video as a fallback poster, even when the network omitted the thumbnail.
-                m.video -> m.thumb
-                !hidden && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> m.url
-                else -> m.thumb ?: m.url
-            },
+            model = model,
             contentDescription = if (hidden) null else m.alt?.takeIf { it.isNotBlank() }
                 ?: uiText.attachmentPosition(if (m.video) uiText.video else uiText.image, localizedInteger(index + 1), localizedInteger(p.media.size.coerceAtLeast(1))),
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,

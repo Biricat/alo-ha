@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import app.marumaru.config.Brand
 import app.marumaru.features.PrivatePush
 import app.marumaru.ui.state.Background
+import app.marumaru.ui.state.pollingPlan
 import app.marumaru.features.InboxCheck
 import app.marumaru.model.AccountStore
 import app.marumaru.platform.keyValues
@@ -82,17 +83,21 @@ object IosBackground {
 
     /** One run: what's new on every account, and the comment rules; [done] when finished. */
     fun run(done: () -> Unit) {
-        val notifications = keyValues("settings").getBoolean("notifications", false)
-        val guard = CommentGuard.rules() != null
-        if (notifications || guard) schedule()
         scope.launch {
-            if (notifications) runCatching { checkInbox(false) }
-            if (guard) runCatching {
+            try {
                 val store = AccountStore()
                 var accounts = store.load()
-                CommentGuard.run(accounts) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) }
-            }
-            done()
+                val plan = pollingPlan(
+                    accounts.map { it.network },
+                    Brand.NOTIFICATIONS && keyValues("settings").getBoolean("notifications", false),
+                    CommentGuard.rules() != null,
+                )
+                if (plan.inbox || plan.guardOnly) schedule()
+                if (plan.inbox) runCatching { checkInbox(false) }
+                else if (plan.guardOnly) runCatching {
+                    CommentGuard.run(accounts) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) }
+                }
+            } finally { done() }
         }
     }
 

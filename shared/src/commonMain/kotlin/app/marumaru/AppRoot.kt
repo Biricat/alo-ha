@@ -1,6 +1,7 @@
 package app.marumaru
 
 import app.marumaru.i18n.uiText
+import androidx.lifecycle.repeatOnLifecycle
 import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.platform.LocalReduceMotion
 import app.marumaru.ui.platform.systemReduceMotion
@@ -266,6 +267,13 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 
 @Composable
 fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(vm, lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            launch { vm.checkCommentsWhileVisible() }
+            launch { vm.syncBlocksWhileVisible() }
+        }
+    }
     val language = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
     androidx.compose.runtime.SideEffect { app.marumaru.i18n.useInterfaceLanguage(language) }
     // Every link in the app goes through here: tags, mentions and post links open in Alo-ha, the rest in the browser.
@@ -437,6 +445,14 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
 fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     val c = MaterialTheme.colorScheme
     val ios = iosNavigation
+    val largeType = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    val labelStyle = androidx.compose.ui.text.TextStyle(
+        fontSize = if (ios) 11.sp else 12.sp,
+        lineHeight = if (ios) 13.sp else 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+    val measure = if (largeType) androidx.compose.ui.text.rememberTextMeasurer() else null
     Column(Modifier.background(if (ios) c.background else c.surfaceContainerLow)) {
         if (ios) HorizontalDivider(thickness = 0.5.dp, color = c.outline)
         Row(
@@ -450,8 +466,13 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                 val source = remember(t) { MutableInteractionSource() }
                 val pressed by source.collectIsPressedAsState()
                 val tint = if (active) c.mainText else c.onSurfaceVariant
+                // At accessibility sizes, let longer names use spare space from short tabs.
+                val weight = if (measure == null) 1f else {
+                    val width = measure.measure(t.label, labelStyle, maxLines = 1).size.width
+                    with(androidx.compose.ui.platform.LocalDensity.current) { (width / 60.dp.toPx()).coerceIn(1f, 1.55f) }
+                }
                 Column(
-                    Modifier.weight(1f)
+                    Modifier.weight(weight)
                         .semantics {
                             if (!post) selected = active
                             if (t == news) stateDescription = uiText.newLabel
@@ -479,8 +500,8 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                         }
                     }
                     Text(
-                        t.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = if (ios) 11.sp else 12.sp, lineHeight = if (ios) 13.sp else 16.sp,
+                        t.label, color = tint, maxLines = if (largeType) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        style = labelStyle,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     )
                 }
@@ -559,7 +580,12 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     LaunchedEffect(homeTaps) { if (homeTaps != lastTap) { lastTap = homeTaps; if (current) scrollToTop++ } }
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
-    LaunchedEffect(tab.key) { if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) vm.refresh(tab) }
+    LaunchedEffect(tab.key) {
+        vm.restoreFeed(tab)
+        if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) {
+            vm.refresh(tab)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         // A thumbnail or classification can update the post list while the request is still running.
         var pulled by remember(tab.key) { mutableStateOf(false) }
