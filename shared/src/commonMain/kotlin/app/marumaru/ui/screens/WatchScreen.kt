@@ -5,12 +5,10 @@ import app.marumaru.ui.components.hideKeyboardOnDrag
 import app.marumaru.ui.platform.durationLabel
 import app.marumaru.features.Thread
 import app.marumaru.features.updated
-import app.marumaru.model.Comments
 import app.marumaru.model.Layout
 import app.marumaru.model.MediaMode
 import app.marumaru.model.Post
 import app.marumaru.model.TimeStyle
-import app.marumaru.model.pickComments
 import app.marumaru.model.sortReplies
 import app.marumaru.net.friendly
 import app.marumaru.net.list
@@ -105,6 +103,11 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     }
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
     var opened by remember(post.id) { mutableStateOf(setOf<String>()) }
+    val t = thread
+    val replies = t?.getOrNull()?.replies.orEmpty()
+    val all = remember(replies, vm.replySort) { sortReplies(replies.distinctBy { it.first.id }, vm.replySort) }
+    val layout = rememberCommentLayout(vm, all, choice, opened)
+    val shown = layout.shown
     val env = rememberPostEnv(vm, display, vm.filter.cw, op = post, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
 
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -169,18 +172,15 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }
-                    val t = thread
                     when {
                         t == null -> item { Loading() }
                         t.isFailure -> item { RepliesFailed(t.exceptionOrNull()?.friendly.orEmpty()) { thread = null; attempt++ } }
                         else -> {
-                            val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
-                            val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             // The same replies layout as every other thread.
                             if (all.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                             if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
                             if (all.isEmpty()) item { Text("No replies yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
-                            comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
+                            comments(vm, layout, display.spacing) { opened = opened + it }
                             val loaded = t.getOrNull()
                             if (loaded?.next != null) item(key = "more:${loaded.next}") {
                                 NextReplies(vm, loaded) { more ->

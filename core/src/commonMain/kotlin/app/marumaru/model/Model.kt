@@ -584,14 +584,19 @@ fun sortReplies(replies: List<Pair<Post, Int>>, by: ReplySort): List<Pair<Post, 
         ReplySort.Newest -> compareByDescending { it.post.createdAt }
         else -> compareBy { it.post.createdAt }
     }
-    val out = mutableListOf<Pair<Post, Int>>()
-    fun walk(list: List<Node>) {
-        for (n in list.sortedWith(order)) {
-            out += n.post to n.depth
-            walk(n.children)
-        }
+    val out = ArrayList<Pair<Post, Int>>(replies.size)
+    // Reuse the path stack to walk even very deep threads without recursive calls.
+    stack.clear()
+    fun pushSiblings(list: MutableList<Node>) {
+        if (list.size > 1) list.sortWith(order)
+        for (i in list.indices.reversed()) stack.addLast(list[i])
     }
-    walk(roots)
+    pushSiblings(roots)
+    while (stack.isNotEmpty()) {
+        val n = stack.removeLast()
+        out += n.post to n.depth
+        pushSiblings(n.children)
+    }
     return out
 }
 

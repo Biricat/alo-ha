@@ -142,6 +142,13 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
         // The post you tapped shows at once; what it answers lands above it and the replies below.
         val t = r?.getOrNull() ?: Thread(emptyList(), post, emptyList())
         val choice = rememberCommentChoice(vm, t)
+        val all = remember(t.replies, t.ancestors, t.focus.id, vm.replySort) {
+            val excluded = t.ancestors.mapTo(HashSet()) { it.id }
+            excluded += t.focus.id
+            sortReplies(t.replies.filter { excluded.add(it.first.id) }, vm.replySort)
+        }
+        val layout = rememberCommentLayout(vm, all, choice, opened)
+        val shown = layout.shown
         val env = rememberPostEnv(vm, display, vm.filter.cw, op = t.focus, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
         ScaledText(display) {
             CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
@@ -162,10 +169,6 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             }
                         }
                     }
-                    // Each reply says who it answers: the nearest reply above it one level up.
-                    // Hidden replies (filtered, or pictures still being checked) go with their replies: see pickComments.
-                    val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
-                    val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                     if (r == null) item(key = "loading") { Loading() }
                     // The post stays; only what's missing says so.
                     r?.exceptionOrNull()?.let { e -> item(key = "failed") { RepliesFailed(e.friendly) { result = null; attempt++ } } }
@@ -180,7 +183,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             )
                         }
                     }
-                    comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
+                    comments(vm, layout, display.spacing) { opened = opened + it }
                     // Near the end, the next page of replies (networks that page them).
                     if (t.next != null) item(key = "more:${t.next}") {
                         NextReplies(vm, t) { more ->
@@ -196,24 +199,49 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
     }
 }
 
-/**
- * Replies as every thread shows them: each says who it answers, lines join them to what they answer, and replies
- * three deep fold under "Show replies" until [onOpen] opens them. [sorted] is (reply, depth from 1) in order.
- */
-internal fun androidx.compose.foundation.lazy.LazyListScope.comments(
-    vm: FeedViewModel, sorted: List<Pair<Post, Int>>, opened: Set<String>, spacing: Spacing, onOpen: (String) -> Unit,
-) {
-    val answered = sorted.mapIndexed { i, (p, d) ->
-        val parent = if (d <= 1) null else sorted.subList(0, i).lastOrNull { it.second == d - 1 }?.first
-        p.copy(replyingTo = parent?.handle) to d
+internal class CommentLayout(val shown: Comments, val rows: List<CommentRow>, val lines: List<Lines>)
+
+/** Expanding a fold changes the rows, but not filtering or who each comment replies to.
+ * Reactions are still read by individual visible items, outside this calculation. */
+@Composable
+internal fun rememberCommentLayout(
+    vm: FeedViewModel, all: List<Pair<Post, Int>>, choice: CommentChoice, opened: Set<String>,
+): CommentLayout {
+    val shown = remember(all, vm.filter, choice.ruled, choice.showRuled, choice.picked) {
+        pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
     }
-    val rows = commentRows(answered.map { it.first to (it.second - 1).coerceIn(0, 3) }, opened)
-    val lines = threadLines(rows.map { it.level })
+    val answered = remember(shown) { answeredReplies(shown.list) }
+    return remember(shown, opened) {
+        val rows = commentRows(answered, opened)
+        CommentLayout(shown, rows, threadLines(rows.map { it.level }))
+    }
+}
+
+/** Depth is one-based. The nearest earlier reply one level up supplies the handle.
+ * Preserve the true parent at any depth, even when indentation stops growing. */
+internal fun answeredReplies(replies: List<Pair<Post, Int>>): List<Pair<Post, Int>> {
+    val latest = mutableMapOf<Int, String>()
+    return replies.map { (post, depth) ->
+        val parent = if (depth > 1) latest[depth - 1] else null
+        latest[depth] = post.handle
+        val reply = if (post.replyingTo == parent) post else post.copy(replyingTo = parent)
+        reply to (depth - 1).coerceIn(0, 3)
+    }
+}
+
+internal fun androidx.compose.foundation.lazy.LazyListScope.comments(
+    vm: FeedViewModel, layout: CommentLayout, spacing: Spacing, onOpen: (String) -> Unit,
+) {
+    val rows = layout.rows
+    val lines = layout.lines
     items(rows.size, key = { rows[it].key }) { i ->
         val r = rows[i]
         Box(Modifier.fillMaxWidth().threadLines(r.level, lines[i], spacing).padding(start = ThreadIndent * r.level)) {
-            if (r.post != null) TimelinePost(vm.shown(r.post), divider = rows.getOrNull(i + 1)?.level?.let { it == 0 } ?: true)
-            else ShowReplies(r.hidden) { onOpen(r.key) }
+            if (r.post != null) {
+                val current = vm.shown(r.post)
+                val post = if (current.replyingTo == r.post.replyingTo) current else current.copy(replyingTo = r.post.replyingTo)
+                TimelinePost(post, divider = rows.getOrNull(i + 1)?.level?.let { it == 0 } ?: true)
+            } else ShowReplies(r.hidden) { onOpen(r.key) }
         }
     }
 }
@@ -461,11 +489,19 @@ internal data class CommentRow(val key: String, val level: Int, val post: Post? 
 /** Comments at level 2 and deeper fold away under their level-1 comment until its key is in [opened]. */
 internal fun commentRows(comments: List<Pair<Post, Int>>, opened: Set<String>): List<CommentRow> {
     val out = mutableListOf<CommentRow>()
-    var folded = mutableListOf<Post>()
+    var folded: MutableList<Post>? = null
     var foldKey: String? = null
-    fun flush() { foldKey?.takeIf { folded.isNotEmpty() }?.let { out += CommentRow(it, 2, hidden = folded) }; folded = mutableListOf(); foldKey = null }
+    fun flush() {
+        folded?.let { out += CommentRow(requireNotNull(foldKey), 2, hidden = it) }
+        folded = null
+        foldKey = null
+    }
     for ((p, level) in comments) {
-        if (level >= 2 && foldKey != null) { folded += p; continue }
+        if (level >= 2 && foldKey != null) {
+            val hidden = folded ?: mutableListOf<Post>().also { folded = it }
+            hidden += p
+            continue
+        }
         if (level <= 1) flush()
         out += CommentRow("down:" + p.id, level, p)
         if (level == 1 && "more:" + p.id !in opened) foldKey = "more:" + p.id
@@ -477,11 +513,21 @@ internal fun commentRows(comments: List<Pair<Post, Int>>, opened: Set<String>): 
 /** Per row, which columns carry a line: [down] from its own avatar, and [through] for each ancestor column with more replies below. */
 internal data class Lines(val down: Boolean, val through: Set<Int>)
 
-internal fun threadLines(levels: List<Int>): List<Lines> = levels.indices.map { i ->
-    val l = levels[i]
-    // Column j continues past row i when a later row at level j+1 comes before anything at level j or shallower.
-    fun continues(j: Int) = levels.drop(i + 1).firstOrNull { it <= j + 1 }?.let { it == j + 1 } ?: false
-    Lines(down = levels.getOrNull(i + 1)?.let { it > l } ?: false, through = (0 until l).filter { continues(it) }.toSet())
+internal fun threadLines(levels: List<Int>): List<Lines> {
+    // Work backwards. A row closes all deeper columns and starts its parent's line for
+    // the preceding rows. At most three ancestor columns are visible at any time.
+    val continuing = mutableSetOf<Int>()
+    val out = ArrayList<Lines>(levels.size)
+    var next = 0
+    for (i in levels.indices.reversed()) {
+        val level = levels[i]
+        continuing.removeAll { it >= level }
+        out += Lines(next > level, continuing.toSet())
+        if (level > 0) continuing += level - 1
+        next = level
+    }
+    out.reverse()
+    return out
 }
 
 /** Threads-style lines: down from the avatar to its replies, and a curve from the parent's line into this avatar. */
