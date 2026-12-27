@@ -33,6 +33,19 @@ internal class FeedRefresh(
     private var leadSource: String? = null
     private var succeeded = false
 
+    enum class RecommendationNotice { CaughtUp, NoNewSuggestions }
+
+    /** A reader can see the fast host's entire batch before the last host replies.
+     * Only a pull that never advanced can report an empty result. */
+    fun recommendationNotice(state: FeedState, visible: Boolean, unread: Int): RecommendationNotice? {
+        if (!visible || unread != 0 || advanced || !succeeded || version != state.version) return null
+        if (!state.loaded || state.loading || state.loadingMore || state.errors.isNotEmpty() ||
+            state.pageFailures.isNotEmpty() || state.posts.isEmpty() || state.posts.any { it.picturesPending }
+        ) return null
+        // Repeating first pages tell us nothing about unread recommendations on older pages.
+        return if (state.hasMore) RecommendationNotice.NoNewSuggestions else RecommendationNotice.CaughtUp
+    }
+
     /** Disk can finish after the first request starts but before a server responds. */
     fun restored(posts: List<Post>) {
         if (received.isEmpty() && original.isEmpty()) original = posts.associateBy { it.id }

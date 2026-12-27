@@ -54,6 +54,7 @@ import app.marumaru.features.PostActions
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
 import app.marumaru.features.ProfileLinks
+import app.marumaru.features.ReadPublicCopies
 import app.marumaru.features.publicCopies
 import app.marumaru.features.followAccount
 import app.marumaru.features.Renewed
@@ -556,6 +557,8 @@ class FeedViewModel : ViewModel() {
     /** The on-device ranking model behind For you. */
     var profileKey by mutableStateOf(accounts.firstOrNull { it.key == settings.getString("profileKey", null) }?.key ?: accounts.firstOrNull()?.key)
         private set
+    private val readCopies = ReadPublicCopies()
+    internal var visibleForYou: Any? = null
     private var forYou = ForYou(profileKey)
     private val rankingModels = mutableMapOf(profileKey to forYou)
 
@@ -570,6 +573,7 @@ class FeedViewModel : ViewModel() {
         invalidateFeed(ForYouTab)
         seenInForYou.clear()
         shownForYou.clear()
+        readCopies.clear()
         engaged.clear()
         dwelt.clear()
         forYouInNetwork.clear()
@@ -925,7 +929,8 @@ class FeedViewModel : ViewModel() {
         val fresh = updates.pending.filter { p ->
             p.id !in seenIds && current.none { it.id == p.id } && (newest == null || p.createdAt > newest)
         }
-        val rows = visibleUpdates(tab, fresh)
+        val alreadyRead = if (tab == ForYouTab) readCopies.readIds(fresh, profileLinks) else emptySet()
+        val rows = visibleUpdates(tab, if (alreadyRead.isEmpty()) fresh else fresh.filterNot { it.id in alreadyRead })
         return if (tab == ForYouTab) rows else inOrder(rows, sortOf(tab))
     }
 
@@ -962,6 +967,7 @@ class FeedViewModel : ViewModel() {
     /** Each source publishes independently. Slow hosts, picture checks and translation never gate a ready row. */
     private suspend fun refreshSources(tab: HomeTab, jobs: List<Job>, pulled: Boolean) = kotlinx.coroutines.coroutineScope {
         val ranked = tab == ForYouTab
+        val reader = if (pulled && ranked) visibleForYou else null
         if (ranked) {
             learnFromSkipped()
             saveSeen()
@@ -987,7 +993,10 @@ class FeedViewModel : ViewModel() {
             if (activeRefresh[tab.key] !== run || batch.isEmpty()) return
             val ready = if (feed(tab).loading) eligible(feed(tab).posts, batch) else emptySet()
             setFeed(tab) { state ->
-                run.arrive(state, batch, ready, nowMillis(), label.takeUnless { translated }) { p -> !ranked || p.id !in seenIds && p.id !in shownForYou }
+                val read = if (ranked && ready.isNotEmpty()) readCopies.readIds(state.posts, profileLinks) else emptySet()
+                run.arrive(state, batch, ready, nowMillis(), label.takeUnless { translated }) { p ->
+                    !ranked || p.id !in seenIds && p.id !in shownForYou && p.id !in read
+                }
             }
         }
 
@@ -1026,10 +1035,14 @@ class FeedViewModel : ViewModel() {
             if (activeRefresh[tab.key] !== run) return@coroutineScope
             val final = run.finish(feed(tab), nowMillis())
             setFeed(tab) { final }
-            if (pulled && ranked && final.errors.isEmpty() && final.posts.isNotEmpty() &&
-                final.posts.none { it.picturesPending } && homeTabs.getOrNull(homePage) == tab &&
-                publicCopies(visibleRows(final.posts), profileLinks).unreadCount(shownForYou, seenIds) == 0
-            ) message = uiText.caughtUpForNow
+            if (reader != null && reader === visibleForYou) {
+                val group = publicCopies(visibleRows(final.posts), profileLinks)
+                when (run.recommendationNotice(final, group.rows.isNotEmpty(), group.unreadCount(shownForYou, seenIds))) {
+                    FeedRefresh.RecommendationNotice.CaughtUp -> message = uiText.caughtUpForNow
+                    FeedRefresh.RecommendationNotice.NoNewSuggestions -> message = uiText.noNewSuggestions
+                    null -> Unit
+                }
+            }
         } finally {
             if (activeRefresh[tab.key] === run) activeRefresh.remove(tab.key)
         }
@@ -1346,7 +1359,8 @@ class FeedViewModel : ViewModel() {
         val model = forYou
         val ranked = withContext(Dispatchers.Default) { model.rank(posts.filter { it.publicRecommendation() }, shown, following, preceding) }
         // A different server or a scroll may have credited these while the model ran.
-        return ranked.filter { it.id !in seenIds && it.id !in shownForYou }
+        val read = readCopies.readIds(ranked, profileLinks)
+        return ranked.filter { it.id !in seenIds && it.id !in shownForYou && it.id !in read }
     }
 
     /** Loads the next page from every source that still has one. Called as the list nears its end. */
@@ -1450,6 +1464,7 @@ class FeedViewModel : ViewModel() {
 
     private fun forgetFeeds() {
         hostTimings.clear()
+        readCopies.clear()
         profileLinks = ProfileLinks()
         selectProfile(profileKey)
         rankingModels.keys.retainAll(accounts.map { it.key }.toSet() + profileKey)
@@ -2237,7 +2252,10 @@ class FeedViewModel : ViewModel() {
     private val seenIds: LinkedHashSet<String> = runCatching { LinkedHashSet(readFileText(seenFile).lines().filter { it.isNotBlank() }) }.getOrDefault(LinkedHashSet())
     private var seenDirty = 0
 
-    fun markSeen(p: Post) = markSeenId(p.id)
+    fun markSeen(p: Post) {
+        markSeenId(p.id)
+        if (Has.forYou && p.publicRecommendation()) readCopies.remember(p)
+    }
 
     private fun markSeenId(id: String) {
         if (!seenIds.add(id)) return

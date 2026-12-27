@@ -653,7 +653,16 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             vm.refresh(tab)
         }
     }
-    val active = current && !LocalCovered.current && state.loaded && !state.loading &&
+    val visible = current && !LocalCovered.current
+    if (visible && tab == ForYouTab) {
+        // A pull can finish after a thread, another tab or a background transition.
+        androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+            val visit = Any()
+            vm.visibleForYou = visit
+            onPauseOrDispose { if (vm.visibleForYou === visit) vm.visibleForYou = null }
+        }
+    }
+    val active = visible && state.loaded && !state.loading &&
         (tab == FollowingTab || tab == AllTab || tab == ForYouTab)
     if (active && !vm.savingData && app.marumaru.ui.screens.onlineConnection()) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle

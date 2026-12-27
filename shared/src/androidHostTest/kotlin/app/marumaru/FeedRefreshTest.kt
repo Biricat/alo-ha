@@ -13,6 +13,7 @@ import app.marumaru.model.filtered
 import app.marumaru.ui.screens.feedRows
 import app.marumaru.ui.state.interactionKey
 import app.marumaru.ui.state.FeedRefresh
+import app.marumaru.ui.state.FeedRefresh.RecommendationNotice
 import app.marumaru.ui.state.FeedState
 import app.marumaru.ui.state.appendPage
 import app.marumaru.ui.state.applyPictureResult
@@ -128,7 +129,41 @@ class FeedRefreshTest {
         val done = run.finish(run.sourceDone(cached, "server", null), 100)
         assertEquals(cached.posts, done.posts)
         assertFalse(done.loading)
+        assertEquals(RecommendationNotice.CaughtUp, run.recommendationNotice(done, visible = true, unread = 0))
     }
+
+    @Test fun aFastNewRecommendationAlreadyReadBeforeTheLastHostRepliesIsStillProgress() {
+        for (photo in listOf(false, true)) {
+            val run = FeedRefresh(12, listOf(first), keepIfEmpty = true)
+            var state = run.arrive(start.copy(posts = listOf(first)), listOf(other.copy(picturesPending = photo)),
+                if (photo) emptySet() else setOf(other.id), 10)
+            state = run.sourceDone(state, "fast", null)
+            if (photo) state = run.checked(state.copy(posts = listOf(other, first)), setOf(other.id), 20)
+            assertFalse(state.loading)
+            val done = run.finish(run.sourceDone(state, "slow", null), 500)
+            assertNull(run.recommendationNotice(done, visible = true, unread = 0))
+        }
+    }
+
+    @Test fun repeatedFirstPagesOnlyEstablishExhaustionWhenNoOlderCursorRemains() {
+        val cached = start.copy(posts = listOf(first))
+        val run = FeedRefresh(12, cached.posts, keepIfEmpty = true)
+        val repeat = run.arrive(cached, listOf(first), setOf(first.id), 10)
+        val fast = run.sourceDone(repeat, "fast", "older")
+        val done = run.finish(run.sourceDone(fast, "slow", null), 100)
+        assertEquals(cached.posts, done.posts)
+        assertEquals(RecommendationNotice.NoNewSuggestions, run.recommendationNotice(done, true, 0))
+        assertNull(run.recommendationNotice(done, visible = false, unread = 0))
+        assertNull(run.recommendationNotice(done, visible = true, unread = 1))
+        assertNull(run.recommendationNotice(done.copy(loadingMore = true), true, 0))
+        assertNull(run.recommendationNotice(done.copy(pageFailures = mapOf("fast" to "offline")), true, 0))
+        assertNull(run.recommendationNotice(done.copy(errors = listOf("offline")), true, 0))
+        assertNull(run.recommendationNotice(done.copy(version = 13), true, 0))
+        assertNull(run.recommendationNotice(done.copy(posts = listOf(first.copy(picturesPending = true))), true, 0))
+        val last = done.appendPage("fast", "older", listOf(first), "older")
+        assertEquals(RecommendationNotice.CaughtUp, run.recommendationNotice(last, true, 0))
+    }
+
     @Test fun cachedVerdictIsAppliedEvenWithoutTextLabels() {
         val checked = first.preparePictures(Classify.Saved(imageLabels = listOf("shore"), nudity = true, named = false), false)
         assertTrue(checked.nudity && checked.covered)

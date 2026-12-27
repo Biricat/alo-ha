@@ -1,6 +1,7 @@
 package app.marumaru
 
 import app.marumaru.features.ProfileLinks
+import app.marumaru.features.ReadPublicCopies
 import app.marumaru.features.publicCopies
 import app.marumaru.model.Epoch
 import app.marumaru.model.FilterSpec
@@ -133,6 +134,49 @@ class UnreadRecommendationsTest {
         assertEquals(3, pool.unreadCount(emptySet(), emptySet()))
         assertEquals(1, pool.unreadCount(setOf("a"), setOf(relay(b).id)))
         assertEquals(listOf(b, post("c")), distinctUpdates(emptyList(), rows, ProfileLinks(), true, setOf("a")))
+    }
+
+    @Test fun laterHostsCannotRestoreAReadCopyAfterItsRepresentativeLeavesTheFeed() {
+        val first = post("a")
+        val copy = relay(first)
+        val next = post("b")
+        val profiles = ProfileLinks()
+        for (batches in listOf(listOf(listOf(copy), listOf(next)), listOf(listOf(next), listOf(copy)), listOf(listOf(copy, next)))) {
+            val history = ReadPublicCopies()
+            val staged = FeedUpdates()
+            staged.offer(listOf(first, copy), emptyList(), emptySet(), ranked = true) {
+                distinctUpdates(emptyList(), it, profiles, true, emptySet())
+            }
+            assertEquals(listOf(first), staged.pending)
+            assertTrue(history.readIds(listOf(copy), profiles).isEmpty())
+            history.remember(first)
+            val run = FeedRefresh(2, staged.pending, keepIfEmpty = true)
+            var state = FeedState(version = 2, posts = staged.pending, loading = true)
+            for (page in batches) {
+                val read = history.readIds(page, profiles)
+                val fresh = page.filterNot { it.id in read }
+                val ready = distinctUpdates(state.posts, fresh, profiles, true, emptySet())
+                state = run.arrive(state, fresh, ready.map { it.id }.toSet(), 10) { it.id != first.id }
+            }
+            assertEquals(listOf(next), run.finish(state, 20).posts)
+            assertEquals(setOf(copy.id), history.readIds(listOf(copy, next), profiles))
+            history.clear()
+            assertTrue(history.readIds(listOf(copy), profiles).isEmpty())
+        }
+    }
+
+    @Test fun historyRespectsAuthorLinksVisibilityAndTheRecentWindow() {
+        val history = ReadPublicCopies()
+        val profiles = ProfileLinks()
+        val first = post("a")
+        val copy = relay(first)
+        val credited = post("b").copy(text = "Cross-posted from " + first.url)
+        val unrelated = listOf(credited.copy(id = "other", handle = "@stranger"),
+            copy.copy(id = "cw", cw = "Sensitive"), copy.copy(id = "reply", isReply = true))
+        history.remember(first)
+        assertEquals(setOf(copy.id, credited.id), history.readIds(listOf(copy, credited) + unrelated, profiles))
+        repeat(96) { history.remember(post("new-$it")) }
+        assertTrue(history.readIds(listOf(copy), profiles).isEmpty())
     }
 
     @Test fun anAlternateCopyCannotReturnAfterAdvancingPastItsRepresentative() {
