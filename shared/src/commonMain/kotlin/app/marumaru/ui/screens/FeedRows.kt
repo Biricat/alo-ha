@@ -1,0 +1,52 @@
+package app.marumaru.ui.screens
+
+import app.marumaru.model.Layout
+import app.marumaru.model.Post
+
+/** Lazy list keys must be unique even if a pinned post also appears in its own timeline. */
+internal fun feedRows(all: List<Post>, layout: Layout, deleted: Set<String>, overrides: Map<String, Post>): List<Post> {
+    val ids = HashSet<String>()
+    return buildList {
+        for (post in all) {
+            if (post.id in deleted) continue
+            val show = when (layout) {
+                Layout.Video -> post.media.any { it.video }
+                Layout.Shorts -> post.shortVideo() != null
+                Layout.Gallery, Layout.Grid -> post.media.isNotEmpty()
+                else -> true
+            }
+            if (show && ids.add(post.id)) add(overrides[post.id] ?: post)
+        }
+    }
+}
+
+/** Check the last two visible posts, then up to ten more. A stale index can outlive a filter change. */
+internal fun translationWindow(last: Int, size: Int): IntRange {
+    val first = (last - 1).coerceIn(0, size)
+    return first until minOf(first + 12, size)
+}
+
+/** Track only visible rows. Reading time follows the post ID across pagination and reaction updates. */
+internal class VisiblePosts {
+    private val entered = mutableMapOf<String, Pair<Post, Long>>()
+
+    fun update(rows: List<Post>, now: Long, seen: ((Post) -> Unit)?, dwell: ((Post, Long) -> Unit)?) {
+        val iterator = entered.iterator()
+        while (iterator.hasNext()) {
+            val (id, entry) = iterator.next()
+            if (rows.none { it.id == id }) {
+                iterator.remove()
+                dwell?.invoke(entry.first, now - entry.second)
+            }
+        }
+        for (row in rows) {
+            val current = entered[row.id]
+            if (current == null) {
+                entered[row.id] = row to now
+                seen?.invoke(row)
+            } else if (row !== current.first) {
+                entered[row.id] = row to current.second
+            }
+        }
+    }
+}

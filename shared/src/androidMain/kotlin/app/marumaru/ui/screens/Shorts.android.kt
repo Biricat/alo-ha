@@ -73,7 +73,7 @@ internal actual fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boo
             factory = { c -> (android.view.LayoutInflater.from(c).inflate(app.marumaru.shared.R.layout.inline_player, null) as PlayerView).apply { this.player = player } },
             modifier = Modifier.fillMaxSize(),
         )
-        if (!firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (!firstFrame) coil3.compose.AsyncImage(m.preview, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         failed?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.Center).padding(32.dp)) }
     }
 }

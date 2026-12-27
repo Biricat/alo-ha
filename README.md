@@ -73,6 +73,8 @@ Select the **Aloha** target in Xcode. Under **Signing & Capabilities**, choose y
 
 ## Contributing
 
+[Translate Alo-ha](docs/translating.md) for Android and iPhone.
+
 Report bugs in [Issues](https://github.com/alekoii/alo-ha/issues). See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
