@@ -2161,7 +2161,9 @@ class FeedViewModel : ViewModel() {
 
     /** Each round is based on per-account cursors, never the length of the filtered list. */
     fun loadMoreInbox(manual: Boolean = false) {
-        if (inboxLoading || inboxLoadingMore || inboxKinds.isEmpty()) return
+        // First-page checks merge by ID and keep established cursors. An explicit retry can
+        // use that cursor even while the foreground check is in flight.
+        if ((inboxLoading && !manual) || inboxLoadingMore || inboxKinds.isEmpty()) return
         if (!manual && (!inboxPages.automatic || savingData)) return
         val cursors = inboxPages.requests(retry = manual && inboxPages.failures.isNotEmpty())
         val todo = accounts.filter { it.key in cursors }

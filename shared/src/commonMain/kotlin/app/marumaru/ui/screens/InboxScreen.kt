@@ -129,7 +129,8 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                     while (true) {
                         val newest = vm.notices.firstOrNull()?.id
                         kotlinx.coroutines.delay(cadence.next(newest))
-                        vm.refreshInbox()
+                        // A background check must not cancel the page the reader just requested.
+                        if (!vm.inboxLoadingMore) vm.refreshInbox()
                     }
                 }
             }
@@ -174,9 +175,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                 vm.accounts.isEmpty() -> EmptyScreen(uiText.signedOutInbox, actions = listOf(EmptyScreenAction(uiText.addAccount, Ix.UserAdd, onAddAccount)))
                 else -> {
                     if (!pulled && vm.inboxLoading && vm.notices.isEmpty()) Loading()
-                    if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
-                        Text(uiText.couldntLoadSources(vm.inboxErrors.joinToString("; ")), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
-                    }
+                    val showErrors = vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()
                     // Nothing from people or servers you've blocked or muted.
                     val shown = vm.notices.filter { it.kind in vm.inboxKinds && !vm.filter.hidesNotice(it) }
                     val list = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -188,10 +187,11 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                     }
                     // A filtered page can advance the raw cursor without growing the list.
                     if (active && pages.automatic && !vm.savingData && !vm.inboxLoading && !vm.inboxLoadingMore) {
-                        LaunchedEffect(list, pages, shown.size) {
+                        LaunchedEffect(list, pages, shown.size, showErrors) {
                             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
                                 androidx.compose.runtime.snapshotFlow {
-                                    shown.isEmpty() || (list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= shown.size - 5
+                                    val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                                    shown.isEmpty() || last >= shown.size - 5 + (if (showErrors) 1 else 0)
                                 }.first { it }
                                 vm.loadMoreInbox()
                             }
@@ -200,17 +200,26 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                     RefreshBox(isRefreshing = pulled, onRefresh = { vm.refreshInbox(); pulled = true }, modifier = Modifier.fillMaxSize()) {
                         if (vm.notices.isEmpty() && (!vm.inboxLoading || pulled) && vm.inboxErrors.isNotEmpty()) {
                             NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
+                        } else if (shown.isEmpty() && !canPage && !vm.inboxLoading && showErrors) {
+                            NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
                         } else if (shown.isEmpty() && !canPage && !vm.inboxLoading) {
                             EmptyScreen(if (filtered) uiText.nothingMatchesTheInboxFilter else uiText.noNotificationsYet)
                         } else {
                             LazyColumn(Modifier.fillMaxSize(), list) {
+                                // Keep errors inside the keyed list. Changing its outer height shifts the
+                                // notification being read whenever a foreground check fails or recovers.
+                                if (showErrors) item(key = "inbox-sources") {
+                                    Text(uiText.couldntLoadSources(vm.inboxErrors.joinToString("; ")),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
+                                }
                                 items(shown, key = { it.id }) { n -> NoticeRow(vm, n, new = n.at.toEpochMilliseconds() > seenBefore) }
-                                if (canPage && !vm.inboxLoading && pages.failures.isNotEmpty()) item {
+                                if (canPage && pages.failures.isNotEmpty()) item(key = "inbox-retry") {
                                     PageRetryItem(pages.failures.values.joinToString("\n"), vm.inboxLoadingMore) {
                                         vm.loadMoreInbox(manual = true)
                                     }
                                 } else if (vm.inboxLoadingMore) item { Loading() }
-                                else if (canPage && !vm.inboxLoading && (!pages.automatic || vm.savingData)) item {
+                                else if (canPage && (!pages.automatic || vm.savingData)) item(key = "inbox-older") {
                                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                         app.marumaru.ui.components.TextButton(onClick = { vm.loadMoreInbox(manual = true) }) {
                                             Text(uiText.loadOlder)
