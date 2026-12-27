@@ -118,6 +118,7 @@ data class Draft(
     val audiences: Map<String, String> = emptyMap(),
     /** Set when this draft edits an existing post instead of making a new one. */
     val editing: Post? = null,
+    val uploads: PhotoUploads? = null,
 )
 
 typealias Renewed = (Account) -> Unit
@@ -838,7 +839,7 @@ object Social {
     } catch (e: Exception) {
         // Servers can refuse a real quote (Mastodon only quotes posts whose author allows it): quote by link instead.
         val q = draft.quote
-        if (q == null || !quotesNatively(a, q) || q.url == null || !canRetryQuoteAsLink(e)) throw e
+        if (draft.uploads?.progress?.value != null || q == null || !quotesNatively(a, q) || q.url == null || !canRetryQuoteAsLink(e)) throw e
         publishOnce(a, draft, renewed, asLink = true)
     }
 
@@ -847,17 +848,21 @@ object Social {
         error is HttpError && error.code in setOf(400, 403, 404, 422)
 
     private fun publishOnce(a: Account, draft: Draft, renewed: Renewed, asLink: Boolean): Post? = Sources.authed(a, renewed) { t ->
+        draft.uploads?.checkActive()
         blocker(a, draft)?.let { error(it) }
         // Across networks a quote is the post's link; Alo-ha shows the link as a quote.
         val d = draft.quote?.takeIf { asLink || !quotesNatively(a, it) }?.let { q -> draft.copy(text = draft.text.trimEnd() + "\n\n" + q.url, quote = null) } ?: draft
         d.editing?.let { edit(a, t, it, d); return@authed null }
         val h = "https://${a.host}"
         val reply = d.replyTo?.let { localId(a, it) }
+        val uploads = d.uploads ?: PhotoUploads()
+        fun uploadIds(upload: (ImageAttachment) -> String) =
+            uploads.prepare(a, d.images) { kotlinx.serialization.json.JsonPrimitive(upload(it)) }.map { it.str!! }
         val options = d.poll?.options?.filter { it.isNotBlank() }.orEmpty()
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val mediaPath = if (a.network == Network.Pixelfed) "/api/v1/media" else "/api/v2/media"
-                val ids = d.images.map { img -> postMultipart(h + mediaPath, listOf("description" to img.alt), img.bytes, "image.jpg", t)["id"].str!! }
+                val ids = uploadIds { img -> postMultipart(h + mediaPath, listOf("description" to img.alt), img.bytes, "image.jpg", t)["id"].str!! }
                 val fields = buildList {
                     add("status" to d.text)
                     PostOptions.visibility(a, d)?.let { add("visibility" to it) }
@@ -876,7 +881,9 @@ object Social {
                 posted(a, status["id"].str, d)?.copy(visibility = status["visibility"].str ?: PostOptions.visibility(a, d))
             }
             Network.Bluesky -> {
-                val blobs = d.images.map { img -> postBytes("$h/xrpc/com.atproto.repo.uploadBlob", img.bytes, "image/jpeg", t)["blob"]!! to img.alt }
+                val blobs = uploads.prepare(a, d.images) { img ->
+                    postBytes("$h/xrpc/com.atproto.repo.uploadBlob", img.bytes, "image/jpeg", t)["blob"]!!
+                }.zip(d.images) { blob, img -> blob to img.alt }
                 // shortcut: Bluesky has no free-text CW; the warning goes in front of the text.
                 val text = d.cw?.takeIf { it.isNotBlank() }?.let { "CW: $it\n\n${d.text}" } ?: d.text
                 val facets = bskyFacets(text) { handle ->
@@ -908,7 +915,7 @@ object Social {
                 posted(a, r["uri"].str, d, r["cid"].str)
             }
             Network.Misskey -> {
-                val ids = d.images.map { img -> postMultipart("$h/api/drive/files/create", listOf("i" to t, "comment" to img.alt), img.bytes, "image.jpg", null)["id"].str!! }
+                val ids = uploadIds { img -> postMultipart("$h/api/drive/files/create", listOf("i" to t, "comment" to img.alt), img.bytes, "image.jpg", null)["id"].str!! }
                 val note = post("$h/api/notes/create", buildJsonObject {
                     put("i", t)
                     if (d.text.isNotBlank()) put("text", d.text)
@@ -926,7 +933,7 @@ object Social {
                 posted(a, note["id"].str, d)?.copy(visibility = note["visibility"].str ?: PostOptions.visibility(a, d))
             }
             Network.Lemmy -> {
-                val uploaded = d.images.map { img -> lemmyUpload(a, t, img.bytes) }
+                val uploaded = uploadIds { img -> lemmyUpload(a, t, img.bytes) }
                 val pics = uploaded.joinToString("") { "\n\n![]($it)" }
                 if (reply != null) {
                     val parent = d.replyTo!!
@@ -981,7 +988,7 @@ object Social {
                 null
             }
             Network.Hubzilla -> { Hubzilla.publish(a, d, d.replyTo); null }
-            Network.Private -> { PrivateNet.publish(a, d.text, d.replyTo, d.cw?.takeIf { it.isNotBlank() }, d.images.map { PrivateNet.upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }, d.audiences[a.key])["id"].str.let { posted(a, it, d) } }
+            Network.Private -> { PrivateNet.publish(a, d.text, d.replyTo, d.cw?.takeIf { it.isNotBlank() }, uploadIds { PrivateNet.upload(a, it.bytes, "image/jpeg", it.alt.ifBlank { null }) }, d.audiences[a.key])["id"].str.let { posted(a, it, d) } }
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
                 val tags = buildList {
