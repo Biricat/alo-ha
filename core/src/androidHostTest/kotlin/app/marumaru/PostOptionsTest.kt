@@ -22,6 +22,17 @@ class PostOptionsTest {
     private val parent = Post("17", mastodon.network, "Lani", "@lani", null, Epoch, "Hello",
         host = mastodon.host, via = mastodon.key, visibility = "private")
 
+    @Test fun missingPrivateSettingsNeverImplyThatEveryoneCanReadADraft() {
+        for (metadata in listOf(null, "{")) {
+            val a = mastodon.copy(network = Network.Private, host = "missing-settings.invalid", extra = metadata)
+            assertTrue(PostOptions.audiences(a).isEmpty())
+            assertNotNull(Social.blocker(a, Draft("Hello")))
+            assertNotNull(Social.blocker(a, Draft("Hello", audiences = mapOf(a.key to "circle"))))
+        }
+        val valid = mastodon.copy(network = Network.Private, host = "single-audience.invalid", extra = """{"name":"Cove"}""")
+        assertNull(Social.blocker(valid, Draft("Hello")))
+    }
+
     @Test fun switchingDestinationsKeepsTheDraftAndRejectsUnsupportedMedia() {
         val draft = Draft("Morning", images = listOf(photo), audiences = mapOf(mastodon.key to "private"))
         assertNull(Social.blocker(mastodon, draft))

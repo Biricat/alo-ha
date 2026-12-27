@@ -20,8 +20,12 @@ object PostOptions {
         else -> Limits.photos(a)
     }
 
+    // A restored login can outlive its saved server description. Keep the draft editable,
+    // but never infer a default audience or submit without knowing the server's rules.
+    private fun description(a: Account) = runCatching { PrivateNet.of(a) }.getOrNull()
+
     fun audiences(a: Account): List<NetAudience> = when (a.network) {
-        Network.Private -> PrivateNet.of(a).audiences
+        Network.Private -> description(a)?.audiences.orEmpty()
         Network.Mastodon -> listOf(
             NetAudience("default", uiText.accountVisibility),
             NetAudience("public", uiText.publicPost),
@@ -41,6 +45,7 @@ object PostOptions {
     }
 
     fun blocker(a: Account, d: Draft): String? {
+        if (a.network == Network.Private && description(a) == null) return uiText.restoreNetworkSettings
         val name = networkName(a.network, a.host)
         val parent = d.replyTo
         if (parent != null && restricted(parent)) {
