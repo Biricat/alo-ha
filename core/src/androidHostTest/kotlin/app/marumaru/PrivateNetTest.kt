@@ -138,6 +138,35 @@ class PrivateNetTest {
         PrivateNet.useAccounts(emptyList())
     }
 
+    @Test fun simultaneousImageReadersAreBoundToTheirOwnOriginAndCredential() {
+        val a = account()
+        val b = a.copy(handle = "@other", token = "other")
+        try {
+            PrivateNet.useAccounts(listOf(a, b))
+            val first = requireNotNull(PrivateNet.imageSession(host, a.key))
+            val second = requireNotNull(PrivateNet.imageSession(host, b.key))
+            assertFalse(first == second)
+            assertNull(PrivateNet.imageToken(host, true))
+            assertNull(PrivateNet.imageSession(host, "missing"))
+            assertEquals(a.token, PrivateNet.imageToken("$host:443", true, first))
+            assertEquals(b.token, PrivateNet.imageToken(host, true, second))
+            assertNull(PrivateNet.imageToken("$host:8443", true, first))
+            assertNull(PrivateNet.imageToken(host, false, second))
+            PrivateNet.useAccounts(listOf(b, a.copy(token = "renewed")))
+            assertNull(PrivateNet.imageToken(host, true, first))
+            assertEquals(second, PrivateNet.imageSession(host, b.key))
+            val renewed = requireNotNull(PrivateNet.imageSession(host, a.key))
+            assertEquals("renewed", PrivateNet.imageToken(host, true, renewed))
+            PrivateNet.useAccounts(listOf(b))
+            assertFalse(PrivateNet.hasImageSession(host, renewed))
+            assertFalse(renewed in PrivateNet.activeImageSessions())
+            assertTrue(second in PrivateNet.activeImageSessions())
+            assertEquals(second, PrivateNet.imageSession(host, b.key))
+        } finally {
+            PrivateNet.useAccounts(emptyList())
+        }
+    }
+
     @Test fun refusedRequestsShowTheServersMessage() {
         val a = account().copy(token = "wrong")
         val e = runCatching { PrivateNet.feed(a, null) }.exceptionOrNull()

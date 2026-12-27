@@ -59,6 +59,7 @@ import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
 import androidx.lifecycle.compose.currentStateAsState
+import app.marumaru.ui.platform.imageModel
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -142,9 +143,9 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 }
             } else if (vm.savingData && pager.settledPage != i) {
                 // An adjacent page composed in advance is not a request for the original.
-                m.preview?.let { AsyncImage(it, m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                m.preview?.let { AsyncImage(post.imageModel(it), m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             } else if (!m.video) {
-                ZoomableImage(m) { zoom ->
+                ZoomableImage(post, m) { zoom ->
                     if (zoom) {
                         reading = false
                         zoomPage = i
@@ -154,7 +155,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 // Dispose the previous decoder after a swipe. Prefetch only the light poster on either side.
                 androidx.compose.runtime.key(m.url) { VideoPage(vm, post, m, playing = resumed && !covered) }
             } else {
-                m.preview?.let { AsyncImage(it, m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                m.preview?.let { AsyncImage(post.imageModel(it), m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
         }
         if (!showControls) return@Box // hide the controls while dragging
@@ -217,7 +218,7 @@ internal fun pinchOffset(previous: Offset, ratio: Float, pan: Offset, centroid: 
 }
 
 @Composable
-private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
+private fun ZoomableImage(post: Post, m: Media, onZoomed: (Boolean) -> Unit) {
     val still = reduceMotion()
     val scope = rememberCoroutineScope()
     var animation by remember { mutableStateOf<Job?>(null) }
@@ -241,7 +242,7 @@ private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
         transform(next, pinchOffset(offset(), next / scale, pan, centroid, viewport))
     }
     AsyncImage(
-        model = m.url.ifBlank { m.thumb },
+        model = post.imageModel(m.url.ifBlank { m.thumb }),
         contentDescription = m.alt,
         contentScale = ContentScale.Fit,
         onSuccess = { result ->

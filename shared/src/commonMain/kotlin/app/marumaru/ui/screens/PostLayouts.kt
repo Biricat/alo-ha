@@ -151,6 +151,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.marumaru.ui.platform.imageModel
 import coil3.compose.AsyncImage
 import kotlin.time.Instant
 
@@ -880,7 +881,7 @@ fun MediaImage(
                 val hash = p.loadingHash(m, hidden, model)
                 if (hash != null && loading) PhotoPreview(hash, Modifier.fillMaxSize())
                 AsyncImage(
-                    model = model,
+                    model = p.imageModel(model),
                     contentDescription = m.alt?.takeIf { it.isNotBlank() }
                         ?: uiText.attachmentPosition(if (m.video) uiText.video else uiText.image, localizedInteger(index + 1), localizedInteger(p.media.size.coerceAtLeast(1))),
                     contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,

@@ -80,21 +80,48 @@ object PrivateNet {
     // Shared by the cache and the network client. A queued image must never pick up a different
     // account's credentials if someone signs out or changes accounts before the transfer starts.
     const val IMAGE_SESSION_HEADER = "X-Aloha-Image-Session"
-    private class ImageSession(val account: String, val token: String, val id: String = kotlin.uuid.Uuid.random().toString())
-    @Volatile private var imageSessions = emptyMap<String, ImageSession>()
+    private class ImageSession(val token: String, val id: String = kotlin.uuid.Uuid.random().toString())
+    // An unscoped request may use the only reader on a host. Invalidate that choice whenever
+    // the set of readers changes. A named reader keeps their own independent, opaque session.
+    private class Readers(val named: Map<String, ImageSession>, val id: String = kotlin.uuid.Uuid.random().toString())
+    @Volatile private var imageSessions = emptyMap<String, Readers>()
 
-    fun imageSession(host: String): String? = imageSessions[host]?.id
+    private fun authority(host: String) = host.lowercase().removeSuffix(":443")
+
+    fun imageSession(host: String, account: String? = null): String? {
+        val readers = imageSessions[authority(host)] ?: return null
+        return if (account == null) readers.id else readers.named[account]?.id
+    }
+
+    fun hasImageSession(host: String, session: String): Boolean {
+        val readers = imageSessions[authority(host)] ?: return false
+        return readers.id == session || readers.named.values.any { it.id == session }
+    }
+
+    /** The memory cache can evict obsolete entries without dropping another signed-in reader. */
+    fun activeImageSessions(): Set<String> = buildSet {
+        for (readers in imageSessions.values) {
+            add(readers.id)
+            readers.named.values.forEach { add(it.id) }
+        }
+    }
 
     /** The platform strips the internal session header before sending the request. */
     fun imageToken(host: String, https: Boolean, session: String? = imageSession(host)): String? {
         if (!https || session == null) return null
-        return imageSessions[host]?.takeIf { it.id == session }?.token
+        val readers = imageSessions[authority(host)] ?: return null
+        return if (readers.id == session) readers.named.values.singleOrNull()?.token
+        else readers.named.values.firstOrNull { it.id == session }?.token
     }
 
     fun useAccounts(accounts: List<Account>) {
         val old = imageSessions
-        imageSessions = accounts.filter { it.network == Network.Private }.associate { a ->
-            a.host to (old[a.host]?.takeIf { it.account == a.key && it.token == a.token } ?: ImageSession(a.key, a.token))
+        imageSessions = accounts.filter { it.network == Network.Private }.groupBy { authority(it.host) }.mapValues { (host, users) ->
+            val before = old[host]
+            val named = users.associate { a ->
+                a.key to (before?.named?.get(a.key)?.takeIf { it.token == a.token } ?: ImageSession(a.token))
+            }
+            before?.takeIf { it.named == named } ?: Readers(named)
         }
         // Names for headers and labels before any request has been made.
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
