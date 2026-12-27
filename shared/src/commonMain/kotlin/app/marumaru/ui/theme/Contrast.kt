@@ -37,6 +37,11 @@ val ColorScheme.main: Color get() = Brand.primary?.let { Color(it) } ?: primary
 /** [main] as an icon or text on the background. */
 val ColorScheme.mainText: Color get() = main.readableOn(surfaceContainerHighest, onSurface)
 
+/** Match the selected chip to the text color, including in monochrome themes. */
+internal fun ColorScheme.reactionFill(selected: Boolean) = if (selected) onSurface else surfaceContainerHigh
+
+internal fun ColorScheme.postActionTint(accent: Color) = accent.readableOn(surfaceContainerHighest, onSurface)
+
 /** Menus, pills and grouped settings use shades closer to the text than the page itself. */
 internal fun ColorScheme.readableLabels(): ColorScheme {
     val panel = surfaceContainerHighest
