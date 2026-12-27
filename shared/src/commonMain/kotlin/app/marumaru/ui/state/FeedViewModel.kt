@@ -894,7 +894,7 @@ class FeedViewModel : ViewModel() {
         }
         val previous = feed(tab).posts
         val version = feed(tab).version + 1
-        val run = FeedRefresh(version, keepIfEmpty = ranked)
+        val run = FeedRefresh(version, previous, keepIfEmpty = ranked)
         activeRefresh[tab.key] = run
         jobsFor[tab.key] = jobs
         checkUpTo.remove(tab.key)
@@ -923,19 +923,22 @@ class FeedViewModel : ViewModel() {
                     try {
                         val page = firstPage(source, previous)
                         val ordered = if (ranked) page.posts else inOrder(page.posts, sortOf(tab))
-                        // Do only the first screen of classification up front. Preserve the original
-                        // translation decision for each post without making its neighbours wait.
+                        // A model download in the first batch must not hold back readable
+                        // posts farther down the same page. Keep translation work bounded.
+                        val pendingTranslation = mutableListOf<Post>()
                         var start = 0
                         while (start < ordered.size && activeRefresh[tab.key] === run) {
                             val end = minOf(start + if (start == 0) FIRST_BATCH else REST_BATCH, ordered.size)
                             val tagged = Page(ordered.subList(start, end), null).tagged(translate = false).posts
                             val (later, ready) = tagged.partition { !savingData && wantsTranslation(it) && translations[it.id]?.isSuccess != true }
                             deliver(label, ready)
-                            if (later.isNotEmpty()) {
-                                pretranslate(later)
-                                deliver(label, later)
-                            }
+                            pendingTranslation.addAll(later)
                             start = end
+                        }
+                        for (batch in pendingTranslation.chunked(REST_BATCH)) {
+                            if (activeRefresh[tab.key] !== run) break
+                            pretranslate(batch)
+                            deliver(label, batch)
                         }
                         if (activeRefresh[tab.key] === run) setFeed(tab) { run.sourceDone(it, label, page.next) }
                     } catch (e: CancellationException) {
@@ -1155,15 +1158,15 @@ class FeedViewModel : ViewModel() {
         val f = filter
         val done = if (!understandPosts) emptyMap() else runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
         if (translate) pretranslate(tagged)
-        return copy(posts = tagged.map { p -> (done[p.id] ?: p).let { if (understandImages && it.media.isNotEmpty() && !f.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it } })
+        return copy(posts = withPicturesPending(tagged.map { done[it.id] ?: it }))
     }
 
-    /**
-     * What a picture check found, applied to a post already on screen: its media covered when needed. Only the picture
-     * fields change, so the post can't drop out of the feed (its topics stay as the text gave them).
-     */
+    private fun needsImageLabels(p: Post) = understandPosts &&
+        (filter.muted.isNotEmpty() || p.via?.let { filter.accountContent[it]?.muted?.isNotEmpty() } == true)
+
     private fun Post.withPictures(checked: Post) =
-        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity, covered = checked.nudity && !filter.showSensitive, unchecked = false)
+        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity,
+            covered = checked.nudity && !filter.showSensitive, unchecked = false)
 
     /** Tab key + post id of pictures being checked, so each is checked once per tab. */
     private val pictureQueue = mutableSetOf<String>()
@@ -1203,15 +1206,16 @@ class FeedViewModel : ViewModel() {
             if (!feed(tab).loading) kotlinx.coroutines.delay(Timing.LAND_MS)
             else kotlinx.coroutines.yield()
             val all = landing.remove(tab.key).orEmpty()
-            setFeed(tab) { s ->
-                val updated = s.copy(posts = s.posts.map { p ->
-                    all[p.id]?.let { d -> if (p.picturesPending || p.unchecked) d else p.copy(imageLabels = d.imageLabels) } ?: p
-                })
-                if (s.loading) activeRefresh[tab.key]?.checked(updated, eligible(all.values.toList()), nowMillis()) ?: updated
-                else updated
-            }
-            // Done: a refresh that brings the same post back checks it again (instantly, from Classify's memory).
+            // Free these slots before scheduling the current rows. An edit may have
+            // replaced a photo while its previous version was still being checked.
             all.keys.forEach { pictureQueue.remove(tab.key + it) }
+            setFeed(tab) { s ->
+                val updated = s.copy(posts = s.posts.map { p -> all[p.id]?.let { p.applyPictureResult(it) } ?: p })
+                if (s.loading) {
+                    val checked = updated.posts.filter { it.id in all && !it.picturesPending }
+                    activeRefresh[tab.key]?.checked(updated, eligible(checked), nowMillis()) ?: updated
+                } else updated
+            }
             // Taking it easy, and little of what was checked passed the filters: look further, or the feed looks empty.
             val near = feed(tab).posts.take(checkUpTo[tab.key] ?: AppConfig.CHECK_AHEAD)
             if (near.none { it.picturesPending } && near.filtered(filter, keepOrder = true).size < 6) checkFurther(tab)
@@ -1261,15 +1265,9 @@ class FeedViewModel : ViewModel() {
                                 pg.copy(posts = rankPage(pg.posts.filter { it.id !in seenIds }))
                             } else pg
                         }
-                        if (current() && feed(tab).next[label] == cursor) setFeed(tab) { s ->
-                            s.copy(
-                                posts = (s.posts + if (tab == ForYouTab) page.posts else inOrder(page.posts, sortOf(tab))).distinctBy { it.id },
-                                // A source has run out when it stops handing back a new cursor. A page can be empty and still have
-                                // more after it (everything on it was a filtered reply), so emptiness alone doesn't end it.
-                                next = s.next.afterPage(label, cursor, page.next, s.consumedCursors[label].orEmpty()),
-                                consumedCursors = s.consumedCursors + (label to (s.consumedCursors[label].orEmpty() + cursor)),
-                                pageFailures = s.pageFailures - label,
-                            )
+                        if (current()) setFeed(tab) { s ->
+                            val ordered = if (tab == ForYouTab) page.posts else inOrder(page.posts, sortOf(tab))
+                            s.appendPage(label, cursor, ordered, page.next)
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -1315,6 +1313,7 @@ class FeedViewModel : ViewModel() {
                 text?.let { FeedSnapshot.decode(reader, tab.key, it) }
             } ?: return@launch
             if (reader != owner(tab.key) || path != joinPath(feedDir, fileName(tab.key)) || tab !in allTabs || !feed(tab).acceptsSavedPosts()) return@launch
+            activeRefresh[tab.key]?.restored(saved.posts)
             setFeed(tab) { it.copy(posts = saved.posts, updatedAt = saved.updatedAt) }
         }
     }
@@ -1633,13 +1632,12 @@ class FeedViewModel : ViewModel() {
     suspend fun checkOne(p: Post, priority: Int = 0): Post {
         if (!p.picturesPending) return p
         // No speculative classifier downloads. Keep unchecked media covered until an explicit reveal.
-        if (savingData && !Classify.picturesKnown(p.id)) {
+        if (savingData && Classify.cachedPictures(p, needsImageLabels(p)) == null) {
             return p.copy(picturesPending = false, covered = true, unchecked = true)
         }
         val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching {
             // Muted words also match what's in a picture, so then that has to be known first; else only nudity does.
-            val words = filter.muted.isNotEmpty() || p.via?.let { filter.accountContent[it]?.muted?.isNotEmpty() } == true
-            if (understandPosts && words) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() }
+            if (needsImageLabels(p)) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() }
             else Classify.check(p, priority)
         }.getOrNull() }
         // Not looked at (it didn't load, or took too long): the post shows with its pictures covered.
@@ -1663,8 +1661,9 @@ class FeedViewModel : ViewModel() {
     suspend fun labelled(t: Thread): List<Post> = quickLabels(t.ancestors + t.focus + t.replies.map { it.first })
 
     /** Posts with media that haven't been checked yet, marked so they wait for [checkOne] (see [tagged]). */
-    private fun withPicturesPending(posts: List<Post>) = posts.map {
-        if (understandImages && it.media.isNotEmpty() && !filter.trusts(it) && !Classify.picturesKnown(it.id)) it.copy(picturesPending = true) else it
+    private fun withPicturesPending(posts: List<Post>) = posts.map { post ->
+        if (!understandImages || post.media.isEmpty() || filter.trusts(post)) post
+        else post.preparePictures(Classify.cachedPictures(post, needsImageLabels(post)), filter.showSensitive)
     }
 
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */

@@ -1,6 +1,11 @@
 package app.marumaru
 
+import app.marumaru.ai.Classify
 import app.marumaru.model.Epoch
+import app.marumaru.model.Media
+import app.marumaru.ui.state.applyPictureResult
+import app.marumaru.ui.state.preparePictures
+import app.marumaru.ui.state.appendPage
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.ui.state.FeedRefresh
@@ -60,8 +65,8 @@ class FeedRefreshTest {
     }
 
     @Test fun offlineKeepsPreviousSnapshotButAuthoritativeEmptyClearsIt() {
-        val run = FeedRefresh(12)
         val cached = start.copy(posts = listOf(other), updatedAt = 4)
+        val run = FeedRefresh(12, cached.posts)
         val offline = run.finish(cached.copy(errors = listOf("offline")), 50)
         assertEquals(cached.posts, offline.posts)
         assertEquals(4L, offline.updatedAt)
@@ -72,8 +77,8 @@ class FeedRefreshTest {
     }
 
     @Test fun repeatedRowsDoNotBeatAnotherHostsFirstNewResult() {
-        val run = FeedRefresh(12)
         val cached = start.copy(posts = listOf(first.copy(liked = true)))
+        val run = FeedRefresh(12, cached.posts)
         val repeat = run.arrive(cached, listOf(first), setOf("a"), 10)
         assertTrue(repeat.loading)
         assertEquals(cached.posts, repeat.posts)
@@ -84,10 +89,77 @@ class FeedRefreshTest {
     }
 
     @Test fun emptyRecommendationsKeepTheCurrentListReadable() {
-        val run = FeedRefresh(12, keepIfEmpty = true)
         val cached = start.copy(posts = listOf(first))
+        val run = FeedRefresh(12, cached.posts, keepIfEmpty = true)
         val done = run.finish(run.sourceDone(cached, "server", null), 100)
         assertEquals(cached.posts, done.posts)
         assertFalse(done.loading)
+    }
+    @Test fun cachedVerdictIsAppliedEvenWithoutTextLabels() {
+        val checked = first.preparePictures(Classify.Saved(imageLabels = listOf("shore"), nudity = true, named = false), false)
+        assertTrue(checked.nudity && checked.covered)
+        assertFalse(checked.picturesPending)
+        assertEquals(listOf("shore"), checked.imageLabels)
+        assertTrue(first.preparePictures(null, true).picturesPending)
+    }
+
+    @Test fun aLatePictureResultCannotUndoAnEditOrApplyToAnotherPhoto() {
+        val old = first.copy(media = listOf(Media("old", null, 1f)), via = "one")
+        val pending = old.copy(text = "New text", liked = true, visibility = "private", picturesPending = true)
+        val done = old.copy(nudity = true, covered = true)
+        assertEquals(pending.copy(picturesPending = false, nudity = true, covered = true), pending.applyPictureResult(done))
+        for (newer in listOf(pending.copy(via = "two"), pending.copy(media = listOf(Media("new", null, 1f))))) {
+            assertSame(newer, newer.applyPictureResult(done))
+        }
+    }
+
+    @Test fun aLateDiskSnapshotIsStillReplacedByAnAuthoritativeEmptyResponse() {
+        val run = FeedRefresh(12)
+        run.restored(listOf(first))
+        val disk = start.copy(posts = listOf(first))
+        assertTrue(run.finish(run.sourceDone(disk, "a", null), 100).posts.isEmpty())
+    }
+
+    @Test fun mixedBatchPreservesChangesMadeDuringRefreshButAcceptsOtherServerEdits() {
+        val old = listOf(first, other)
+        val changed = first.copy(liked = true, covered = true, visibility = "private")
+        val edited = other.copy(text = "Corrected")
+        val state = start.copy(posts = listOf(changed, other))
+        val result = FeedRefresh(12, old).arrive(state, listOf(post("c"), first, edited), setOf("c"), 20)
+        assertEquals(listOf(post("c"), edited, changed), result.posts)
+    }
+
+    @Test fun emptyResponseDoesNotEraseRowsAddedDuringTheRead() {
+        val run = FeedRefresh(12, listOf(first))
+        val state = start.copy(posts = listOf(first, other))
+        assertEquals(listOf(other), run.finish(run.sourceDone(state, "a", null), 100).posts)
+    }
+
+    @Test fun bothSourceOrdersKeepBothPagesAndTheCheckedRowInAllAndForYou() {
+        for (ranked in listOf(false, true)) for (checkFirst in listOf(false, true)) {
+            val run = FeedRefresh(12, keepIfEmpty = ranked)
+            var s = run.arrive(start, listOf(first.copy(picturesPending = true)), emptySet(), 1)
+            s = run.sourceDone(s, "one", "a2")
+            val checked = first.copy(covered = true, liked = true)
+            fun completeCheck() {
+                val ready = s.copy(posts = s.posts.map { if (it.id == first.id) checked else it })
+                s = run.checked(ready, setOf(first.id), 5)
+            }
+            if (checkFirst) completeCheck()
+            s = run.arrive(s, listOf(other), setOf(other.id), 10)
+            s = run.sourceDone(s, "two", "b2")
+            val anchor = s.posts.first()
+            if (!checkFirst) completeCheck()
+            for ((host, cursor) in listOf("two" to "b2", "one" to "a2")) {
+                assertEquals(cursor, s.next[host])
+                s = s.appendPage(host, cursor, listOf(first, post(cursor)), host + "3")
+                assertSame(s, s.appendPage(host, cursor, listOf(post("late")), null))
+            }
+            s = run.finish(s, 100)
+            assertSame(anchor, s.posts.first())
+            assertEquals(checked, s.posts.single { it.id == "a" })
+            assertEquals(4, s.posts.size)
+            assertEquals(mapOf("one" to "one3", "two" to "two3"), s.next)
+        }
     }
 }
