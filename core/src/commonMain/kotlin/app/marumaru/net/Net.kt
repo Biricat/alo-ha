@@ -35,10 +35,12 @@ class HttpError(val code: Int, val body: String, message: String, val retryAfter
 
 val json = Json { ignoreUnknownKeys = true }
 
-fun get(url: String, token: String? = null, maxBytes: Long? = null) = call(Request.Builder().url(url), token, maxBytes)
+fun get(url: String, token: String? = null, maxBytes: Long? = null, reader: kotlinx.coroutines.Job? = null) =
+    call(Request.Builder().url(url).reader(reader), token, maxBytes)
 
-fun post(url: String, body: JsonObject, token: String? = null, headers: Map<String, String> = emptyMap(), maxBytes: Long? = null) =
-    call(Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType())).apply { headers.forEach { (k, v) -> header(k, v) } }, token, maxBytes)
+fun post(url: String, body: JsonObject, token: String? = null, headers: Map<String, String> = emptyMap(),
+    maxBytes: Long? = null, reader: kotlinx.coroutines.Job? = null) =
+    call(Request.Builder().url(url).reader(reader).post(body.toString().toRequestBody("application/json".toMediaType())).apply { headers.forEach { (k, v) -> header(k, v) } }, token, maxBytes)
 
 fun postBytes(url: String, bytes: ByteArray, contentType: String, token: String?) =
     call(Request.Builder().url(url).post(bytes.toRequestBody(contentType.toMediaType())), token)

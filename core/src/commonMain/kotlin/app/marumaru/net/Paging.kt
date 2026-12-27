@@ -70,9 +70,9 @@ object Paged {
 
     /** Mastodon API timelines: older pages via max_id = the last status id. */
     fun mastodon(
-        n: Network, host: String, path: String, token: String?, via: String?, cursor: String?, since: String? = null,
+        n: Network, host: String, path: String, token: String?, via: String?, cursor: String?, since: String? = null, reader: kotlinx.coroutines.Job? = null,
     ): Page {
-        val list = get(join("https://$host$path", timelineParameter(cursor, since)), token).list
+        val list = get(join("https://$host$path", timelineParameter(cursor, since)), token, reader = reader).list
         return Page(list.map { mastodonPost(n, host, it, via) }, list.lastOrNull()?.get("id").str,
             newest = if (cursor == null) list.firstOrNull()?.get("id").str else null)
     }
@@ -91,9 +91,9 @@ object Paged {
 
     /** Misskey: older notes via untilId = the last note id. */
     fun misskey(
-        host: String, endpoint: String, body: JsonObject, via: String?, cursor: String?, since: String? = null,
+        host: String, endpoint: String, body: JsonObject, via: String?, cursor: String?, since: String? = null, reader: kotlinx.coroutines.Job? = null,
     ): Page {
-        val list = post("https://$host/api/$endpoint", timelineBody(body, cursor, since)).list
+        val list = post("https://$host/api/$endpoint", timelineBody(body, cursor, since), reader = reader).list
         return Page(list.map { misskeyPost(it, host, via) }, list.lastOrNull()?.get("id").str,
             newest = if (cursor == null) list.firstOrNull()?.get("id").str else null)
     }
@@ -106,22 +106,22 @@ object Paged {
     }
 
     /** Lemmy: numbered pages, starting at 1. */
-    fun lemmy(host: String, query: String, token: String?, via: String?, cursor: String?): Page {
+    fun lemmy(host: String, query: String, token: String?, via: String?, cursor: String?, reader: kotlinx.coroutines.Job? = null): Page {
         val page = cursor?.toIntOrNull() ?: 1
-        val list = get("https://$host/api/v3/post/list?$query&limit=25&page=$page", token)["posts"].list
+        val list = get("https://$host/api/v3/post/list?$query&limit=25&page=$page", token, reader = reader)["posts"].list
         return Page(list.map { lemmyPost(it, host, via) }, if (list.isEmpty()) null else (page + 1).toString())
     }
 
     /** PeerTube: offset via start. */
-    fun peertube(host: String, path: String, token: String?, via: String?, cursor: String?): Page {
+    fun peertube(host: String, path: String, token: String?, via: String?, cursor: String?, reader: kotlinx.coroutines.Job? = null): Page {
         val start = cursor?.toIntOrNull() ?: 0
-        val list = get(join("https://$host/api/v1/$path", "start=$start&count=20"), token)["data"].list
+        val list = get(join("https://$host/api/v1/$path", "start=$start&count=20"), token, reader = reader)["data"].list
         return Page(list.map { peertubePost(host, it, via) }, if (list.isEmpty()) null else (start + list.size).toString())
     }
 
     /** Bluesky: the server hands back an opaque cursor. */
-    fun bluesky(base: String, path: String, token: String?, via: String?, cursor: String?, keep: (kotlinx.serialization.json.JsonElement) -> Boolean = { true }): Page {
-        val r = get(join("$base/xrpc/$path", cursor?.let { "cursor=${enc(it)}" }), token)
+    fun bluesky(base: String, path: String, token: String?, via: String?, cursor: String?, reader: kotlinx.coroutines.Job? = null, keep: (kotlinx.serialization.json.JsonElement) -> Boolean = { true }): Page {
+        val r = get(join("$base/xrpc/$path", cursor?.let { "cursor=${enc(it)}" }), token, reader = reader)
         val feed = r["feed"].list
         return Page(feed.filter(keep).map { blueskyPost(it, via) }, r["cursor"].str?.takeIf { feed.isNotEmpty() })
     }

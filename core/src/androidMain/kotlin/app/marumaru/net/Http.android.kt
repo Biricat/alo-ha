@@ -32,15 +32,18 @@ private fun Request.toOkHttp(): okhttp3.Request = okhttp3.Request.Builder().url(
 
 private fun OkHttpClient.send(r: Request, maxBytes: Long?): Response {
     val client = r.callTimeoutSeconds?.let { newBuilder().callTimeout(it, TimeUnit.SECONDS).build() } ?: this
-    client.newCall(r.toOkHttp()).execute().use { res ->
-        val text = if (maxBytes == null) res.body.string() else {
-            val src = res.body.source()
-            src.request(maxBytes)
-            val bytes = src.buffer.snapshot().toByteArray().let { if (it.size > maxBytes) it.copyOf(maxBytes.toInt()) else it }
-            String(bytes, Charsets.UTF_8)
+    val call = client.newCall(r.toOkHttp())
+    return r.whileReading(call::cancel) {
+        call.execute().use { res ->
+            val text = if (maxBytes == null) res.body.string() else {
+                val src = res.body.source()
+                src.request(maxBytes)
+                val bytes = src.buffer.snapshot().toByteArray().let { if (it.size > maxBytes) it.copyOf(maxBytes.toInt()) else it }
+                String(bytes, Charsets.UTF_8)
+            }
+            val headers = res.headers
+            Response(res.code, FinalRequest(res.request.url.toString()), ResponseBody(text)) { headers[it] }
         }
-        val headers = res.headers
-        return Response(res.code, FinalRequest(res.request.url.toString()), ResponseBody(text)) { headers[it] }
     }
 }
 

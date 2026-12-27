@@ -1,6 +1,13 @@
 package app.marumaru
 
 import app.marumaru.net.Page
+import app.marumaru.net.get
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketException
 import app.marumaru.net.job
 import app.marumaru.ui.state.FirstPages
 import kotlinx.coroutines.CompletableDeferred
@@ -15,6 +22,55 @@ import org.junit.Test
 class FirstPagesTest {
     private fun source(key: String = "alice", host: String? = "one.example", operation: String = "following") =
         job("Timeline", host, operation, key) { error("No network") }
+
+    @Test fun onlyTheLastReaderClosesTheSocketDuringAPartialResponse() = runBlocking {
+        val first = FirstPages(this)
+        val started = CompletableDeferred<Unit>()
+        val closed = CompletableDeferred<Unit>()
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        server.soTimeout = 5_000
+        val serving = async(Dispatchers.IO) {
+            server.use {
+                it.accept().use { socket ->
+                    socket.soTimeout = 5_000
+                    val headers = socket.getInputStream().bufferedReader()
+                    while (!headers.readLine().isNullOrEmpty()) Unit
+                    socket.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Length: 10000\r\n\r\n[".toByteArray())
+                        flush()
+                    }
+                    started.complete(Unit)
+                    // Cancelling with unread response bytes can send either FIN or RST.
+                    // A read timeout is a SocketTimeoutException and still fails the test.
+                    try {
+                        assertEquals(-1, headers.read())
+                    } catch (_: SocketException) {
+                        assertFalse(socket.isClosed)
+                    }
+                    closed.complete(Unit)
+                }
+            }
+        }
+        val firstReader = async {
+            first.read(1, source(), "100") {
+                withContext(Dispatchers.IO) {
+                    get("http://127.0.0.1:${server.localPort}/feed", reader = coroutineContext[kotlinx.coroutines.Job])
+                    error("A partial body must not become a usable response")
+                }
+            }
+        }
+        withTimeout(5_000) { started.await() }
+        val second = async(start = CoroutineStart.UNDISPATCHED) {
+            first.read(1, source(), "100") { error("Duplicate request") }
+        }
+        firstReader.cancelAndJoin()
+        assertFalse(closed.isCompleted)
+        assertTrue(second.isActive)
+        second.cancelAndJoin()
+        withTimeout(3_000) { closed.await() }
+        serving.await()
+        Unit
+    }
 
     @Test fun twoReadersCanShareTransportAndLeaveIndependently() = runBlocking {
         val first = FirstPages(this)

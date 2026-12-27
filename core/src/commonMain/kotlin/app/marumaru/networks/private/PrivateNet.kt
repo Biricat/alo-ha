@@ -203,13 +203,13 @@ object PrivateNet {
     private fun absolute(u: String, host: String) = if (u.startsWith("/")) "https://$host$u" else u
 
     /** `{items, next}` pages; [path] gets the cursor appended. */
-    fun page(a: Account, path: String, cursor: String?): Page {
-        val r = get(url(a, path + (if ('?' in path) "&" else "?") + "limit=30" + (cursor?.let { "&cursor=" + enc(it) } ?: "")), a.token)
+    fun page(a: Account, path: String, cursor: String?, reader: kotlinx.coroutines.Job? = null): Page {
+        val r = get(url(a, path + (if ('?' in path) "&" else "?") + "limit=30" + (cursor?.let { "&cursor=" + enc(it) } ?: "")), a.token, reader = reader)
         return Page(r["items"].list.map { post(a.host, a.key, it) }, r["next"].str?.takeIf { it.isNotBlank() && it != cursor })
     }
 
     /** Posts by people you follow there (and your own): goes into Following. */
-    fun feed(a: Account, cursor: String?) = page(a, "/feed", cursor)
+    fun feed(a: Account, cursor: String?, reader: kotlinx.coroutines.Job? = null) = page(a, "/feed", cursor, reader)
 
     /** Every post on the network, newest first: the network's own Home tab. */
     fun everything(a: Account, cursor: String?) = page(a, "/posts", cursor)

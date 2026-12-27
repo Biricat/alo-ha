@@ -134,27 +134,30 @@ object Sources {
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
     }
 
-    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?, since: String? = null): Page = when (a.network) {
-        Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor, since)
-        Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor, since)
-        Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor)
-        Network.Bluesky -> authed(a, onRefreshed) { t ->
-            // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).
-            Paged.bluesky("https://${a.host}", "app.bsky.feed.getTimeline?limit=30", t, a.key, cursor) { item ->
-                val parent = item["reply"]["parent"]["author"] ?: return@bluesky true
-                val did = parent["did"].str
-                did == a.extra || did == item["post"]["author"]["did"].str || parent["viewer"]["following"] != null
+    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?, since: String? = null): Page {
+        val reader = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        return when (a.network) {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor, since, reader)
+            Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor, since, reader)
+            Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor, reader)
+            Network.Bluesky -> authed(a, onRefreshed) { t ->
+                // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).
+                Paged.bluesky("https://${a.host}", "app.bsky.feed.getTimeline?limit=30", t, a.key, cursor, reader) { item ->
+                    val parent = item["reply"]["parent"]["author"] ?: return@bluesky true
+                    val did = parent["did"].str
+                    did == a.extra || did == item["post"]["author"]["did"].str || parent["viewer"]["following"] != null
+                }
             }
-        }
-        Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
-        Network.Loops -> authed(a, onRefreshed) { t -> Loops.following(a.copy(token = t), cursor) }
-        Network.Hubzilla -> Hubzilla.home(a, cursor)
-        Network.Private -> PrivateNet.feed(a, cursor)
-        Network.Nostr -> {
-            val follows = nostrFollows(a.token)
-            if (follows.isEmpty()) error("Couldn't find who this key follows on your relays. Follow someone, or add the relays you use in Settings.")
-            // shortcut: newest 250 follows only, to keep the relay filter small; page through the rest later.
-            Paged.nostr("""{"kinds":[1],"authors":${jsonList(follows.take(250))},"limit":50}""", a.key, skipBots = false, cursor)
+            Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor, reader) }
+            Network.Loops -> authed(a, onRefreshed) { t -> Loops.following(a.copy(token = t), cursor, reader) }
+            Network.Hubzilla -> Hubzilla.home(a, cursor, reader)
+            Network.Private -> PrivateNet.feed(a, cursor, reader)
+            Network.Nostr -> {
+                val follows = nostrFollows(a.token)
+                if (follows.isEmpty()) error("Couldn't find who this key follows on your relays. Follow someone, or add the relays you use in Settings.")
+                // shortcut: newest 250 follows only, to keep the relay filter small; page through the rest later.
+                Paged.nostr("""{"kinds":[1],"authors":${jsonList(follows.take(250))},"limit":50}""", a.key, skipBots = false, cursor)
+            }
         }
     }
 
