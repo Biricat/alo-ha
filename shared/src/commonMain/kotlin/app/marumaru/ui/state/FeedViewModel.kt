@@ -522,7 +522,7 @@ class FeedViewModel : ViewModel() {
         private set
 
     /** Optimistic like/repost state, keyed by Post.id, laid over whatever the feeds hold. */
-    var overrides by mutableStateOf(mapOf<String, Post>())
+    internal var overrides by mutableStateOf(mapOf<InteractionKey, Post>())
         private set
 
     /** One-line feedback shown as a snackbar. */
@@ -1545,7 +1545,7 @@ class FeedViewModel : ViewModel() {
 
     // ---------- actions ----------
 
-    fun shown(p: Post) = overrides[p.id] ?: p
+    fun shown(p: Post) = p.withInteractions(overrides[p.interactionKey])
 
     /** Accounts you can reply to [p] from. */
     fun repliers(p: Post) = Social.repliers(p, accounts)
@@ -1620,7 +1620,7 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    private val edits = mutableMapOf<String, PostEdits>()
+    private val edits = mutableMapOf<InteractionKey, PostEdits>()
 
     /** Update immediately. Different posts can send in parallel, but an undo needs the first request's record ID. */
     private fun act(p0: Post, optimistic: (Post) -> Post, pick: (Post) -> Account? = { Social.accountFor(it, accounts) }, send: (Account, Post) -> Post) {
@@ -1629,10 +1629,11 @@ class FeedViewModel : ViewModel() {
             needAccount = uiText.addNetworkAccountDoThat(p.sourceName)
             return
         }
-        val queue = edits.getOrPut(p.id) { PostEdits(p) }
+        val key = p.interactionKey
+        val queue = edits.getOrPut(key) { PostEdits(p) }
         val idle = queue.next == null
         queue.enqueue(PostEdits.Edit(a.key, optimistic, send))
-        overrides = overrides + (p.id to optimistic(p))
+        overrides = overrides + (key to optimistic(p))
         if (!idle) return
         viewModelScope.launch {
             try {
@@ -1653,11 +1654,13 @@ class FeedViewModel : ViewModel() {
                             null
                         }
                     }
+                    // A sign-out may have discarded the queue while the server was replying.
+                    if (edits[key] !== queue) break
                     queue.finish(response)
-                    overrides = overrides + (p.id to queue.visible)
+                    overrides = overrides + (key to queue.visible)
                 }
             } finally {
-                edits.remove(p.id)
+                if (edits[key] === queue) edits.remove(key)
             }
         }
     }
@@ -3324,7 +3327,8 @@ class FeedViewModel : ViewModel() {
         }
         filter = filter.copy(fromAccounts = filter.fromAccounts - a.key)
         Discover.blockedServers = filter.blockedServers()
-        overrides = overrides.filterValues { it.via != a.key && it.network != Network.Private }
+        edits.keys.removeAll { it.via == a.key || it.network == Network.Private }
+        overrides = overrides.filterKeys { it.via != a.key && it.network != Network.Private }
         translations = emptyMap()
         stack.removeAll { it != Route.Accounts }
         undo = null

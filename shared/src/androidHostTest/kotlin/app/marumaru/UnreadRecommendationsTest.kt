@@ -6,12 +6,15 @@ import app.marumaru.model.Epoch
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Layout
 import app.marumaru.ui.state.FeedUpdates
+import app.marumaru.ui.state.FeedRefresh
+import app.marumaru.ui.state.FeedState
 import app.marumaru.ui.state.distinctUpdates
 import app.marumaru.ui.state.unreadCount
 import app.marumaru.ui.state.visiblePool
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.ui.screens.feedRows
+import app.marumaru.ui.state.interactionKey
 import app.marumaru.ui.state.recommendationSkips
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -102,11 +105,11 @@ class UnreadRecommendationsTest {
     @Test fun countOnlyDistinctVisibleUnseenPublicRowsAfterAnEditOrDeletion() {
         val a = post("a")
         val b = post("b")
-        val posts = listOf(a, relay(a), b, relay(b), post("hidden"), post("removed"), post("c"),
+        val posts = listOf(a, relay(a), b, relay(b), post("hidden").copy(lang = "fr"), post("removed"), post("c"),
             post("pending").copy(picturesPending = true), post("covered").copy(covered = true),
             post("members").copy(network = Network.Private), post("restricted").copy(visibility = "private"))
         val rows = visiblePool(posts, FilterSpec(hiddenLanguages = setOf("fr")), Layout.Timeline,
-            setOf("removed"), mapOf("hidden" to post("hidden").copy(lang = "fr")))
+            setOf("removed"), mapOf(post("hidden").interactionKey to post("hidden").copy(liked = true)))
         val pool = publicCopies(rows, ProfileLinks())
         assertEquals(3, pool.unreadCount(emptySet(), emptySet()))
         assertEquals(1, pool.unreadCount(setOf("a"), setOf(relay(b).id)))

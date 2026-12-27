@@ -7,6 +7,7 @@ import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.ui.screens.VisiblePosts
 import app.marumaru.ui.screens.feedRows
+import app.marumaru.ui.state.interactionKey
 import app.marumaru.ui.screens.translationWindow
 import app.marumaru.ui.screens.visiblePost
 import org.junit.Assert.assertEquals
@@ -18,10 +19,22 @@ class FeedRowsTest {
     private val photo = text.copy(id = "b", media = listOf(Media("photo", null, null)))
     private val video = text.copy(id = "c", media = listOf(Media("video", "poster", 0.6f, video = true)))
 
+    @Test fun accountsSharingAPostKeepIndependentInteractions() {
+        val a = text.copy(via = "one")
+        val b = text.copy(via = "two")
+        val liked = a.copy(liked = true, likeRef = "first")
+        val saved = b.copy(bookmarked = true)
+        val edits = listOf(liked, saved).associateBy { it.interactionKey }
+        fun shown(p: Post) = feedRows(listOf(p), Layout.Timeline, emptySet(), edits).single()
+        assertEquals(liked, shown(a))
+        assertEquals(saved, shown(b))
+        assertEquals(text, shown(text))
+    }
+
     @Test fun appendedMediaKeepsOrderAndUniqueKeys() {
         val page = listOf(text, photo, text, video, photo)
         val liked = photo.copy(liked = true)
-        fun rows(layout: Layout) = feedRows(page, layout, emptySet(), mapOf("b" to liked))
+        fun rows(layout: Layout) = feedRows(page, layout, emptySet(), mapOf(liked.interactionKey to liked))
         assertEquals(listOf(text, liked, video), rows(Layout.Timeline))
         assertEquals(listOf(liked, video), rows(Layout.Grid))
         assertEquals(listOf(video), rows(Layout.Shorts))

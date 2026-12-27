@@ -17,10 +17,10 @@ private fun Post.readyRecommendation() = publicRecommendation() && !picturesPend
 
 /** Apply the latest moderation and layout before spending a slot on an update. */
 internal fun visiblePool(
-    posts: List<Post>, filter: FilterSpec, layout: Layout, deleted: Set<String>, overrides: Map<String, Post>,
+    posts: List<Post>, filter: FilterSpec, layout: Layout, deleted: Set<String>, overrides: Map<InteractionKey, Post>,
 ): List<Post> {
-    val checked = posts.map { overrides[it.id] ?: it }.filterNot { it.picturesPending }
-    return feedRows(checked.filtered(filter, keepOrder = true), layout, deleted, emptyMap())
+    val checked = posts.filterNot { it.picturesPending }
+    return feedRows(checked.filtered(filter, keepOrder = true), layout, deleted, overrides)
 }
 
 internal fun PublicCopies.unreadCount(shown: Set<String>, seen: Set<String>): Int {

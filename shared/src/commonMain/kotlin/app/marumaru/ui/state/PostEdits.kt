@@ -2,6 +2,11 @@ package app.marumaru.ui.state
 
 import app.marumaru.model.Account
 import app.marumaru.model.Post
+import app.marumaru.model.Network
+
+/** Two accounts can receive the same post ID with different votes and undo records. */
+internal data class InteractionKey(val network: Network, val host: String, val via: String?, val id: String)
+internal val Post.interactionKey get() = InteractionKey(network, host, via, id)
 
 /**
  * One queue per post, owned by the main thread. Each tap records its desired state, not a toggle.
@@ -28,6 +33,26 @@ internal class PostEdits(initial: Post) {
             )
         }
     }
+}
+
+/**
+ * Edits are based on the post the reader tapped. Its content, moderation and picture checks
+ * may have changed since then. A federated ID can also occur on another server or account.
+ */
+internal fun Post.withInteractions(edit: Post?): Post {
+    if (edit == null || edit === this || id != edit.id || network != edit.network || host != edit.host || via != edit.via) return this
+    return copy(
+        liked = edit.liked, disliked = edit.disliked, likeRef = edit.likeRef, reactions = edit.reactions,
+        appreciations = edit.appreciations, upvotes = edit.upvotes, downvotes = edit.downvotes,
+        reposted = edit.reposted, repostRef = edit.repostRef, forwards = edit.forwards,
+        bookmarked = edit.bookmarked,
+        poll = poll?.let { current ->
+            val vote = edit.poll
+            if (vote != null && vote.id == current.id && vote.voted.isNotEmpty()) {
+                current.copy(voted = vote.voted, options = vote.options)
+            } else current
+        },
+    )
 }
 
 internal fun Post.withLike(on: Boolean): Post = if (liked == on) this else copy(

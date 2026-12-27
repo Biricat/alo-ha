@@ -1,15 +1,23 @@
 package app.marumaru
 
 import app.marumaru.ai.Classify
+import app.marumaru.features.hideOnAccount
+import app.marumaru.features.target
 import app.marumaru.model.Epoch
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Layout
 import app.marumaru.model.Media
-import app.marumaru.ui.state.applyPictureResult
-import app.marumaru.ui.state.preparePictures
-import app.marumaru.ui.state.appendPage
 import app.marumaru.model.Network
 import app.marumaru.model.Post
+import app.marumaru.model.filtered
+import app.marumaru.ui.screens.feedRows
+import app.marumaru.ui.state.interactionKey
 import app.marumaru.ui.state.FeedRefresh
 import app.marumaru.ui.state.FeedState
+import app.marumaru.ui.state.appendPage
+import app.marumaru.ui.state.applyPictureResult
+import app.marumaru.ui.state.preparePictures
+import app.marumaru.ui.state.withLike
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -133,6 +141,33 @@ class FeedRefreshTest {
         val run = FeedRefresh(12, listOf(first))
         val state = start.copy(posts = listOf(first, other))
         assertEquals(listOf(other), run.finish(run.sourceDone(state, "a", null), 100).posts)
+    }
+
+    @Test fun bothSecondPagesKeepTheLikePictureCheckAndNewBlock() {
+        val photo = first.copy(host = "one.example", via = "reader", media = listOf(Media("photo", null, 1f)),
+            unchecked = true, covered = true, appreciations = 3)
+        val blocked = other.copy(host = "two.example", handle = "@hidden", via = "reader")
+        val checked = photo.copy(covered = false, unchecked = false, imageLabels = listOf("shore"))
+        val cursors = mapOf("one" to "a2", "two" to "b2")
+        for (order in listOf(cursors.keys.toList(), cursors.keys.reversed())) {
+            var s = FeedState(posts = listOf(photo, blocked), loadingMore = true, next = cursors)
+            // The two requests have already started. A tap, a successful picture retry and
+            // a confirmed block land before either server returns its overlapping page.
+            val edits = mapOf(photo.interactionKey to photo.withLike(true))
+            s = s.copy(posts = listOf(photo.applyPictureResult(checked), blocked))
+            val filter = FilterSpec().hideOnAccount("reader", blocked.target())
+            val expected = mutableListOf(checked.copy(liked = true, appreciations = 4))
+            for (source in order) {
+                val cursor = cursors.getValue(source)
+                val fresh = post(cursor)
+                val page = listOf(photo, blocked.copy(id = "hidden-$cursor"), fresh)
+                s = s.appendPage(source, cursor, page, source + "3")
+                expected += fresh
+                val visible = s.posts.filtered(filter, keepOrder = true)
+                assertEquals(expected, feedRows(visible, Layout.Timeline, emptySet(), edits))
+            }
+            assertEquals(mapOf("one" to "one3", "two" to "two3"), s.next)
+        }
     }
 
     @Test fun bothSourceOrdersKeepBothPagesAndTheCheckedRowInAllAndForYou() {
