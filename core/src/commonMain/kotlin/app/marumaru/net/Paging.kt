@@ -13,13 +13,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** One page of a feed and the cursor for the next, or null when the source has nothing older. */
-data class Page(val posts: List<Post>, val next: String?)
+data class Page(
+    val posts: List<Post>, val next: String?,
+    /** Raw timeline ID for a later check. A boost and its original post have different IDs. */
+    val newest: String? = null,
+)
 
 /** A cursor belongs to a particular timeline. Neither the display label nor the serving host
  * alone identifies it. Multi-host sources have no single latency to attribute. */
 class Job(
     val key: String, val load: suspend (String?) -> Page, val label: String,
     val host: String?, val operation: String,
+    val newer: (suspend (String) -> Page)? = null,
 ) {
     operator fun component1() = key
     operator fun component2() = load
@@ -27,17 +32,26 @@ class Job(
 
 fun job(
     label: String, host: String? = null, operation: String = "feed", key: String = label,
+    newer: (suspend (String) -> Page)? = null,
     load: suspend (String?) -> Page,
-): Job = Job(key, load, label, host, operation)
+): Job = Job(key, load, label, host, operation, newer)
 
 /** Each network pages differently; these hide that behind a string cursor. Blocking; run on Dispatchers.IO. */
 object Paged {
     private fun join(url: String, param: String?) = if (param == null) url else url + (if ('?' in url) "&" else "?") + param
 
     /** Mastodon API timelines: older pages via max_id = the last status id. */
-    fun mastodon(n: Network, host: String, path: String, token: String?, via: String?, cursor: String?): Page {
-        val list = get(join("https://$host$path", cursor?.let { "max_id=${enc(it)}" }), token).list
-        return Page(list.map { mastodonPost(n, host, it, via) }, list.lastOrNull()?.get("id").str)
+    fun mastodon(
+        n: Network, host: String, path: String, token: String?, via: String?, cursor: String?, since: String? = null,
+    ): Page {
+        val list = get(join("https://$host$path", timelineParameter(cursor, since)), token).list
+        return Page(list.map { mastodonPost(n, host, it, via) }, list.lastOrNull()?.get("id").str,
+            newest = if (cursor == null) list.firstOrNull()?.get("id").str else null)
+    }
+
+    internal fun timelineParameter(cursor: String?, since: String?): String? {
+        require(cursor == null || since == null)
+        return cursor?.let { "max_id=${enc(it)}" } ?: since?.let { "since_id=${enc(it)}" }
     }
 
     /** Mastodon trends page by offset instead. */
@@ -48,10 +62,19 @@ object Paged {
     }
 
     /** Misskey: older notes via untilId = the last note id. */
-    fun misskey(host: String, endpoint: String, body: JsonObject, via: String?, cursor: String?): Page {
-        val withCursor = if (cursor == null) body else JsonObject(body + ("untilId" to JsonPrimitive(cursor)))
-        val list = post("https://$host/api/$endpoint", withCursor).list
-        return Page(list.map { misskeyPost(it, host, via) }, list.lastOrNull()?.get("id").str)
+    fun misskey(
+        host: String, endpoint: String, body: JsonObject, via: String?, cursor: String?, since: String? = null,
+    ): Page {
+        val list = post("https://$host/api/$endpoint", timelineBody(body, cursor, since)).list
+        return Page(list.map { misskeyPost(it, host, via) }, list.lastOrNull()?.get("id").str,
+            newest = if (cursor == null) list.firstOrNull()?.get("id").str else null)
+    }
+
+    internal fun timelineBody(body: JsonObject, cursor: String?, since: String?): JsonObject {
+        require(cursor == null || since == null)
+        val id = cursor ?: since ?: return body
+        val key = if (cursor == null) "sinceId" else "untilId"
+        return JsonObject(body + (key to JsonPrimitive(id)))
     }
 
     /** Lemmy: numbered pages, starting at 1. */

@@ -4,17 +4,22 @@ import app.marumaru.features.Sources
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.net.HttpError
+import app.marumaru.net.Page
+import app.marumaru.ui.state.FeedRefresh
+import app.marumaru.ui.state.FeedState
 import app.marumaru.ui.state.pagingOperation
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import app.marumaru.model.Post
+import app.marumaru.model.Sort
 import app.marumaru.net.job
 import app.marumaru.ui.state.FeedUpdates
 import app.marumaru.ui.state.HostTimings
 import kotlin.time.Instant
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,6 +35,43 @@ class FeedUpdatesTest {
 
     private fun post(id: String, time: Long = 100) =
         Post(id, Network.Mastodon, "A", "@a", null, Instant.fromEpochMilliseconds(time), id)
+
+    @Test fun newerAndOlderPositionsStayWithTheServingAccount() {
+        val accounts = listOf("a", "b").map { Account(Network.Mastodon, "same.example", "@$it", "test") }
+        val (a, b) = Sources.following(accounts) {}
+        val run = FeedRefresh(1)
+        val left = run.sourceDone(FeedState(version = 1), a.key, "81", "100")
+        assertTrue(run.answered(a.key))
+        assertFalse(run.answered(b.key))
+        val both = run.sourceDone(left, b.key, "281", "300")
+        assertEquals("100", updates.since(a, both))
+        assertEquals("300", updates.since(b, both))
+        updates.advance(a, Page(emptyList(), "99", "101"))
+        updates.advance(a, Page(emptyList(), null))
+        assertEquals("101", updates.since(a, both))
+        assertEquals("300", updates.since(b, both))
+        assertEquals(mapOf(a.key to "81", b.key to "281"), both.next)
+        assertNull(FeedUpdates().since(a, FeedState()))
+        assertNull(updates.since(source("same.example", key = a.key), both))
+    }
+
+    @Test fun doNotAdvanceAnInvalidOrFullBufferPastUnstagedRows() {
+        val a = Sources.following(listOf(Account(Network.Misskey, "notes.example", "@a", "test"))) {}.single()
+        val feed = FeedState(newest = mapOf(a.key to "note"))
+        val expired = FeedUpdates { false }
+        expired.advance(a, Page(emptyList(), null, "unread"))
+        assertEquals("note", expired.since(a, feed))
+        updates.offer(List(FeedUpdates.LIMIT) { post("p$it") }, emptyList(), emptySet(), false)
+        updates.advance(a, Page(emptyList(), null, "unread"))
+        assertEquals("note", updates.since(a, feed))
+    }
+
+    @Test fun oneHostStillWorkingLeavesOneSlotForOtherServers() {
+        val sources = listOf(source("one.example:443"), source("two.example"), source("three.example"))
+        val next = updates.next(sources, timings, now, setOf("one.example"))
+        assertEquals(listOf(sources[1]), next)
+        assertTrue(updates.next(sources, timings, now, setOf("one.example", "two.example")).isEmpty())
+    }
 
     @Test fun aFastOlderPageDoesNotWinTheNextCheckForNewPosts() {
         val accounts = listOf("old.example", "busy.example", "steady.example").map {
@@ -85,10 +127,32 @@ class FeedUpdatesTest {
         assertEquals(listOf(fresh), updates.pending)
         val checked = checking.copy(picturesPending = false)
         updates.offer(listOf(fresh, checked), current, emptySet(), ranked = false)
-        assertEquals(listOf(fresh, checked), updates.pending)
+        assertEquals(listOf(checked, fresh), updates.pending)
         // Another source published one row in the meantime. The reader saw the other elsewhere.
         updates.offer(emptyList(), current + checked, setOf(fresh.id), ranked = false)
         assertTrue(updates.pending.isEmpty())
+    }
+
+    @Test fun latestKeepsTheNewestVisibleRowsRegardlessOfWhichServerFinishesFirst() {
+        val fast = List(FeedUpdates.LIMIT) { post("fast-$it", 100L - it) }
+        val newest = post("newest", 110)
+        val slow = listOf(post("hidden", 120), newest, fast.first())
+        for (pages in listOf(listOf(fast, slow), listOf(slow, fast))) {
+            val buffer = FeedUpdates()
+            pages.forEach { page ->
+                buffer.offer(page, emptyList(), emptySet(), ranked = false) { rows -> rows.filterNot { it.id == "hidden" } }
+            }
+            assertEquals(listOf(newest) + fast.dropLast(1), buffer.pending)
+        }
+    }
+
+    @Test fun aLaterHighScoreCanDisplaceTheLowestScoreInAFullTopBatch() {
+        val fast = List(FeedUpdates.LIMIT) { post("fast-$it", 100L + it).copy(appreciations = 20 - it) }
+        val best = post("best", 90).copy(appreciations = 30)
+        updates.offer(fast, emptyList(), emptySet(), ranked = false, sort = Sort.Top)
+        val added = updates.offer(listOf(best, post("newer", 150)), emptyList(), emptySet(), ranked = false, sort = Sort.Top)
+        assertEquals(1, added)
+        assertEquals(listOf(best) + fast.dropLast(1), updates.pending)
     }
 
     @Test fun rankedBatchKeepsTheSuppliedOrderAndExcludesPrivatePostsEvenWithAnEmptyFeed() {

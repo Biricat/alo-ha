@@ -564,9 +564,11 @@ private fun rememberFeedUpdates(vm: FeedViewModel): Map<String, FeedUpdates> {
     return listOf(FollowingTab, AllTab, ForYouTab).associate { tab ->
         val version by remember(vm, tab.key) { androidx.compose.runtime.derivedStateOf { vm.feed(tab).version } }
         val follows = if (tab == AllTab) null else vm.localFollows
-        tab.key to remember(vm, tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, follows) {
-            FeedUpdates()
+        val updates = remember(vm, tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, follows) {
+            vm.updatesFor(tab)
         }
+        androidx.compose.runtime.DisposableEffect(updates) { onDispose { updates.retire() } }
+        tab.key to updates
     }
 }
 
@@ -701,7 +703,10 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
-            val posts = rememberSteady(matching)
+            // Late picture checks keep their place. Explicit changes of sort start a new order.
+            val posts = androidx.compose.runtime.key(tab.key, vm.feedGeneration, if (tab == ForYouTab) null else vm.filter.sort) {
+                rememberSteady(matching)
+            }
             val pending = remember(state.posts) { state.posts.any { it.picturesPending } }
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(

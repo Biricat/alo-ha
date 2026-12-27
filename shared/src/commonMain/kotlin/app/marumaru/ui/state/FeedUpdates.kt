@@ -6,13 +6,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import app.marumaru.model.Post
+import app.marumaru.model.Sort
 import app.marumaru.net.Job
 import app.marumaru.net.Page
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
 /** Lives only as long as this Home page, account, filter and feed generation. No posts go to disk here. */
-internal class FeedUpdates {
+internal class FeedUpdates(private val matches: () -> Boolean = { true }) {
+    private var retired = false
+    fun isCurrent() = !retired && matches()
+
+    // Switching back to the same filter later must not revive an old gesture callback.
+    fun retire() {
+        retired = true
+        clear()
+        positions.clear()
+    }
+
+    // Only this tab's current readers can advance their own timeline. Never use a post URI or
+    // a boost's inner post ID as the position. Empty checks retain the last known server ID.
+    private val positions = mutableMapOf<String, String>()
+    fun since(source: Job, state: FeedState): String? {
+        if (source.newer == null) return null
+        return positions[source.key] ?: state.newest[source.key]
+    }
+
+    fun advance(source: Job, page: Page) {
+        if (pending.size == LIMIT || !isCurrent() || source.newer == null) return
+        page.newest?.takeIf { it.isNotBlank() }?.let { positions[source.key] = it }
+    }
+
     var pending by mutableStateOf(emptyList<Post>())
         private set
     private var moving by mutableStateOf(false)
@@ -34,17 +58,17 @@ internal class FeedUpdates {
     }
 
     // Two different servers at most per pass. Even a host that usually returns repeats gets a turn.
-    fun next(sources: List<Job>, timings: HostTimings, now: Long): List<Job> {
-        if (pending.size >= LIMIT) return emptyList()
+    fun next(sources: List<Job>, timings: HostTimings, now: Long, running: Set<String> = emptySet()): List<Job> {
+        if (pending.size >= LIMIT || running.size >= 2) return emptyList()
         fun Job.server() = timings.server(host.orEmpty())
         val ordered = sources.groupBy { it.server() }.mapNotNull { (host, jobs) ->
-            if (host.isEmpty() || !timings.eligible(host) || waitFor(host, now) > 0) null
+            if (host.isEmpty() || host in running || !timings.eligible(host) || waitFor(host, now) > 0) null
             else jobs.minWith(compareBy<Job> { last[it.key] ?: Long.MIN_VALUE }
                 .thenBy { timings.priority(host, it.operation) })
         }.sortedBy { timings.priority(it.server(), it.operation) }
         if (ordered.isEmpty()) return emptyList()
         val fair = ordered.drop(1).minByOrNull { lastHost[it.server()] ?: Long.MIN_VALUE }
-        val selected = listOfNotNull(ordered.first(), fair)
+        val selected = listOfNotNull(ordered.first(), fair).take(2 - running.size)
         selected.forEach {
             last[it.key] = now
             lastHost[it.server()] = now
@@ -62,6 +86,7 @@ internal class FeedUpdates {
 
     fun offer(
         posts: List<Post>, current: List<Post>, seen: Set<String>, ranked: Boolean,
+        sort: Sort = Sort.Latest,
         visible: (List<Post>) -> List<Post> = { it },
     ): Int {
         val before = pending
@@ -71,7 +96,13 @@ internal class FeedUpdates {
             !it.picturesPending && it.id !in seen && existing.add(it.id) &&
                 if (ranked) it.publicRecommendation() else newest == null || it.createdAt > newest
         }
-        pending = visible(candidates).take(LIMIT)
+        // A slower server can still supply the first row after another has filled the buffer.
+        val rows = visible(candidates)
+        pending = when {
+            ranked -> rows
+            sort == Sort.Top -> rows.sortedByDescending { it.appreciations ?: 0 }
+            else -> rows.sortedByDescending { it.createdAt }
+        }.take(LIMIT)
         return pending.count { row -> before.none { it.id == row.id } }
     }
 

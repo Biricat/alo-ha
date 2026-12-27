@@ -179,6 +179,8 @@ data class FeedState(
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val next: Map<String, String> = emptyMap(),
+    /** The newest raw timeline ID from each account's initial page, kept in memory only. */
+    val newest: Map<String, String> = emptyMap(),
     val loadingMore: Boolean = false,
     val pageFailures: Map<String, String> = emptyMap(),
     val completedPages: Int = 0,
@@ -726,26 +728,30 @@ class FeedViewModel : ViewModel() {
 
     private val firstPages = FirstPages(viewModelScope)
 
-    private suspend fun firstPage(source: Job, previous: List<Post>, update: HostTimings.UpdateRead? = null) =
-        firstPages.read(feedGeneration, source) { readSource(source, null, previous, update) }
+    private suspend fun firstPage(
+        source: Job, previous: List<Post>, update: HostTimings.UpdateRead? = null, since: String? = null,
+    ) = firstPages.read(feedGeneration, source, since) { readSource(source, null, previous, update, since) }
 
     /** Keep transport timing separate from the time spent classifying and ranking posts locally. */
     private suspend fun readSource(
-        source: Job, cursor: String?, previous: List<Post>, update: HostTimings.UpdateRead? = null,
+        source: Job, cursor: String?, previous: List<Post>, update: HostTimings.UpdateRead? = null, since: String? = null,
     ): Page = hostTimings.readPage(source.host) {
-        fetchPage(source, cursor, previous, update)
+        fetchPage(source, cursor, previous, update, since)
     }
 
     private suspend fun fetchPage(
-        source: Job, cursor: String?, previous: List<Post>, update: HostTimings.UpdateRead?,
+        source: Job, cursor: String?, previous: List<Post>, update: HostTimings.UpdateRead?, since: String?,
     ): Page {
-        val host = source.host ?: return withContext(Dispatchers.IO) { source.load(cursor) }
+        suspend fun load() = withContext(Dispatchers.IO) {
+            if (since != null) requireNotNull(source.newer)(since) else source.load(cursor)
+        }
+        val host = source.host ?: return load()
         val operation = if (cursor == null) source.operation else pagingOperation(source.operation)
         val connection = connectionClass()
         val start = TimeSource.Monotonic.markNow()
         val generation = feedGeneration
         val page = try {
-            withContext(Dispatchers.IO) { source.load(cursor) }
+            load()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -787,16 +793,23 @@ class FeedViewModel : ViewModel() {
         }.minOrNull()
     }
 
-    /** Only called by a resumed, visible Home page. An inactive tab never owns a polling timer. */
-    internal suspend fun prepareUpdates(tab: HomeTab, updates: FeedUpdates) {
+    /** A button or gesture callback can outlive the composition that captured its buffer. */
+    internal fun updatesFor(tab: HomeTab): FeedUpdates {
         val version = feed(tab).version
         val generation = feedGeneration
         val reader = profileKey
         val chosen = filter
-        val layout = view.display.layout
+        val display = view.display
+        return FeedUpdates {
+            generation == feedGeneration && version == feed(tab).version &&
+                chosen == filter && display == view.display && reader == profileKey
+        }
+    }
+
+    /** Only called by a resumed, visible Home page. An inactive tab never owns a polling timer. */
+    internal suspend fun prepareUpdates(tab: HomeTab, updates: FeedUpdates) {
         val ranked = tab == ForYouTab
-        fun valid() = generation == feedGeneration && version == feed(tab).version &&
-            chosen == filter && layout == view.display.layout && reader == profileKey && !savingData && onlineConnection()
+        fun valid() = updates.isCurrent() && !savingData && onlineConnection()
         fun current() = valid() && !app.marumaru.platform.savingPower()
         kotlinx.coroutines.coroutineScope {
             if (current()) launch { widen(tab, updates) }
@@ -806,7 +819,8 @@ class FeedViewModel : ViewModel() {
 
     private suspend fun checkForUpdates(
         tab: HomeTab, updates: FeedUpdates, valid: () -> Boolean, current: () -> Boolean, ranked: Boolean,
-    ) {
+    ) = kotlinx.coroutines.coroutineScope {
+        val running = mutableSetOf<String>()
         val age = nowMillis() - (feed(tab).updatedAt ?: nowMillis())
         kotlinx.coroutines.delay((30_000L - age).coerceIn(300L, 30_000L))
         while (valid()) {
@@ -816,61 +830,73 @@ class FeedViewModel : ViewModel() {
                 continue
             }
             updates.retain(readyUpdates(tab, updates))
-            val count = updates.pending.size
-            if (count < FeedUpdates.LIMIT && activeRefresh[tab.key] == null && !feed(tab).loadingMore) {
-                val sources = updates.next(sourcesFor(tab), hostTimings, nowMillis())
-                kotlinx.coroutines.coroutineScope {
-                    if (ranked) launch { widen(tab, updates) }
-                    sources.forEach { source ->
-                        launch {
-                            val update = hostTimings.UpdateRead()
-                            var useful = 0
-                            var countAttempt = false
-                            try {
-                                updates.awaitIdle()
-                                val page = updates.readIfEligible(source, hostTimings, backgroundSlots, current) {
-                                    countAttempt = true
-                                    firstPage(source, emptyList(), update)
-                                } ?: return@launch
-                                updates.awaitIdle()
-                                if (!current()) return@launch
-                                val known = (feed(tab).posts + updates.pending).mapTo(mutableSetOf()) { it.id }
-                                // Scan beyond a full screen of muted or repeated posts, but bound model work.
-                                val candidates = page.posts.asSequence().filter {
-                                    it.id !in seenIds && (!ranked || it.publicRecommendation() && it.id !in shownForYou) &&
-                                        it.id !in deleted && known.add(it.id)
-                                }.take(3 * FeedUpdates.LIMIT).toList().filtered(filter, keepOrder = true)
-                                if (candidates.isEmpty()) return@launch
-                                val tagged = Page(candidates, null).tagged().posts
-                                if (!current()) return@launch
-                                if (ranked && source.key in forYouFollowing) tagged.forEach { forYouInNetwork += it.id }
-                                val ready = tagged.filterNot { it.picturesPending }
-                                suspend fun stage(posts: List<Post>) {
-                                    if (posts.isEmpty() || !current()) return
-                                    val ordered = if (ranked) rankPage(posts, append = false) else inOrder(posts, sortOf(tab))
-                                    if (!current()) return
-                                    useful += updates.offer(ordered, feed(tab).posts, seenIds, ranked) { visibleUpdates(tab, it) }
-                                }
-                                stage(ready)
-                                // Only a few thumbnails merit speculative checks. A slow check never
-                                // withholds already readable rows or reveals unclassified media.
-                                if (current()) tagged.filter { it.picturesPending }.take(3).forEachIndexed { i, post ->
-                                    if (current()) stage(listOf(checkOne(post, LATER + i)))
-                                }
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (error: Exception) {
-                                // A signed-out account says nothing about other readers on this server.
-                                if (error.accountFailure()) countAttempt = false
-                            } finally {
-                                if (countAttempt && isActive && current() && (useful > 0 || updates.pending.size < FeedUpdates.LIMIT)) {
-                                    update.complete(source.host, source.operation, useful)
-                                    updates.completed(source, hostTimings, useful > 0)
-                                }
+            if (updates.pending.size < FeedUpdates.LIMIT) {
+                // One host may still be finishing its initial page. Others can check for newer
+                // rows even during pagination, which uses entirely separate cursors.
+                val refresh = activeRefresh[tab.key]
+                val available = sourcesFor(tab).filter { refresh == null || refresh.answered(it.key) }
+                val sources = updates.next(available, hostTimings, nowMillis(), running)
+                if (ranked) launch { widen(tab, updates) }
+                val checks = sources.map { source ->
+                    val host = hostTimings.server(requireNotNull(source.host))
+                    running.add(host)
+                    launch {
+                        val update = hostTimings.UpdateRead()
+                        var useful = 0
+                        var countAttempt = false
+                        try {
+                            updates.awaitIdle()
+                            val page = updates.readIfEligible(source, hostTimings, backgroundSlots, current) {
+                                countAttempt = true
+                                firstPage(source, emptyList(), update, updates.since(source, feed(tab)))
+                            } ?: return@launch
+                            updates.awaitIdle()
+                            if (!current()) return@launch
+                            val known = (feed(tab).posts + updates.pending).mapTo(mutableSetOf()) { it.id }
+                            // Scan beyond a full screen of muted or repeated posts, but bound model work.
+                            val candidates = page.posts.asSequence().filter {
+                                it.id !in seenIds && (!ranked || it.publicRecommendation() && it.id !in shownForYou) &&
+                                    it.id !in deleted && known.add(it.id)
+                            }.take(3 * FeedUpdates.LIMIT).toList().filtered(filter, keepOrder = true)
+                            if (candidates.isEmpty()) {
+                                updates.advance(source, page)
+                                return@launch
+                            }
+                            val tagged = Page(candidates, null).tagged().posts
+                            if (!current()) return@launch
+                            if (ranked && source.key in forYouFollowing) tagged.forEach { forYouInNetwork += it.id }
+                            val ready = tagged.filterNot { it.picturesPending }
+                            suspend fun stage(posts: List<Post>) {
+                                if (posts.isEmpty() || !current()) return
+                                val ordered = if (ranked) rankPage(posts, append = false) else inOrder(posts, sortOf(tab))
+                                if (!current()) return
+                                useful += updates.offer(ordered, feed(tab).posts, seenIds, ranked, sort = sortOf(tab)) { visibleUpdates(tab, it) }
+                            }
+                            stage(ready)
+                            // Only a few thumbnails merit speculative checks. A slow check never
+                            // withholds already readable rows or reveals unclassified media.
+                            if (current()) tagged.filter { it.picturesPending }.take(3).forEachIndexed { i, post ->
+                                if (current()) stage(listOf(checkOne(post, LATER + i)))
+                            }
+                            // Keep the previous lower bound when the speculative photo budget ran out.
+                            if (current() && tagged.count { it.picturesPending } <= 3) updates.advance(source, page)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (error: Exception) {
+                            // A signed-out account says nothing about other readers on this server.
+                            if (error.accountFailure()) countAttempt = false
+                        } finally {
+                            running.remove(host)
+                            if (countAttempt && isActive && current() && (useful > 0 || updates.pending.size < FeedUpdates.LIMIT)) {
+                                update.complete(source.host, source.operation, useful)
+                                updates.completed(source, hostTimings, useful > 0)
                             }
                         }
                     }
                 }
+                // Short reads can adjust their next delay immediately. A long-running sibling
+                // stays alive but cannot hold the other slot past its next scheduled check.
+                kotlinx.coroutines.withTimeoutOrNull(5_000L) { checks.joinAll() }
             }
             if (updates.pending.size == FeedUpdates.LIMIT) {
                 // Live results, moderation or another tab may invalidate some of a full batch.
@@ -891,7 +917,7 @@ class FeedViewModel : ViewModel() {
     }
 
     internal fun readyUpdates(tab: HomeTab, updates: FeedUpdates): List<Post> {
-        if (updates.pending.isEmpty()) return emptyList()
+        if (!updates.isCurrent() || updates.pending.isEmpty()) return emptyList()
         val current = feed(tab).posts
         val newest = if (tab == ForYouTab) null else current.maxOfOrNull { it.createdAt }
         val fresh = updates.pending.filter { p ->
@@ -903,6 +929,7 @@ class FeedViewModel : ViewModel() {
 
     /** Consume a ready batch synchronously, including when a pull is triggered without tapping the chip. */
     internal fun revealUpdates(tab: HomeTab, updates: FeedUpdates): Boolean {
+        if (!updates.isCurrent()) return false
         val ready = readyUpdates(tab, updates)
         updates.clear()
         val current = feed(tab)
@@ -945,7 +972,7 @@ class FeedViewModel : ViewModel() {
         jobsFor[tab.key] = jobs
         checkUpTo.remove(tab.key)
         setFeed(tab) {
-            it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), version = version,
+            it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), newest = emptyMap(), version = version,
                 pageFailures = emptyMap(), completedPages = 0, consumedCursors = emptyMap())
         }
 
@@ -986,7 +1013,7 @@ class FeedViewModel : ViewModel() {
                             pretranslate(batch)
                             deliver(label, batch)
                         }
-                        if (activeRefresh[tab.key] === run) setFeed(tab) { run.sourceDone(it, label, page.next) }
+                        if (activeRefresh[tab.key] === run) setFeed(tab) { run.sourceDone(it, label, page.next, page.newest.takeIf { source.newer != null }) }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

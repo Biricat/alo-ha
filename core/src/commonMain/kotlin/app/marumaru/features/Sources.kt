@@ -52,7 +52,12 @@ object Sources {
     fun following(accounts: List<Account>, onRefreshed: (Account) -> Unit): List<Job> =
         accounts.map { a ->
             job("${networkName(a.network, a.host)} (${a.handle})", a.host.takeUnless { a.network == Network.Nostr || a.network == Network.Private },
-                "following", "following:${a.key}") { cursor -> home(a, onRefreshed, cursor) }
+                "following", "following:${a.key}",
+                newer = when (a.network) {
+                    Network.Mastodon, Network.Misskey -> { since -> home(a, onRefreshed, null, since) }
+                    else -> null
+                },
+            ) { cursor -> home(a, onRefreshed, cursor) }
         }
 
     /** All: public posts from every network, from your own server where you have one. */
@@ -116,9 +121,9 @@ object Sources {
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
     }
 
-    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?): Page = when (a.network) {
-        Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor)
-        Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor)
+    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?, since: String? = null): Page = when (a.network) {
+        Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor, since)
+        Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor, since)
         Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor)
         Network.Bluesky -> authed(a, onRefreshed) { t ->
             // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).

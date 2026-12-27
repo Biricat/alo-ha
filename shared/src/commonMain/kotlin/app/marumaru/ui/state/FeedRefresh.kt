@@ -25,6 +25,9 @@ internal class FeedRefresh(
     private val version: Int, initial: List<Post> = emptyList(), private val keepIfEmpty: Boolean = false,
 ) {
     private val received = mutableSetOf<String>()
+    private val finished = mutableSetOf<String>()
+
+    fun answered(key: String) = key in finished
     private var original = initial.associateBy { it.id }
     private var advanced = false
     private var succeeded = false
@@ -72,10 +75,14 @@ internal class FeedRefresh(
         return state.copy(loading = false, loaded = true, updatedAt = now)
     }
 
-    fun sourceDone(state: FeedState, key: String, next: String?): FeedState {
+    fun sourceDone(state: FeedState, key: String, next: String?, newest: String? = null): FeedState {
         if (version != state.version) return state
+        finished += key
         succeeded = true
-        return if (next == null) state else state.copy(next = state.next + (key to next))
+        return state.copy(
+            next = if (next == null) state.next else state.next + (key to next),
+            newest = if (newest.isNullOrBlank()) state.newest else state.newest + (key to newest),
+        )
     }
 
     fun finish(state: FeedState, now: Long): FeedState {

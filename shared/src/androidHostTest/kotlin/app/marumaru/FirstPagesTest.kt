@@ -32,6 +32,24 @@ class FirstPagesTest {
         assertEquals("later", first.read(1, source()) { Page(emptyList(), "later") }.next)
     }
 
+    @Test fun aDeltaCannotStandInForAnInitialPageOrADifferentPosition() = runBlocking {
+        val first = FirstPages(this)
+        val result = CompletableDeferred<Page>()
+        val one = async(start = CoroutineStart.UNDISPATCHED) { first.read(1, source(), "300") { result.await() } }
+        val shared = async(start = CoroutineStart.UNDISPATCHED) {
+            first.read(1, source(), "300") { error("Matching check should join") }
+        }
+        kotlinx.coroutines.withTimeout(2000) {
+            for (since in listOf(null, "301")) {
+                val page = first.read(1, source(), since) { Page(emptyList(), "own") }
+                assertEquals("own", page.next)
+            }
+        }
+        result.complete(Page(emptyList(), null, "302"))
+        assertEquals("302", one.await().newest)
+        assertSame(one.await(), shared.await())
+    }
+
     @Test fun identityHostOperationAndGenerationAreIndependentEvenWhenLabelsMatch() = runBlocking {
         val first = FirstPages(this)
         val start = CompletableDeferred<Unit>()
