@@ -1,12 +1,16 @@
 package app.marumaru.ui.screens
 
 import androidx.compose.runtime.SideEffect
+import app.marumaru.features.PublicCopies
+import app.marumaru.features.publicCopies
+import app.marumaru.i18n.uiText
 import app.marumaru.platform.nowMillis
 import app.marumaru.ui.platform.rememberShare
 import app.marumaru.model.CwMode
 import app.marumaru.model.DisplaySpec
 import app.marumaru.model.Layout
 import app.marumaru.model.Post
+import app.marumaru.networks.private.sourceName
 import app.marumaru.net.get
 import app.marumaru.net.list
 import app.marumaru.net.post
@@ -127,6 +131,7 @@ fun PostFeed(
     onLoadMore: (() -> Unit)? = null,
     loadingMore: Boolean = false,
     forYou: Boolean = false,
+    groupCopies: Boolean = false,
     /** Changes on each refresh; the list then scrolls back to the top. */
     resetKey: Int = 0,
     /** Called once for each post that scrolls into view (For you learns from what you scroll past). */
@@ -142,9 +147,13 @@ fun PostFeed(
         if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
-    val posts = remember(all, display.layout, vm.deleted, vm.overrides) {
+    val rows = remember(all, display.layout, vm.deleted, vm.overrides) {
         feedRows(all, display.layout, vm.deleted, vm.overrides)
     }
+    val grouped = if (groupCopies && display.layout != Layout.Grid && display.layout != Layout.Shorts) {
+        remember(rows, vm.profileLinks) { publicCopies(rows, vm.profileLinks) }
+    } else PublicCopies(rows)
+    val posts = grouped.rows
 
     ScaledText(display) {
         val autoplay = remember { AutoplayFocus() }
@@ -215,10 +224,28 @@ fun PostFeed(
                     }
                     LazyColumn(modifier.fillMaxSize(), state, contentPadding) {
                         header?.let { h -> item { h() } }
-                        items(posts, key = { it.id }) { p -> ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout) }
+                        items(posts, key = { it.id }) { p ->
+                            ListPost(p, if (display.layout == Layout.Adaptive) p.network.nativeLayout else display.layout)
+                            grouped.sources[p.id]?.let { sources -> OriginalPosts(vm, sources) }
+                        }
                         item { footer() }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OriginalPosts(vm: FeedViewModel, sources: List<Post>) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        app.marumaru.ui.components.TextButton(onClick = { expanded = !expanded }) {
+            androidx.compose.material3.Text(if (expanded) uiText.hideOriginals else uiText.showOriginals)
+        }
+        if (expanded) sources.forEach { post ->
+            app.marumaru.ui.components.TextButton(onClick = { vm.push(Route.ThreadOf(post)) }) {
+                androidx.compose.material3.Text("${post.sourceName} · ${post.handle}")
             }
         }
     }

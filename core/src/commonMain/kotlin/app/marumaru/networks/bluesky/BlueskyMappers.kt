@@ -53,6 +53,9 @@ fun blueskyPost(item: JsonElement, via: String?): Post {
         text = r["text"].str.orEmpty(),
         links = blueskyFacets(r["text"].str.orEmpty(), r["facets"]),
         media = media,
+        publicUri = p["uri"].str?.takeIf {
+            item["reason"] == null && p["embed"]["record"] == null && r["embed"]["record"] == null
+        },
         url = "https://bsky.app/profile/$handle/post/${p["uri"].str?.substringAfterLast('/')}",
         replies = p["replyCount"].int,
         forwards = p["repostCount"].int,

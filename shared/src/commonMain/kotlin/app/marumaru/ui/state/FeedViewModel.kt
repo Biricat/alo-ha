@@ -51,6 +51,7 @@ import app.marumaru.features.Moderation
 import app.marumaru.features.PostActions
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
+import app.marumaru.features.ProfileLinks
 import app.marumaru.features.Renewed
 import app.marumaru.features.ReportReason
 import app.marumaru.features.SearchResults
@@ -1131,6 +1132,7 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun forgetFeeds() {
+        profileLinks = ProfileLinks()
         feedGeneration++
         prefs.edit { putLong("feedGeneration", feedGeneration) }
         listOf(refreshing, paging, widening).forEach { jobs ->
@@ -1442,10 +1444,21 @@ class FeedViewModel : ViewModel() {
     /** [t]'s posts that had pictures to check, now checked (see [picturesChecked]). */
     suspend fun picturesChecked(t: Thread): List<Post> = picturesChecked((t.ancestors + t.focus + t.replies.map { it.first }).filter { it.picturesPending })
 
+    internal var profileLinks by mutableStateOf(ProfileLinks())
+        private set
+
+    fun linkedProfiles(person: Person) = profileLinks.connections(person).filter { link ->
+        val ref = link.ref
+        ref.network in publicNetworks && !filter.hidesAuthor(ref.network, link.address, ref.host, ref.id)
+    }
+
     suspend fun profile(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed)
-    }.let { it.copy(posts = quickLabels(it.posts)) }.also { Pictures.heard(it.person) }
+    }.let { it.copy(posts = quickLabels(it.posts)) }.also {
+        Pictures.heard(it.person)
+        if (it.person.network in publicNetworks) profileLinks = profileLinks.observed(it.person)
+    }
 
     /** [profile]'s next page of posts, labelled like any feed (see [Social.profilePosts]). */
     suspend fun profileMore(ref: ProfileRef, profile: Profile): Page {

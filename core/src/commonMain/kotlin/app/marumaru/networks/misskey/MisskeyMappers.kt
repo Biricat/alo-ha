@@ -53,6 +53,9 @@ fun misskeyPost(outer: JsonElement, host: String, via: String?): Post {
                 alt = f["comment"].str,
             )
         },
+        publicUri = (n["uri"].str ?: n["id"].str?.let { "https://$host/notes/$it" })?.takeIf {
+            n["visibility"].str == "public" && n["localOnly"].bool != true && outer["renoteId"] == null && outer["renote"] == null
+        },
         url = n["url"].str ?: n["uri"].str ?: "https://$host/notes/${n["id"].str}",
         replies = n["repliesCount"].int,
         forwards = n["renoteCount"].int,

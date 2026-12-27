@@ -144,6 +144,8 @@ data class Post(
     /** Lemmy: comments are closed / it's pinned in its community (shown to the community's moderators). */
     val locked: Boolean = false,
     val featured: Boolean = false,
+    /** Only set by a mapper with evidence that this original post is public and not a quote. */
+    val publicUri: String? = null,
     /** The group (Friendica group, Hubzilla forum) whose feed this came from; [community] holds its name@server. */
     val groupUrl: String? = null,
 ) {

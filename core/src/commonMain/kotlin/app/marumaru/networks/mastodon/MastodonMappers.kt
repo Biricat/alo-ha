@@ -56,6 +56,7 @@ fun mastodonPost(n: Network, host: String, outer: JsonElement, via: String?): Po
                 alt = m["description"].str,
             )
         },
+        publicUri = publicStatusUri(outer),
         url = s["url"].str ?: s["uri"].str,
         replies = (s["replies_count"] ?: s["reply_count"]).int,
         forwards = s["reblogs_count"].int,
@@ -110,3 +111,9 @@ fun mastodonPerson(n: Network, host: String, a: JsonElement, via: String?) = Per
     posts = a["statuses_count"].int,
     via = via,
 )
+
+
+internal fun publicStatusUri(status: JsonElement): String? = status["uri"].str?.takeIf {
+    status["visibility"].str == "public" && !status["local_only"].bool &&
+        status["quote"] == null && status["quote_id"] == null && status["reblog"] == null
+}

@@ -184,6 +184,23 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             }
         } else if (stats.isNotEmpty()) Text(stats.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
         if (person.bio.isNotBlank()) PostBody(bioPost, maxLines = 8, style = MaterialTheme.typography.bodyMedium)
+        val linked = vm.linkedProfiles(person)
+        if (linked.isNotEmpty()) {
+            Column {
+                Text(uiText.linkedProfiles, style = MaterialTheme.typography.titleSmall)
+                Text(uiText.publicBioEvidence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                linked.forEach { link ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.push(Route.ProfileOf(link.ref)) }.padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(link.address, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(link.ref.network.label, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium)
+                        androidx.compose.material3.Icon(Ix.ArrowRight, null, Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
         val key = listOf(personKey(person.network, person.handle, person.host), personKey(person.network, person.handle)).firstOrNull { it in vm.filter.hiddenPeople }
         if (key != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
