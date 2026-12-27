@@ -31,7 +31,7 @@ import app.marumaru.platform.ConcurrentLinkedQueue
 
 /** HTTP and relay plumbing shared by every network client. All calls block; run them on Dispatchers.IO. */
 
-class HttpError(val code: Int, val body: String, message: String) : Exception(message)
+class HttpError(val code: Int, val body: String, message: String, val retryAfter: String? = null) : Exception(message)
 
 val json = Json { ignoreUnknownKeys = true }
 
@@ -84,7 +84,7 @@ fun call(b: Request.Builder, token: String?): JsonElement {
         if (!it.isSuccessful) {
             val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
             val msg = parsed["message"].str ?: parsed["error_description"].str ?: parsed["error"].let { e -> e["message"].str ?: e.str }
-            throw HttpError(it.code, body, msg ?: "HTTP ${it.code}")
+            throw HttpError(it.code, body, msg ?: "HTTP ${it.code}", it.header("Retry-After"))
         }
         if (body.isBlank()) JsonNull else json.parseToJsonElement(body)
     }

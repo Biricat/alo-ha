@@ -23,7 +23,7 @@ object InboxCheck {
         if (since < 0) emptyList() else notices.filter {
             val at = it.at.toEpochMilliseconds()
             at > since || (at == since && ids != null && it.id !in ids)
-        }
+        }.distinctBy { it.id }
 
     private fun record(a: Account, notices: List<Notice>, since: Long) {
         val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: 0L

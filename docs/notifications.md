@@ -20,6 +20,12 @@ The table describes the [shared inbox reader](../core/src/commonMain/kotlin/app/
 | Hubzilla | Check activity in the web interface | No inbox adapter | Use the server’s notification page. |
 | Private network | Reply, like, follow or mention | [Manifest](private-networks.md) must offer `notifications`. GET `/notifications` at its API root | Check the server if the feature is absent. A [configured fork](push.md) can also request wake-ups for its own network. |
 
+## While Inbox is open
+
+Inbox checks for updates after 30 seconds. If the newest event stays the same, the next interval grows to one minute and then two. A new event brings the interval back to 30 seconds. Leaving Inbox, covering it with another screen or putting the app in the background stops the timer. On a metered connection with Data Saver enabled, pull down to refresh.
+
+Overlapping requests for the same account and page share one read. A rate limit or service outage pauses that account’s checks for the server’s requested delay, or one minute when the delay is missing.
+
 ## When the app is closed
 
 - [Android](../app/src/main/java/app/marumaru/Push.kt) requests network-connected [periodic work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) at 15-minute intervals. Power restrictions and connectivity can delay a run.

@@ -674,7 +674,12 @@ object Social {
     // ================= notifications =================
 
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when a network can't page back). */
-    suspend fun notifications(a: Account, renewed: Renewed, older: Notice? = null): List<Notice> {
+    private val inboxReads = InboxReads()
+
+    suspend fun notifications(a: Account, renewed: Renewed, older: Notice? = null): List<Notice> =
+        inboxReads.fetch(a, older?.id) { readNotifications(a, renewed, older) }
+
+    private suspend fun readNotifications(a: Account, renewed: Renewed, older: Notice?): List<Notice> {
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
