@@ -63,9 +63,9 @@ actual fun durationLabel(seconds: Long): String = "${seconds / 60}:${(seconds % 
 private fun format(t: Instant, template: String) = NSDateFormatter().apply { setLocalizedDateFormatFromTemplate(template) }
     .stringFromDate(NSDate.dateWithTimeIntervalSince1970(t.toEpochMilliseconds() / 1000.0))
 
-actual fun clockLabel(t: Instant): String = format(t, "HHmm")
+actual fun clockLabel(t: Instant): String = format(t, "jm")
 
-actual fun dayLabel(t: Instant): String = format(t, "dMMM")
+actual fun dayLabel(t: Instant): String = format(t, "MMMd")
 
 actual fun decodeImage(bytes: ByteArray): ImageBitmap? =
     runCatching { org.jetbrains.skia.Image.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()

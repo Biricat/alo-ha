@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.hideKeyboardOnDrag
 import app.marumaru.ui.platform.durationLabel
 import app.marumaru.features.Thread
@@ -143,8 +144,8 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             Text(post.title ?: post.text.lineSequence().firstOrNull().orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             Text(
                                 listOfNotNull(
-                                    post.views?.let { "${compact(it)} views" },
-                                    timeLabel(post.createdAt, TimeStyle.Relative) + " ago",
+                                    post.views?.let { uiText.countViews(it, compact(it)) },
+                                    timeLabel(post.createdAt, TimeStyle.Relative).let { if (it == uiText.now) it else uiText.timeAgo(it) },
                                     m?.durationSec?.let { durationLabel(it.toLong()) },
                                 ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

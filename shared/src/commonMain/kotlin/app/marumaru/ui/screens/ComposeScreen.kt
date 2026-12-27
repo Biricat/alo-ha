@@ -1,6 +1,8 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
+import app.marumaru.ui.text.isolateHandle
+import app.marumaru.platform.localizedInteger
 import app.marumaru.ui.platform.iosNavigation
 import app.marumaru.ui.components.AdaptiveSheet
 import androidx.compose.ui.input.pointer.pointerInput
@@ -387,7 +389,10 @@ fun ComposeScreen(
             modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
         ) {
             if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
-            else Text(if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post, fontWeight = FontWeight.SemiBold)
+            else Text(
+                if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post,
+                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
     val draftsButton: @Composable () -> Unit = {
@@ -411,7 +416,9 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(96.dp)) {
-                if (iosNavigation) TextButton(onClick = close, enabled = !locked) { Text(uiText.close, fontSize = 17.sp) }
+                if (iosNavigation) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(uiText.close, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 else IconButton(onClick = close, enabled = !locked) { Icon(Ix.Close, uiText.close) }
             }
             Text(
@@ -423,6 +430,7 @@ fun ComposeScreen(
                     else -> uiText.newPost
                 },
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
@@ -463,7 +471,7 @@ fun ComposeScreen(
                         choices.forEach { a ->
                             val on = a.key in selected
                             // A reply comes from one account, so tapping another switches to it.
-                            val tap = if (replyTo != null) uiText.replyAsHandle(a.handle) else if (on) uiText.dontPostToHandle(a.handle) else uiText.alsoPostToHandle(a.handle)
+                            val tap = if (replyTo != null) uiText.replyAsHandle(isolateHandle(a.handle)) else if (on) uiText.dontPostToHandle(a.handle) else uiText.alsoPostToHandle(a.handle)
                             Row(
                                 Modifier.clip(CircleShape)
                                     .border(if (on) 1.dp else 0.5.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
@@ -477,7 +485,7 @@ fun ComposeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 NetworkLogo(a.network, Modifier.size(14.dp), if (on) a.network.tint else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(a.handle, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(isolateHandle(a.handle), style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
                     }
@@ -857,13 +865,13 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
         val over = most != null && n > most
         Row(
             Modifier.semantics(mergeDescendants = true) {
-                contentDescription = networkName(a.network, a.host) + ": " + (if (most == null) uiText.countCharacters(n) else if (over) uiText.countCharactersTooMany(n - most) else uiText.countOfLimitCharacters(n, most))
+                contentDescription = networkName(a.network, a.host) + ": " + (if (most == null) uiText.countCharacters(n) else if (over) uiText.countCharactersTooMany(n - most) else uiText.countOfLimitCharacters(localizedInteger(n), localizedInteger(most)))
             },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (each.size > 1) NetworkLogo(a.network, Modifier.size(12.dp))
             Text(
-                grouped(n) + (most?.let { " / " + grouped(it) } ?: ""),
+                localizedInteger(n) + (most?.let { " / " + localizedInteger(it) } ?: ""),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1, fontWeight = if (over) FontWeight.Bold else null,
                 color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -872,7 +880,6 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
 }
 
 /** 10000 as "10,000". */
-private fun grouped(n: Int) = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable

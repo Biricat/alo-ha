@@ -11,6 +11,17 @@ actual fun parseHttpDate(s: String): Instant? =
 
 actual fun oneDecimal(x: Float): String = "%.1f".format(x)
 
+// NumberFormat is mutable. Keep a formatter per thread and refresh it on a locale change.
+private val integers = ThreadLocal<Pair<java.util.Locale, java.text.NumberFormat>>()
+
+actual fun localizedInteger(value: Int): String {
+    val locale = java.util.Locale.getDefault(java.util.Locale.Category.FORMAT)
+    val format = integers.get()?.takeIf { it.first == locale }?.second
+        ?: java.text.NumberFormat.getIntegerInstance(locale).also { integers.set(locale to it) }
+    return format.format(value)
+}
+
+
 private val slow by lazy {
     val m = AppContext.context.getSystemService(android.app.ActivityManager::class.java)
     val total = android.app.ActivityManager.MemoryInfo().also { m.getMemoryInfo(it) }.totalMem

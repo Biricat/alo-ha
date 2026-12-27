@@ -1,5 +1,11 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
+import app.marumaru.platform.localizedInteger
+import app.marumaru.ui.text.isolateHandle
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.text.style.TextDirection
 import app.marumaru.ui.components.ChoiceChip
 
 import androidx.compose.ui.semantics.contentDescription
@@ -117,13 +123,13 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
         bottomBar = { ReplyBar(vm, replyTo ?: post, focus, onCleared = if (replyTo != null) ({ replyTo = null }) else null) },
         topBar = {
             AppBar(
-                title = if (post.network == Network.PeerTube) "Video" else "Post",
+                title = if (post.network == Network.PeerTube) uiText.video else uiText.post,
                 subtitle = post.sourceName,
                 navigateUp = { vm.pop() },
                 actions = {
                     AppBarActions(
                         listOfNotNull(
-                            post.url?.let { u -> app.marumaru.ui.components.AppBar.Action("Open in browser", Ix.Open, onClick = { runCatching { uri.openUri(u) } }) },
+                            post.url?.let { u -> app.marumaru.ui.components.AppBar.Action(uiText.openInBrowser, Ix.Open, onClick = { runCatching { uri.openUri(u) } }) },
                         ),
                     )
                 },
@@ -145,7 +151,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             // The copy you tapped was already checked; the thread's own copy may still be.
                             val f = if (t.focus.picturesPending) post else t.focus
                             if (vm.filter.hidesSensitive(f) || vm.filter.hidesSensitive(post)) Text(
-                                "Hidden: sensitive.",
+                                uiText.hiddenSensitive,
                                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha(),
                             ) else TimelinePost(vm.shown(f))
                             FollowPill(vm, t.focus, Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = display.spacing.let { when (it) { Spacing.Compact -> 0.dp; Spacing.Default -> 6.dp; Spacing.Roomy -> 12.dp } }, end = 56.dp))
@@ -163,7 +169,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                     if (r?.isSuccess == true && t.replies.isEmpty()) {
                         item {
                             Text(
-                                "No replies yet.",
+                                uiText.noReplies,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(24.dp).secondaryItemAlpha(),
                             )
@@ -211,7 +217,7 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        Text("$count ${if (count == 1) "reply" else "replies"}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(uiText.countReplies(count), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Box {
             app.marumaru.ui.components.TextButton(onClick = { open = true }) {
                 Text(sort.label, color = MaterialTheme.colorScheme.onSurface)
@@ -221,7 +227,7 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
                 ReplySort.entries.forEach { s ->
                     androidx.compose.material3.DropdownMenuItem(
                         text = { Text(s.label) },
-                        trailingIcon = { if (s == sort) androidx.compose.material3.Icon(Ix.Tick, "Selected", Modifier.size(18.dp)) },
+                        trailingIcon = { if (s == sort) androidx.compose.material3.Icon(Ix.Tick, uiText.selected, Modifier.size(18.dp)) },
                         onClick = { onSort(s); open = false },
                     )
                 }
@@ -248,14 +254,14 @@ fun CommentControls(vm: FeedViewModel, replies: List<Pair<Post, Int>>, picked: S
                     ChoiceChip(
                         selected = on,
                         onClick = { onPick(if (on) picked - id else picked + id) },
-                        label = { Text("${labelName(id)} · $n") },
+                        label = { Text(uiText.topicCount(labelName(id), localizedInteger(n))) },
                     )
                 }
             }
         }
         if (ruled > 0) {
             app.marumaru.ui.components.TextButton(onClick = onShowRuled, modifier = Modifier.padding(start = 8.dp)) {
-                Text("$ruled ${if (ruled == 1) "comment" else "comments"} hidden by your comment rules · Show", style = MaterialTheme.typography.labelLarge)
+                Text(uiText.showRuledComments(ruled), style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -279,8 +285,8 @@ fun rememberCommentChoice(vm: FeedViewModel, t: Thread?): CommentChoice {
 /** Under a post whose replies didn't load. */
 @Composable
 internal fun RepliesFailed(why: String, onRetry: () -> Unit) = Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-    Text("Couldn't load the replies. $why", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).secondaryItemAlpha())
-    app.marumaru.ui.components.TextButton(onClick = onRetry) { Text("Retry") }
+    Text(uiText.repliesFailed(why), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).secondaryItemAlpha())
+    app.marumaru.ui.components.TextButton(onClick = onRetry) { Text(uiText.retry) }
 }
 
 /**
@@ -299,11 +305,11 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
     if (account == null) {
         // No account can answer here: say so where the reply box would be, with the way to add one.
         Text(
-            "Sign in to reply",
+            uiText.signInToReply,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(28.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable { vm.needAccount = "Reply with a ${target.sourceName} account." }
+                .clickable { vm.needAccount = uiText.replyAccount(target.sourceName) }
                 .padding(horizontal = 20.dp, vertical = 14.dp),
         )
         return
@@ -325,11 +331,11 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
             ) {
                 Row(Modifier.weight(1f), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     if (onCleared != null) {
-                        Text("Replying to ${target.handle}", style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(uiText.replyingTo(isolateHandle(target.handle)), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Box(
-                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !sending, onClickLabel = "Reply to the post instead", onClick = onCleared),
+                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !sending, onClickLabel = uiText.replyToRoot, onClick = onCleared),
                             contentAlignment = androidx.compose.ui.Alignment.Center,
-                        ) { androidx.compose.material3.Icon(Ix.Close, "Reply to the post instead", Modifier.size(16.dp), tint = muted) }
+                        ) { androidx.compose.material3.Icon(Ix.Close, uiText.replyToRoot, Modifier.size(16.dp), tint = muted) }
                     }
                 }
                 if (text.isNotEmpty()) LengthCounts(vm, text, null, listOf(account))
@@ -340,20 +346,20 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                 androidx.compose.foundation.text.BasicTextField(
                     typed, { typed = it; if (it.text.isEmpty()) vm.replyDrafts.remove(target.id) else vm.replyDrafts[target.id] = it.text },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                     maxLines = 6,
                     decorationBox = { inner ->
-                        if (text.isEmpty()) Text(if (onCleared != null) "Write a reply" else "Reply to ${target.handle}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = muted)
+                        if (text.isEmpty()) Text(if (onCleared != null) uiText.writeReply else uiText.replyToHandle(isolateHandle(target.handle)), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = muted)
                         inner()
                     },
                 )
                 if (text.isBlank() && Social.takesReplyPhotos(account)) androidx.compose.material3.IconButton(onClick = { vm.push(Route.Compose(target, photos = true)) }) {
-                    androidx.compose.material3.Icon(Ix.Gallery, "Add a photo", Modifier.size(22.dp))
+                    androidx.compose.material3.Icon(Ix.Gallery, uiText.addPhoto, Modifier.size(22.dp))
                 }
                 // What's written so far goes along.
                 androidx.compose.material3.IconButton(enabled = !sending, onClick = { vm.push(Route.Compose(target)) }) {
-                    androidx.compose.material3.Icon(Ix.Maximize, "Open the full composer", Modifier.size(22.dp))
+                    androidx.compose.material3.Icon(Ix.Maximize, uiText.openFullComposer, Modifier.size(22.dp))
                 }
                 if (text.isNotBlank()) androidx.compose.material3.IconButton(enabled = !sending && vm.limit(account)?.let { app.marumaru.features.Limits.length(text, account.network) > it } != true, onClick = {
                     sending = true
@@ -367,12 +373,12 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                                 onCleared?.invoke()
                                 focusManager.clearFocus()
                             }
-                            vm.message = "Reply sent."
-                        } else vm.message = "Couldn't reply: ${failed.values.first()}"
+                            vm.message = uiText.replySent
+                        } else vm.message = uiText.replyFailed(failed.values.first())
                     }
                 }) {
                     if (sending) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    else androidx.compose.material3.Icon(Ix.Send, "Send reply", Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText)
+                    else androidx.compose.material3.Icon(Ix.Send, uiText.sendReply, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText)
                 }
             }
         }
@@ -387,27 +393,27 @@ private fun ReplyAs(vm: FeedViewModel, account: Account, all: List<Account>, onP
     fun face(a: Account, size: Int) = Box {
         Portrait(a, Modifier.size(size.dp).clip(androidx.compose.foundation.shape.CircleShape))
     }
-    if (all.size < 2) return Box(Modifier.padding(start = 6.dp, end = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" }) { face(account, 32) }
+    if (all.size < 2) return Box(Modifier.padding(start = 6.dp, end = 4.dp).semantics(mergeDescendants = true) { contentDescription = uiText.replyingAs(isolateHandle(account.handle)) }) { face(account, 32) }
     Box {
         Box(
-            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Reply from another account") { open = true }
-                .semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" },
+            Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = uiText.changeReplyAccount) { open = true }
+                .semantics(mergeDescendants = true) { contentDescription = uiText.replyingAs(isolateHandle(account.handle)) },
             contentAlignment = androidx.compose.ui.Alignment.Center,
         ) {
             face(account, 32)
         }
         app.marumaru.ui.components.Menu(open, { open = false }) {
-            Text("Reply as", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            Text(uiText.replyAs, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
             all.forEach { a ->
                 androidx.compose.material3.DropdownMenuItem(
                     text = {
                         androidx.compose.foundation.layout.Column {
-                            Text(a.handle, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(isolateHandle(a.handle), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(networkName(a.network, a.host), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                     },
                     leadingIcon = { face(a, 32) },
-                    trailingIcon = if (a.key == account.key) ({ androidx.compose.material3.Icon(Ix.Tick, "Selected", Modifier.size(18.dp)) }) else null,
+                    trailingIcon = if (a.key == account.key) ({ androidx.compose.material3.Icon(Ix.Tick, uiText.selected, Modifier.size(18.dp)) }) else null,
                     onClick = { open = false; onPick(a) },
                 )
             }
@@ -446,23 +452,26 @@ internal fun threadLines(levels: List<Int>): List<Lines> = levels.indices.map { 
 
 /** Threads-style lines: down from the avatar to its replies, and a curve from the parent's line into this avatar. */
 private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawBehind {
-    val color = androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.45f)
-    val stroke = 2.dp.toPx()
-    val col = { j: Int -> (j * ThreadIndent.value + 32f).dp.toPx() }
-    val top = when (spacing) { Spacing.Compact -> 6.dp; Spacing.Default -> 12.dp; Spacing.Roomy -> 18.dp }.toPx()
-    val centerY = top + 18.dp.toPx()
-    l.through.forEach { j -> drawLine(color, Offset(col(j), 0f), Offset(col(j), size.height), stroke) }
-    if (l.down) drawLine(color, Offset(col(level), top + 40.dp.toPx()), Offset(col(level), size.height), stroke)
-    if (level > 0) {
-        // Down the parent's column, then round into this avatar's left edge.
-        val x = col(level - 1)
-        val end = col(level) - 18.dp.toPx()
-        val r = (end - x).coerceAtMost(centerY)
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(x, 0f); lineTo(x, centerY - r)
-            quadraticTo(x, centerY, x + r, centerY); lineTo(end - 4.dp.toPx(), centerY)
+    // Mirror the connector canvas only. Avatars and text already use start-relative padding.
+    scale(scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, scaleY = 1f) {
+        val color = androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.45f)
+        val stroke = 2.dp.toPx()
+        val col = { j: Int -> (j * ThreadIndent.value + 32f).dp.toPx() }
+        val top = when (spacing) { Spacing.Compact -> 6.dp; Spacing.Default -> 12.dp; Spacing.Roomy -> 18.dp }.toPx()
+        val centerY = top + 18.dp.toPx()
+        l.through.forEach { j -> drawLine(color, Offset(col(j), 0f), Offset(col(j), size.height), stroke) }
+        if (l.down) drawLine(color, Offset(col(level), top + 40.dp.toPx()), Offset(col(level), size.height), stroke)
+        if (level > 0) {
+            // Down the parent's column, then round into this avatar's leading edge.
+            val x = col(level - 1)
+            val end = col(level) - 18.dp.toPx()
+            val r = (end - x).coerceAtMost(centerY)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x, 0f); lineTo(x, centerY - r)
+                quadraticTo(x, centerY, x + r, centerY); lineTo(end - 4.dp.toPx(), centerY)
+            }
+            drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
         }
-        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }
 
@@ -470,7 +479,7 @@ private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawB
 @Composable
 private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show ${hidden.size} more replies", onClick = onOpen)
+        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = uiText.showMoreReplies(hidden.size), onClick = onOpen)
             .padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
@@ -480,7 +489,7 @@ private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
             }
         }
         Text(
-            if (hidden.size == 1) "Show 1 reply" else "Show ${hidden.size} replies",
+            uiText.showReplies(hidden.size),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp),
         )
     }
@@ -501,7 +510,7 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
     var busy by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     suspend fun load(say: Boolean = false) = person ?: runCatching { vm.person(ProfileRef(p.network, p.host, p.authorId, p.via)) }
-        .onFailure { if (say) vm.message = "Couldn't follow ${p.handle}: ${it.friendly}" }.getOrNull()?.also { person = it }
+        .onFailure { if (say) vm.message = uiText.followFailed(isolateHandle(p.handle), it.friendly) }.getOrNull()?.also { person = it }
     var already by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) { load()?.isFollowing?.let { vm.followKnown[key] = it; already = it } }
     if (already) return
@@ -513,9 +522,9 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
             busy = false
         }
     }
-    if (following) androidx.compose.material3.OutlinedButton(onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { Text("Following") }
+    if (following) androidx.compose.material3.OutlinedButton(onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp)) { Text(uiText.following) }
     else androidx.compose.material3.Button(
         onClick = toggle, enabled = !busy, modifier = modifier.height(34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface),
-    ) { Text("Follow") }
+    ) { Text(uiText.follow) }
 }

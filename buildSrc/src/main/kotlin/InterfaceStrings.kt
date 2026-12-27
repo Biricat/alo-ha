@@ -18,7 +18,7 @@ object InterfaceStrings {
         file.reader(Charsets.UTF_8).use { entries.load(it) }
         return entries.stringPropertyNames().sorted().associateWith { key ->
             val text = entries.getProperty(key)
-            require(key.matches(Regex("[a-z][A-Za-z0-9]*"))) { "${file.name}: invalid key $key" }
+            require(key.matches(Regex("[a-z][A-Za-z0-9]*([.](zero|one|two|few|many|other))?"))) { "${file.name}: invalid key $key" }
             val plain = placeholder.replace(text, "")
             require(text.isNotBlank() && '{' !in plain && '}' !in plain) { "${file.name}: invalid message $key" }
             text
@@ -57,7 +57,23 @@ object InterfaceStrings {
             val base = locale == "en"
             val modifier = if (base) "open" else "override"
             appendLine(if (base) "open class UiStrings {" else "private object Strings_${locale.replace('-', '_')} : UiStrings() {")
-            translations.forEach { (key, text) ->
+            val forms = translations.filterKeys { '.' in it }.entries.groupBy { it.key.substringBefore('.') }
+            forms.forEach { (key, entries) ->
+                val original = requireNotNull(english["$key.other"]) { "$locale: unknown plural $key" }
+                require(key !in english && names(original) == setOf("count")) { "Invalid plural $key" }
+                val other = requireNotNull(translations["$key.other"]) { "$locale: missing $key.other" }
+                val defaultCount = if (base) " = app.marumaru.platform.localizedInteger(quantity)" else ""
+                val language = if (locale == "pt-PT") locale else locale.substringBefore('-')
+                appendLine("    $modifier fun $key(quantity: Int, count: String$defaultCount): String = when (cardinal(\"$language\", quantity)) {")
+                for ((id, text) in entries) {
+                    require(names(text) == names(original)) { "$locale: $id expects {count}" }
+                    val form = id.substringAfter('.')
+                    if (form != "other") appendLine("        \"$form\" -> ${literal(text)}")
+                }
+                appendLine("        else -> ${literal(other)}")
+                appendLine("    }")
+            }
+            translations.filterKeys { '.' !in it }.forEach { (key, text) ->
                 val original = requireNotNull(english[key]) { "$locale: unknown key $key" }
                 val args = names(original)
                 require(names(text) == args) { "$locale: $key expects $args, found ${names(text)}" }

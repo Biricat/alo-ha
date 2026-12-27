@@ -52,7 +52,6 @@ import app.marumaru.ui.components.AppBar
 import app.marumaru.ui.components.SwitchPreferenceWidget
 import app.marumaru.ui.components.TextPreferenceWidget
 
-private fun count(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
 
 /** Accounts, display and content preferences shared by all feeds. */
 @Composable
@@ -75,7 +74,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
             if (Has.deviceFollows) item {
                 TextPreferenceWidget(
                     title = uiText.followingOnThisDevice,
-                    subtitle = if (vm.localFollows.isEmpty()) uiText.followAnyoneAnyServerNoAccount else count(vm.localFollows.size, uiText.person, uiText.people),
+                    subtitle = if (vm.localFollows.isEmpty()) uiText.followAnyoneAnyServerNoAccount else uiText.countPeople(vm.localFollows.size),
                     icon = Ix.UserAdd,
                     disclosure = true, onPreferenceClick = { vm.push(Route.LocalFollows) },
                 )
@@ -192,9 +191,9 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                 TextPreferenceWidget(
                     title = uiText.mutedAndBlocked,
                     subtitle = listOfNotNull(
-                        vm.filter.muted.size.takeIf { it > 0 }?.let { count(it, uiText.word, uiText.words) },
-                        vm.filter.hiddenPeople.size.takeIf { it > 0 }?.let { count(it, uiText.person, uiText.people) },
-                        vm.filter.blockedDomains.size.takeIf { it > 0 }?.let { count(it, uiText.serverSingular, uiText.serverPlural) },
+                        vm.filter.muted.size.takeIf { it > 0 }?.let { uiText.countWords(it) },
+                        vm.filter.hiddenPeople.size.takeIf { it > 0 }?.let { uiText.countPeople(it) },
+                        vm.filter.blockedDomains.size.takeIf { it > 0 }?.let { uiText.countServers(it) },
                     ).joinToString(", ").ifEmpty { uiText.mutedWordsPeopleAndServers },
                     icon = Ix.Shield,
                     disclosure = true, onPreferenceClick = { vm.push(Route.Moderation) },

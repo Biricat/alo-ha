@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -66,9 +67,9 @@ fun PostBody(p: Post, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VAL
     // Shown translated once the translation exists; until then (or if it failed) as written — never a "translating" state.
     if (vm != null && vm.translations[p.id]?.isSuccess == true) return TranslatedBody(p, vm.translations[p.id], modifier, style, color)
     val s = richStyles()
-    val (text, emoji) = remember(p.id, p.body, p.text, s) { withEmojis(richBody(p, s), emojiResolver(p)) }
+    val (text, emoji) = remember(p.id, p.body, p.text, s) { withEmojis(isolateLinks(richBody(p, s)), emojiResolver(p)) }
     if (text.isBlank()) return
-    Text(text, modifier, color = color, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis, inlineContent = emojiContent(emoji))
+    Text(text, modifier, color = color, style = style.copy(textDirection = TextDirection.Content), maxLines = maxLines, overflow = TextOverflow.Ellipsis, inlineContent = emojiContent(emoji))
 }
 
 /** A display name with its custom emoji drawn inline. */
@@ -177,8 +178,8 @@ private fun TranslatedBody(p: Post, r: Result<String>?, modifier: Modifier, styl
                 // Rendered like any post: tags, mentions and links styled, custom emoji drawn.
                 val s = richStyles()
                 val shown = p.copy(body = r.getOrThrow(), text = r.getOrThrow(), format = TextFormat.Markdown, links = emptyList())
-                val (text, emoji) = remember(r, s) { withEmojis(richBody(shown, s), emojiResolver(p)) }
-                Text(text, style = style, color = color, inlineContent = emojiContent(emoji))
+                val (text, emoji) = remember(r, s) { withEmojis(isolateLinks(richBody(shown, s)), emojiResolver(p)) }
+                Text(text, style = style.copy(textDirection = TextDirection.Content), color = color, inlineContent = emojiContent(emoji))
             }
             else -> Text(p.text, style = style, color = color)
         }

@@ -1,6 +1,9 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
+import app.marumaru.ui.text.isolateHandle
+import androidx.compose.ui.unit.LayoutDirection
+import app.marumaru.platform.localizedInteger
 import app.marumaru.config.Has
 import app.marumaru.model.Person
 import app.marumaru.ui.components.Portrait
@@ -174,21 +177,39 @@ fun timeLabel(t: Instant, style: TimeStyle, now: Instant = kotlin.time.Clock.Sys
     return when (style) {
         TimeStyle.Relative -> when {
             ago.inWholeMinutes < 1 -> uiText.now
-            ago.inWholeHours < 1 -> "${ago.inWholeMinutes}m"
-            ago.inWholeDays < 1 -> "${ago.inWholeHours}h"
-            else -> "${ago.inWholeDays}d"
+            ago.inWholeHours < 1 -> uiText.minutesShort(localizedInteger(ago.inWholeMinutes.toInt()))
+            ago.inWholeDays < 1 -> uiText.hoursShort(localizedInteger(ago.inWholeHours.toInt()))
+            else -> uiText.daysShort(localizedInteger(ago.inWholeDays.toInt()))
         }
         TimeStyle.Absolute -> if (ago.inWholeDays < 1) clockLabel(t) else dayLabel(t)
     }
 }
 
-private fun count(n: Int?, noun: String) = n?.let { "$it $noun" }
+private fun Network.forwardCount(n: Int) = when (this) {
+    Network.Mastodon -> uiText.countBoosts(n)
+    Network.Misskey -> uiText.countRenotes(n)
+    Network.Bluesky, Network.Nostr -> uiText.countReposts(n)
+    Network.Lemmy -> uiText.countCrossposts(n)
+    else -> uiText.countShares(n)
+}
+
+private fun Network.reactionCount(n: Int, number: String = localizedInteger(n)) = when (this) {
+    Network.Mastodon -> uiText.countFavourites(n, number)
+    Network.Misskey -> uiText.countReactions(n, number)
+    Network.Lemmy -> uiText.countPoints(n, number)
+    Network.Nostr -> uiText.countZaps(n, number)
+    else -> uiText.countLikes(n, number)
+}
 
 @Composable
 private fun Modifier.originStripe(p: Post): Modifier {
     if (LocalPostEnv.current.display.marker != Marker.Stripe) return this
     val c = HomeSoftware.of(p).tint
-    return drawBehind { drawRect(c, size = Size(3.dp.toPx(), size.height)) }
+    return drawBehind {
+        val width = 3.dp.toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+        drawRect(c, topLeft = androidx.compose.ui.geometry.Offset(x, 0f), size = Size(width, size.height))
+    }
 }
 
 @Composable
@@ -284,11 +305,11 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                 Text(timeLabel(p.createdAt, env.display.time), color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
             // The account's handle sits right under the name, e.g. @someone@mastodon.social.
-            if (showHandle) Text(p.handle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            if (showHandle) Text(isolateHandle(p.handle), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             // Replies say who they answer, so they don't read as new posts.
             if (p.replyingTo != null && p.replyingTo != p.handle) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Ix.Message, null, Modifier.size(12.dp), tint = muted)
-                Text(uiText.replyingTo(p.replyingTo), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Text(uiText.replyingTo(isolateHandle(p.replyingTo.orEmpty())), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
         // Pulled up and right so the dots line up with the name and the post's edge.
@@ -428,8 +449,8 @@ fun VideoCard(p: Post) {
                 Text(
                     listOfNotNull(
                         p.author,
-                        p.views?.let { uiText.countViews(compact(it)) } ?: p.appreciations?.takeIf { env.display.counts }?.let { "${compact(it)} ${p.network.appreciations}" },
-                        timeLabel(p.createdAt, TimeStyle.Relative).let { if (env.display.time == TimeStyle.Relative) uiText.timeAgo(it) else it },
+                        p.views?.let { uiText.countViews(it, compact(it)) } ?: p.appreciations?.takeIf { env.display.counts }?.let { p.network.reactionCount(it, compact(it)) },
+                        timeLabel(p.createdAt, env.display.time).let { if (env.display.time == TimeStyle.Relative && it != uiText.now) uiText.timeAgo(it) else it },
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
@@ -454,7 +475,7 @@ private fun Reactions(p: Post) {
                     .background(if (r.mine) MaterialTheme.colorScheme.main.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
                     .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.main else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
                     .clickable(onClickLabel = if (r.mine) uiText.removeYourLabelReaction(label) else uiText.reactWithLabel(label)) { vm.react(p, r.emoji) }
-                    .semantics(mergeDescendants = true) { contentDescription = if (r.mine) uiText.myReaction(label, r.count) else "$label, ${r.count}" }
+                    .semantics(mergeDescendants = true) { contentDescription = if (r.mine) uiText.myReaction(label, localizedInteger(r.count)) else uiText.reactionTotal(label, localizedInteger(r.count)) }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -680,9 +701,9 @@ fun Counts(p: Post) {
     // Wrap only when large type or long counts would otherwise push an action off screen.
     FlowRow(Modifier.offset(x = (-6).dp), horizontalArrangement = Arrangement.spacedBy(if (p.network == Network.Lemmy) 0.dp else 4.dp)) {
         if (p.network == Network.Lemmy) {
-            Stat(if (p.liked) Ix.ArrowUpBold else Ix.ArrowUp, p.upvotes ?: p.appreciations, uiText.upvotes, p.liked, if (p.liked) uiText.removeUpvote else uiText.upvote, upvoteColor) { env.like(p) }
+            Stat(if (p.liked) Ix.ArrowUpBold else Ix.ArrowUp, p.upvotes ?: p.appreciations, { uiText.countUpvotes(it) }, p.liked, if (p.liked) uiText.removeUpvote else uiText.upvote, upvoteColor) { env.like(p) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Stat(Ix.ArrowDown, p.downvotes, uiText.downvotes, p.disliked, if (p.disliked) uiText.removeDownvote else uiText.downvote, downvoteColor) { env.downvote(p) }
+                Stat(Ix.ArrowDown, p.downvotes, { uiText.countDownvotes(it) }, p.disliked, if (p.disliked) uiText.removeDownvote else uiText.downvote, downvoteColor) { env.downvote(p) }
                 val up = p.upvotes ?: 0
                 val total = up + (p.downvotes ?: 0)
                 // Keep the share of upvotes beside the votes, with room even before the first vote.
@@ -697,9 +718,9 @@ fun Counts(p: Post) {
                 }
             }
         } else {
-            Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.appreciations, p.liked, p.network.reactionAction(p.liked), likeColor) { env.like(p) }
+            Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, { p.network.reactionCount(it) }, p.liked, p.network.reactionAction(p.liked), likeColor) { env.like(p) }
         }
-        Stat(Ix.Message, p.replies, uiText.replyNoun, false, uiText.reply) { env.reply(p) }
+        Stat(Ix.Message, p.replies, { uiText.countReplies(it) }, false, uiText.reply) { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
         val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
             (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
@@ -707,7 +728,7 @@ fun Counts(p: Post) {
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
             val verb = p.network.forwardAction(false)
-            Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, p.network.forwards, p.reposted, if (boostable) uiText.verbOrQuote(verb) else uiText.quote) { menu = true }
+            Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, { p.network.forwardCount(it) }, p.reposted, if (boostable) uiText.verbOrQuote(verb) else uiText.quote) { menu = true }
             Menu(menu, { menu = false }) {
                 if (boostable) DropdownMenuItem(
                     text = { Text(p.network.forwardAction(p.reposted)) },
@@ -722,7 +743,7 @@ fun Counts(p: Post) {
             }
         }
         // Private posts don't travel: no reposts (not boostable) and no sharing out.
-        if (p.network != Network.Private) Stat(Ix.Send, null, "", false, uiText.share) { env.share(p) }
+        if (p.network != Network.Private) Stat(Ix.Send, null, null, false, uiText.share) { env.share(p) }
     }
 }
 
@@ -732,7 +753,7 @@ private val upvoteColor = Color(0xFFFF6A2C)
 private val downvoteColor = Color(0xFF6C8CFF)
 
 @Composable
-private fun Stat(icon: ImageVector, n: Int?, noun: String, active: Boolean, action: String, activeColor: Color? = null, onClick: () -> Unit) {
+private fun Stat(icon: ImageVector, n: Int?, describe: ((Int) -> String)?, active: Boolean, action: String, activeColor: Color? = null, onClick: () -> Unit) {
     val tint = if (active) activeColor ?: MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
     val target = if (iosNavigation) 44.dp else 48.dp
     Row(
@@ -741,7 +762,7 @@ private fun Stat(icon: ImageVector, n: Int?, noun: String, active: Boolean, acti
             .clickable(role = Role.Button, onClick = onClick)
             .sizeIn(minWidth = target, minHeight = target)
             .semantics(mergeDescendants = true) {
-                contentDescription = listOfNotNull(action, n?.let { "$it $noun" }, if (active) uiText.yours else null).joinToString(", ")
+                contentDescription = listOfNotNull(action, n?.let { describe?.invoke(it) }, if (active) uiText.yours else null).joinToString(", ")
             }
             .padding(horizontal = 2.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -866,7 +887,7 @@ private fun MediaBlock(p: Post) {
     when (LocalPostEnv.current.display.media) {
         MediaMode.Thumbnails -> Unit // drawn beside the text instead
         MediaMode.Hidden -> Text(
-            if (p.media.first().video) uiText.videoHidden else if (p.media.size == 1) uiText.hiddenPhoto else uiText.hiddenPhotos(p.media.size),
+            if (p.media.first().video) uiText.videoHidden else uiText.hiddenPhotos(p.media.size),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1055,7 +1076,7 @@ fun CardPost(p: Post) {
                     PollBlock(p)
                     Attachments(p)
                 }
-                Stat(Ix.Message, p.replies.takeIf { env.display.counts }, uiText.comments, false, uiText.reply) { env.reply(p) }
+                Stat(Ix.Message, p.replies.takeIf { env.display.counts }, { uiText.countComments(it) }, false, uiText.reply) { env.reply(p) }
             }
             if (env.display.media != MediaMode.Hidden) Thumb(p, 72)
         }
@@ -1109,7 +1130,7 @@ fun VideoPost(p: Post, modifier: Modifier) {
             if (p.title != null) Text(p.title!!, color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis) else PostBody(p, maxLines = 3, color = Color.White)
             if (env.display.counts) {
                 Text(
-                    listOfNotNull(count(p.appreciations, p.network.appreciations), count(p.replies, uiText.comments)).joinToString(" · "),
+                    listOfNotNull(p.appreciations?.let { p.network.reactionCount(it) }, p.replies?.let { uiText.countComments(it) }).joinToString(" · "),
                     color = Color.White.copy(alpha = 0.8f),
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -1132,7 +1153,7 @@ fun ListPost(p: Post, layout: Layout) = when (layout) {
 fun HiddenNote(count: Int) {
     if (count == 0) return
     Text(
-        if (count == 1) uiText.hiddenTextPost else uiText.hiddenTextPosts(count),
+        uiText.hiddenTextPosts(count),
         Modifier.fillMaxWidth().padding(24.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodySmall,

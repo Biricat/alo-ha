@@ -7,10 +7,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import android.text.format.DateFormat
+import app.marumaru.platform.AppContext
+import java.text.SimpleDateFormat
+import java.util.Date
 import kotlin.time.Instant
-import kotlin.time.toJavaInstant
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
 
@@ -58,12 +59,14 @@ actual fun appVersion(): String {
 
 actual fun durationLabel(seconds: Long): String = "%d:%02d".format(seconds / 60, seconds % 60)
 
-private val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
-private val day = DateTimeFormatter.ofPattern("d MMM").withZone(ZoneId.systemDefault())
+actual fun clockLabel(t: Instant): String =
+    DateFormat.getTimeFormat(AppContext.context).format(Date(t.toEpochMilliseconds()))
 
-actual fun clockLabel(t: Instant): String = clock.format(t.toJavaInstant())
-
-actual fun dayLabel(t: Instant): String = day.format(t.toJavaInstant())
+actual fun dayLabel(t: Instant): String {
+    val locale = AppContext.context.resources.configuration.locales[0]
+    val pattern = DateFormat.getBestDateTimePattern(locale, "MMMd")
+    return SimpleDateFormat(pattern, locale).format(Date(t.toEpochMilliseconds()))
+}
 
 actual fun decodeImage(bytes: ByteArray): ImageBitmap? = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
 

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import androidx.compose.foundation.layout.offset
 import app.marumaru.config.Brand
 import app.marumaru.features.Connection
@@ -159,18 +160,22 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
         // Mutuals are yours to check: shown only on your own profiles.
         val mine = vm.accounts.any { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
         val stats = listOfNotNull(
-            person.posts?.let { "${compact(it)} posts" },
-            person.followers?.let { "${compact(it)} followers" },
-            person.following?.let { "${compact(it)} following" },
+            person.posts?.let { uiText.countPosts(it, compact(it)) },
+            person.followers?.let { uiText.countFollowers(it, compact(it)) },
+            person.following?.let { uiText.countFollowing(compact(it)) },
         )
         if (Connections.supported(person.network)) {
             // Followers, following and mutuals open their lists.
             val ref = ProfileRef(person.network, person.host, person.id, person.via)
             androidx.compose.foundation.layout.FlowRow(Modifier.offset(x = (-8).dp), verticalArrangement = Arrangement.Center) {
-                person.posts?.let { Text("${compact(it)} posts", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) }
+                person.posts?.let { Text(uiText.countPosts(it, compact(it)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) }
                 listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (mine) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
                     Text(
-                        (n?.let { "${compact(it)} " } ?: "") + kind.label.lowercase(),
+                        when {
+                            n == null -> kind.label.lowercase()
+                            kind == Connection.Followers -> uiText.countFollowers(n, compact(n))
+                            else -> uiText.countFollowing(compact(n))
+                        },
                         style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                         modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show ${kind.label.lowercase()}") { vm.push(Route.ConnectionsOf(ref, person.name, kind)) }
                             .padding(horizontal = 8.dp, vertical = 12.dp), // tall enough for a thumb
