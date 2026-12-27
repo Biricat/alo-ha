@@ -528,6 +528,9 @@ class FeedViewModel : ViewModel() {
         private set
     var browseHosts by mutableStateOf(settings.getString("browse", null)?.let { runCatching { json.decodeFromString<Map<Network, String>>(it) }.getOrNull() }.orEmpty())
         private set
+    var pushOn by mutableStateOf(Brand.FCM && settings.getBoolean("privatePush", false))
+        private set
+
     var notificationsOn by mutableStateOf(Brand.NOTIFICATIONS && settings.getBoolean("notifications", false))
         private set
 
@@ -609,6 +612,7 @@ class FeedViewModel : ViewModel() {
         nostrRelays = relays
         Browse.hosts = browseHosts
         if (notificationsOn) Background.scheduleInbox(true)
+        if (notificationsOn && pushOn) Background.push?.invoke(true)
         rememberMyPictures()
         if (Has.publicNetworks) refresh(AllTab)
         if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
@@ -2622,7 +2626,14 @@ class FeedViewModel : ViewModel() {
         settings.edit { putBoolean("notificationsAsked", true) }
     }
 
+    fun setPrivatePush(on: Boolean) {
+        pushOn = on && notificationsOn && Brand.FCM
+        settings.edit { putBoolean("privatePush", pushOn) }
+        Background.push?.invoke(pushOn)
+    }
+
     fun setNotifications(on: Boolean) {
+        if (!on && pushOn) setPrivatePush(false)
         notificationsOn = on
         settings.edit { putBoolean("notifications", on) }
         Background.scheduleInbox(on)
@@ -2734,12 +2745,17 @@ class FeedViewModel : ViewModel() {
         pinned = pinned.mapNotNull { p -> if (p.account != a.key) p else if (other != null) p.copy(account = other.key) else null }
         save()
         store.save(accounts)
+        if (pushOn) {
+            Background.disconnectPush(a)
+            if (accounts.none { it.network == Network.Private && it.host == Brand.PRIVATE_SERVER }) setPrivatePush(false)
+        }
         refresh(FollowingTab)
         forgetDiscover(a.network)
     }
 
     private fun addAccount(a: Account) {
         rememberPostTo(emptySet()) // the next post starts from every network again, this one too
+        if (pushOn) accounts.firstOrNull { it.key == a.key && it.token != a.token }?.let { Background.disconnectPush(it) }
         accounts = accounts.filterNot { it.key == a.key } + a
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
@@ -2756,6 +2772,7 @@ class FeedViewModel : ViewModel() {
         }.onFailure { message = "Signed in, but couldn't add its Home tab: ${it.friendly}" }
         refreshMyPictures()
         store.save(accounts)
+        if (pushOn) Background.push?.invoke(true)
         authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."
         refresh(FollowingTab)
         refreshInbox()

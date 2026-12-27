@@ -5,19 +5,44 @@ import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Notice
+import app.marumaru.model.NoticeKind
 import app.marumaru.net.json
 import app.marumaru.platform.keyValues
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-/**
- * Notifications without a push server: the timed check (Android's WorkManager, iOS's background refresh) looks at
- * each account's notifications and hands the new ones to [run]'s show. shortcut: polling, not real push;
- * UnifiedPush/Web Push would be instant but needs a distributor.
- */
+/** Polls and private wake-ups share a cursor. Multiple events may have the same server timestamp. */
 object InboxCheck {
-    suspend fun run(show: (Account, Notice) -> Unit) {
+    private val checks = Mutex()
+
+    internal fun fresh(notices: List<Notice>, since: Long, ids: Set<String>?): List<Notice> =
+        if (since < 0) emptyList() else notices.filter {
+            val at = it.at.toEpochMilliseconds()
+            at > since || (at == since && ids != null && it.id !in ids)
+        }
+
+    private fun record(a: Account, notices: List<Notice>, since: Long) {
+        val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: 0L
+        if (newest < since) return
+        val seen = keyValues("push")
+        val ids = notices.filter { it.at.toEpochMilliseconds() == newest }.map { it.id }.toSet()
+        val previous = if (since == newest) seen.getStringSet("ids:" + a.key, null).orEmpty() else emptySet()
+        seen.edit {
+            putLong(a.key, newest)
+            putStringSet("ids:" + a.key, previous + ids)
+        }
+    }
+
+    internal suspend fun baseline(a: Account) = checks.withLock {
+        if (keyValues("push").getLong(a.key, -1) < 0)
+            record(a, Social.notifications(a, renewed = {}), -1)
+    }
+
+    suspend fun run(privateWake: Boolean = false, show: (Account, Notice) -> Unit) = checks.withLock {
+        if (privateWake && !PrivatePush.enabled()) return@withLock
         val store = AccountStore()
         var accounts = store.load()
         val seen = keyValues("push")
@@ -25,21 +50,47 @@ object InboxCheck {
         val filter = keyValues("home").getString("filter", null)
             ?.let { runCatching { json.decodeFromString(FilterSpec.serializer(), it) }.getOrNull() } ?: FilterSpec()
         for (a in accounts) {
+            if (privateWake && !PrivatePush.owns(a)) continue
             val notices = runCatching {
                 withContext(Dispatchers.IO) {
                     Social.notifications(a, renewed = { renewed -> accounts = accounts.map { if (it.key == renewed.key) renewed else it }; store.save(accounts) })
                 }
             }.getOrNull() ?: continue
             val since = seen.getLong(a.key, -1)
-            val newest = notices.maxOfOrNull { it.at.toEpochMilliseconds() } ?: continue
             // The first run only records where we are, so installing doesn't flood the shade.
-            val fresh = if (since >= 0) notices.filter { it.at.toEpochMilliseconds() > since } else emptyList()
+            val fresh = fresh(notices, since, seen.getStringSet("ids:" + a.key, null))
             val removed = runCatching { CommentGuard.check(a, fresh) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) } }.getOrDefault(emptySet())
             fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(a, it) }
-            seen.edit { putLong(a.key, maxOf(newest, since)) }
+            record(a, notices, since)
         }
     }
 
-    /** The notification's title, the same on every platform: who, and what kind. */
-    fun title(a: Account, n: Notice) = (n.who?.name ?: a.network.label) + " · " + n.kind.label.lowercase()
+    data class Preview(val title: String, val text: String)
+
+    /** Both platforms build the preview locally, after inbox filtering. */
+    fun preview(a: Account, n: Notice): Preview {
+        if (PrivatePush.owns(a)) return privatePreview(n)
+        val title = (n.who?.name ?: a.network.label) + " · " + n.kind.label.lowercase()
+        return Preview(title, n.text.ifBlank { a.handle })
+    }
+
+    internal fun privatePreview(n: Notice): Preview {
+        val post = n.post
+        val sender = n.who?.name?.takeIf { it.isNotBlank() }
+            ?: n.who?.handle?.takeIf { it.isNotBlank() }
+            ?: post?.author?.takeIf { it.isNotBlank() && (n.kind == NoticeKind.Reply || n.kind == NoticeKind.Mention) }
+            ?: "Someone"
+        val who = sender.trim().replace(Regex("""\s+"""), " ")
+        // A stored summary can still quote a deleted comment. Only quote the currently visible post.
+        val body = post?.takeUnless { it.nsfw || !it.cw.isNullOrBlank() || it.media.any { m -> m.sensitive } }
+            ?.text?.trim().orEmpty()
+        return when (n.kind) {
+            NoticeKind.Reply -> Preview("$who replied", body.ifBlank { "Open your inbox to view the reply" })
+            NoticeKind.Mention -> Preview("$who mentioned you", body.ifBlank { "Open your inbox to view the mention" })
+            NoticeKind.Reaction -> Preview(who, "Liked your post")
+            NoticeKind.Follow -> Preview(who, "Followed you")
+            NoticeKind.Repost -> Preview(who, "Reposted your post")
+            NoticeKind.Other -> Preview(who, n.text.ifBlank { "New activity in your inbox" })
+        }
+    }
 }

@@ -29,6 +29,15 @@ jobs:
         with:
           path: ~/.konan
           key: konan-${{ hashFiles('build.gradle.kts') }}
+      - name: Configure optional private push
+        if: hashFiles('brand/app.properties') != ''
+        env:
+          CLIENT_PLIST: ${{ secrets.FCM_IOS_CLIENT_PLIST }}
+        run: |
+          if [ "$(../config/get.sh push.provider)" = fcm ]; then
+            [ -n "$CLIENT_PLIST" ] || { echo "::error::Set FCM_IOS_CLIENT_PLIST for this fork"; exit 1; }
+            printf '%s' "$CLIENT_PLIST" > GoogleService-Info.plist
+          fi
       - name: Generate the Xcode project
         run: |
           command -v xcodegen || brew install xcodegen

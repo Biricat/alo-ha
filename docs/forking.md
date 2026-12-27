@@ -117,7 +117,14 @@ Add `private.signUp=false` if accounts are made elsewhere: the app then only off
 | `brand/icons/<Name>.svg` | One icon in the app, such as `Home.svg` and `HomeBold.svg`. The names are in [Icons.kt](../shared/src/commonMain/kotlin/app/marumaru/ui/theme/Icons.kt). Use a square `viewBox`, paths and circles. Icons take the theme's color; opacity is kept. |
 | `brand/icons/Mark.svg` | Your logo on the black welcome screen and in the Home header. A single color follows the theme. A multicolor logo keeps its colors. |
 | `brand/refresh/Refresh.kt` | Your pull-to-refresh animation. Without it, the app gently moves your `Mark.svg`. Without either file, it uses the blue flower. |
+| `brand/android/res/drawable/ic_notification.xml` | Your Android notification icon. Without this file, Android uses [Alo-ha’s flower](../app/src/main/res/drawable/ic_notification.xml). |
 | `brand/android/res/` | Any Android resource, replacing the app's file of the same name. |
+
+**Android notifications.** Keep the editable artwork in `brand/media/ic_notification.svg`. Use a single silhouette with
+transparent cutouts on a 24 × 24 canvas. Import the SVG in Android Studio as a vector drawable, then save the 24 dp
+XML to `brand/android/res/drawable/ic_notification.xml`. The build reads the XML. Commit both files together.
+Android tints this icon in the status bar and may use the launcher icon in the notification shade. The Inbox tab
+uses `brand/icons/Notification.svg` and `NotificationBold.svg` independently.
 
 Colors come from `theme.*` in `brand/app.properties`. The welcome screens stay black.
 

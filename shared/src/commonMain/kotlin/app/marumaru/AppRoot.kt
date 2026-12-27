@@ -2,13 +2,14 @@ package app.marumaru
 
 import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.platform.iosNavigation
-import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
 import app.marumaru.model.Account
@@ -244,7 +245,15 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         dark -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
         else -> LightScheme.branded(Brand.lightBackground, Brand.lightText, Brand.lightMuted)
     }
-    MaterialTheme(colorScheme = scheme, typography = premiumType(), content = content)
+    MaterialTheme(colorScheme = scheme, typography = premiumType()) {
+        // Material controls and the theme's default clickable indication share this setting.
+        // Keep the focus indicator for people navigating with a keyboard.
+        val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        CompositionLocalProvider(
+            LocalRippleConfiguration provides if (keyboard) LocalRippleConfiguration.current else null,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -435,11 +444,11 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                 Column(
                     Modifier.weight(1f)
                         .semantics {
-                            if (post) contentDescription = t.label else selected = active
+                            if (!post) selected = active
                             if (t == news) stateDescription = "New"
                         }
                         .combinedClickable(
-                            interactionSource = source, indication = if (ios) null else LocalIndication.current,
+                            interactionSource = source, indication = null,
                             role = if (post) Role.Button else Role.Tab,
                             onClickLabel = if (post) "New post" else "Open ${t.label}",
                             onLongClickLabel = t.longPress.takeIf { menu },
@@ -450,30 +459,23 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                             }),
                         )
                         .heightIn(min = if (ios) 54.dp else 72.dp)
-                        .alpha(if (ios && pressed) .55f else 1f),
+                        .alpha(if (!pressed) 1f else if (ios) .55f else .72f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (ios) 1.dp else 3.dp, Alignment.CenterVertically),
                 ) {
-                    if (post) {
-                        Box(
-                            Modifier.size(if (ios) 38.dp else 48.dp).background(c.onSurface, if (ios) CircleShape else RoundedCornerShape(16.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(Ix.Add, null, Modifier.size(26.dp), tint = c.surface) }
-                    } else {
-                        val indicator = if (ios) Modifier else Modifier.size(58.dp, 32.dp)
-                            .background(if (active) c.main.copy(alpha = .15f) else Color.Transparent, CircleShape)
-                        Box(indicator, contentAlignment = Alignment.Center) {
-                            Box {
-                                Icon(if (active) t.selectedIcon else t.icon, null, Modifier.size(if (ios) 25.dp else 24.dp), tint)
-                                if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(c.background, CircleShape).padding(1.5.dp).background(c.main, CircleShape))
-                            }
+                    val indicator = if (ios) Modifier else Modifier.size(58.dp, 32.dp)
+                        .background(if (active) c.main.copy(alpha = .15f) else Color.Transparent, CircleShape)
+                    Box(indicator, contentAlignment = Alignment.Center) {
+                        Box {
+                            Icon(if (active) t.selectedIcon else t.icon, null, Modifier.size(if (ios) 25.dp else 24.dp), tint)
+                            if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(c.background, CircleShape).padding(1.5.dp).background(c.main, CircleShape))
                         }
-                        Text(
-                            t.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            fontSize = if (ios) 11.sp else 12.sp, lineHeight = if (ios) 13.sp else 16.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                        )
                     }
+                    Text(
+                        t.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = if (ios) 11.sp else 12.sp, lineHeight = if (ios) 13.sp else 16.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    )
                 }
             }
         }

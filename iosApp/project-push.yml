@@ -1,0 +1,21 @@
+include:
+  - project.yml
+targets:
+  Aloha:
+    sources:
+      - path: GoogleService-Info.plist
+    info:
+      properties:
+        FirebaseAppDelegateProxyEnabled: false
+        FirebaseMessagingInstallationIdEnabled: true
+        FirebaseMessagingAutoInitEnabled: false
+        FirebaseDataCollectionDefaultEnabled: false
+        UIBackgroundModes: [remote-notification]
+    entitlements:
+      path: Push.entitlements
+      properties:
+        aps-environment: development
+        keychain-access-groups: ["$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)"]
+    settings:
+      base:
+        CODE_SIGN_ENTITLEMENTS: Push.entitlements

@@ -3,16 +3,11 @@
 package app.marumaru
 
 import app.marumaru.features.InboxCheck
-import app.marumaru.R
-import app.marumaru.MainActivity
-import app.marumaru.features.Social
+import app.marumaru.features.PrivatePush
+import app.marumaru.platform.keyValues
 import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
-import app.marumaru.model.FilterSpec
 import app.marumaru.model.Notice
-import app.marumaru.net.Web
-import app.marumaru.net.json
-import app.marumaru.net.post
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -24,7 +19,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -33,13 +27,17 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** The inbox check ([InboxCheck]) every 15 minutes (Android's minimum), shown as Android notifications. */
 class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        InboxCheck.run(::show)
+        val wake = inputData.getBoolean("privateWake", false)
+        if (!keyValues("settings").getBoolean("notifications", false)) return Result.success()
+        InboxCheck.run(wake) { a, n ->
+            if (keyValues("settings").getBoolean("notifications", false) &&
+                (!wake || PrivatePush.enabled()) &&
+                (!PrivatePush.owns(a) || AccountStore().load().any { it.token == a.token })) show(a, n)
+        }
         return Result.success()
     }
 
@@ -47,18 +45,19 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val ctx = applicationContext
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).putExtra("tab", "inbox"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val title = InboxCheck.title(a, n)
+        val privateAccount = PrivatePush.owns(a)
+        val (title, text) = InboxCheck.preview(a, n)
         NotificationManagerCompat.from(ctx).notify(
             n.id.hashCode(),
             NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
-                .setContentText(n.text.ifBlank { a.handle })
-                .setSubText(a.handle)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(n.text))
+                .setContentText(text)
+                .setSubText(a.handle.takeUnless { privateAccount })
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .setGroup(a.key)
+                .setGroup(if (privateAccount) "private" else a.key)
                 .build(),
         )
     }

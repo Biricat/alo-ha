@@ -2,7 +2,12 @@
 
 package app.marumaru
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import app.marumaru.config.Brand
+import app.marumaru.features.PrivatePush
+import app.marumaru.ui.state.Background
 import app.marumaru.features.InboxCheck
 import app.marumaru.model.AccountStore
 import app.marumaru.platform.keyValues
@@ -27,6 +32,45 @@ object IosBackground {
     private const val EVERY_SECONDS = 15.0 * 60
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    var openInbox by mutableStateOf(false)
+
+    fun installPush(register: () -> Unit, unregister: () -> Unit) {
+        if (!Brand.FCM) return
+        Background.push = { on ->
+            if (on) register() else {
+                unregister()
+                scope.launch { PrivatePush.remove() }
+            }
+        }
+        Background.disconnectPush = { account ->
+            if (PrivatePush.owns(account)) scope.launch { PrivatePush.remove(account) }
+        }
+    }
+
+    fun pushEnabled() = PrivatePush.enabled()
+    fun registered(fid: String) {
+        scope.launch { runCatching { PrivatePush.sync(fid, "ios") } }
+    }
+
+    /** A remote wake and a timed check use the same filters and cursor. */
+    private suspend fun checkInbox(wake: Boolean) {
+        InboxCheck.run(wake) { a, n ->
+            if (!keyValues("settings").getBoolean("notifications", false) || (wake && !pushEnabled())) return@run
+            val privateAccount = PrivatePush.owns(a)
+            if (privateAccount && AccountStore().load().none { it.token == a.token }) return@run
+            val (title, text) = InboxCheck.preview(a, n)
+            show(if (privateAccount) n.id.hashCode().toString() else n.id, title, text)
+        }
+    }
+
+    fun wakeInbox(done: () -> Unit) {
+        scope.launch {
+            try { if (pushEnabled()) checkInbox(true) } catch (_: Exception) {
+                // Offline delivery falls back to the next scheduled check.
+            } finally { done() }
+        }
+    }
+
     /** Asks iOS for the next run. */
     fun schedule() {
         val r = BGAppRefreshTaskRequest(TASK)
@@ -42,7 +86,7 @@ object IosBackground {
         val guard = CommentGuard.rules() != null
         if (notifications || guard) schedule()
         scope.launch {
-            if (notifications) runCatching { InboxCheck.run { a, n -> show(n.id, InboxCheck.title(a, n), n.text.ifBlank { a.handle }) } }
+            if (notifications) runCatching { checkInbox(false) }
             if (guard) runCatching {
                 val store = AccountStore()
                 var accounts = store.load()
@@ -54,6 +98,7 @@ object IosBackground {
 
     private fun show(id: String, title: String, text: String) {
         val c = UNMutableNotificationContent()
+        c.setCategoryIdentifier("inbox")
         c.setTitle(title)
         c.setBody(text)
         UNUserNotificationCenter.currentNotificationCenter().addNotificationRequest(UNNotificationRequest.requestWithIdentifier(id, c, null), null)
