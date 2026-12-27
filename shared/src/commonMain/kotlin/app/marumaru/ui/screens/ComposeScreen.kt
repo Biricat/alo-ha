@@ -22,6 +22,8 @@ import app.marumaru.ui.components.RadioMark
 import app.marumaru.model.publicNetworks
 import app.marumaru.networks.private.NetAudience
 import app.marumaru.features.PostOptions
+import app.marumaru.features.PhotoUploads
+import androidx.compose.runtime.collectAsState
 import app.marumaru.features.Limits
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
@@ -266,6 +268,8 @@ fun ComposeScreen(
     }
     var lang by rememberSaveable { mutableStateOf(restored?.language) } // null = detect
     var detected by remember { mutableStateOf<String?>(null) }
+    val uploads = remember(savedAt) { PhotoUploads() }
+    val uploading by uploads.progress.collectAsState()
     var sending by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
     var failures by remember { mutableStateOf(mapOf<String, String>()) }
@@ -379,7 +383,7 @@ fun ComposeScreen(
             keep()
         }
     }
-    DisposableEffect(Unit) { onDispose { keep() } }
+    DisposableEffect(Unit) { onDispose { uploads.cancel(); keep() } }
     val discard = {
         sent = true
         vm.deleteDraft(snapshot)
@@ -407,6 +411,7 @@ fun ComposeScreen(
 
     val send: () -> Unit = publish@{
         if (!ready) return@publish
+        uploads.restart()
         sending = true
         focusManager.clearFocus(force = true)
         val photos = images.map { it.file to it.alt }
@@ -416,6 +421,7 @@ fun ComposeScreen(
             val prepared = try {
                 withContext(Dispatchers.IO) {
                     draft.copy(
+                        uploads = uploads,
                         images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file), alt) },
                         video = movie?.let { videoAttachment(it) },
                     )
@@ -463,6 +469,17 @@ fun ComposeScreen(
 
     val requestSend: () -> Unit = {
         if (targets.any { it.key in review }) confirmRetry = true else send()
+    }
+    uploading?.let { file ->
+        ActionDialog(
+            onDismissRequest = {},
+            title = { Text(if (file.stopping) uiText.stoppingUpload else uiText.uploadingPhoto(file.index, file.total, file.handle)) },
+            text = {
+                if (file.total > 1) androidx.compose.material3.LinearProgressIndicator(progress = { (file.index - 1f) / file.total })
+                else ActivityIndicator(Modifier.size(20.dp), label = uiText.sending)
+            },
+            confirmButton = { TextButton(onClick = uploads::cancel, enabled = !file.stopping) { Text(uiText.cancel) } },
+        )
     }
     if (confirmRetry) ActionDialog(
         onDismissRequest = { confirmRetry = false },
