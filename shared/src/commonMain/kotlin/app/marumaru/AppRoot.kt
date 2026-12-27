@@ -705,7 +705,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
             // Late picture checks keep their place. Explicit changes of sort start a new order.
             val posts = androidx.compose.runtime.key(tab.key, vm.feedGeneration, if (tab == ForYouTab) null else vm.filter.sort) {
-                rememberSteady(matching)
+                rememberSteady(matching, state.leadIds)
             }
             val pending = remember(state.posts) { state.posts.any { it.picturesPending } }
             when {

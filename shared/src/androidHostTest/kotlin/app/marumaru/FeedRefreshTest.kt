@@ -27,6 +27,32 @@ class FeedRefreshTest {
     private val other = post("b")
     private val start = FeedState(loading = true, version = 12)
 
+    @Test fun firstHostsSplitPageStaysTogetherAboveCachedPosts() {
+        val cached = List(40) { post("old$it") }
+        val fresh = List(20) { post("new$it") }
+        val run = FeedRefresh(12, cached)
+        var state = run.arrive(start.copy(posts = cached), fresh.take(12), setOf("new0"), 10, "one")
+        assertEquals(fresh.take(12) + cached, state.posts)
+        state = run.arrive(state, listOf(other), setOf("b"), 20, "two")
+        state = run.arrive(state, fresh.drop(12) + cached.first(), emptySet(), 30, "one")
+        assertEquals(fresh + cached + other, state.posts)
+        assertEquals(fresh.map { it.id }.toSet(), state.leadIds)
+        // After the first overlap the rest of the old page must stay below the cache.
+        val older = post("extra")
+        assertEquals(state.posts + older, run.arrive(state, listOf(older), emptySet(), 40, "one").posts)
+    }
+
+    @Test fun rankedAndDelayedRowsKeepTheirExistingAppendOrder() {
+        val cached = start.copy(posts = listOf(first))
+        for (ranked in listOf(false, true)) {
+            val run = FeedRefresh(12, cached.posts, keepIfEmpty = ranked)
+            val lead = run.arrive(cached, listOf(other), setOf("b"), 1, "one")
+            val late = post("late")
+            val result = run.arrive(lead, listOf(late), emptySet(), 2, if (ranked) "one" else null)
+            assertEquals(listOf(other, first, late), result.posts)
+        }
+    }
+
     @Test fun anotherHostCanFinishDuringTheFirstPictureCheck() {
         for (reverse in listOf(false, true)) {
             val run = FeedRefresh(12)

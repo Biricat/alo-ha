@@ -30,6 +30,7 @@ internal class FeedRefresh(
     fun answered(key: String) = key in finished
     private var original = initial.associateBy { it.id }
     private var advanced = false
+    private var leadSource: String? = null
     private var succeeded = false
 
     /** Disk can finish after the first request starts but before a server responds. */
@@ -38,14 +39,22 @@ internal class FeedRefresh(
     }
 
     fun arrive(
-        state: FeedState, posts: List<Post>, ready: Set<String>, now: Long,
+        state: FeedState, posts: List<Post>, ready: Set<String>, now: Long, source: String? = null,
         keepPrevious: (Post) -> Boolean = { true },
     ): FeedState {
         if (version != state.version || posts.isEmpty()) return state
         val batch = posts.filter { received.add(it.id) }
         if (batch.isEmpty()) return state
         val first = !advanced && batch.any { it.id in ready && it.id !in original }
-        if (first) advanced = true
+        if (first) {
+            advanced = true
+            if (original.isNotEmpty() && !keepIfEmpty) leadSource = source
+        }
+        // The first twelve text rows can render immediately. Keep the rest of that same
+        // response together above cached rows, even if a different host finishes in between.
+        val leading = source != null && source == leadSource
+        val prefix = if (leading) batch.takeWhile { it.id !in original } else emptyList()
+        if (prefix.size < batch.size && leading) leadSource = null
         // A slow host may have begun with the same posts. Keep existing interactions and completed
         // checks on overlapping rows when a later batch lands.
         val merged = when {
@@ -59,10 +68,16 @@ internal class FeedRefresh(
                 val (pending, hidden) = batch.filterNot { it.id in original }.partition { it.picturesPending }
                 pending + state.posts + hidden
             }
+            prefix.isNotEmpty() -> {
+                val at = state.posts.indexOfLast { it.id in state.leadIds } + 1
+                if (at == 0) state.posts + batch
+                else state.posts.take(at) + prefix + state.posts.drop(at) + batch.drop(prefix.size)
+            }
             else -> state.posts + batch
         }
         return state.copy(
             posts = merged.distinctBy { it.id },
+            leadIds = if (prefix.isEmpty()) state.leadIds else state.leadIds + prefix.map { it.id },
             loading = state.loading && !first,
             loaded = state.loaded || first,
             updatedAt = if (first) now else state.updatedAt,

@@ -403,9 +403,10 @@ fun Loading(modifier: Modifier = Modifier) {
  * the end instead of pushing in between, and one that comes before everything shown (a refresh) joins at the top.
  */
 @Composable
-fun rememberSteady(all: List<Post>): List<Post> {
+fun rememberSteady(all: List<Post>, leadIds: Set<String> = emptySet()): List<Post> {
     val order = remember { mutableListOf<String>() }
-    return remember(all) {
+    val pending = remember { mutableSetOf<String>() }
+    return remember(all, leadIds) {
         val ready = all.filter { !it.picturesPending }
         val byId = ready.associateBy { it.id }
         val place = all.withIndex().associate { (i, p) -> p.id to i }
@@ -415,7 +416,16 @@ fun rememberSteady(all: List<Post>): List<Post> {
         val fresh = ready.filter { it.id !in known }
         val (above, below) = fresh.partition { (place[it.id] ?: 0) < firstShown && order.isNotEmpty() }
         order.addAll(0, above.map { it.id })
-        order.addAll(below.map { it.id })
+        // Only newly arrived rows can continue the leading response. A delayed photo
+        // still joins at the end, so it cannot move existing text.
+        val end = if (leadIds.isEmpty()) -1 else order.indexOfLast { it in leadIds }
+        if (end >= 0 && below.isNotEmpty()) {
+            val (more, late) = below.partition { it.id in leadIds && it.id !in pending }
+            order.addAll(end + 1, more.map { it.id })
+            order.addAll(late.map { it.id })
+        } else order.addAll(below.map { it.id })
+        pending.clear()
+        if (leadIds.isNotEmpty()) all.forEach { if (it.picturesPending && it.id in leadIds) pending += it.id }
         order.mapNotNull { byId[it] }
     }
 }

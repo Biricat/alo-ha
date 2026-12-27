@@ -181,6 +181,8 @@ data class FeedState(
     val next: Map<String, String> = emptyMap(),
     /** The newest raw timeline ID from each account's initial page, kept in memory only. */
     val newest: Map<String, String> = emptyMap(),
+    /** IDs in the first useful response, whose text can arrive in multiple chunks. */
+    val leadIds: Set<String> = emptySet(),
     val loadingMore: Boolean = false,
     val pageFailures: Map<String, String> = emptyMap(),
     val completedPages: Int = 0,
@@ -972,11 +974,11 @@ class FeedViewModel : ViewModel() {
         jobsFor[tab.key] = jobs
         checkUpTo.remove(tab.key)
         setFeed(tab) {
-            it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), newest = emptyMap(), version = version,
+            it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), newest = emptyMap(), leadIds = emptySet(), version = version,
                 pageFailures = emptyMap(), completedPages = 0, consumedCursors = emptyMap())
         }
 
-        suspend fun deliver(label: String, posts: List<Post>) {
+        suspend fun deliver(label: String, posts: List<Post>, translated: Boolean = false) {
             if (posts.isEmpty() || activeRefresh[tab.key] !== run) return
             val batch = if (ranked) {
                 if (label in forYouFollowing) posts.forEach { forYouInNetwork += it.id }
@@ -985,7 +987,7 @@ class FeedViewModel : ViewModel() {
             if (activeRefresh[tab.key] !== run || batch.isEmpty()) return
             val ready = if (feed(tab).loading) eligible(feed(tab).posts, batch) else emptySet()
             setFeed(tab) { state ->
-                run.arrive(state, batch, ready, nowMillis()) { p -> !ranked || p.id !in seenIds && p.id !in shownForYou }
+                run.arrive(state, batch, ready, nowMillis(), label.takeUnless { translated }) { p -> !ranked || p.id !in seenIds && p.id !in shownForYou }
             }
         }
 
@@ -1011,7 +1013,7 @@ class FeedViewModel : ViewModel() {
                         for (batch in pendingTranslation.chunked(REST_BATCH)) {
                             if (activeRefresh[tab.key] !== run) break
                             pretranslate(batch)
-                            deliver(label, batch)
+                            deliver(label, batch, translated = true)
                         }
                         if (activeRefresh[tab.key] === run) setFeed(tab) { run.sourceDone(it, label, page.next, page.newest.takeIf { source.newer != null }) }
                     } catch (e: CancellationException) {
