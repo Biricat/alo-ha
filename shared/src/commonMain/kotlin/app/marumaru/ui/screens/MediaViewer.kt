@@ -51,6 +51,7 @@ import app.marumaru.model.Post
 import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
+import androidx.lifecycle.compose.currentStateAsState
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -68,6 +69,8 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
     var zoomed by remember { mutableStateOf(false) }
     val still = reduceMotion()
     val covered = LocalCovered.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed = lifecycle.currentStateAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
     var drag by remember { mutableFloatStateOf(0f) }
     var settling by remember { mutableStateOf<Job?>(null) }
     val showControls by remember { derivedStateOf { drag == 0f } }
@@ -117,7 +120,14 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 Box(Modifier.fillMaxSize().clickable { conceal = false }, contentAlignment = Alignment.Center) {
                     Text("Sensitive · tap to show", color = Color.White)
                 }
-            } else if (m.video) VideoPage(vm, post, m, playing = !covered && pager.currentPage == i) else ZoomableImage(m) { zoomed = it }
+            } else if (!m.video) {
+                ZoomableImage(m) { zoomed = it }
+            } else if (pager.settledPage == i) {
+                // Dispose the previous decoder after a swipe. Prefetch only the light poster on either side.
+                androidx.compose.runtime.key(m.url) { VideoPage(vm, post, m, playing = resumed && !covered) }
+            } else {
+                m.thumb?.let { AsyncImage(it, m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            }
         }
         if (!showControls) return@Box // hide the controls while dragging
         Row(

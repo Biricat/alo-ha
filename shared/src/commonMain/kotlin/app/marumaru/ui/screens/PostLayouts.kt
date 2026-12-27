@@ -794,9 +794,6 @@ private fun CwGate(p: Post, content: @Composable () -> Unit) {
     if (open) content()
 }
 
-/** Width ÷ height of pictures whose network didn't say, measured once they load (by URL). */
-val measuredAspect = androidx.compose.runtime.mutableStateMapOf<String, Float>()
-
 /** The shape to lay [m] out at: the network's, else measured once loaded, else 3:2 until then. Long images keep their height (down to 1:3). */
 fun mediaAspect(m: Media) = (m.aspect ?: measuredAspect[m.url] ?: 1.5f).coerceIn(0.33f, 2f)
 
