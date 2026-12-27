@@ -56,10 +56,12 @@ data class Media(
         })
     }
 
-    fun feedImage(savingData: Boolean, hidden: Boolean = false): String? = when {
-        savingData && hidden -> null
+    /** Speculative callers have no reveal state. The visible row passes its actual cover decision. */
+    fun feedImage(savingData: Boolean, hidden: Boolean = sensitive): String? = when {
+        // Even a cached thumbnail would reveal colors behind a cover.
+        hidden -> null
         video || savingData -> preview
-        !hidden && url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> url
+        url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> url
         else -> preview ?: url
     }
 }

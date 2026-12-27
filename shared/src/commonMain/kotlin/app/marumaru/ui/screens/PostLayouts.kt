@@ -122,7 +122,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -854,12 +853,25 @@ fun MediaImage(
         modifier.clip(RoundedCornerShape(0.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
             .then(if (opensViewer && !hidden) Modifier.clickable(onClickLabel = if (m.video) uiText.playVideo else uiText.viewImage) { env.openMedia(p, index) } else Modifier),
     ) {
-        val saving = env.vm?.savingData == true
-        val model = m.feedImage(saving, hidden)
-        if (model == null && !hidden && !m.video && opensViewer) {
+        val model = m.feedImage(env.vm?.savingData == true, hidden)
+        if (hidden) {
+            // Draw only the neutral frame. A translucent cover still exposes detail without platform blur.
+            val unchecked = (p.unchecked || p.picturesPending) && !m.sensitive && !p.nsfw && !p.nudity
+            Box(
+                Modifier.fillMaxSize().clickable(role = Role.Button, onClickLabel = if (unchecked) uiText.show else uiText.showSensitiveMedia) {
+                    env.reveal(p.mediaRevealKey)
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (unchecked) uiText.notCheckedTapToShow else uiText.sensitiveTapToShow,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+            }
+            return@Box
+        }
+        if (model == null && !m.video && opensViewer) {
             Text(uiText.tapToLoadPhoto, Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelLarge)
         }
-        if (model != null) key(p.id, p.via, index, model, hidden) {
+        if (model != null) key(p.id, p.via, index, model) {
             var attempt by remember { mutableStateOf(0) }
             // Retry recreates only this painter. A callback from an earlier attempt cannot affect it.
             key(attempt) {
@@ -869,7 +881,7 @@ fun MediaImage(
                 if (hash != null && loading) PhotoPreview(hash, Modifier.fillMaxSize())
                 AsyncImage(
                     model = model,
-                    contentDescription = if (hidden) null else m.alt?.takeIf { it.isNotBlank() }
+                    contentDescription = m.alt?.takeIf { it.isNotBlank() }
                         ?: uiText.attachmentPosition(if (m.video) uiText.video else uiText.image, localizedInteger(index + 1), localizedInteger(p.media.size.coerceAtLeast(1))),
                     contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
                     onSuccess = { s ->
@@ -881,20 +893,14 @@ fun MediaImage(
                         }
                     },
                     onError = { loading = false; failed = true },
-                    modifier = Modifier.fillMaxSize().then(if (hidden) Modifier.blur(32.dp) else Modifier),
+                    modifier = Modifier.fillMaxSize(),
                 )
-                if (failed && !hidden && !m.video) {
+                if (failed && !m.video) {
                     RetryPhoto(index, p.media.size.coerceAtLeast(1), Modifier.align(Alignment.Center).zIndex(1f)) { attempt++ }
                 }
             }
         }
-        if (hidden) {
-            // The dark scrim keeps sensitive media covered on Android < 12, where blur() does nothing.
-            Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = uiText.showSensitiveMedia) { env.reveal(p.mediaRevealKey) },
-                contentAlignment = Alignment.Center,
-            ) { Text(if (p.unchecked && !m.sensitive) uiText.notCheckedTapToShow else uiText.sensitiveTapToShow, color = Color.White, style = MaterialTheme.typography.labelLarge) }
-        } else if (showBadges && m.video) {
+        if (showBadges && m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.
             env.vm?.videoProgress?.get(m.url)?.let { (pos, dur) ->
@@ -903,7 +909,7 @@ fun MediaImage(
                 }
             }
         }
-        if (showBadges && !hidden && !m.alt.isNullOrBlank()) AltBadge(m.alt!!, Modifier.align(Alignment.BottomStart))
+        if (showBadges && !m.alt.isNullOrBlank()) AltBadge(m.alt!!, Modifier.align(Alignment.BottomStart))
     }
 }
 

@@ -59,11 +59,27 @@ expect fun autoplayAllowed(mode: AutoplayMode): Boolean
 /** Updated by the OS when the connection changes, including while the feed stays on screen. */
 internal expect fun meteredConnection(): Boolean
 
-internal val Post.mediaRevealKey get() = "media:$id"
+/** An edit can replace the pictures under the same ID. Save only a digest, never signed URLs. */
+internal val Post.mediaRevealKey: String
+    get() {
+        val identity = buildString {
+            fun field(value: String?) { append(value?.length ?: -1).append(':').append(value) }
+            field(network.name)
+            field(host)
+            field(via)
+            field(id)
+            for (item in media) {
+                field(item.url)
+                field(item.thumb)
+            }
+        }
+        return "media:" + app.marumaru.platform.sha256(identity.encodeToByteArray()).toHexString()
+    }
 
 /** The poster and the player must agree even when the cover came from an on-device check. */
 internal fun Post.hidesMedia(m: Media, blurSensitive: Boolean, revealed: Set<String>): Boolean =
-    (covered || blurSensitive && (m.sensitive || nudity)) && mediaRevealKey !in revealed
+    (covered || unchecked || picturesPending || blurSensitive && (m.sensitive || nudity || nsfw)) &&
+        (revealed.isEmpty() || mediaRevealKey !in revealed)
 
 /**
  * A video in a feed: its thumbnail, and when it's the most visible video on screen, the video itself playing

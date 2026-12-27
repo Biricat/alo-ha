@@ -24,7 +24,10 @@ class DataSaverTest {
         val feed = listOf(photo, clip, animation, original)
         assertEquals(listOf("small.jpg", "frame.jpg", "small.jpg"), feed.mapNotNull { it.feedImage(true) })
         assertEquals(listOf("small.jpg", "frame.jpg", animation.url, original.url), feed.mapNotNull { it.feedImage(false) })
-        for (item in feed) assertNull(item.feedImage(true, hidden = true))
+        for (item in feed) {
+            assertNull(item.feedImage(true, hidden = true))
+            assertNull(item.feedImage(false, hidden = true))
+        }
         assertNull(photo.copy(thumb = photo.url).feedImage(true))
         assertEquals("photo.jpg", original.url)
     }
