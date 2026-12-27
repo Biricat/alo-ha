@@ -21,6 +21,7 @@ import app.marumaru.ui.state.FeedState
 import app.marumaru.ui.state.appendPage
 import app.marumaru.ui.state.applyPictureResult
 import app.marumaru.ui.state.preparePictures
+import app.marumaru.ui.state.finishPictureCheck
 import app.marumaru.ui.state.withLike
 import org.junit.Assert.*
 import org.junit.Test
@@ -200,6 +201,23 @@ class FeedRefreshTest {
         assertNull(run.recommendationNotice(done.copy(posts = listOf(first.copy(picturesPending = true))), true, 0))
         val last = done.appendPage("fast", "older", listOf(first), "older")
         assertEquals(RecommendationNotice.CaughtUp, run.recommendationNotice(last, true, 0))
+    }
+
+    @Test fun timeoutReleasesOnlyTextUntilARealVerdictArrives() {
+        val waiting = first.copy(picturesPending = true)
+        for (showSensitive in listOf(false, true)) {
+            val fallback = waiting.finishPictureCheck(null, showSensitive)
+            assertFalse(fallback.picturesPending)
+            assertTrue(fallback.unchecked)
+            assertTrue(fallback.covered)
+            val visible = waiting.applyPictureResult(fallback)
+            val safe = fallback.finishPictureCheck(first, showSensitive)
+            assertEquals(first, visible.applyPictureResult(safe))
+            val sensitive = fallback.finishPictureCheck(first.copy(nudity = true), showSensitive)
+            assertTrue(sensitive.nudity)
+            assertFalse(sensitive.unchecked)
+            assertEquals(!showSensitive, sensitive.covered)
+        }
     }
 
     @Test fun cachedVerdictIsAppliedEvenWithoutTextLabels() {

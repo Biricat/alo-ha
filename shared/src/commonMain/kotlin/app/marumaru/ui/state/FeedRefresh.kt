@@ -19,6 +19,12 @@ internal fun Post.preparePictures(saved: Classify.Saved?, showSensitive: Boolean
     else copy(picturesPending = false, imageLabels = saved.imageLabels, nudity = saved.nudity,
         covered = saved.nudity && !showSensitive, unchecked = false)
 
+/** An absent result is never a clean verdict. Show the text and offer a deliberate reveal. */
+internal fun Post.finishPictureCheck(checked: Post?, showSensitive: Boolean): Post =
+    if (checked == null) copy(picturesPending = false, covered = true, unchecked = true)
+    else copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity,
+        covered = checked.nudity && !showSensitive, unchecked = false)
+
 /** A delayed check owns picture fields only. Never replace a newer edit, reaction or audience. */
 internal fun Post.applyPictureResult(done: Post): Post {
     if (id != done.id || network != done.network || host != done.host || via != done.via || media != done.media) return this

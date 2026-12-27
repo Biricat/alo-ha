@@ -57,7 +57,8 @@ final class ClassifyBridgeImpl: NSObject, ClassifyBridge {
             if !nudity { return done(yes, names, no) }
             // The bundled model always decides; where the person has Sensitive Content Warning or Communication Safety
             // on, Apple's analysis runs too, and either one is enough to hide the post.
-            if self.nsfw.nude(image) { return done(yes, names, yes) }
+            guard let sensitive = self.nsfw.nude(image) else { return done(no, [], no) }
+            if sensitive { return done(yes, names, yes) }
             Self.systemSaysSensitive(image) { sensitive in done(yes, names, KotlinBoolean(value: sensitive)) }
         }
     }
@@ -107,25 +108,30 @@ private final class Nsfw {
         guard let path = Bundle.main.path(forResource: "nsfw_mobilenet", ofType: "tflite"), let model = TfLiteModelCreateFromFile(path) else { return }
         let options = TfLiteInterpreterOptionsCreate()
         TfLiteInterpreterOptionsSetNumThreads(options, 2)
-        interpreter = TfLiteInterpreterCreate(model, options)
-        TfLiteInterpreterOptionsDelete(options)
-        if TfLiteInterpreterAllocateTensors(interpreter) != kTfLiteOk { interpreter = nil }
+        defer { TfLiteInterpreterOptionsDelete(options) }
+        guard let instance = TfLiteInterpreterCreate(model, options) else { return }
+        guard TfLiteInterpreterAllocateTensors(instance) == kTfLiteOk else {
+            TfLiteInterpreterDelete(instance)
+            return
+        }
+        interpreter = instance
     }
 
-    func nude(_ image: CGImage) -> Bool {
+    func nude(_ image: CGImage) -> Bool? {
         let side = 224
         var rgba = [UInt8](repeating: 0, count: side * side * 4)
         guard let ctx = CGContext(data: &rgba, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
         var input = [Float](repeating: 0, count: side * side * 3)
         for i in 0..<(side * side) { for c in 0..<3 { input[i * 3 + c] = Float(rgba[i * 4 + c]) / 255 } }
         var out = [Float](repeating: 0, count: 5)
         lock.lock(); defer { lock.unlock() }
-        guard let interpreter else { return false }
+        guard let interpreter else { return nil }
         let ok = input.withUnsafeBytes { TfLiteTensorCopyFromBuffer(TfLiteInterpreterGetInputTensor(interpreter, 0), $0.baseAddress, $0.count) } == kTfLiteOk
             && TfLiteInterpreterInvoke(interpreter) == kTfLiteOk
             && out.withUnsafeMutableBytes { TfLiteTensorCopyToBuffer(TfLiteInterpreterGetOutputTensor(interpreter, 0), $0.baseAddress, $0.count) } == kTfLiteOk
-        return ok && Classify.shared.isNude(hentai: out[1], porn: out[3], sexy: out[4])
+        guard ok, out.allSatisfy({ $0.isFinite }) else { return nil }
+        return Classify.shared.isNude(hentai: out[1], porn: out[3], sexy: out[4])
     }
 }

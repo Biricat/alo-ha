@@ -1315,10 +1315,6 @@ class FeedViewModel : ViewModel() {
     private fun needsImageLabels(p: Post) = understandPosts &&
         (filter.muted.isNotEmpty() || p.via?.let { filter.accountContent[it]?.muted?.isNotEmpty() } == true)
 
-    private fun Post.withPictures(checked: Post) =
-        copy(picturesPending = false, imageLabels = checked.imageLabels, nudity = checked.nudity,
-            covered = checked.nudity && !filter.showSensitive, unchecked = false)
-
     /** Tab key + post id of pictures being checked, so each is checked once per tab. */
     private val pictureQueue = mutableSetOf<String>()
     private val pictureChecks = kotlinx.coroutines.CoroutineScope(
@@ -1780,22 +1776,27 @@ class FeedViewModel : ViewModel() {
 
     /**
      * [p] with its pictures checked: media covered where needed, never a change that would hide a post already shown.
-     * Four seconds at most, waiting included; a check that fails or runs over lets the post show as it is. With
-     * sensitive content off there's no time limit: an unchecked picture never shows, the post just lands when it's done.
+     * With sensitive posts enabled, wait at most four seconds. A failed or timed-out check
+     * releases the text with its images covered until a verdict arrives or the reader reveals them.
      */
     suspend fun checkOne(p: Post, priority: Int = 0): Post {
         if (!p.picturesPending) return p
         // No speculative classifier downloads. Keep unchecked media covered until an explicit reveal.
         if (savingData && Classify.cachedPictures(p, needsImageLabels(p)) == null) {
-            return p.copy(picturesPending = false, covered = true, unchecked = true)
+            return p.finishPictureCheck(null, filter.showSensitive)
         }
-        val r = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) { runCatching {
-            // Muted words also match what's in a picture, so then that has to be known first; else only nudity does.
-            if (needsImageLabels(p)) Classify.check(p, priority)?.let { Classify.tag(listOf(it), images = true, priority).first() }
-            else Classify.check(p, priority)
-        }.getOrNull() }
-        // Not looked at (it didn't load, or took too long): the post shows with its pictures covered.
-        return r?.let { p.withPictures(it) } ?: p.copy(picturesPending = false, covered = !filter.showSensitive, unchecked = !filter.showSensitive)
+        val checked = kotlinx.coroutines.withTimeoutOrNull(if (filter.showSensitive) 4_000 else Long.MAX_VALUE) {
+            try {
+                val result = Classify.check(p, priority) ?: return@withTimeoutOrNull null
+                // Muted words can match the picture labels too.
+                if (needsImageLabels(p)) Classify.tag(listOf(result), images = true, priority).first() else result
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return p.finishPictureCheck(checked, filter.showSensitive)
     }
 
     /** [posts] with their pictures checked, all at once (see [checkOne]): four seconds at most for the lot. */

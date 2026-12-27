@@ -106,7 +106,10 @@ actual object Models {
             }
         } ?: return null
         return models.withPermit { withContext(Dispatchers.Default) {
-            Classify.Picture(if (labels) runCatching { this@Models.labels(bmp) }.getOrDefault(emptyList()) else emptyList(), nudity && runCatching { this@Models.nudity(bmp) }.getOrDefault(false))
+            // A model failure leaves the picture unchecked, so the reader can choose to reveal it.
+            val sensitive = nudity && (runCatching { this@Models.nudity(bmp) }.getOrNull() ?: return@withContext null)
+            val names = if (labels) runCatching { this@Models.labels(bmp) }.getOrDefault(emptyList()) else emptyList()
+            Classify.Picture(names, sensitive)
         } }
     }
 
@@ -147,6 +150,7 @@ actual object Models {
         input.rewind()
         val out = Array(1) { FloatArray(5) }
         nsfwPool.use { it.run(input, out) }
+        check(out[0].all { it.isFinite() })
         val (_, hentai, _, porn, sexy) = out[0].toList()
         return Classify.isNude(hentai, porn, sexy)
     }
