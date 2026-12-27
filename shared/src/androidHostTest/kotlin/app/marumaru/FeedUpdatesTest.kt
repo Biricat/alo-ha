@@ -55,6 +55,25 @@ class FeedUpdatesTest {
         assertEquals(1, slots.availablePermits)
     }
 
+    @Test fun fastOldAndFilteredPagesCannotOutrankHostSupplyingANewRow() {
+        val timings = HostTimings(clock = { 10L })
+        val current = listOf(post("top", 80))
+        fun read(host: String, ms: Long, vararg rows: Post) {
+            val sample = timings.UpdateRead()
+            sample.received(ms, rows.size)
+            val count = updates.offer(rows.toList(), current, emptySet(), ranked = false) { batch ->
+                batch.filterNot { it.id == "blocked" }
+            }
+            sample.complete(host, "following", count)
+        }
+        read("one.example", 5, post("old", 70), post("blocked", 90))
+        read("two.example", 200, post("fresh", 85))
+        read("one.example", 5, post("fresh", 85))
+        assertEquals(HostTimings.Outcome.NoMatches, timings.lastAttempt("one.example", "following")?.outcome)
+        assertEquals(5L, timings.estimate("one.example", "following"))
+        assertEquals(listOf("two.example", "one.example"), timings.order(listOf("one.example", "two.example"), "following"))
+    }
+
     @Test fun chronologicalBatchRequiresStrictlyNewCheckedUnseenPosts() {
         val current = listOf(post("older", 30), post("newest", 70), post("last", 20))
         val fresh = post("fresh")

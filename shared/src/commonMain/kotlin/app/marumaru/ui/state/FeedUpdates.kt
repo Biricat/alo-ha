@@ -63,7 +63,8 @@ internal class FeedUpdates {
     fun offer(
         posts: List<Post>, current: List<Post>, seen: Set<String>, ranked: Boolean,
         visible: (List<Post>) -> List<Post> = { it },
-    ) {
+    ): Int {
+        val before = pending
         val existing = current.mapTo(mutableSetOf()) { it.id }
         val newest = current.maxOfOrNull { it.createdAt }
         val candidates = (pending + posts).filter {
@@ -71,6 +72,7 @@ internal class FeedUpdates {
                 if (ranked) it.publicRecommendation() else newest == null || it.createdAt > newest
         }
         pending = visible(candidates).take(LIMIT)
+        return pending.count { row -> before.none { it.id == row.id } }
     }
 
     /** Back off only the server that returned no usable updates. A sibling can stay busy. */

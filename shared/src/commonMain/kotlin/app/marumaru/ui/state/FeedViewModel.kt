@@ -727,11 +727,19 @@ class FeedViewModel : ViewModel() {
 
     private val firstPages = FirstPages(viewModelScope)
 
-    private suspend fun firstPage(source: Job, previous: List<Post>) =
-        firstPages.read(feedGeneration, source) { readSource(source, null, previous) }
+    private suspend fun firstPage(source: Job, previous: List<Post>, update: HostTimings.UpdateRead? = null) =
+        firstPages.read(feedGeneration, source) { readSource(source, null, previous, update) }
 
     /** Keep transport timing separate from the time spent classifying and ranking posts locally. */
-    private suspend fun readSource(source: Job, cursor: String?, previous: List<Post> = emptyList()): Page {
+    private suspend fun readSource(
+        source: Job, cursor: String?, previous: List<Post>, update: HostTimings.UpdateRead? = null,
+    ): Page = hostTimings.readPage(source.host) {
+        fetchPage(source, cursor, previous, update)
+    }
+
+    private suspend fun fetchPage(
+        source: Job, cursor: String?, previous: List<Post>, update: HostTimings.UpdateRead?,
+    ): Page {
         val host = source.host ?: return withContext(Dispatchers.IO) { source.load(cursor) }
         val operation = if (cursor == null) source.operation else pagingOperation(source.operation)
         val connection = connectionClass()
@@ -749,6 +757,10 @@ class FeedViewModel : ViewModel() {
         }
         if (generation == feedGeneration && connection == connectionClass()) {
             val ms = start.elapsedNow().inWholeMilliseconds
+            if (update != null) {
+                update.received(ms, page.posts.size)
+                return page
+            }
             val known = previous.mapTo(mutableSetOf()) { it.id }
             val useful = page.posts.filtered(filter, keepOrder = true).count { it.id !in seenIds && it.id !in deleted && known.add(it.id) }
             hostTimings.record(host, ms, useful, operation = operation, returned = page.posts.size)
@@ -806,13 +818,14 @@ class FeedViewModel : ViewModel() {
                     if (ranked) launch { widen(tab, updates) }
                     sources.forEach { source ->
                         launch {
-                            var found = false
+                            val update = hostTimings.UpdateRead()
+                            var useful = 0
                             var countAttempt = false
                             try {
                                 updates.awaitIdle()
                                 val page = updates.readIfEligible(source, hostTimings, backgroundSlots, current) {
                                     countAttempt = true
-                                    firstPage(source, feed(tab).posts + updates.pending)
+                                    firstPage(source, emptyList(), update)
                                 } ?: return@launch
                                 updates.awaitIdle()
                                 if (!current()) return@launch
@@ -831,9 +844,7 @@ class FeedViewModel : ViewModel() {
                                     if (posts.isEmpty() || !current()) return
                                     val ordered = if (ranked) rankPage(posts, append = false) else inOrder(posts, sortOf(tab))
                                     if (!current()) return
-                                    val before = updates.pending
-                                    updates.offer(ordered, feed(tab).posts, seenIds, ranked) { visibleUpdates(tab, it) }
-                                    if (updates.pending.any { row -> before.none { it.id == row.id } }) found = true
+                                    useful += updates.offer(ordered, feed(tab).posts, seenIds, ranked) { visibleUpdates(tab, it) }
                                 }
                                 stage(ready)
                                 // Only a few thumbnails merit speculative checks. A slow check never
@@ -847,8 +858,9 @@ class FeedViewModel : ViewModel() {
                                 // A signed-out account says nothing about other readers on this server.
                                 if (error.accountFailure()) countAttempt = false
                             } finally {
-                                if (countAttempt && isActive && current() && (found || updates.pending.size < FeedUpdates.LIMIT)) {
-                                    updates.completed(source, hostTimings, found)
+                                if (countAttempt && isActive && current() && (useful > 0 || updates.pending.size < FeedUpdates.LIMIT)) {
+                                    update.complete(source.host, source.operation, useful)
+                                    updates.completed(source, hostTimings, useful > 0)
                                 }
                             }
                         }

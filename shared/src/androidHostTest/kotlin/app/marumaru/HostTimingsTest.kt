@@ -17,6 +17,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HostTimingsTest {
+    @Test fun queuedPagesRespectServerLimitsButOtherHostsAndManualRetriesStillWork() = runBlocking {
+        var now = 1_000L
+        val times = HostTimings(clock = { now })
+        val release = CompletableDeferred<Unit>()
+        val full = CompletableDeferred<Unit>()
+        var busy = 0
+        var reads = 0
+        fun limited(host: String, seconds: String) {
+            times.failure(host, "public", "default", 4, HttpError(429, "", "Busy", seconds))
+        }
+        val active = List(8) {
+            launch {
+                times.readPage("other$it.example") {
+                    if (++busy == 8) full.complete(Unit)
+                    release.await()
+                    busy--
+                }
+            }
+        }
+        withTimeout(2000) { full.await() }
+        val queued = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            val e = runCatching { times.readPage("busy.example:443") { reads++ } }.exceptionOrNull()
+            assertEquals(429, (e as? HttpError)?.code)
+        }
+        assertFalse(queued.isCompleted)
+        limited("BUSY.example", "300")
+        limited("busy.example", "10")
+        release.complete(Unit)
+        queued.join()
+        active.forEach { it.join() }
+        assertEquals(0, reads)
+        times.readPage("sibling.example") { reads++ }
+        times.failure("failed.example", "public", "default", 5, null)
+        times.readPage("failed.example") { reads++ }
+        now += 300_000
+        times.readPage("busy.example") { reads++ }
+        assertEquals(3, reads)
+    }
+
     @Test fun aRateLimitReceivedDuringAHandoffStillPausesTheServer() {
         var now = 1_000L
         var network = "wifi"

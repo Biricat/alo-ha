@@ -60,6 +60,19 @@ class ReserveHostsTest {
         assertEquals(setOf("a", "b", "d", "e"), visited)
     }
 
+    @Test fun twoMastodonHostsCanTradePlacesWhileFastDuplicatesStayBehindBoth() {
+        val providers = listOf(Network.Mastodon to listOf("relay.example", "a.example", "b.example"))
+        fun choose(a: Long, b: Long): List<String> {
+            timings.record("a.example", a, 4)
+            timings.record("B.example:443", b, 4)
+            timings.record("relay.example", 5, 0, returned = 30)
+            return reserveHosts(providers, timings).map { it.second }
+        }
+        assertEquals(listOf("a.example", "b.example", "relay.example"), choose(80, 800))
+        assertEquals(listOf("b.example", "a.example", "relay.example"), choose(800, 80))
+        assertEquals(HostTimings.Outcome.NoMatches, timings.lastAttempt("relay.example")?.outcome)
+    }
+
     @Test fun emptyPrivateAndInvalidProvidersCannotFillTheBudget() {
         assertTrue(reserveHosts(emptyList(), timings).isEmpty())
         val providers = listOf(

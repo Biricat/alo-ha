@@ -314,7 +314,8 @@ object CustomFeeds {
     fun everyServerOf(feed: CustomFeed, s: CustomSource): List<Network> {
         if (s.servers.isNotEmpty()) return emptyList()
         val nets = when (s.kind) {
-            CustomSource.Kind.Tag -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
+            // Friendica tags require sign-in on that server. Links.tag already asks the account's own host.
+            CustomSource.Kind.Tag -> listOf(Network.Mastodon, Network.Pixelfed, Network.Misskey)
             CustomSource.Kind.Keyword -> listOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
             else -> emptyList()
         }

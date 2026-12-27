@@ -22,6 +22,15 @@ internal class HostTimings(
     private val attempts = linkedMapOf<Key, Attempt>()
     // Retry-After applies even if the connection changes.
     private val retryAt = linkedMapOf<String, Long>()
+    // Only explicit server limits prevent a manual retry. A failed connection may already be back.
+    private val limitedUntil = linkedMapOf<String, Long>()
+    private val slots = Semaphore(8)
+
+    /** Check again once a slot is free. A sibling account may have just received a rate limit. */
+    suspend fun <T> readPage(host: String?, read: suspend () -> T): T = slots.withPermit {
+        if (host != null && (limitedUntil[server(host)] ?: 0L) > clock()) throw HttpError(429, "", "HTTP 429")
+        read()
+    }
     // Independent turns for interleaved directories and operations. Key each pool by its first host.
     private val rotation = linkedMapOf<Key, Int>()
 
@@ -29,6 +38,7 @@ internal class HostTimings(
         samples.clear()
         attempts.clear()
         retryAt.clear()
+        limitedUntil.clear()
         rotation.clear()
     }
 
@@ -50,6 +60,21 @@ internal class HostTimings(
         return if (port == 443) name else "$name:$port"
     }
 
+    /** Fetch duration is known before moderation. Only credit rows that actually entered the reserve. */
+    inner class UpdateRead {
+        private val startedOn = connection()
+        private var elapsed: Long? = null
+        private var returned = 0
+        fun received(ms: Long, size: Int) {
+            elapsed = ms
+            returned = size
+        }
+        fun complete(host: String?, operation: String, useful: Int) {
+            val ms = elapsed ?: return
+            if (host != null && startedOn == connection()) record(host, ms, useful, operation = operation, returned = returned)
+        }
+    }
+
     private fun recent(key: Key, now: Long) = samples[key]?.takeIf { now - it.at in 0L until 30 * 60_000L }
 
     /** A network handoff makes latency ambiguous, but cannot lift a server's Retry-After. */
@@ -57,6 +82,13 @@ internal class HostTimings(
         if (error?.accountFailure() == true) return
         val retryAfterMs = error?.let(::hostRetryDelay) ?: 0L
         if (startedOn != connection() && retryAfterMs <= 0L && (error as? HttpError)?.code != 429) return
+        if (retryAfterMs > 0L || (error as? HttpError)?.code == 429) {
+            val name = server(host)
+            if (name.isEmpty()) return
+            val until = clock() + retryAfterMs.coerceAtLeast(60_000L)
+            limitedUntil[name] = maxOf(limitedUntil.remove(name) ?: 0L, until)
+            if (limitedUntil.size > 512) limitedUntil.remove(limitedUntil.keys.first())
+        }
         record(host, elapsedMs, 0, failed = true, retryAfterMs = retryAfterMs,
             operation = operation, connectionClass = startedOn)
     }
