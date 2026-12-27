@@ -81,11 +81,21 @@ actual fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray {
     }
 }
 
-actual fun pickedSize(f: PickedFile): Long? = runCatching {
-    AppContext.context.contentResolver.query(Uri.parse(f.ref), arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-        if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it >= 0 } else null
-    }
-}.getOrNull()
+actual fun pickedSize(f: PickedFile): Long? {
+    val resolver = AppContext.context.contentResolver
+    val uri = Uri.parse(f.ref)
+    val reported = runCatching {
+        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it >= 0 } else null
+        }
+    }.getOrNull()
+    if (reported != null && reported > 0) return reported
+    // MediaStore and other providers can omit SIZE while still exposing the exact
+    // length on the descriptor. Do not read an entire video to measure a stream.
+    return runCatching {
+        resolver.openAssetFileDescriptor(uri, "r")?.use { it.length.takeIf { bytes -> bytes >= 0 } }
+    }.getOrNull() ?: reported
+}
 
 actual fun fileName(f: PickedFile): String? =
     AppContext.context.contentResolver.query(Uri.parse(f.ref), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
