@@ -366,23 +366,28 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     androidx.compose.material3.Icon(Ix.Maximize, uiText.openFullComposer, Modifier.size(22.dp))
                 }
                 if (text.isNotBlank()) androidx.compose.material3.IconButton(enabled = !sending && vm.limit(account)?.let { app.marumaru.features.Limits.length(text, account.network) > it } != true, onClick = {
-                    if (saved != null && (saved.hasMedia || saved.parts.isNotEmpty() || saved.cw.isNotBlank())) {
+                    if (saved != null && (saved.hasMedia || saved.parts.isNotEmpty() || saved.cw.isNotBlank() || saved.review.isNotEmpty())) {
                         vm.push(Route.Compose(target))
                         return@IconButton
                     }
                     sending = true
                     scope.launch {
-                        val failed = vm.publish(Draft(text.trim(), replyTo = target), listOf(account))
+                        val pending = saved?.copy(review = setOf(account.key))
+                        if (pending != null) vm.saveDraft(pending)
+                        val result = vm.publish(Draft(text.trim(), replyTo = target), listOf(account))
                         sending = false
-                        if (failed.isEmpty()) {
+                        if (result.failed.isEmpty()) {
                             // A later edit belongs to the next reply.
-                            if (saved != null && vm.replyDraft(target) == saved) {
+                            if (saved != null && vm.replyDraft(target) == pending) {
                                 vm.deleteDraft(saved)
                                 onCleared?.invoke()
                                 focusManager.clearFocus()
                             }
                             vm.message = uiText.replySent
-                        } else vm.message = uiText.replyFailed(failed.values.first())
+                        } else {
+                            if (pending != null && vm.replyDraft(target) == pending) vm.saveDraft(pending.copy(review = result.review))
+                            vm.message = uiText.replyFailed(result.failed.values.first())
+                        }
                     }
                 }) {
                     if (sending) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)

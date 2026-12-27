@@ -827,9 +827,13 @@ object Social {
     } catch (e: Exception) {
         // Servers can refuse a real quote (Mastodon only quotes posts whose author allows it): quote by link instead.
         val q = draft.quote
-        if (q == null || !quotesNatively(a, q) || q.url == null) throw e
+        if (q == null || !quotesNatively(a, q) || q.url == null || !canRetryQuoteAsLink(e)) throw e
         publishOnce(a, draft, renewed, asLink = true)
     }
+
+    // A lost response can mean the quote is already live. Only fall back on explicit refusal.
+    internal fun canRetryQuoteAsLink(error: Exception) =
+        error is HttpError && error.code in setOf(400, 403, 404, 422)
 
     private fun publishOnce(a: Account, draft: Draft, renewed: Renewed, asLink: Boolean): Post? = Sources.authed(a, renewed) { t ->
         blocker(a, draft)?.let { error(it) }

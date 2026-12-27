@@ -928,9 +928,11 @@ class FeedViewModel : ViewModel() {
 
     /** Tab key + post id of pictures being checked, so each is checked once per tab. */
     private val pictureQueue = mutableSetOf<String>()
-    private val pictureChecks = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job])
+    private val pictureChecks = kotlinx.coroutines.CoroutineScope(
+        viewModelScope.coroutineContext + kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job]),
+    )
 
-    private fun checkPictures(tab: HomeTab, posts: List<Post>) = viewModelScope.launch(pictureChecks) {
+    private fun checkPictures(tab: HomeTab, posts: List<Post>) = pictureChecks.launch {
         // Every group at once, in order (Classify limits how many pictures load together), each landing as it's done:
         // the whole feed is checked in the background, the top first, not when you scroll to it.
         posts.forEach { post -> launch {
@@ -958,7 +960,7 @@ class FeedViewModel : ViewModel() {
     private fun land(tab: HomeTab, done: Post) {
         landing[tab.key]?.let { it[done.id] = done; return }
         landing[tab.key] = mutableMapOf(done.id to done)
-        viewModelScope.launch(pictureChecks) {
+        pictureChecks.launch {
             kotlinx.coroutines.delay(Timing.LAND_MS)
             val all = landing.remove(tab.key).orEmpty()
             setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> all[p.id]?.let { d -> if (p.picturesPending || p.unchecked) d else p.copy(imageLabels = d.imageLabels) } ?: p }) }
@@ -1138,7 +1140,7 @@ class FeedViewModel : ViewModel() {
         cancelPrefetch()
         jobsFor.clear()
         savedTabs.clear()
-        pictureChecks.cancelChildren()
+        pictureChecks.coroutineContext.cancelChildren()
         landing.clear()
         pictureQueue.clear()
         checkUpTo.clear()
@@ -1778,33 +1780,21 @@ class FeedViewModel : ViewModel() {
 
     // ---------- compose ----------
 
-    /** Publishes to each account in turn; returns the accounts that failed, with the reason. */
     suspend fun defaultAudience(a: Account) = withContext(Dispatchers.IO) { runCatching { PrivateNet.defaultAudience(a) }.getOrNull() }
 
     /** Posts [d] to each account, then each of [more] as a reply to the part before it: a thread. */
-    suspend fun publish(d: Draft, to: List<Account>, more: List<String> = emptyList()): Map<String, String> {
-        val failed = mutableMapOf<String, String>()
-        for (a in to) {
-            try {
-                withContext(Dispatchers.IO) {
-                    var last = Social.publish(a, d, renewed)
-                    more.forEachIndexed { i, text ->
-                        val parent = last ?: error(uiText.postedPartNumberButCouldntContinue(i + 1))
-                        last = Social.publish(a, Draft(text, cw = d.cw, replyTo = parent, lang = d.lang), renewed)
-                    }
-                }
-            } catch (e: Exception) {
-                failed[a.key] = e.friendly
-            }
+    internal suspend fun publish(d: Draft, to: List<Account>, more: List<String> = emptyList()): PublishResult {
+        val result = withContext(Dispatchers.IO) {
+            publishDestinations(d, to, more) { account, part -> Social.publish(account, part, renewed) }
         }
-        if (failed.size < to.size) {
+        if (result.failed.size < to.size) {
             if (d.replyTo != null || d.editing != null) threadChanges++
             // Following, plus any tab fed by an account you posted to (a private network's own tab), so the post shows.
             refresh(FollowingTab)
             val keys = to.map { it.key }.toSet()
             allTabs.filter { t -> t.source?.let { s -> s.account in keys || viewers(s).any { it.key in keys } } == true }.forEach(::refresh)
         }
-        return failed
+        return result
     }
 
     // ---------- for you ----------

@@ -335,21 +335,24 @@ fun ComposeScreen(
     val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
         unreadable?.isEmpty() == true && !invalidAudience
     val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank() || cwOn && cw.isNotBlank()
+    var review by remember { mutableStateOf(restored?.review.orEmpty()) }
+    var confirmRetry by remember { mutableStateOf(false) }
     val snapshot = SavedDraft(
         text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts.toList(),
         audiences.toMap().filterKeys { it in selected }, selected, only, replyTo, quote, group,
         images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, draft.poll, lang,
+        review = review,
         owners = selected.ifEmpty { restored?.owners?.takeIf { it.isNotEmpty() } ?: choices.map { it.key }.toSet() },
     )
     val keep by rememberUpdatedState {
-        if (!sent && editing == null) {
+        if (!sent && !sending && editing == null) {
             if (hasContent || snapshot.hasMedia || parts.any { it.isNotBlank() }) vm.saveDraft(snapshot)
             else vm.deleteDraft(snapshot)
         }
     }
     // A lifecycle callback alone misses process death. Coalesce keystrokes and flush on close.
-    LaunchedEffect(snapshot, sent) {
-        if (!sent && editing == null) {
+    LaunchedEffect(snapshot, sent, sending) {
+        if (!sent && !sending && editing == null) {
             delay(250)
             keep()
         }
@@ -400,7 +403,12 @@ fun ComposeScreen(
                 sending = false
                 return@launch
             }
-            val failed = vm.publish(prepared, targets, threadParts)
+            // Save before the first network request so a force-close cannot make retry look safe.
+            val attempting = targets.mapTo(mutableSetOf()) { it.key }
+            if (editing == null) vm.saveDraft(snapshot.copy(review = review + attempting))
+            val result = vm.publish(prepared, targets, threadParts)
+            val failed = result.failed
+            review = (review - attempting) + result.review
             failures = failed
             sending = false
             // Some took it: trying again goes only to the ones that didn't.
@@ -408,6 +416,12 @@ fun ComposeScreen(
                 val done = targets.size - failed.size
                 selected = failed.keys
                 vm.message = uiText.partialPost(done, done + failed.size)
+            }
+            if (failed.isNotEmpty() && editing == null) {
+                vm.saveDraft(snapshot.copy(
+                    selected = failed.keys, owners = failed.keys,
+                    audiences = snapshot.audiences.filterKeys { it in failed }, review = review,
+                ))
             }
             if (failed.isEmpty()) {
                 sent = true
@@ -425,9 +439,19 @@ fun ComposeScreen(
         }
     }
 
+    val requestSend: () -> Unit = {
+        if (targets.any { it.key in review }) confirmRetry = true else send()
+    }
+    if (confirmRetry) ActionDialog(
+        onDismissRequest = { confirmRetry = false },
+        title = { Text(uiText.checkBeforeSending) },
+        text = { Text(uiText.postMayAlreadyExist(targets.filter { it.key in review }.joinToString { it.handle })) },
+        confirmButton = { TextButton(onClick = { confirmRetry = false; send() }) { Text(uiText.sendAgain) } },
+        dismissButton = { TextButton(onClick = { confirmRetry = false }) { Text(uiText.cancel) } },
+    )
     val submitButton: @Composable () -> Unit = {
         Button(
-            onClick = send, enabled = ready,
+            onClick = requestSend, enabled = ready,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface,
@@ -438,7 +462,7 @@ fun ComposeScreen(
         ) {
             if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
             else Text(
-                if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post,
+                if (failures.isNotEmpty()) uiText.retry else if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

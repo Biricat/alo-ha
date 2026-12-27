@@ -30,6 +30,8 @@ data class SavedDraft(
     val language: String? = null,
     // Keep a draft scoped even if the author deselects every destination.
     val owners: Set<String> = emptySet(),
+    /** Includes requests in flight if the process stopped before a response arrived. */
+    val review: Set<String> = emptySet(),
 ) {
     val hasMedia get() = photos.isNotEmpty() || video != null || poll != null
     val hasContent get() = hasMedia || text.isNotBlank() || title.isNotBlank() || cw.isNotBlank() || parts.any { it.isNotBlank() }
