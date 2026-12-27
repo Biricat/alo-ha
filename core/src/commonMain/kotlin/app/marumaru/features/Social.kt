@@ -684,10 +684,11 @@ object Social {
     /** [a]'s notifications, newest first; with [older], the page before that one (empty when a network can't page back). */
     private val inboxReads = InboxReads()
 
-    suspend fun notifications(a: Account, renewed: Renewed, older: Notice? = null): List<Notice> =
-        inboxReads.fetch(a, older?.id, renewed) { readNotifications(a, it, older) }
+    suspend fun notifications(a: Account, renewed: Renewed, older: Notice? = null, checkActive: () -> Unit = {}): List<Notice> =
+        inboxReads.fetch(a, older?.id, renewed) { readNotifications(a, it, older, checkActive) }
 
-    private suspend fun readNotifications(a: Account, renewed: Renewed, older: Notice?): List<Notice> {
+    private suspend fun readNotifications(a: Account, renewed: Renewed, older: Notice?, checkActive: () -> Unit): List<Notice> {
+        checkActive()
         val oldId = older?.id?.removePrefix(a.key + ":")
         val h = "https://${a.host}"
         return when (a.network) {
@@ -702,9 +703,11 @@ object Social {
                 }
                 Notice("${a.key}:${n["id"].str}", a.network, kind, n["account"]?.let { mastodonPerson(a.network, a.host, it, a.key) }, status?.text.orEmpty(), time(n["created_at"].str), status)
             }
-            Network.Bluesky -> Sources.authed(a, renewed) { t ->
+            Network.Bluesky -> Sources.authed(a, renewed, checkActive) { t ->
+                checkActive()
                 val items = get("$h/xrpc/app.bsky.notification.listNotifications?limit=30" + (older?.let { "&cursor=${enc(it.at.toString())}" } ?: ""), t)["notifications"].list
                 val subjects = items.mapNotNull { it["reasonSubject"].str }.distinct().take(25)
+                checkActive()
                 val posts = if (subjects.isEmpty()) emptyMap() else
                     get("$h/xrpc/app.bsky.feed.getPosts?" + subjects.joinToString("&") { "uris=${enc(it)}" }, t)["posts"].list.map { blueskyPost(it, a.key) }.associateBy { it.nativeId }
                 items.map { n ->
@@ -741,7 +744,8 @@ object Social {
                     Notice("${a.key}:${kind.name}:${c.nativeId}", a.network, kind, Person(Network.Lemmy, c.authorId, c.author, c.handle, c.avatar, a.host), c.text, c.createdAt, c)
                 }
             }
-            Network.PeerTube -> if (older != null) emptyList() else Sources.authed(a, renewed) { t ->
+            Network.PeerTube -> if (older != null) emptyList() else Sources.authed(a, renewed, checkActive) { t ->
+                checkActive()
                 get("$h/api/v1/users/me/notifications?count=20&sort=-createdAt", t)["data"].list.map { n ->
                     val comment = n["comment"]
                     val follow = n["actorFollow"]
@@ -759,7 +763,8 @@ object Social {
                 }
             }
             // Newest page only: Loops pages its notifications by cursor, not by the oldest one shown.
-            Network.Loops -> if (older != null) emptyList() else Sources.authed(a, renewed) { t ->
+            Network.Loops -> if (older != null) emptyList() else Sources.authed(a, renewed, checkActive) { t ->
+                checkActive()
                 get("$h/api/v1/account/notifications", t)["data"].list.mapNotNull { n ->
                     val type = n["type"].str ?: return@mapNotNull null
                     val kind = when {

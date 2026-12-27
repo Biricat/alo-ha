@@ -44,8 +44,18 @@ internal class CheckSession(
     }
 
     fun renewed(next: Account) {
-        account = if (store == null) next.also(onRenewed)
+        account = if (store == null) next
         else checkNotNull(store.renew(account, next)) { "Account changed during the check" }
+        onRenewed(account)
+    }
+
+    /** A synchronous lookup can return after cancellation. Check again before a follow-up request. */
+    suspend fun requestGuard(): () -> Unit {
+        val context = currentCoroutineContext()
+        return {
+            context.ensureActive()
+            check(current()) { "Account changed during the check" }
+        }
     }
 
     fun current() = store == null || store.load().any {
@@ -132,7 +142,7 @@ object InboxCheck {
             if (!session.current()) continue
             val notices = session.attempt {
                 withContext(Dispatchers.IO) {
-                    Social.notifications(a, session::renewed)
+                    Social.notifications(a, session::renewed, checkActive = session.requestGuard())
                 }
             } ?: continue
             val since = seen.getLong(a.key, -1)

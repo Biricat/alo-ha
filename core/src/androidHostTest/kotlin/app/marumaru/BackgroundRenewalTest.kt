@@ -37,6 +37,37 @@ class BackgroundRenewalTest {
         assertTrue(runCatching { session.attempt<Unit> { throw CancellationException() } }.exceptionOrNull() is CancellationException)
     }
 
+    @Test fun blockingLookupCannotStartAnotherRequestAfterCancellation() = runBlocking {
+        val session = CheckSession(a, store())
+        var writesAfterExpiry = 0
+        val job = async {
+            val guard = session.requestGuard()
+            guard()
+            cancel()
+            guard()
+            writesAfterExpiry++
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(0, writesAfterExpiry)
+    }
+
+    @Test fun aRequestGuardTracksRenewalButRejectsSignOutAndReplacement() = runBlocking {
+        val saved = mutableListOf<Account>()
+        val session = CheckSession(a, store()) { saved += it }
+        val guard = session.requestGuard()
+        guard()
+        session.renewed(next)
+        guard()
+        assertEquals(listOf(next), saved)
+        disk = listOf(b)
+        assertTrue(runCatching { guard() }.isFailure)
+        disk = listOf(a, b)
+        assertTrue(runCatching { guard() }.isFailure)
+        assertTrue(runCatching { session.renewed(next.copy(token = "another")) }.isFailure)
+        assertEquals(listOf(next), saved)
+    }
+
     @Test fun lateRenewalCannotUndoRemovalOrReplaceANewerSignIn() = runBlocking {
         for (replacement in listOf(listOf(b), listOf(a.copy(token = "signed in again")), listOf(a.copy(refresh = "new")))) {
             disk = listOf(a, b)

@@ -2579,14 +2579,32 @@ class FeedViewModel : ViewModel() {
         }
     }
 
+    private val moderationRenewed: Renewed = { updated ->
+        // CheckSession already persisted the credentials. Never write a stale account
+        // back over a newer login or a sign-out while switching to the main thread.
+        viewModelScope.launch(Dispatchers.Main) {
+            val before = account(updated.key) ?: return@launch
+            val saved = withContext(Dispatchers.IO) { store.load().firstOrNull { it.key == updated.key } }
+            if (saved?.token == updated.token && saved.refresh == updated.refresh && account(updated.key) == before) {
+                accounts = accounts.map {
+                    if (it.key == updated.key) it.copy(token = updated.token, refresh = updated.refresh) else it
+                }
+            }
+        }
+    }
+
     /** Only the platform job should wake the app while it is in the background. */
     internal suspend fun checkCommentsWhileVisible() {
-        androidx.compose.runtime.snapshotFlow { pollingPlan().guard }.collectLatest { enabled ->
-            if (!enabled) return@collectLatest
+        androidx.compose.runtime.snapshotFlow {
+            if (!pollingPlan().guard) emptySet() else accounts.filter {
+                it.network == Network.Bluesky || it.network == Network.PeerTube
+            }.map { it.key }.toSet()
+        }.collectLatest { eligible ->
+            if (eligible.isEmpty()) return@collectLatest
             kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS)
             while (true) {
                 try {
-                    CommentGuard.run(accounts, renewed)
+                    CommentGuard.run(accounts.filter { it.key in eligible }, moderationRenewed)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -2628,7 +2646,13 @@ class FeedViewModel : ViewModel() {
         if (a != null && r.action == RuleAction.Remove) {
             val todo = broken.map { it.first }.filter { it.id !in removedReplies }
             if (todo.isNotEmpty()) viewModelScope.launch {
-                todo.forEach { c -> if (io { PostActions.removeReply(a, root, c, renewed) } != null) removedReplies += c.id }
+                for (reply in todo) {
+                    val active = account(a.key) ?: break
+                    val removed = CommentGuard.removeVisible(active, root, reply, moderationRenewed) {
+                        commentRules == r && !filter.trusts(reply) && owner(root)?.key == a.key
+                    }
+                    if (removed) removedReplies += reply.id
+                }
                 settings.edit { putStringSet("removedReplies", removedReplies.toList().takeLast(2000).toSet()) }
             }
         }
