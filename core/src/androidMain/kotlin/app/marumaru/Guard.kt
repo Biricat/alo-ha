@@ -15,10 +15,10 @@ import java.util.concurrent.TimeUnit
 
 private const val WORK = "comment-guard"
 
-/** Runs [GuardWorker] every 15 minutes (Android's minimum) while rules are set to remove. */
-fun CommentGuard.schedule(ctx: Context) {
+/** Runs [GuardWorker] every 15 minutes (Android's minimum) when the inbox is off. */
+fun CommentGuard.schedule(ctx: Context, enabled: Boolean) {
     val wm = WorkManager.getInstance(ctx)
-    if (rules() == null) return run { wm.cancelUniqueWork(WORK) }
+    if (!enabled) return run { wm.cancelUniqueWork(WORK) }
     wm.enqueueUniquePeriodicWork(
         WORK, ExistingPeriodicWorkPolicy.KEEP,
         PeriodicWorkRequestBuilder<GuardWorker>(15, TimeUnit.MINUTES)
