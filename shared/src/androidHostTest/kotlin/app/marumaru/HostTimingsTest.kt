@@ -2,6 +2,7 @@ package app.marumaru
 
 import app.marumaru.net.HttpError
 import app.marumaru.ui.state.HostTimings
+import app.marumaru.ui.state.pagingOperation
 import app.marumaru.ui.state.hostRetryDelay
 import app.marumaru.ui.state.readHosts
 import kotlinx.coroutines.CompletableDeferred
@@ -22,9 +23,9 @@ class HostTimingsTest {
         val times = HostTimings(clock = { now }, connection = { network })
         val start = network
         network = "metered"
-        val retry = hostRetryDelay(HttpError(429, "", "Slow down", "300"))
+        val retry = HttpError(429, "", "Slow down", "300")
         times.failure("busy.example", "following", start, 340L, retry)
-        times.failure("disconnected.example", "public", start, 180L, 0L)
+        times.failure("disconnected.example", "public", start, 180L, null)
         assertNull(times.lastAttempt("busy.example", "following"))
         assertTrue(times.eligible("disconnected.example"))
         now += 299_999
@@ -35,6 +36,35 @@ class HostTimingsTest {
         assertFalse(times.eligible("busy.example"))
         now++
         assertTrue(times.eligible("busy.example"))
+    }
+
+    @Test fun pagingUsesItsOwnProductiveReadsWithoutReplacingTheFirstPage() {
+        val times = HostTimings(clock = { 10L })
+        val host = "one.example"
+        val older = pagingOperation("following")
+        times.record(host, 100, 6, operation = "following")
+        assertEquals(100L, times.pageLatency(host, "following"))
+        times.record(host, 810, 4, operation = older)
+        assertEquals(810L, times.pageLatency(host, "following"))
+        assertEquals(100L, times.estimate(host, "following"))
+        times.record(host, 5, 0, operation = older)
+        assertNull(times.pageLatency(host, "following"))
+        assertEquals(HostTimings.Outcome.Fresh, times.lastAttempt(host, "following")?.outcome)
+    }
+
+    @Test fun oneExpiredAccountCannotSuspendOtherReadsOnTheSameServer() {
+        val times = HostTimings(clock = { 10L })
+        val host = "one.example"
+        times.record(host, 270, 2, operation = "following")
+        for (error in listOf(HttpError(401, "", ""), HttpError(403, "", ""), HttpError(400, "ExpiredToken", ""))) {
+            times.failure(host, "following", "default", 1, error)
+            assertTrue(times.eligible(host))
+            assertEquals(HostTimings.Outcome.Fresh, times.lastAttempt(host, "following")?.outcome)
+        }
+        times.failure(host, "following", "default", 2, HttpError(403, "", "", "180"))
+        assertFalse(times.eligible(host))
+        times.failure("two.example", "following", "default", 3, HttpError(429, "", ""))
+        assertFalse(times.eligible("two.example"))
     }
 
     @Test fun hostsPortsOperationsAndConnectionsAreIndependent() {

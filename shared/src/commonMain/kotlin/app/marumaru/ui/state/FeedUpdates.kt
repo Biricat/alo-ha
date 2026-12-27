@@ -7,6 +7,9 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import app.marumaru.model.Post
 import app.marumaru.net.Job
+import app.marumaru.net.Page
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** Lives only as long as this Home page, account, filter and feed generation. No posts go to disk here. */
 internal class FeedUpdates {
@@ -47,6 +50,14 @@ internal class FeedUpdates {
             lastHost[it.server()] = now
         }
         return selected
+    }
+
+    /** A foreground read can receive Retry-After while this check waits for a slot. */
+    suspend fun readIfEligible(
+        source: Job, timings: HostTimings, slots: Semaphore, active: () -> Boolean, read: suspend () -> Page,
+    ): Page? = slots.withPermit {
+        if (moving || pending.size >= LIMIT || !active() || source.host?.let(timings::eligible) != true) null
+        else read()
     }
 
     fun offer(

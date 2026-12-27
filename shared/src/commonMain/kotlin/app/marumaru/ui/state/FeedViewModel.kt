@@ -733,6 +733,7 @@ class FeedViewModel : ViewModel() {
     /** Keep transport timing separate from the time spent classifying and ranking posts locally. */
     private suspend fun readSource(source: Job, cursor: String?, previous: List<Post> = emptyList()): Page {
         val host = source.host ?: return withContext(Dispatchers.IO) { source.load(cursor) }
+        val operation = if (cursor == null) source.operation else pagingOperation(source.operation)
         val connection = connectionClass()
         val start = TimeSource.Monotonic.markNow()
         val generation = feedGeneration
@@ -742,7 +743,7 @@ class FeedViewModel : ViewModel() {
             throw e
         } catch (e: Exception) {
             if (generation == feedGeneration) {
-                hostTimings.failure(host, source.operation, connection, start.elapsedNow().inWholeMilliseconds, hostRetryDelay(e))
+                hostTimings.failure(host, operation, connection, start.elapsedNow().inWholeMilliseconds, e)
             }
             throw e
         }
@@ -750,7 +751,7 @@ class FeedViewModel : ViewModel() {
             val ms = start.elapsedNow().inWholeMilliseconds
             val known = previous.mapTo(mutableSetOf()) { it.id }
             val useful = page.posts.filtered(filter, keepOrder = true).count { it.id !in seenIds && it.id !in deleted && known.add(it.id) }
-            hostTimings.record(host, ms, useful, operation = source.operation, returned = page.posts.size)
+            hostTimings.record(host, ms, useful, operation = operation, returned = page.posts.size)
         }
         return page
     }
@@ -765,9 +766,7 @@ class FeedViewModel : ViewModel() {
         // An empty page in 10 ms gives no indication that new rows can arrive that quickly.
         val sources = jobsFor[tab.key].orEmpty().filter { it.key in cursors && it.key !in feed(tab).pageFailures }
         return sources.mapNotNull { source ->
-            val host = source.host ?: return@mapNotNull null
-            if (hostTimings.lastAttempt(host, source.operation)?.outcome == HostTimings.Outcome.Fresh)
-                hostTimings.estimate(host, source.operation) else null
+            source.host?.let { hostTimings.pageLatency(it, source.operation) }
         }.minOrNull()
     }
 
@@ -808,12 +807,13 @@ class FeedViewModel : ViewModel() {
                     sources.forEach { source ->
                         launch {
                             var found = false
+                            var countAttempt = false
                             try {
                                 updates.awaitIdle()
-                                val page = backgroundSlots.withPermit {
-                                    if (!current()) return@launch
+                                val page = updates.readIfEligible(source, hostTimings, backgroundSlots, current) {
+                                    countAttempt = true
                                     firstPage(source, feed(tab).posts + updates.pending)
-                                }
+                                } ?: return@launch
                                 updates.awaitIdle()
                                 if (!current()) return@launch
                                 val known = (feed(tab).posts + updates.pending).mapTo(mutableSetOf()) { it.id }
@@ -843,10 +843,11 @@ class FeedViewModel : ViewModel() {
                                 }
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (_: Exception) {
-                                // A failed background read leaves the existing feed and explicit retry alone.
+                            } catch (error: Exception) {
+                                // A signed-out account says nothing about other readers on this server.
+                                if (error.accountFailure()) countAttempt = false
                             } finally {
-                                if (isActive && current() && (found || updates.pending.size < FeedUpdates.LIMIT)) {
+                                if (countAttempt && isActive && current() && (found || updates.pending.size < FeedUpdates.LIMIT)) {
                                     updates.completed(source, hostTimings, found)
                                 }
                             }
@@ -1063,7 +1064,7 @@ class FeedViewModel : ViewModel() {
             val start = TimeSource.Monotonic.markNow()
             val signedIn = accounts
             var cached = false
-            var retry = 0L
+            var failure: Exception? = null
             val page = try {
                 kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) {
                     if (custom == null) {
@@ -1078,12 +1079,12 @@ class FeedViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                retry = hostRetryDelay(e)
+                failure = e
                 null
             }
             val elapsed = start.elapsedNow().inWholeMilliseconds
             if (page == null) {
-                if (current()) hostTimings.failure(host, operation, connection, elapsed, retry)
+                if (current()) hostTimings.failure(host, operation, connection, elapsed, failure)
                 return null
             }
             return HostPage(page, elapsed, cached, connection)

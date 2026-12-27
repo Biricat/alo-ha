@@ -1,6 +1,14 @@
 package app.marumaru
 
+import app.marumaru.features.Sources
+import app.marumaru.model.Account
 import app.marumaru.model.Network
+import app.marumaru.net.HttpError
+import app.marumaru.ui.state.pagingOperation
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
 import app.marumaru.model.Post
 import app.marumaru.net.job
 import app.marumaru.ui.state.FeedUpdates
@@ -22,6 +30,30 @@ class FeedUpdatesTest {
 
     private fun post(id: String, time: Long = 100) =
         Post(id, Network.Mastodon, "A", "@a", null, Instant.fromEpochMilliseconds(time), id)
+
+    @Test fun aFastOlderPageDoesNotWinTheNextCheckForNewPosts() {
+        val accounts = listOf("old.example", "busy.example", "steady.example").map {
+            Account(Network.Mastodon, it, "@reader", "fixture")
+        }
+        val sources = Sources.following(accounts) {}
+        timings.record("old.example", 15, 0, operation = "following", returned = 8)
+        timings.record("busy.example", 200, 3, operation = "following")
+        timings.record("steady.example", 250, 2, operation = "following")
+        timings.record("old.example", 20, 8, operation = pagingOperation("following"))
+        assertEquals(listOf("busy.example", "steady.example"), updates.next(sources, timings, now).map { it.host })
+    }
+
+    @Test fun aRateLimitWhileWaitingForASlotPreventsDispatch() = runBlocking {
+        val selected = updates.next(listOf(source("one.example")), timings, now).single()
+        val slots = Semaphore(1, acquiredPermits = 1)
+        val queued = async(start = CoroutineStart.UNDISPATCHED) {
+            updates.readIfEligible(selected, timings, slots, { true }) { error("Host entered cooldown while queued") }
+        }
+        timings.failure("One.example:443", pagingOperation("following"), "default", 120, HttpError(429, "", "", "120"))
+        slots.release()
+        assertNull(queued.await())
+        assertEquals(1, slots.availablePermits)
+    }
 
     @Test fun chronologicalBatchRequiresStrictlyNewCheckedUnseenPosts() {
         val current = listOf(post("older", 30), post("newest", 70), post("last", 20))

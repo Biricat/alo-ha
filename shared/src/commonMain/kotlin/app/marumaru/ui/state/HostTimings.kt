@@ -53,8 +53,10 @@ internal class HostTimings(
     private fun recent(key: Key, now: Long) = samples[key]?.takeIf { now - it.at in 0L until 30 * 60_000L }
 
     /** A network handoff makes latency ambiguous, but cannot lift a server's Retry-After. */
-    fun failure(host: String, operation: String, startedOn: String, elapsedMs: Long, retryAfterMs: Long) {
-        if (startedOn != connection() && retryAfterMs <= 0L) return
+    fun failure(host: String, operation: String, startedOn: String, elapsedMs: Long, error: Throwable?) {
+        if (error?.accountFailure() == true) return
+        val retryAfterMs = error?.let(::hostRetryDelay) ?: 0L
+        if (startedOn != connection() && retryAfterMs <= 0L && (error as? HttpError)?.code != 429) return
         record(host, elapsedMs, 0, failed = true, retryAfterMs = retryAfterMs,
             operation = operation, connectionClass = startedOn)
     }
@@ -101,6 +103,13 @@ internal class HostTimings(
     fun estimate(host: String, operation: String = "trends", connectionClass: String = connection()): Long? =
         recent(Key(server(host), operation, connectionClass), clock())?.ms
 
+    /** Use a productive first page until this connection has an actual paging measurement. */
+    fun pageLatency(host: String, operation: String): Long? {
+        val older = pagingOperation(operation)
+        val key = if (lastAttempt(host, older) != null) older else operation
+        return if (lastAttempt(host, key)?.outcome == Outcome.Fresh) estimate(host, key) else null
+    }
+
     fun priority(host: String, operation: String, connectionClass: String = connection()): Int =
         priority(Key(server(host), operation, connectionClass), clock())
 
@@ -132,6 +141,13 @@ internal class HostTimings(
         return ordered
     }
 }
+
+/** Reading older rows says nothing about how often the server has new posts. Never store the cursor. */
+internal fun pagingOperation(operation: String) = "$operation:older"
+
+/** Match the expired-token response handled by Sources.authed. Explicit rate limits still apply. */
+internal fun Throwable.accountFailure() = this is HttpError && retryAfter.isNullOrBlank() &&
+    (code == 401 || code == 403 || code == 400 && "Expired" in body)
 
 internal fun hostRetryDelay(error: Throwable): Long {
     val retry = (error as? HttpError)?.retryAfter?.trim() ?: return 0L
