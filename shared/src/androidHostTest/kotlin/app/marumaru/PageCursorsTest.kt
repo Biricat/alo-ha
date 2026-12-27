@@ -6,6 +6,7 @@ import app.marumaru.model.Network
 import app.marumaru.model.Person
 import app.marumaru.model.Post
 import app.marumaru.net.Page
+import app.marumaru.ui.state.DiscoverCursor
 import app.marumaru.ui.state.afterPage
 import app.marumaru.ui.state.appendPage
 import app.marumaru.ui.state.pagesToRead
@@ -13,6 +14,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PageCursorsTest {
+    @Test fun discoverStopsCursorCyclesPerNetworkAndAllowsTheInitialLoopsCursor() {
+        val posts = listOf(Post("p", Network.Loops, "Lee", "@lee", null, Epoch, "Post"))
+        val first = DiscoverCursor("").after(Page(posts, "A"))
+        assertEquals("A", first.next)
+        val second = first.after(Page(posts, "B"))
+        assertNull(second.after(Page(posts, "A")).next)
+        assertNull(second.after(Page(posts, "B")).next)
+        assertNull(second.after(Page(emptyList(), "C")).next)
+        assertEquals("A", DiscoverCursor("B").after(Page(posts, "A")).next)
+    }
+
     @Test fun retryOnlyTheFailedPageWithItsExactCursor() {
         val first = mapOf("a" to "a2", "b" to "b2")
         val mixed = first.afterPage("b", "b2", "b3")

@@ -1,12 +1,41 @@
 package app.marumaru
 
+import app.marumaru.model.Epoch
+import app.marumaru.model.Network
+import app.marumaru.model.Post
 import app.marumaru.ui.screens.PageLookahead
 import app.marumaru.ui.screens.PageViewport
+import app.marumaru.ui.screens.popularViewport
+import app.marumaru.ui.screens.previewWindow
 import app.marumaru.ui.state.afterPage
 import org.junit.Assert.*
 import org.junit.Test
 
 class PageLookaheadTest {
+    @Test fun popularUsesOnlyMeasuredPostsForPagingAndPreviews() {
+        val posts = List(6) { Post("$it", Network.Lemmy, "Lee", "@lee", null, Epoch, "Post") }
+        // Six section rows, six posts, one footer.
+        assertNull(popularViewport(posts, 0, 0, 0, "", false))
+        assertNull(popularViewport(posts, 13, 1, 5, "h:Popular posts", false))
+        assertNull(popularViewport(posts, 13, 4, 7, "p:2", false))
+        assertNull(popularViewport(posts, 12, 8, 11, "popular-footer:5", false))
+        val view = requireNotNull(popularViewport(posts, 13, 4, 7, "p:1", false))
+        assertEquals(PageViewport(0, 1, 6, 1, false), view)
+        assertEquals(2, previewWindow(view.first, view.last, false, view.backward, 300)?.next)
+        assertEquals(PageViewport(3, 5, 6, 1, true), popularViewport(posts, 13, 9, 12, "popular-footer:6", true))
+    }
+
+    @Test fun filteredPopularFooterStopsAtTwoIdleReadsAndOffersManualPagingUnderDataSaver() {
+        val footer = requireNotNull(popularViewport(emptyList(), 4, 0, 3, "popular-footer:0", false))
+        val paging = PageLookahead()
+        assertFalse(paging.shouldRequest(footer, 0, null, saving = true))
+        assertTrue(paging.manual)
+        assertTrue(paging.shouldRequest(footer, 100, null, saving = false))
+        assertTrue(paging.shouldRequest(footer, 200, null, saving = false))
+        assertFalse(paging.shouldRequest(footer, 300, null, saving = false))
+        assertTrue(paging.manual)
+    }
+
     /** Four visible rows, 100 ms per row. Simulate the same server response at each density. */
     @Test fun slowPageHasMoreTimeToArriveThanWithTheOldSixOrTwelveItemCutoff() {
         for (columns in listOf(1, 3)) {

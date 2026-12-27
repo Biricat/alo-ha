@@ -18,6 +18,14 @@ internal fun <K> Map<K, String>.afterPage(key: K, cursor: String, next: String?,
     else -> this + (key to next)
 }
 
+/** Discover's All and network tabs share one cursor history per network. Loops starts with "". */
+internal data class DiscoverCursor(val next: String?, val consumed: Set<String> = emptySet()) {
+    fun after(page: Page): DiscoverCursor {
+        val used = consumed + (next ?: return this)
+        return DiscoverCursor(page.next?.takeIf { page.posts.isNotEmpty() && it.isNotBlank() && it !in used }, used)
+    }
+}
+
 /** Keep current picture labels and the reading position when pages overlap. */
 internal fun Profile.appendPage(cursor: String, page: Page, consumed: Set<String> = emptySet()): Profile {
     if (next != cursor) return this

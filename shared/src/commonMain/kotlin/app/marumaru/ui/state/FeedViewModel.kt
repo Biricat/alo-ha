@@ -1906,7 +1906,7 @@ class FeedViewModel : ViewModel() {
             if (!force && discover[n] != null) return@forEach
             discover = discover + (n to null)
             discoverMore = discoverMore - n
-            discoverNext.remove(n)
+            discoverCursors = discoverCursors - n
             discoverLoading = discoverLoading - n
             val run = (discoverRuns[n] ?: 0) + 1
             discoverRuns[n] = run
@@ -1987,32 +1987,34 @@ class FeedViewModel : ViewModel() {
     /** Popular posts loaded beyond Discover's first page, and each network's next cursor. */
     var discoverMore by mutableStateOf(mapOf<Network, List<Post>>())
         private set
-    private val discoverNext = mutableMapOf<Network, String?>()
+    private var discoverCursors by mutableStateOf(mapOf<Network, DiscoverCursor>())
+    internal fun discoverCursor(n: Network) = discoverCursors[n] ?: DiscoverCursor(discover[n]?.getOrNull()?.next)
     var discoverLoading by mutableStateOf(setOf<Network>())
         private set
 
     /** Next page of Popular posts for [n], or for every network when null (the All tab). */
-    fun loadMoreDiscover(n: Network?) {
+    fun loadMoreDiscover(n: Network?, manual: Boolean = false) {
+        if (savingData && !manual) return
         (if (n == null) publicNetworks else listOf(n)).forEach { net ->
-            val page = discover[net]?.getOrNull() ?: return@forEach
             if (net in discoverLoading) return@forEach
-            val cursor = if (discoverNext.containsKey(net)) discoverNext[net] else page.next
-            cursor ?: return@forEach
+            val position = discoverCursor(net)
+            val cursor = position.next ?: return@forEach
             val run = discoverRuns[net]
+            val account = accounts.firstOrNull { it.network == net }
             discoverLoading = discoverLoading + net
             viewModelScope.launch {
                 try {
-                    val p = withContext(Dispatchers.IO) { Sources.public(net, accounts.firstOrNull { it.network == net }, cursor, renewed) }.taggedFully()
+                    val p = withContext(Dispatchers.IO) { Sources.public(net, account, cursor, renewed) }.taggedFully()
                     if (discoverRuns[net] != run) return@launch
-                    val known = (page.posts + discoverMore[net].orEmpty()).map { it.id }.toSet()
-                    val fresh = p.posts.filterNot { it.id in known }
+                    val known = (discover[net]?.getOrNull()?.posts.orEmpty() + discoverMore[net].orEmpty()).mapTo(hashSetOf()) { it.id }
+                    val fresh = p.posts.filter { known.add(it.id) }
                     discoverMore = discoverMore + (net to discoverMore[net].orEmpty() + fresh)
-                    discoverNext[net] = p.next?.takeIf { it != cursor && p.posts.isNotEmpty() }
+                    discoverCursors = discoverCursors + (net to position.after(p))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     if (discoverRuns[net] != run) return@launch
-                    discoverNext[net] = null
+                    discoverCursors = discoverCursors + (net to position.copy(next = null))
                     message = uiText.couldntLoadMoreFromNetworkReason(net.label, e.friendly)
                 } finally {
                     if (discoverRuns[net] == run) discoverLoading = discoverLoading - net

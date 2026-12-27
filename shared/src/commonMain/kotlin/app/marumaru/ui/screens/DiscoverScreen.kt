@@ -16,6 +16,7 @@ import app.marumaru.features.Groups
 import app.marumaru.features.HomeSoftware
 import app.marumaru.features.NewsLink
 import app.marumaru.features.SearchResults
+import app.marumaru.i18n.uiText
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Showcase
 import app.marumaru.features.Topic
@@ -266,6 +267,20 @@ private fun mixed(vm: FeedViewModel): DiscoverPage? {
     )
 }
 
+private fun popularFooter(count: Int) = "popular-footer:$count"
+
+/** Variable sections precede Popular, and one footer follows it. Reject stale measurements after an append. */
+internal fun popularViewport(
+    posts: List<Post>, total: Int, first: Int, last: Int, lastKey: Any, backward: Boolean,
+): PageViewport? {
+    val start = total - posts.size - 1
+    if (start < 1 || last < start) return null
+    val index = last - start
+    val expected = if (index == posts.size) popularFooter(posts.size) else "p:${posts.getOrNull(index)?.id ?: return null}"
+    if (lastKey != expected) return null
+    return PageViewport((first - start).coerceAtLeast(0), index.coerceAtMost(posts.lastIndex), posts.size, 1, backward)
+}
+
 @Composable
 private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?, onTopic: (Topic) -> Unit, current: Boolean) {
     val uri = LocalUriHandler.current
@@ -276,20 +291,26 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
     val posts = rememberSteady(all.distinctBy { it.id }.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true))
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
     val loadingMore = if (n == null) vm.discoverLoading.isNotEmpty() else n in vm.discoverLoading
+    val cursors = (if (n == null) publicNetworks else listOf(n)).map(vm::discoverCursor)
+    val hasNext = cursors.any { it.next != null }
+    val paging = remember(n, vm.feedGeneration, vm.browseHosts) { PageLookahead() }
+    val saving = vm.savingData
+    fun viewport(): PageViewport? {
+        val layout = state.layoutInfo
+        if (layout.viewportSize.height <= 0) return null
+        val last = layout.visibleItemsInfo.lastOrNull() ?: return null
+        return popularViewport(posts, layout.totalItemsCount, layout.visibleItemsInfo.first().index,
+            last.index, last.key, state.lastScrolledBackward)
+    }
     PreparePreviews(vm, posts, display, current) {
-        if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
-            // Popular posts follow a variable number of sections and precede the spinner.
-            val start = info.totalItemsCount - posts.size - if (loadingMore) 1 else 0
-            val rows = info.visibleItemsInfo
-            previewWindow(rows.firstOrNull()?.index?.minus(start), rows.lastOrNull()?.index?.minus(start),
-                false, state.lastScrolledBackward, info.viewportSize.width)
+        if (state.isScrollInProgress) null else viewport()?.let { view ->
+            previewWindow(view.first, view.last, false, view.backward, state.layoutInfo.viewportSize.width)
         }
     }
-    // Keep loading Popular posts as the list nears its end.
-    LaunchedEffect(state, posts.size) {
-        androidx.compose.runtime.snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 }
-            .collect { if (it && posts.isNotEmpty()) vm.loadMoreDiscover(n) }
-    }
+    paging.Observe(
+        PageInfo(hasNext, round = cursors.sumOf { it.consumed.size }, active = current),
+        posts.size, loadingMore, saving, { vm.loadMoreDiscover(n) },
+    ) { viewport() }
     ScaledText(display) {
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
             LazyColumn(Modifier.fillMaxSize(), state) {
@@ -323,10 +344,17 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                     section("In the news")
                     items(page.links.distinctBy { it.url }, key = { it.url }) { l -> NewsRow(l) { runCatching { uri.openUri(l.url) } } }
                 }
-                if (posts.isNotEmpty()) {
+                if (posts.isNotEmpty() || all.isNotEmpty() && (hasNext || loadingMore)) {
                     section("Popular posts")
                     items(posts, key = { "p:" + it.id }) { p -> TimelinePost(vm.shown(p)) }
-                    if (loadingMore) item { Loading() }
+                    item(key = popularFooter(posts.size)) {
+                        if (loadingMore) Loading()
+                        else if (hasNext && (saving || paging.manual)) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                TextButton(onClick = { vm.loadMoreDiscover(n, manual = true) }) { Text(uiText.loadOlder) }
+                            }
+                        }
+                    }
                 }
             }
         }
