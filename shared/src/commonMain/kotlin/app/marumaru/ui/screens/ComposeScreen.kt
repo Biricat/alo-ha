@@ -31,6 +31,8 @@ import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.fileName
 import app.marumaru.ui.platform.videoAttachment
 import app.marumaru.ui.platform.prepareImage
+import app.marumaru.ui.platform.pickedSize
+import app.marumaru.features.MediaFit
 import app.marumaru.ui.platform.rememberPicker
 import app.marumaru.ui.platform.PickKind
 import app.marumaru.ui.platform.PickedFile
@@ -349,9 +351,15 @@ fun ComposeScreen(
         }
     }
     val locked = sending || sent
+    // A cross-post uses one prepared copy that fits every selected destination.
+    val imageLimit = targets.fold(MediaFit.DEFAULT_IMAGE_LIMIT) { size, a -> minOf(size, vm.imageLimit(a)) }
+    var confirmResize by remember { mutableStateOf(false) }
     val attachmentRefs = images.map { it.file.ref } + listOfNotNull(video?.ref)
     var unreadable by remember(attachmentRefs) { mutableStateOf<Set<String>?>(if (attachmentRefs.isEmpty()) emptySet() else null) }
+    var largestPhoto by remember(attachmentRefs) { mutableStateOf(0L) }
     LaunchedEffect(attachmentRefs) {
+        val photoFiles = images.map { it.file }
+        largestPhoto = withContext(Dispatchers.IO) { photoFiles.mapNotNull(::pickedSize).maxOrNull() ?: 0L }
         unreadable = withContext(Dispatchers.IO) { attachmentRefs.filterNot { canReadAttachment(PickedFile(it)) }.toSet() }
     }
     val invalidAudience = audienceTargets.any { a ->
@@ -422,7 +430,7 @@ fun ComposeScreen(
                 withContext(Dispatchers.IO) {
                     draft.copy(
                         uploads = uploads,
-                        images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file), alt) },
+                        images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file, imageLimit), alt) },
                         video = movie?.let { videoAttachment(it) },
                     )
                 }
@@ -467,9 +475,19 @@ fun ComposeScreen(
         }
     }
 
-    val requestSend: () -> Unit = {
-        if (targets.any { it.key in review }) confirmRetry = true else send()
+    val checkSize: () -> Unit = {
+        if (largestPhoto > imageLimit) confirmResize = true else send()
     }
+    val requestSend: () -> Unit = {
+        if (targets.any { it.key in review }) confirmRetry = true else checkSize()
+    }
+    if (confirmResize) ActionDialog(
+        onDismissRequest = { confirmResize = false },
+        title = { Text(uiText.smallerCopyTitle) },
+        text = { Text(uiText.smallerCopyExplanation) },
+        confirmButton = { TextButton(onClick = { confirmResize = false; send() }) { Text(uiText.useSmallerCopy) } },
+        dismissButton = { TextButton(onClick = { confirmResize = false }) { Text(uiText.cancel) } },
+    )
     uploading?.let { file ->
         ActionDialog(
             onDismissRequest = {},
@@ -485,7 +503,7 @@ fun ComposeScreen(
         onDismissRequest = { confirmRetry = false },
         title = { Text(uiText.checkBeforeSending) },
         text = { Text(uiText.postMayAlreadyExist(targets.filter { it.key in review }.joinToString { it.handle })) },
-        confirmButton = { TextButton(onClick = { confirmRetry = false; send() }) { Text(uiText.sendAgain) } },
+        confirmButton = { TextButton(onClick = { confirmRetry = false; checkSize() }) { Text(uiText.sendAgain) } },
         dismissButton = { TextButton(onClick = { confirmRetry = false }) { Text(uiText.cancel) } },
     )
 

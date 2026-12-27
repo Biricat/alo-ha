@@ -16,6 +16,11 @@ import kotlinx.serialization.json.buildJsonObject
  */
 object Limits {
     private val known = HashMap<String, Int>()
+    private val imageBytes = HashMap<String, Int>()
+    fun imageBytes(a: Account): Int = synchronized(known) {
+        imageBytes[a.host]?.takeIf { a.network in asks } ?: MediaFit.DEFAULT_IMAGE_LIMIT
+    }
+
     private val attachments = HashMap<String, Int>()
 
     fun photos(a: Account): Int = if (a.network in asks) synchronized(known) { attachments[a.host] ?: 4 } else 4
@@ -36,10 +41,12 @@ object Limits {
     fun fetch(a: Account): Boolean {
         if (a.network !in asks || synchronized(known) { a.host in known }) return false
         var mediaLimit: Int? = null
+        var imageLimit: Int? = null
         val n = runCatching {
             if (a.network == Network.Misskey) post("https://${a.host}/api/meta", buildJsonObject { })["maxNoteTextLength"].int
             else get("https://${a.host}/api/v1/instance").let {
                 val statuses = it["configuration"]["statuses"]
+                imageLimit = it["configuration"]["media_attachments"]["image_size_limit"].int?.takeIf { bytes -> bytes > 0 }
                 statuses["max_media_attachments"].int?.takeIf { count -> count >= 0 }?.let { count ->
                     mediaLimit = count.coerceAtMost(4)
                 }
@@ -47,10 +54,11 @@ object Limits {
             }
         }.getOrNull()?.takeIf { it > 0 }
         synchronized(known) {
+            imageLimit?.let { imageBytes[a.host] = it }
             mediaLimit?.let { attachments[a.host] = it }
             if (n != null) known[a.host] = n
         }
-        return n != null || mediaLimit != null
+        return n != null || mediaLimit != null || imageLimit != null
     }
 
     private val link = Regex("""https?://[^\s<>"]*[^\s<>".,!?;:)\]]""")
