@@ -86,6 +86,53 @@ class OutboxTest {
         assertTrue(queue.active.isEmpty())
     }
 
+    @Test fun confirmedReplyKeepsParentAndAudienceWhileTheNextDraftIsEdited() = runBlocking {
+        val parent = Post("parent", Network.Mastodon, "Sam", "@sam", null, Epoch, "Private",
+            visibility = "private", host = lee.host, via = lee.key)
+        val reply = saved.copy(replyTo = parent)
+        val start = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val queue = outbox { author, draft ->
+            assertEquals(lee, author)
+            assertEquals(parent, draft.replyTo)
+            assertNull(draft.editing)
+            assertEquals("private", draft.audiences[author.key])
+            assertEquals("A wave", draft.images.single().alt)
+            assertEquals(parent, flushed.single().replyTo)
+            assertEquals(setOf(lee.key), flushed.single().review)
+            start.complete(Unit)
+            release.await()
+            null
+        }
+        assertTrue(queue.enqueue(reply, listOf(lee), PhotoUploads()) {
+            Draft("stale", replyTo = parent.copy(id = "other"), editing = parent,
+                images = listOf(ImageAttachment(byteArrayOf(1), "A wave")))
+        })
+        start.await()
+        val first = queue.active.single()
+        assertTrue(posted.isEmpty())
+        assertTrue(defaults.isEmpty())
+        val next = reply.copy(savedAt = 2, text = "Another reply", photos = emptyList())
+        drafts = drafts.updated(next)
+        release.complete(Unit)
+        first.job.join()
+        assertEquals(listOf(next), drafts)
+        assertEquals(listOf(setOf(lee.key)), posted)
+        assertTrue(defaults.isEmpty())
+    }
+
+    @Test fun replyCannotFanOutOrSwitchAuthorsOnARestrictedParent() = runBlocking {
+        val parent = Post("parent", Network.Mastodon, "Sam", "@sam", null, Epoch, "Private",
+            visibility = "private", host = lee.host, via = lee.key)
+        val queue = outbox { _, _ -> error("Unexpected send") }
+        val multi = saved.copy(replyTo = parent, selected = setOf(lee.key, mia.key))
+        assertFalse(queue.enqueue(multi, listOf(lee, mia), PhotoUploads()) { error("Prepared") })
+        val wrongAuthor = saved.copy(replyTo = parent.copy(via = mia.key))
+        assertFalse(queue.enqueue(wrongAuthor, listOf(lee), PhotoUploads()) { error("Prepared") })
+        assertTrue(queue.active.isEmpty())
+        assertTrue(drafts.isEmpty())
+    }
+
     @Test fun partialSuccessAndLostAcknowledgementRecoverOnlyTheAmbiguousDestination() = runBlocking {
         val calls = mutableListOf<String>()
         val queue = outbox { author, _ ->

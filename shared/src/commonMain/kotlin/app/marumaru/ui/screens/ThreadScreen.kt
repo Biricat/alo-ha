@@ -305,13 +305,11 @@ internal fun RepliesFailed(why: String, onRetry: () -> Unit) = Row(Modifier.fill
  */
 @Composable
 internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.ui.focus.FocusRequester, onCleared: (() -> Unit)?) {
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val accounts = remember(target, vm.accounts) { vm.repliers(target) }
     val saved = vm.replyDraft(target)
     val account = accounts.firstOrNull { it.key in saved?.selected.orEmpty() } ?: vm.replier(target)
     val text = saved?.text.orEmpty()
-    var sending by remember { mutableStateOf(false) }
     if (account == null) {
         // No account can answer here: say so where the reply box would be, with the way to add one.
         Text(
@@ -343,7 +341,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     if (onCleared != null) {
                         Text(uiText.replyingTo(isolateHandle(target.handle)), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Box(
-                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !sending, onClickLabel = uiText.replyToRoot, onClick = onCleared),
+                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = uiText.replyToRoot, onClick = onCleared),
                             contentAlignment = androidx.compose.ui.Alignment.Center,
                         ) { androidx.compose.material3.Icon(Ix.Close, uiText.replyToRoot, Modifier.size(16.dp), tint = muted) }
                     }
@@ -378,11 +376,12 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     androidx.compose.material3.Icon(Ix.Gallery, uiText.addPhoto, Modifier.size(22.dp))
                 }
                 // What's written so far goes along.
-                androidx.compose.material3.IconButton(enabled = !sending, onClick = { vm.push(Route.Compose(target)) }) {
+                androidx.compose.material3.IconButton(onClick = { vm.push(Route.Compose(target)) }) {
                     androidx.compose.material3.Icon(Ix.Maximize, uiText.openFullComposer, Modifier.size(22.dp))
                 }
-                if (text.isNotBlank()) androidx.compose.material3.IconButton(enabled = !sending && vm.limit(account)?.let { app.marumaru.features.Limits.length(text, account.network) > it } != true, onClick = {
-                    if (saved != null && (saved.hasMedia || saved.parts.isNotEmpty() || saved.cw.isNotBlank() || saved.review.isNotEmpty())) {
+                if (saved != null && text.isNotBlank()) androidx.compose.material3.IconButton(enabled = vm.limit(account)?.let { app.marumaru.features.Limits.length(text, account.network) > it } != true, onClick = {
+                    if (vm.replyDraft(target) != saved) return@IconButton
+                    if (saved.hasMedia || saved.parts.isNotEmpty() || saved.cw.isNotBlank() || saved.review.isNotEmpty()) {
                         vm.push(Route.Compose(target))
                         return@IconButton
                     }
@@ -391,28 +390,14 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         vm.message = it
                         return@IconButton
                     }
-                    sending = true
-                    scope.launch {
-                        val pending = saved?.copy(review = setOf(account.key))
-                        if (pending != null) vm.saveDraft(pending)
-                        val result = vm.publish(draft, listOf(account))
-                        sending = false
-                        if (result.failed.isEmpty()) {
-                            // A later edit belongs to the next reply.
-                            if (saved != null && vm.replyDraft(target) == pending) {
-                                vm.deleteDraft(saved)
-                                onCleared?.invoke()
-                                focusManager.clearFocus()
-                            }
-                            vm.message = uiText.replySent
-                        } else {
-                            if (pending != null && vm.replyDraft(target) == pending) vm.saveDraft(pending.copy(review = result.review))
-                            vm.message = uiText.replyFailed(result.failed.values.first())
-                        }
+                    val snapshot = saved.copy(text = draft.text, replyTo = target,
+                        selected = setOf(account.key), owners = setOf(account.key))
+                    if (vm.outbox.enqueue(snapshot, listOf(account), app.marumaru.features.PhotoUploads()) { draft }) {
+                        onCleared?.invoke()
+                        focusManager.clearFocus()
                     }
                 }) {
-                    if (sending) app.marumaru.ui.components.ActivityIndicator(Modifier.size(18.dp), label = uiText.sending)
-                    else androidx.compose.material3.Icon(Ix.Send, uiText.sendReply, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText)
+                    androidx.compose.material3.Icon(Ix.Send, uiText.sendReply, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText)
                 }
             }
         }

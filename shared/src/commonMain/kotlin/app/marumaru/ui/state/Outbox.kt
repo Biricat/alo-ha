@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import app.marumaru.features.Draft
 import app.marumaru.features.Groups
 import app.marumaru.features.PhotoUploads
+import app.marumaru.features.PostOptions
+import app.marumaru.features.Social
 import app.marumaru.i18n.uiText
 import app.marumaru.model.Account
 import app.marumaru.net.friendly
@@ -64,6 +66,17 @@ internal class Outbox(
             report(uiText.checkPostAccounts)
             return false
         }
+        draft.replyTo?.let { parent ->
+            val author = targets.singleOrNull()
+            if (author == null || !Social.canActOn(author, parent)) {
+                report(uiText.checkPostAccounts)
+                return false
+            }
+            PostOptions.blocker(author, Draft(draft.text, replyTo = parent))?.let {
+                report(it)
+                return false
+            }
+        }
         val group = draft.group
         if (group != null && (!Groups.addressedTo(group, draft.text, draft.community) || Groups.posters(group, targets).size != targets.size)) {
             report(uiText.checkPostGroup)
@@ -109,6 +122,7 @@ internal class Outbox(
             // Preparation supplies files. The accepted snapshot owns the destination and visibility.
             prepare().copy(
                 text = pending.text, community = pending.community, quote = pending.quote,
+                replyTo = pending.replyTo, editing = null,
                 audiences = pending.audiences.filterKeys { it in keys }, uploads = post.uploads,
             )
         } catch (e: CancellationException) {

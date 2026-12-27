@@ -1317,7 +1317,9 @@ class FeedViewModel : ViewModel() {
     fun replier(p: Post): Account? = repliers(p).let { all -> all.firstOrNull { it.key == replyAs[replyPlace(p)] } ?: all.firstOrNull() }
     fun replyFrom(p: Post, a: Account) { replyAs[replyPlace(p)] = a.key }
 
-    fun replyDraft(post: Post) = drafts.firstOrNull { it.answers(post) }
+    // A failed submission belongs to the outbox until explicitly reviewed or kept.
+    // Never overwrite a newer reply being typed under the same parent.
+    fun replyDraft(post: Post) = drafts.firstOrNull { !it.pendingSend && it.answers(post) }
 
     fun changeReply(post: Post, account: Account, text: String) {
         val draft = replyDraft(post) ?: SavedDraft("", savedAt = nowMillis(), replyTo = post)
@@ -1891,7 +1893,7 @@ class FeedViewModel : ViewModel() {
         allTabs.filter { t -> t.source?.let { s -> s.account in keys || viewers(s).any { it.key in keys } } == true }.forEach(::refresh)
     }
 
-    /** Replies and edits keep the composer open until the server confirms them. */
+    /** An edit stays in the composer until the server confirms it. */
     internal suspend fun publish(d: Draft, to: List<Account>, more: List<String> = emptyList()): PublishResult {
         val result = sendPosts(d, to, more)
         if (result.failed.size < to.size) {
@@ -2735,10 +2737,12 @@ class FeedViewModel : ViewModel() {
         publish = { draft, author, more -> sendPosts(draft, listOf(author), more) },
         rememberDestinations = ::rememberPostTo,
         posted = { draft, posted ->
+            if (draft.replyTo != null) threadChanges++
             refreshPosted(posted)
             val author = posted.singleOrNull()?.let(::account)
             message = when {
                 posted.size < draft.owners.size -> uiText.partialPost(posted.size, draft.owners.size)
+                draft.replyTo != null -> uiText.replySent
                 author != null -> uiText.postedToNetwork(networkName(author.network, author.host))
                 else -> uiText.postedToAccounts(posted.size)
             }

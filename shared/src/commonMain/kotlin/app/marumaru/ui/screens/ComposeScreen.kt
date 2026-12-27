@@ -198,7 +198,7 @@ fun ComposeScreen(
     editing: Post? = null,
     onClose: () -> Unit,
     onAddAccount: () -> Unit,
-    /** After a new post went out. */
+    /** After an edit was confirmed. */
     onPosted: (() -> Unit)? = null,
     /** A post in a group starts with its mention or community, from only the accounts that can reach it. */
     startText: String = "",
@@ -401,7 +401,7 @@ fun ComposeScreen(
     val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
         unreadable?.isEmpty() == true && !invalidAudience && !invalidGroup
     val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank() || cwOn && cw.isNotBlank()
-    var review by remember { mutableStateOf(restored?.review.orEmpty()) }
+    val review = restored?.review.orEmpty()
     var confirmRetry by remember { mutableStateOf(false) }
     val snapshot = SavedDraft(
         text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts,
@@ -467,16 +467,14 @@ fun ComposeScreen(
                 )
             }
         }
-        if (editing == null && replyTo == null) {
+        if (editing == null) {
             // Hand off this exact snapshot. The outgoing screen must never cancel or overwrite it.
             if (vm.outbox.enqueue(snapshot, targets, uploads, prepare)) {
                 sent = true
-                thread.forgetRemoved()
                 onClose()
             }
             return@publish
         }
-        thread.forgetRemoved()
         sending = true
         failures = emptyMap()
         scope.launch {
@@ -487,35 +485,13 @@ fun ComposeScreen(
                 sending = false
                 return@launch
             }
-            // Save before the first network request so a force-close cannot make retry look safe.
-            val attempting = targets.mapTo(mutableSetOf()) { it.key }
-            if (editing == null) vm.saveDraft(snapshot.copy(review = review + attempting))
+            // Only edits stay on this screen until the server responds.
             val result = vm.publish(prepared, targets, parts)
-            val failed = result.failed
-            review = result.reviewAfter(review, attempting)
-            failures = failed
+            failures = result.failed
             sending = false
-            // Some took it: trying again goes only to the ones that didn't.
-            if (failed.isNotEmpty() && failed.size < targets.size) {
-                val done = targets.size - failed.size
-                selected = failed.keys
-                vm.message = uiText.partialPost(done, done + failed.size)
-            }
-            if (failed.isNotEmpty() && editing == null) {
-                vm.saveDraft(snapshot.copy(
-                    selected = failed.keys, owners = failed.keys,
-                    audiences = snapshot.audiences.draftAudiences(failed.keys, review), review = review,
-                ))
-            }
-            if (failed.isEmpty()) {
+            if (result.failed.isEmpty()) {
                 sent = true
-                vm.deleteDraft(snapshot)
-                vm.message = when {
-                    editing != null -> uiText.saved
-                    replyTo != null -> uiText.replySent
-                    targets.size == 1 -> uiText.postedToNetwork(networkName(targets[0].network, targets[0].host))
-                    else -> uiText.postedToAccounts(targets.size)
-                }
+                vm.message = uiText.saved
                 onClose()
                 onPosted?.invoke()
             }
