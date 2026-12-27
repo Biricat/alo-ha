@@ -670,11 +670,6 @@ class FeedViewModel : ViewModel() {
         Browse.hosts = browseHosts
         if (notificationsOn && pushOn) Background.push?.invoke(true)
         rememberMyPictures()
-        if (!savingData) {
-            if (Has.publicNetworks) refresh(AllTab)
-            if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
-        }
-        refreshMyPictures()
     }
 
     /** Loads [tab]. An automatic load waits for one already running; a pull ([force]) starts over. */
@@ -1195,9 +1190,6 @@ class FeedViewModel : ViewModel() {
         filter = filter.copy(accountContent = filter.accountContent.filterKeys { key -> accounts.any { it.key == key } })
         pruneFeeds()
     }
-
-    // The first restored feed must be scheduled after its dependencies are initialized.
-    init { restoreFeed(homeTabs.first()); pruneFeeds() }
 
     private fun setFeed(tab: HomeTab, f: (FeedState) -> FeedState) {
         val before = feed(tab)
@@ -3105,9 +3097,16 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    // Last, so every property above is ready. Everything starts as the app opens, before anything is tapped: the saved
-    // labels and languages load, every Home tab and Discover fetch, and their pictures get checked and downloaded.
+    // A fast response can reach prefetchImages before the constructor returns.
+    // Start feed work only after the image queues, filters and disk cache are ready.
     init {
+        restoreFeed(homeTabs.first())
+        pruneFeeds()
+        if (!savingData) {
+            if (Has.publicNetworks) refresh(AllTab)
+            if (accounts.isNotEmpty() || localFollows.isNotEmpty()) refresh(FollowingTab)
+        }
+        refreshMyPictures()
         Classify.warmUp()
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { json.decodeFromString<Map<String, String>>(readFileText(translationsFile)) }.getOrNull()?.let { saved -> saved.forEach { (k, v) -> savedTranslations.putIfAbsent(k, v) } }
