@@ -980,7 +980,8 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
         Row(
             Modifier.fillMaxWidth().clickable(onClickLabel = uiText.openPost) { env.open(p) }.postActions(p).originStripe(p)
                 .drawBehind {
-                    val x = 32.dp.toPx() // the avatar's centre: 14 dp padding + half of 36
+                    val center = 32.dp.toPx() // 14 dp padding + half the avatar
+                    val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - center else center
                     val top = env.display.spacing.vertical.toPx()
                     if (lineUp) drawLine(line, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, top), 2.dp.toPx())
                     if (lineDown) drawLine(line, androidx.compose.ui.geometry.Offset(x, top + 36.dp.toPx()), androidx.compose.ui.geometry.Offset(x, size.height), 2.dp.toPx())

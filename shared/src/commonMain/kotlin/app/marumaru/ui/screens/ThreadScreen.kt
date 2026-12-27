@@ -22,7 +22,6 @@ import app.marumaru.features.ProfileRef
 import app.marumaru.features.Social
 import app.marumaru.features.Thread
 import app.marumaru.features.target
-import app.marumaru.features.updated
 import app.marumaru.model.Comments
 import app.marumaru.model.Layout
 import app.marumaru.model.MediaMode
@@ -77,7 +76,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,19 +98,7 @@ private val ThreadIndent = 36.dp
 @Composable
 fun ThreadScreen(vm: FeedViewModel, post: Post) {
     val uri = LocalUriHandler.current
-    var attempt by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<Result<Thread>?>(null) }
-    // Comments show as soon as they arrive; their language, topics and emotion, then their pictures, land on them after.
-    LaunchedEffect(post.id, attempt, vm.threadChanges) {
-        val got = runCatching { vm.thread(post) }
-        // Loading again after a reply or a deletion: what's on screen stays if that fails.
-        if (got.isSuccess || result?.isSuccess != true) result = got
-        val t = result?.getOrNull() ?: return@LaunchedEffect
-        val labels = vm.labelled(t)
-        result = result?.map { it.updated(labels) }
-        val checked = result?.getOrNull()?.let { vm.picturesChecked(it) }.orEmpty()
-        if (checked.isNotEmpty()) result = result?.map { it.updated(checked) }
-    }
+    val paging = rememberConversation(vm, post)
 
     // Threads always read as a timeline, in the reader's chosen text size and density.
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
@@ -138,7 +124,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
             )
         },
     ) { pad ->
-        val r = result
+        val r = paging.result
         // The post you tapped shows at once; what it answers lands above it and the replies below.
         val t = r?.getOrNull() ?: Thread(emptyList(), post, emptyList())
         val choice = rememberCommentChoice(vm, t)
@@ -171,10 +157,10 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                     }
                     if (r == null) item(key = "loading") { Loading() }
                     // The post stays; only what's missing says so.
-                    r?.exceptionOrNull()?.let { e -> item(key = "failed") { RepliesFailed(e.friendly) { result = null; attempt++ } } }
+                    r?.exceptionOrNull()?.let { e -> item(key = "failed") { RepliesFailed(e.friendly) { paging.retry() } } }
                     if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                     if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
-                    if (r?.isSuccess == true && t.replies.isEmpty()) {
+                    if (r?.isSuccess == true && t.next == null && t.replies.isEmpty()) {
                         item {
                             Text(
                                 uiText.noReplies,
@@ -185,13 +171,8 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                     }
                     comments(vm, layout, display.spacing) { opened = opened + it }
                     // Near the end, the next page of replies (networks that page them).
-                    if (t.next != null) item(key = "more:${t.next}") {
-                        NextReplies(vm, t) { more ->
-                            val current = result?.getOrNull()
-                            if (current?.next == t.next && current != null) {
-                                result = Result.success(current.copy(replies = current.replies + more.replies.drop(t.replies.size), next = more.next))
-                            }
-                        }
+                    if (t.next != null) item(key = "next-replies") {
+                        NextReplies(paging, t, layout.rows.size)
                     }
                 }
             }
@@ -210,11 +191,19 @@ internal fun rememberCommentLayout(
     val shown = remember(all, vm.filter, choice.ruled, choice.showRuled, choice.picked) {
         pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
     }
-    val answered = remember(shown) { answeredReplies(shown.list) }
-    return remember(shown, opened) {
+    val filtered = choice.picked.isNotEmpty()
+    val answered = remember(all, shown, filtered) { displayedReplies(all, shown, filtered) }
+    return remember(shown, answered, opened) {
         val rows = commentRows(answered, opened)
         CommentLayout(shown, rows, threadLines(rows.map { it.level }))
     }
+}
+
+/** A chip flattens matching replies. Resolve their handles before flattening, and keep only allowed rows. */
+internal fun displayedReplies(all: List<Pair<Post, Int>>, shown: Comments, filtered: Boolean): List<Pair<Post, Int>> {
+    if (!filtered) return answeredReplies(shown.list)
+    val visible = shown.list.mapTo(hashSetOf()) { it.first.id }
+    return answeredReplies(all).mapNotNull { (post, _) -> if (post.id in visible) post to 0 else null }
 }
 
 /** Depth is one-based. The nearest earlier reply one level up supplies the handle.
@@ -608,24 +597,4 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
         onClick = toggle, enabled = !busy, modifier = modifier.heightIn(min = 34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface),
     ) { Text(uiText.follow) }
-}
-
-/** A failed page leaves the earlier comments and cursor in place until an explicit retry. */
-@Composable
-internal fun NextReplies(vm: FeedViewModel, thread: Thread, onPage: (Thread) -> Unit) {
-    var failure by androidx.compose.runtime.saveable.rememberSaveable(thread.focus.id, thread.next) { mutableStateOf<String?>(null) }
-    LaunchedEffect(thread.focus.id, thread.next, failure) {
-        if (failure != null) return@LaunchedEffect
-        val page = try {
-            vm.moreReplies(thread)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.friendly
-            return@LaunchedEffect
-        }
-        onPage(page)
-    }
-    val reason = failure
-    if (reason == null) Loading() else RepliesFailed(reason) { failure = null }
 }

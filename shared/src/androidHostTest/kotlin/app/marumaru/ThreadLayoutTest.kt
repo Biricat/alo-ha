@@ -8,6 +8,8 @@ import app.marumaru.model.ReplySort
 import app.marumaru.model.pickComments
 import app.marumaru.model.sortReplies
 import app.marumaru.ui.screens.Lines
+import app.marumaru.ui.screens.ReplyBudget
+import app.marumaru.ui.screens.displayedReplies
 import app.marumaru.ui.screens.answeredReplies
 import app.marumaru.ui.screens.commentRows
 import app.marumaru.ui.screens.threadLines
@@ -18,6 +20,31 @@ import org.junit.Test
 
 class ThreadLayoutTest {
     private fun post(id: Int) = Post("$id", Network.Mastodon, "User $id", "@$id", null, Epoch, "reply")
+
+    @Test fun flatMatchesKeepTheirParentHandleWithoutRestoringHiddenBranches() {
+        val branch = listOf(
+            post(1) to 1, post(2) to 2, post(3).copy(topics = setOf("art")) to 3,
+            post(4) to 1, post(5).copy(topics = setOf("art")) to 2,
+        )
+        val shown = pickComments(branch, FilterSpec(), mapOf("4" to "hidden"), false, setOf("art"))
+        val (child, level) = displayedReplies(branch, shown, true).single()
+        assertEquals("3", child.id)
+        assertEquals("@2", child.replyingTo)
+        assertEquals(0, level)
+    }
+
+    @Test fun twoPagesWithoutVisibleRowsRequireAnExplicitRead() {
+        val budget = ReplyBudget()
+        assertTrue(!budget.needsTap(0))
+        budget.accepted(0, manual = false)
+        assertTrue(!budget.needsTap(0))
+        budget.accepted(0, manual = false)
+        assertTrue(budget.needsTap(0))
+        budget.accepted(0, manual = true)
+        assertTrue(!budget.needsTap(0))
+        budget.accepted(0, manual = false)
+        assertTrue(!budget.needsTap(1))
+    }
 
     // Reference definitions using the original searches. Keep them on short lists.
     private fun parents(input: List<Pair<Post, Int>>) = input.mapIndexed { i, (p, d) ->

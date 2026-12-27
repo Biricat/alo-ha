@@ -52,6 +52,7 @@ import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.networks.lemmy.lemmyComment
 import app.marumaru.networks.lemmy.lemmyPerson
 import app.marumaru.networks.lemmy.lemmyPost
+import app.marumaru.networks.lemmy.lemmyReplies
 import app.marumaru.networks.loops.Loops
 import app.marumaru.networks.mastodon.mastodonPerson
 import app.marumaru.networks.mastodon.mastodonPost
@@ -409,7 +410,9 @@ object Social {
     }
 
     /** One page of replies to [p] on the networks that page them; [cursor] is the previous page's [Thread.next]. */
-    suspend fun moreReplies(p: Post, a: Account?, cursor: String?): Pair<List<Pair<Post, Int>>, String?> {
+    suspend fun moreReplies(
+        p: Post, a: Account?, cursor: String?, previous: List<Pair<Post, Int>> = emptyList(),
+    ): Pair<List<Pair<Post, Int>>, String?> {
         val t = a?.token.takeIf { a != null && a.host == p.host }
         return when (p.network) {
             Network.Misskey -> {
@@ -423,12 +426,7 @@ object Social {
                 val page = cursor?.toIntOrNull() ?: 1
                 val q = if (comment) "parent_id=${p.nativeId}" else "post_id=${p.nativeId}"
                 val list = get("https://${p.host}/api/v3/comment/list?$q&sort=Top&max_depth=8&type_=All&limit=50&page=$page", t)["comments"].list
-                fun depth(c: JsonElement) = (c["comment"]["path"].str ?: "0.0").count { it == '.' }
-                // Depth 1 = answers to [p]: below the comment itself when it's listed, else one above the shallowest listed.
-                val base = if (!comment) 0 else list.firstOrNull { it["comment"]["id"].str == p.nativeId }?.let(::depth) ?: ((list.minOfOrNull(::depth) ?: 1) - 1)
-                list.filter { it["comment"]["id"].str != p.nativeId }.map {
-                    lemmyComment(it, p.host, p.via) to (depth(it) - base).coerceAtLeast(1)
-                } to if (list.isEmpty()) null else (page + 1).toString()
+                lemmyReplies(p, list, previous) to if (list.isEmpty()) null else (page + 1).toString()
             }
             Network.Loops -> Loops.comments(p, cursor)
             Network.PeerTube -> peertubeReplies(p, cursor)
