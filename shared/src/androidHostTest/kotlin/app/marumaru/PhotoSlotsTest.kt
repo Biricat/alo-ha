@@ -6,6 +6,7 @@ import app.marumaru.features.PostOptions
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.ui.screens.photoSlots
+import app.marumaru.ui.screens.draftAutosave
 import app.marumaru.ui.platform.PickedFile
 import app.marumaru.ui.platform.PickerImport
 import app.marumaru.ui.platform.withinLimit
@@ -13,6 +14,7 @@ import app.marumaru.ui.state.DraftPhoto
 import app.marumaru.ui.state.SavedDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PhotoSlotsTest {
@@ -63,6 +65,29 @@ class PhotoSlotsTest {
         val files = listOf(PickedFile("local") { discarded += "local" }, PickedFile("content://provider/item"))
         assertEquals(emptyList<PickedFile>(), files.withinLimit(0))
         assertEquals(listOf("local"), discarded)
+    }
+
+    @Test fun aPauseBeforeRecompositionKeepsTheJustImportedFiles() {
+        val initial = SavedDraft("@kai ", savedAt = 1)
+        var live: SavedDraft? = initial
+        var saved: SavedDraft? = null
+        val keep = draftAutosave(initial.text, { live }, { saved = it }, { saved = null })
+        val batch = PickerImport(1, { error("Accepted photo removed") }) { files ->
+            live = initial.copy(photos = files.map { DraftPhoto(it.ref, "Wave") })
+            keep()
+        }
+        batch.received(0, "photo")
+        keep() // The same callback can run again on pause before composition observes the change.
+        assertEquals(listOf(DraftPhoto("photo", "Wave")), saved?.photos)
+        live = initial.copy(video = "movie", parts = listOf("Part two"))
+        keep()
+        assertEquals(live, saved)
+        live = null // Sent or discarded while a delayed save was pending.
+        keep()
+        assertEquals("movie", saved?.video)
+        live = initial
+        keep()
+        assertNull(saved)
     }
 
     @Test fun recheckBeforeAddingToARestoredDraft() {

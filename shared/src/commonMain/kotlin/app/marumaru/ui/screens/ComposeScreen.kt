@@ -184,6 +184,21 @@ private class PollDraft {
     val options = mutableStateListOf("", "")
     var hours by mutableStateOf(24)
     var multiple by mutableStateOf(false)
+    fun snapshot() = DraftPoll(options.toList(), hours, multiple)
+}
+
+/** Pause or disposal can run after a picker callback but before the next composition. */
+internal fun draftAutosave(
+    startText: String,
+    current: () -> SavedDraft?,
+    save: (SavedDraft) -> Unit,
+    delete: (SavedDraft) -> Unit,
+): () -> Unit = {
+    current()?.let { draft ->
+        val written = draft.text.isNotBlank() && draft.text.trim() != startText.trim()
+        if (written || draft.title.isNotBlank() || draft.cw.isNotBlank() || draft.hasMedia || draft.parts.any { it.isNotBlank() }) save(draft)
+        else delete(draft)
+    }
 }
 
 /**
@@ -349,7 +364,7 @@ fun ComposeScreen(
     val draft = Draft(
         text = text, cw = cw.takeIf { cwOn }, images = images.map { ImageAttachment(ByteArray(0), it.alt) }, title = title, community = community,
         replyTo = replyTo, quote = quote, editing = editing, lang = lang ?: detected,
-        poll = poll?.let { DraftPoll(it.options.toList(), it.hours, it.multiple) },
+        poll = poll?.snapshot(),
         video = video?.let { VideoAttachment(app.marumaru.net.RequestBody.EMPTY, "") },
         audiences = audiences.toMap(),
     )
@@ -397,13 +412,19 @@ fun ComposeScreen(
     val review = restored?.review.orEmpty()
     var confirmRetry by remember { mutableStateOf(false) }
     fun currentDraft() = SavedDraft(
-        text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts,
+        text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, thread.texts,
         audiences.draftAudiences(selected, review), selected, only, replyTo, quote, group,
-        images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, draft.poll, lang,
+        images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, poll?.snapshot(), lang,
         review = review,
         owners = selected.ifEmpty { restored?.owners?.takeIf { it.isNotEmpty() } ?: choices.map { it.key }.toSet() },
     )
     val snapshot = currentDraft()
+    val keep by rememberUpdatedState(draftAutosave(
+        startText,
+        current = { if (!sent && !sending && editing == null) currentDraft() else null },
+        save = { vm.saveDraft(it) },
+        delete = { vm.deleteDraft(it) },
+    ))
     val importState: ((() -> Unit)?) -> Unit = { cancelImport = it }
     val pickFailed: () -> Unit = { vm.message = uiText.attachmentUnavailable }
     val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1), importState, pickFailed) { uris ->
@@ -416,13 +437,13 @@ fun ComposeScreen(
             images += PickedImage(it)
         }
         // The picker may finish after ON_PAUSE. Persist before the next frame or typing delay.
-        if (accepted.isNotEmpty()) vm.saveDraft(currentDraft())
+        if (accepted.isNotEmpty()) keep()
     }
     val pickVideo = rememberPicker(PickKind.Video, importing = importState, onFailure = pickFailed) { files ->
         files.withinLimit(1).firstOrNull()?.let { file ->
             vm.pickedAttachment(file.ref)
             video = file
-            vm.saveDraft(currentDraft())
+            keep()
         }
     }
     var opened by rememberSaveable { mutableStateOf(false) }
@@ -433,12 +454,6 @@ fun ComposeScreen(
         }
     }
 
-    val keep by rememberUpdatedState {
-        if (!sent && !sending && editing == null) {
-            if (hasContent || snapshot.hasMedia || parts.any { it.isNotBlank() }) vm.saveDraft(snapshot)
-            else vm.deleteDraft(snapshot)
-        }
-    }
     // A lifecycle callback alone misses process death. Coalesce keystrokes and flush on close.
     LaunchedEffect(snapshot, sent, sending) {
         if (!sent && !sending && editing == null) {
