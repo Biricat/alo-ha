@@ -690,7 +690,7 @@ class FeedViewModel : ViewModel() {
         refreshing.remove(tab.key)?.cancel()
         paging.remove(tab.key)?.cancel()
         widening.remove(tab.key)?.cancel()
-        refreshing[tab.key] = viewModelScope.launch { refreshSources(tab, sourcesFor(tab)) }
+        refreshing[tab.key] = viewModelScope.launch { refreshSources(tab, sourcesFor(tab), force) }
     }
 
     private fun sourcesFor(tab: HomeTab): List<Job> {
@@ -791,10 +791,12 @@ class FeedViewModel : ViewModel() {
                                 val candidates = page.posts.filter { it.id !in seenIds && known.add(it.id) }.take(FeedUpdates.LIMIT)
                                 if (candidates.isEmpty()) return@launch
                                 val tagged = Page(candidates, null).tagged().posts
+                                if (!current()) return@launch
+                                if (ranked && source.key in forYouFollowing) tagged.forEach { forYouInNetwork += it.id }
                                 val ready = tagged.filterNot { it.picturesPending }
                                 suspend fun stage(posts: List<Post>) {
                                     if (posts.isEmpty() || !current()) return
-                                    val ordered = if (ranked) rankPage(posts) else inOrder(posts, sortOf(tab))
+                                    val ordered = if (ranked) rankPage(posts, append = false) else inOrder(posts, sortOf(tab))
                                     val allowed = eligible(ordered)
                                     if (current()) updates.offer(ordered.filter { it.id in allowed }, feed(tab).posts, seenIds, ranked)
                                 }
@@ -828,11 +830,15 @@ class FeedViewModel : ViewModel() {
         if (updates.pending.isEmpty()) return emptyList()
         val current = feed(tab).posts
         val allowed = eligible(updates.pending)
-        val fresh = updates.pending.filter { p -> p.id in allowed && p.id !in seenIds && current.none { it.id == p.id } }
+        val newest = if (tab == ForYouTab) null else current.maxOfOrNull { it.createdAt }
+        val fresh = updates.pending.filter { p ->
+            p.id in allowed && p.id !in seenIds && current.none { it.id == p.id } &&
+                (newest == null || p.createdAt > newest)
+        }
         if (fresh.isEmpty()) return emptyList()
         val displayed = current.filterNot { it.picturesPending }.filtered(filter, keepOrder = true)
-        val merged = app.marumaru.features.publicCopies(feedRows(displayed, view.display.layout, deleted, overrides) + fresh, profileLinks).rows
-        val visible = merged.takeLast(fresh.size).mapTo(mutableSetOf()) { it.id }
+        val merged = app.marumaru.features.publicCopies(feedRows(displayed, view.display.layout, deleted, overrides) + fresh, profileLinks)
+        val visible = merged.rows.takeLast(fresh.size).mapTo(mutableSetOf()) { it.id }
         val rows = fresh.filter { it.id in visible }
         return if (tab == ForYouTab) rows else inOrder(rows, sortOf(tab))
     }
@@ -841,15 +847,33 @@ class FeedViewModel : ViewModel() {
     internal fun revealUpdates(tab: HomeTab, updates: FeedUpdates): Boolean {
         val ready = readyUpdates(tab, updates)
         updates.clear()
-        if (ready.isEmpty()) return false
-        if (tab == ForYouTab) learnFromSkipped()
-        val now = nowMillis()
-        setFeed(tab) { s -> s.copy(posts = ready + s.posts, updatedAt = now) }
+        val current = feed(tab)
+        if (ready.isEmpty()) {
+            if (tab != ForYouTab || current.loading) return false
+            // The next screen can already be present below the fold. Advance only on an
+            // explicit pull, leaving the ranking, hidden rows and pending checks intact.
+            val matching = current.posts.filterNot { it.picturesPending }.filtered(filter, keepOrder = true)
+            val displayed = feedRows(matching, view.display.layout, deleted, overrides)
+            val grouped = app.marumaru.features.publicCopies(displayed, profileLinks)
+            val skip = recommendationSkips(grouped, shownForYou, seenIds)
+            if (skip.isEmpty()) return false
+            learnFromSkipped()
+            val remaining = current.posts.filterNot { it.id in skip }
+            // No network request completed. Keep the original timestamp and any error.
+            setFeed(tab) { it.copy(posts = remaining) }
+            current.updatedAt?.let { saveFeed(tab.key, remaining, it) }
+        } else {
+            if (tab == ForYouTab) learnFromSkipped()
+            val now = nowMillis()
+            setFeed(tab) { s -> s.copy(posts = ready + s.posts, updatedAt = now) }
+        }
+        if (tab == ForYouTab) saveSeen()
+        if (onlineConnection()) refreshInbox()
         return true
     }
 
     /** Each source publishes independently. Slow hosts, picture checks and translation never gate a ready row. */
-    private suspend fun refreshSources(tab: HomeTab, jobs: List<Job>) = kotlinx.coroutines.coroutineScope {
+    private suspend fun refreshSources(tab: HomeTab, jobs: List<Job>, pulled: Boolean) = kotlinx.coroutines.coroutineScope {
         val ranked = tab == ForYouTab
         if (ranked) {
             learnFromSkipped()
@@ -912,6 +936,10 @@ class FeedViewModel : ViewModel() {
             if (activeRefresh[tab.key] !== run) return@coroutineScope
             val final = run.finish(feed(tab), nowMillis())
             setFeed(tab) { final }
+            if (pulled && ranked && final.errors.isEmpty() && final.posts.isNotEmpty() &&
+                final.posts.none { it.picturesPending } && homeTabs.getOrNull(homePage) == tab &&
+                eligible(final.posts).all { it in seenIds || it in shownForYou }
+            ) message = uiText.caughtUpForNow
         } finally {
             if (activeRefresh[tab.key] === run) activeRefresh.remove(tab.key)
         }
