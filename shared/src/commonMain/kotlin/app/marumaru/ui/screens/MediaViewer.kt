@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -118,7 +119,7 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
             val m = post.media[i]
             if (hidden(m)) {
                 Box(Modifier.fillMaxSize().clickable { conceal = false }, contentAlignment = Alignment.Center) {
-                    Text("Sensitive · tap to show", color = Color.White)
+                    Text(uiText.sensitiveTapToShow, color = Color.White)
                 }
             } else if (vm.savingData && pager.settledPage != i) {
                 // An adjacent page composed in advance is not a request for the original.
@@ -137,12 +138,12 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { vm.pop() }) { Icon(Ix.Close, "Close", tint = Color.White) }
+            IconButton(onClick = { vm.pop() }) { Icon(Ix.Close, uiText.close, tint = Color.White) }
             if (post.media.size > 1) Text("${pager.currentPage + 1} / ${post.media.size}", color = Color.White, style = MaterialTheme.typography.titleMedium)
             Box(Modifier.weight(1f))
             // A private network's pictures open only here: a browser isn't signed in to it.
             post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }?.url?.takeIf { post.network != Network.Private }?.let { u ->
-                IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, "Open original", tint = Color.White) }
+                IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, uiText.openOriginal, tint = Color.White) }
             }
         }
         post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }?.alt?.takeIf { it.isNotBlank() }?.let { alt ->
