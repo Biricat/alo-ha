@@ -118,6 +118,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import app.marumaru.ui.components.menuTrigger
+import app.marumaru.ui.platform.imeVisible
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -409,8 +418,18 @@ fun ComposeScreen(
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
+    val editorGroup = remember { FocusRequester() }
+    val keyboardOpen = iosNavigation && imeVisible()
+    var restoreEditor by remember { mutableStateOf(false) }
+    LaunchedEffect(pickingAudience) {
+        if (pickingAudience == null && restoreEditor) {
+            restoreEditor = false
+            withFrameNanos { }
+            editorGroup.restoreFocusedChild()
+        }
+    }
     val behindPicker = if (pickingAudience != null) Modifier.clearAndSetSemantics {} else Modifier
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker)) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker).focusRequester(editorGroup).focusGroup()) {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -654,7 +673,10 @@ fun ComposeScreen(
                     AudienceButton(
                         PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
                     ) {
-                        if (iosNavigation) focusManager.clearFocus()
+                        if (iosNavigation) {
+                            restoreEditor = keyboardOpen && editorGroup.saveFocusedChild()
+                            focusManager.clearFocus()
+                        }
                         pickingAudience = a.key
                     }
                 }
@@ -686,11 +708,7 @@ fun ComposeScreen(
     }
 
     audienceTargets.firstOrNull { it.key == pickingAudience }?.let { a ->
-        val dismiss = {
-            pickingAudience = null
-            if (iosNavigation) runCatching { focus.requestFocus() }
-            Unit
-        }
+        val dismiss = { pickingAudience = null }
         val options: @Composable () -> Unit = {
             AudienceOptions(PrivateNet.of(a), audiences[a.key]) {
                 audiences[a.key] = it
@@ -879,14 +897,13 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
     }
 }
 
-/** 10000 as "10,000". */
-
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable
 private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit) {
     val label = net.audiences.firstOrNull { it.id == chosen }?.label ?: "…"
     Row(
-        Modifier.clip(CircleShape).clickable(onClickLabel = uiText.chooseAudience(net.name), onClick = onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
+        Modifier.heightIn(min = if (iosNavigation) 44.dp else 48.dp).clip(CircleShape)
+            .menuTrigger(uiText.chooseAudience(net.name), onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
@@ -896,16 +913,26 @@ private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, on
 
 @Composable
 private fun AudienceOptions(net: NetManifest, chosen: String?, onPick: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
-        Text(uiText.whoCanSeeThis, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+    val title = uiText.whoCanSeeThis
+    Column(Modifier.fillMaxWidth().semantics { paneTitle = title }.selectableGroup()
+        .verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() }.padding(horizontal = 24.dp, vertical = 8.dp))
         net.audiences.forEach { o ->
+            val source = remember(o.id) { MutableInteractionSource() }
+            val pressed by source.collectIsPressedAsState()
             Row(
-                Modifier.fillMaxWidth().selectable(o.id == chosen, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id) }.padding(horizontal = 24.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth()
+                    .background(if (pressed) MaterialTheme.colorScheme.onSurface.copy(alpha = .10f) else Color.Transparent)
+                    .selectable(o.id == chosen, source, indication = null, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(o.id) }
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Icon(audienceIcon(o.id), null, Modifier.size(22.dp))
                 Text(o.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                RadioMark(o.id == chosen)
+                if (!iosNavigation) RadioMark(o.id == chosen)
+                else if (o.id == chosen) Icon(Ix.Tick, null, Modifier.size(22.dp))
+                else Spacer(Modifier.size(22.dp))
             }
         }
     }

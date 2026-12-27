@@ -63,7 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.material3.DropdownMenuItem
+import app.marumaru.ui.components.MenuAction
+import app.marumaru.ui.components.menuTrigger
 import app.marumaru.ui.components.Menu
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyRow
@@ -325,17 +326,13 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     var dialog by remember { mutableStateOf<String?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Box(
-        modifier.size(40.dp).clip(CircleShape).clickable(onClickLabel = uiText.moreOptionsForThisPost) { open = true },
+        modifier.size(40.dp).clip(CircleShape).menuTrigger(uiText.moreOptionsForThisPost) { open = true },
         contentAlignment = Alignment.Center,
     ) {
         Icon(Ix.More, uiText.moreOptions, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Menu(expanded = open, onDismissRequest = { open = false }) {
             fun item(label: String, icon: ImageVector, danger: Boolean = false, action: () -> Unit) = @Composable {
-                DropdownMenuItem(
-                    text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
-                    leadingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
-                    onClick = { open = false; action() },
-                )
+                MenuAction(label, icon, danger) { open = false; action() }
             }
             val own = vm?.owner(p)
             val actors = vm?.let { Social.actors(p, it.accounts) }.orEmpty()
@@ -736,16 +733,8 @@ fun Counts(p: Post) {
             val verb = p.network.forwardAction(false)
             Stat(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, { p.network.forwardCount(it) }, p.reposted, if (boostable) uiText.verbOrQuote(verb) else uiText.quote) { menu = true }
             Menu(menu, { menu = false }) {
-                if (boostable) DropdownMenuItem(
-                    text = { Text(p.network.forwardAction(p.reposted)) },
-                    leadingIcon = { Icon(Ix.Repeat, null, Modifier.size(20.dp)) },
-                    onClick = { menu = false; env.repost(p) },
-                )
-                if (quotable) DropdownMenuItem(
-                    text = { Text(uiText.quote) },
-                    leadingIcon = { Icon(Ix.QuoteUp, null, Modifier.size(20.dp)) },
-                    onClick = { menu = false; env.vm?.push(Route.Compose(null, quote = p)) },
-                )
+                if (boostable) MenuAction(p.network.forwardAction(p.reposted), Ix.Repeat) { menu = false; env.repost(p) }
+                if (quotable) MenuAction(uiText.quote, Ix.QuoteUp) { menu = false; env.vm?.push(Route.Compose(null, quote = p)) }
             }
         }
         // Private posts don't travel: no reposts (not boostable) and no sharing out.
