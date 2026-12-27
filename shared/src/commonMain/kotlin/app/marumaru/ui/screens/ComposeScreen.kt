@@ -352,7 +352,7 @@ fun ComposeScreen(
     }
     val locked = sending || sent
     // A cross-post uses one prepared copy that fits every selected destination.
-    val imageLimit = targets.fold(MediaFit.DEFAULT_IMAGE_LIMIT) { size, a -> minOf(size, vm.imageLimit(a)) }
+    val imageLimit = MediaFit.imageLimit(targets.map { vm.imageLimit(it) })
     var confirmResize by remember { mutableStateOf(false) }
     val attachmentRefs = images.map { it.file.ref } + listOfNotNull(video?.ref)
     var unreadable by remember(attachmentRefs) { mutableStateOf<Set<String>?>(if (attachmentRefs.isEmpty()) emptySet() else null) }

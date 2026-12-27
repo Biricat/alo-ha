@@ -6,6 +6,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MediaFitTest {
+    @Test fun onlyTheSelectedDestinationsConstrainThePhoto() {
+        assertEquals(8_000_000, MediaFit.imageLimit(listOf(8_000_000)))
+        assertEquals(3_000_000, MediaFit.imageLimit(listOf(8_000_000, 3_000_000)))
+        assertEquals(950_000, MediaFit.imageLimit(listOf(8_000_000, MediaFit.DEFAULT_IMAGE_LIMIT)))
+        assertEquals(950_000, MediaFit.imageLimit(emptyList()))
+    }
+
     @Test fun videoChecksTotalAndDailyQuotaInBytes() {
         val me = json.parseToJsonElement("""{"videoQuota":8000000000,"videoQuotaDaily":50000000}""")
         val used = json.parseToJsonElement("""{"videoQuotaUsed":7910000000,"videoQuotaUsedDaily":10000000}""")
