@@ -2,7 +2,10 @@ package app.marumaru
 
 import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.platform.iosNavigation
-import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.LocalRippleConfiguration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.heightIn
@@ -244,7 +247,15 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
         dark -> DarkScheme.branded(Brand.darkBackground, Brand.darkText, Brand.darkMuted)
         else -> LightScheme.branded(Brand.lightBackground, Brand.lightText, Brand.lightMuted)
     }
-    MaterialTheme(colorScheme = scheme, typography = premiumType(), content = content)
+    MaterialTheme(colorScheme = scheme, typography = premiumType()) {
+        // Material controls and the theme's default clickable indication share this setting.
+        // Keep the focus indicator for people navigating with a keyboard.
+        val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+        CompositionLocalProvider(
+            LocalRippleConfiguration provides if (keyboard) LocalRippleConfiguration.current else null,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -439,7 +450,7 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                             if (t == news) stateDescription = "New"
                         }
                         .combinedClickable(
-                            interactionSource = source, indication = if (ios) null else LocalIndication.current,
+                            interactionSource = source, indication = null,
                             role = if (post) Role.Button else Role.Tab,
                             onClickLabel = if (post) "New post" else "Open ${t.label}",
                             onLongClickLabel = t.longPress.takeIf { menu },
@@ -450,7 +461,7 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                             }),
                         )
                         .heightIn(min = if (ios) 54.dp else 72.dp)
-                        .alpha(if (ios && pressed) .55f else 1f),
+                        .alpha(if (!pressed) 1f else if (ios) .55f else .72f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (ios) 1.dp else 3.dp, Alignment.CenterVertically),
                 ) {

@@ -15,22 +15,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.marumaru.ui.platform.iosNavigation
 
-/** Plain press feedback on iPhone and Material press feedback on Android. */
+/** A held button dims in place, with each platform's own size and typography. */
 @Composable
 fun TextButton(
     onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
     contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding, content: @Composable RowScope.() -> Unit,
 ) {
     val ink = MaterialTheme.colorScheme.onSurface
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
     if (!iosNavigation) {
         androidx.compose.material3.TextButton(
-            onClick, modifier, enabled, colors = ButtonDefaults.textButtonColors(contentColor = ink),
+            onClick, modifier.alpha(if (pressed) .72f else 1f), enabled,
+            interactionSource = source, colors = ButtonDefaults.textButtonColors(contentColor = ink),
             contentPadding = contentPadding, content = content,
         )
         return
     }
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
     val sheet = LocalSheetAction.current
     val style = if (sheet) MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium)
         else MaterialTheme.typography.labelLarge
