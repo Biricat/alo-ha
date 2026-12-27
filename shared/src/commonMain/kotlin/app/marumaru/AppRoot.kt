@@ -600,7 +600,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     LaunchedEffect(homeTaps) { if (homeTaps != lastTap) { lastTap = homeTaps; if (current) scrollToTop++ } }
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
-    LaunchedEffect(tab.key) {
+    LaunchedEffect(tab.key, vm.feedGeneration) {
         vm.restoreFeed(tab)
         if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) {
             vm.refresh(tab)
@@ -612,6 +612,21 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
         LaunchedEffect(pulled, state.loading, current) {
             if (pulled && (!state.loading || !current)) pulled = false
             if (!current) refresh.pull?.cancelDrag()
+        }
+        if (state.errors.isNotEmpty() && !state.loading && state.posts.isNotEmpty()) {
+            state.updatedAt?.let { time ->
+                val stamp = app.marumaru.ui.screens.timeLabel(
+                    kotlin.time.Instant.fromEpochMilliseconds(time), app.marumaru.model.TimeStyle.Absolute,
+                )
+                Row(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(uiText.feedLastUpdated(stamp), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    app.marumaru.ui.components.TextButton(onClick = { vm.refresh(tab, force = true) }) { Text(uiText.retry) }
+                }
+            }
         }
         RefreshBox(
             isRefreshing = pulled,
