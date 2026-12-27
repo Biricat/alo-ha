@@ -4,11 +4,13 @@ import app.marumaru.features.Draft
 import app.marumaru.features.Groups
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.PhotoUploads
+import app.marumaru.features.UploadStopped
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.Epoch
 import app.marumaru.model.Showcase
+import app.marumaru.net.HttpError
 import app.marumaru.net.json
 import app.marumaru.ui.state.DraftPhoto
 import app.marumaru.ui.state.Outbox
@@ -112,6 +114,41 @@ class OutboxTest {
         val restarted = outbox { _, _ -> error("cannot automatically resend") }
         assertTrue(restarted.active.isEmpty())
         assertEquals(listOf(lee.key, mia.key), calls)
+    }
+
+    @Test fun cancelledOrRejectedRetriesKeepEarlierLostResponsesUntilSuccess() = runBlocking {
+        var attempts = 0
+        val queue = outbox { _, _ ->
+            when (++attempts) {
+                1 -> throw SocketTimeoutException()
+                2 -> throw UploadStopped()
+                3 -> throw HttpError(422, "", "Rejected")
+                else -> null
+            }
+        }
+        var retry = saved
+        repeat(4) { index ->
+            assertTrue(queue.enqueue(retry, listOf(lee), PhotoUploads()) { Draft(saved.text) })
+            queue.active.single().job.join()
+            assertEquals(index + 1, attempts)
+            if (index < 3) {
+                retry = json.decodeFromString<SavedDraft>(json.encodeToString(drafts.single()))
+                assertEquals(setOf(lee.key), retry.review)
+                assertEquals(saved.photos, retry.photos)
+                assertEquals(saved.audiences, retry.audiences)
+            }
+        }
+        assertTrue(drafts.isEmpty())
+        assertEquals(listOf(setOf(lee.key)), posted)
+    }
+
+    @Test fun cancellingTheFirstUploadDoesNotCreateAnUnknownOutcome() = runBlocking {
+        val queue = outbox { _, _ -> throw UploadStopped() }
+        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) { Draft(saved.text) })
+        queue.active.single().job.join()
+        assertTrue(drafts.single().review.isEmpty())
+        assertEquals(saved.selected, drafts.single().selected)
+        assertTrue(posted.isEmpty())
     }
 
     @Test fun cancelQueuedAndPreparingWorkAndKeepFailedFilesEditable() = runBlocking {

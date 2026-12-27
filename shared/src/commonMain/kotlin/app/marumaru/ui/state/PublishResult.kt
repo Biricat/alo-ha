@@ -9,7 +9,13 @@ import app.marumaru.net.HttpError
 import app.marumaru.net.friendly
 import kotlinx.coroutines.CancellationException
 
-internal data class PublishResult(val failed: Map<String, String>, val review: Set<String>)
+internal data class PublishResult(val failed: Map<String, String>, val review: Set<String>) {
+    /** A cancelled upload or rejected retry says nothing about an earlier lost response. */
+    fun reviewAfter(previous: Set<String>, attempted: Set<String>): Set<String> {
+        val acknowledged = attempted - failed.keys
+        return (previous - acknowledged) + review
+    }
+}
 
 /** A thread may have a published prefix even if its last request was explicitly rejected. */
 internal suspend fun publishDestinations(

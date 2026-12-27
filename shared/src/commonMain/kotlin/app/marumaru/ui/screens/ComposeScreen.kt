@@ -491,7 +491,7 @@ fun ComposeScreen(
             if (editing == null) vm.saveDraft(snapshot.copy(review = review + attempting))
             val result = vm.publish(prepared, targets, parts)
             val failed = result.failed
-            review = (review - attempting) + result.review
+            review = result.reviewAfter(review, attempting)
             failures = failed
             sending = false
             // Some took it: trying again goes only to the ones that didn't.

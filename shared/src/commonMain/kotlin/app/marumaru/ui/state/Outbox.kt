@@ -124,7 +124,8 @@ internal class Outbox(
             for (key in keys) {
                 currentCoroutineContext().ensureActive()
                 post.destination = key
-                val attempting = pending.copy(review = pending.review + key)
+                val previousReview = pending.review
+                val attempting = pending.copy(review = previousReview + key)
                 checkpoint(attempting)
                 flush()
                 currentCoroutineContext().ensureActive()
@@ -142,7 +143,7 @@ internal class Outbox(
                 }
                 pending = pending.copy(
                     owners = remaining, selected = remaining, audiences = pending.audiences.filterKeys { it in remaining },
-                    only = pending.only?.intersect(remaining), review = (pending.review - key) + result.review,
+                    only = pending.only?.intersect(remaining), review = result.reviewAfter(previousReview, setOf(key)),
                 )
                 checkpoint(pending)
             }

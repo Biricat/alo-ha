@@ -2,6 +2,7 @@ package app.marumaru
 
 import app.marumaru.features.Draft
 import app.marumaru.features.ImageAttachment
+import app.marumaru.features.UploadStopped
 import app.marumaru.model.Account
 import app.marumaru.model.Epoch
 import app.marumaru.model.Network
@@ -50,6 +51,21 @@ class PublishRecoveryTest {
         assertEquals(setOf(second.key), result.failed.keys)
         val pending = SavedDraft(draft.text, selected = result.failed.keys, review = result.review)
         assertEquals(setOf(second.key), json.decodeFromString<SavedDraft>(json.encodeToString(pending)).review)
+    }
+
+    @Test fun onlyAcknowledgedAccountsLosePriorReviewOnInlineRetry() = runBlocking {
+        val second = author.copy(handle = "@kai")
+        val deselected = author.copy(handle = "@lee")
+        val attempted = setOf(author.key, second.key)
+        for (failure in listOf(UploadStopped(), HttpError(422, "", "Rejected"))) {
+            val result = publishDestinations(draft, listOf(author, second), emptyList()) { account, _ ->
+                if (account == second) throw failure
+                null
+            }
+            assertTrue(result.reviewAfter(emptySet(), attempted).isEmpty())
+            val previous = attempted + deselected.key
+            assertEquals(setOf(second.key, deselected.key), result.reviewAfter(previous, attempted))
+        }
     }
 
     @Test fun aRejectedLaterPartDoesNotMakeTheWholeThreadSafeToRepeat() = runBlocking {
