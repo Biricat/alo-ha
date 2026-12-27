@@ -787,25 +787,37 @@ fun ComposeScreen(
 
         // The footer rides on top of the keyboard: who can see it and how long it is, then the tools.
         HorizontalDivider(thickness = 0.5.dp)
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 32.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        val footer = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 32.dp)
+        val audiencesRow: @Composable (Modifier) -> Unit = { modifier ->
+            Row(modifier, verticalAlignment = Alignment.CenterVertically) {
                 audienceTargets.forEach { a ->
                     AudienceButton(
                         PostOptions.audiences(a),
                         if (audienceTargets.count { it.network == a.network } > 1) a.handle else networkName(a.network, a.host),
                         audiences[a.key], named = targets.size > 1,
-                    ) {
-                        pickingAudience = a.key
-                    }
+                    ) { pickingAudience = a.key }
                 }
             }
-            Row(
-                (if (audienceTargets.isEmpty()) Modifier.fillMaxWidth() else Modifier.weight(1f, fill = false).widthIn(max = 200.dp)).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-            ) { LengthCounts(vm, text, cw.takeIf { cwOn }, targets) }
+        }
+        val countsRow: @Composable (Modifier) -> Unit = { modifier ->
+            Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+                LengthCounts(vm, text, cw.takeIf { cwOn }, targets)
+            }
+        }
+        if (largeType && audienceTargets.isNotEmpty() && targets.size > 1) {
+            // With several destinations, the audience names and counts each need the full width.
+            Column(footer) {
+                audiencesRow(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()))
+                countsRow(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(footer, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (audienceTargets.isNotEmpty()) {
+                    // Give a single audience all the width left by the actual count. Its text can wrap.
+                    audiencesRow(if (audienceTargets.size == 1) Modifier.weight(1f) else Modifier.weight(1f).horizontalScroll(rememberScrollState()))
+                }
+                countsRow(if (audienceTargets.isEmpty()) Modifier.fillMaxWidth() else Modifier.widthIn(max = if (largeType) 140.dp else 160.dp))
+            }
         }
         Row(
             Modifier.fillMaxWidth().imePadding().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
@@ -1019,12 +1031,12 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
 private fun AudienceButton(options: List<NetAudience>, name: String, chosen: String?, named: Boolean, onOpen: () -> Unit) {
     val label = options.firstOrNull { it.id == chosen }?.label ?: "…"
     Row(
-        Modifier.heightIn(min = if (iosNavigation) 44.dp else 48.dp).clip(CircleShape)
+        Modifier.heightIn(min = if (iosNavigation) 44.dp else 48.dp)
             .menuTrigger(uiText.chooseAudience(name), onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
-        Text((if (named) name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text((if (named) name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
