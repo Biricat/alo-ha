@@ -7,6 +7,12 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -74,7 +80,9 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
     fun hidden(m: Media) = conceal && post.hidesMedia(m, true, emptySet())
     val uri = LocalUriHandler.current
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (post.media.size - 1).coerceAtLeast(0))) { post.media.size }
-    var zoomed by remember { mutableStateOf(false) }
+    var zoomPage by rememberSaveable(post.id) { mutableStateOf<Int?>(null) }
+    val zoomed = zoomPage == pager.settledPage
+    var reading by remember(pager.currentPage) { mutableStateOf(false) }
     val still = reduceMotion()
     val covered = LocalCovered.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
@@ -89,8 +97,12 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
         Modifier.fillMaxSize().drawBehind {
             val fade = (1f - abs(drag) / (size.height * 0.5f)).coerceIn(0.2f, 1f)
             drawRect(Color.Black.copy(alpha = fade))
-        }.pointerInput(zoomed, covered, still) {
-            if (zoomed || covered) return@pointerInput
+        }.pointerInput(zoomed, covered, still, reading) {
+            if (zoomed || covered || reading) {
+                settling?.cancel()
+                drag = 0f
+                return@pointerInput
+            }
             val tracker = VelocityTracker()
             fun restore(velocity: Float) {
                 settling?.cancel()
@@ -132,7 +144,12 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 // An adjacent page composed in advance is not a request for the original.
                 m.preview?.let { AsyncImage(it, m.alt, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             } else if (!m.video) {
-                ZoomableImage(m) { zoomed = it }
+                ZoomableImage(m) { zoom ->
+                    if (zoom) {
+                        reading = false
+                        zoomPage = i
+                    } else if (zoomPage == i) zoomPage = null
+                }
             } else if (pager.settledPage == i) {
                 // Dispose the previous decoder after a swipe. Prefetch only the light poster on either side.
                 androidx.compose.runtime.key(m.url) { VideoPage(vm, post, m, playing = resumed && !covered) }
@@ -153,16 +170,29 @@ fun MediaViewer(vm: FeedViewModel, post: Post, start: Int, coverSensitive: Boole
                 IconButton(onClick = { runCatching { uri.openUri(u) } }) { Icon(Ix.Open, uiText.openOriginal, tint = Color.White) }
             }
         }
-        post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }?.alt?.takeIf { it.isNotBlank() }?.let { alt ->
-            Text(
-                alt,
-                color = Color.White,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 6,
-                modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha = 0.6f))
-                    .windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp),
-            )
+        val current = post.media.getOrNull(pager.currentPage)?.takeUnless { hidden(it) }
+        val description = current?.alt?.takeIf { it.isNotBlank() }
+            ?: post.text.takeIf { current?.video == false && post.cw.isNullOrBlank() && it.isNotBlank() }
+        if (!zoomed && description != null) {
+            val scroll = rememberScrollState()
+            var clipped by remember(description) { mutableStateOf(false) }
+            Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(.45f), contentAlignment = Alignment.BottomStart) {
+                Text(
+                    description, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (reading) Int.MAX_VALUE else 3,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    onTextLayout = { if (!reading) clipped = it.hasVisualOverflow },
+                    modifier = Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .72f))
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .then(if (reading) Modifier.verticalScroll(scroll) else Modifier)
+                        .then(if (clipped || reading) Modifier.clickable(onClickLabel = if (reading) uiText.showLess else uiText.showMore) {
+                            reading = !reading
+                        } else Modifier)
+                        .padding(16.dp),
+                )
+            }
         }
+
     }
 }
 
@@ -179,25 +209,36 @@ internal fun boundPan(offset: Offset, scale: Float, viewport: IntSize, aspect: F
     )
 }
 
+/** Anchor the touched pixel while scaling. Pan is already in viewport pixels. */
+internal fun pinchOffset(previous: Offset, ratio: Float, pan: Offset, centroid: Offset, size: IntSize): Offset {
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val anchor = if (centroid == Offset.Unspecified) Offset.Zero else centroid - center
+    return anchor + (previous - anchor) * ratio + pan
+}
+
 @Composable
 private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
     val still = reduceMotion()
     val scope = rememberCoroutineScope()
     var animation by remember { mutableStateOf<Job?>(null) }
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    var scale by rememberSaveable(m.url) { mutableFloatStateOf(1f) }
+    var x by rememberSaveable(m.url) { mutableFloatStateOf(0f) }
+    var y by rememberSaveable(m.url) { mutableFloatStateOf(0f) }
+    fun offset() = Offset(x, y)
+    var centroid by remember { mutableStateOf(Offset.Unspecified) }
+    fun move(value: Offset) { x = value.x; y = value.y }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var aspect by remember(m.url) { mutableFloatStateOf(m.aspect ?: measuredAspect[m.url] ?: 1f) }
     fun transform(zoom: Float, position: Offset) {
         scale = zoom
-        offset = boundPan(position, zoom, viewport, aspect)
+        move(boundPan(position, zoom, viewport, aspect))
         onZoomed(zoom > 1f)
     }
     val state = rememberTransformableState { zoom, pan, _ ->
         animation?.cancel()
         val next = (scale * zoom).coerceIn(1f, 6f)
         // The gesture modifier is outside the layer, so pan is already in screen pixels.
-        transform(next, offset * (next / scale) + pan)
+        transform(next, pinchOffset(offset(), next / scale, pan, centroid, viewport))
     }
     AsyncImage(
         model = m.url.ifBlank { m.thumb },
@@ -207,14 +248,22 @@ private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
             val image = result.painter.intrinsicSize
             if (image.width > 0 && image.height > 0) {
                 aspect = image.width / image.height
-                offset = boundPan(offset, scale, viewport, aspect)
+                move(boundPan(offset(), scale, viewport, aspect))
             }
         },
         modifier = Modifier
             .fillMaxSize()
             .onSizeChanged {
                 viewport = it
-                offset = boundPan(offset, scale, it, aspect)
+                move(boundPan(offset(), scale, it, aspect))
+            }
+            .pointerInput(m.url) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        centroid = event.calculateCentroid(useCurrent = false)
+                    }
+                }
             }
             // Only take pan gestures while zoomed, so the pager can swipe between photos otherwise.
             .transformable(state, canPan = { scale > 1f })
@@ -222,7 +271,7 @@ private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
                 detectTapGestures(onDoubleTap = { tap ->
                     animation?.cancel()
                     val from = scale
-                    val start = offset
+                    val start = offset()
                     val target = if (from > 1f) 1f else 2.5f
                     val center = Offset(size.width / 2f, size.height / 2f)
                     // Keep the tapped pixel under the finger until an image edge reaches the viewport.
@@ -237,8 +286,8 @@ private fun ZoomableImage(m: Media, onZoomed: (Boolean) -> Unit) {
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                translationX = offset.x
-                translationY = offset.y
+                translationX = x
+                translationY = y
             },
     )
 }
