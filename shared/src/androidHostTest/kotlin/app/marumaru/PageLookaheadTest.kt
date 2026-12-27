@@ -51,6 +51,19 @@ class PageLookaheadTest {
         }
     }
 
+    @Test fun twoTallPhotosCanCoverASlowPageOnlyAfterSustainedForwardMotion() {
+        val paging = PageLookahead()
+        fun at(row: Int, now: Long, delay: Long = 700, back: Boolean = false) =
+            paging.shouldRequest(PageViewport(row, row + 1, 60, 1, back), now, delay, false)
+        assertFalse(at(0, 0))
+        assertFalse(at(50, 500)) // one big jump, eight rows left
+        assertTrue(at(51, 620)) // seven rows at 120ms give the response 840ms
+        assertFalse(at(50, 740, back = true))
+        assertFalse(at(51, 860))
+        assertFalse(at(52, 980, delay = 100))
+        assertFalse(at(53, 2_200))
+    }
+
     @Test fun directionSpeedAndHostTimingChangeTheTrigger() {
         fun request(elapsed: Long, latency: Long, backward: Boolean = false): Boolean {
             val lookahead = PageLookahead()

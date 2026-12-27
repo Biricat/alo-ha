@@ -23,6 +23,7 @@ internal class PageLookahead {
     private var first = -1
     private var changedAt = 0L
     private var rate = 0.0
+    private var forwardSteps = 0
     private var furthest = 0
     private var requested = 0
 
@@ -32,8 +33,11 @@ internal class PageLookahead {
     fun shouldRequest(view: PageViewport, now: Long, latencyMs: Long?, saving: Boolean): Boolean {
         val row = view.first / view.columns
         val elapsed = now - changedAt
-        if (first < 0 || row < first || elapsed !in 0L..1_000L || view.backward) rate = 0.0
-        else if (row > first) {
+        if (first < 0 || row < first || elapsed !in 0L..1_000L || view.backward) {
+            rate = 0.0
+            forwardSteps = 0
+        } else if (row > first) {
+            forwardSteps++
             val speed = (row - first).toDouble() / elapsed.coerceAtLeast(16)
             rate = if (rate == 0.0) speed else 0.6 * rate + 0.4 * speed
         }
@@ -52,7 +56,11 @@ internal class PageLookahead {
         val remaining = (view.total - view.last - 1).coerceAtLeast(0)
         val lead = if (rate == 0.0) 0 else {
             val travel = ceil(rate * ((latencyMs ?: 650L).coerceIn(100L, 3_000L) + 150)).toInt()
-            (travel + 1).coerceIn(1, (visible * 2).coerceIn(3, 14))
+            // Two tall photos can fill a phone. At 120 ms per row a two-screen cap
+            // would leave just 480 ms for a 700 ms page. Allow up to eight rows
+            // after consecutive forward moves, without treating a lone jump as a fling.
+            val limit = (visible * 2).coerceIn(if (forwardSteps >= 2) 8 else 3, 14)
+            (travel + 1).coerceIn(1, limit)
         }
         if (remaining > lead * view.columns) return false
         requested++
