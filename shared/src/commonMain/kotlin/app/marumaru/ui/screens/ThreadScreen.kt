@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.style.TextDirection
 import app.marumaru.ui.components.ChoiceChip
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.marumaru.ui.components.hideKeyboardOnDrag
@@ -363,7 +364,13 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                     maxLines = if (androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f) 2 else 6,
                     decorationBox = { inner ->
-                        if (text.isEmpty()) Text(if (onCleared != null) uiText.writeReply else uiText.replyToHandle(isolateHandle(target.handle)), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = muted)
+                        // The editable field already announces the recipient, including while typing.
+                        if (text.isEmpty()) Text(
+                            if (onCleared != null) uiText.writeReply else uiText.replyToHandle(isolateHandle(target.handle)),
+                            modifier = Modifier.clearAndSetSemantics {},
+                            style = MaterialTheme.typography.bodyLarge, maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = muted,
+                        )
                         inner()
                     },
                 )

@@ -965,7 +965,7 @@ private fun Plain(locked: Boolean, value: String, onChange: (String) -> Unit, hi
     textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
     cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
     modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
-    decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
+    decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, modifier = Modifier.clearAndSetSemantics {}, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
 )
 
 @Composable
