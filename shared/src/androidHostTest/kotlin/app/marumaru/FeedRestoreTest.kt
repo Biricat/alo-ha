@@ -47,6 +47,14 @@ class FeedRestoreTest {
         assertEquals(first, FeedSnapshot.decode(renewed, "following", stored)?.posts?.single())
     }
 
+    @Test fun switchingPublicServersInvalidatesTheOldSnapshot() {
+        val a = owner.copy(servers = mapOf("Mastodon" to "one.example"))
+        val b = owner.copy(servers = mapOf("Mastodon" to "two.example"))
+        val saved = FeedSnapshot.encode(a, "all", 123L, listOf(first.copy(network = Network.Mastodon)))
+        assertNull(FeedSnapshot.decode(b, "all", saved))
+        assertEquals("1", FeedSnapshot.decode(a, "all", saved)?.posts?.single()?.id)
+    }
+
     @Test fun unownedDamagedAndEmptySnapshotsAreCacheMisses() {
         val empty = FeedSnapshot.encode(owner, "following", 123L, emptyList())
         for (data in listOf("[]", "{", empty, "null")) assertNull(FeedSnapshot.decode(owner, "following", data))

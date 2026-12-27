@@ -1235,9 +1235,13 @@ class FeedViewModel : ViewModel() {
     private val disk = kotlinx.coroutines.sync.Mutex()
     internal var feedGeneration by mutableStateOf(prefs.getLong("feedGeneration", 0L))
         private set
-    private fun owner() = FeedOwner(accounts, feedGeneration).copy(
-        servers = Sources.all(accounts).mapNotNull { source -> source.host?.let { source.label to it } }.toMap(),
-    )
+    private fun owner(key: String): FeedOwner {
+        val owner = FeedOwner(accounts, feedGeneration)
+        if (key != AllTab.key && key != ForYouTab.key) return owner
+        return owner.copy(servers = Sources.all(accounts).mapNotNull { source ->
+            source.host?.let { source.key to it }
+        }.toMap())
+    }
     private fun fileName(key: String): String {
         val scope = if (key == ForYouTab.key) "-${forYou.scopeId}" else ""
         return "$feedGeneration-${key.hashCode().toUInt()}$scope.json"
@@ -1248,25 +1252,25 @@ class FeedViewModel : ViewModel() {
 
     internal fun restoreFeed(tab: HomeTab) {
         if (!savedTabs.remove(tab.key) || !feed(tab).acceptsSavedPosts()) return
-        val reader = owner()
+        val reader = owner(tab.key)
         val path = joinPath(feedDir, fileName(tab.key))
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 val text = disk.withLock { runCatching { readFileText(path) }.getOrNull() }
                 text?.let { FeedSnapshot.decode(reader, tab.key, it) }
             } ?: return@launch
-            if (reader != owner() || path != joinPath(feedDir, fileName(tab.key)) || tab !in allTabs || !feed(tab).acceptsSavedPosts()) return@launch
+            if (reader != owner(tab.key) || path != joinPath(feedDir, fileName(tab.key)) || tab !in allTabs || !feed(tab).acceptsSavedPosts()) return@launch
             setFeed(tab) { it.copy(posts = saved.posts, updatedAt = saved.updatedAt) }
         }
     }
 
     private fun saveFeed(key: String, posts: List<Post>, time: Long) {
         if (key.startsWith("custom-draft:")) return
-        val writer = owner()
+        val writer = owner(key)
         val path = joinPath(feedDir, fileName(key))
         viewModelScope.launch {
             disk.withLock {
-                if (writer != owner() || path != joinPath(feedDir, fileName(key))) return@withLock
+                if (writer != owner(key) || path != joinPath(feedDir, fileName(key))) return@withLock
                 withContext(Dispatchers.IO) {
                     runCatching {
                         makeDirs(feedDir)
