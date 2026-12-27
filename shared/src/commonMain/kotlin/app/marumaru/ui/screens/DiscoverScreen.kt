@@ -34,6 +34,7 @@ import app.marumaru.net.query
 import app.marumaru.net.time
 import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.DiscoverSearch
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.text.RichName
 import app.marumaru.ui.theme.Ix
@@ -87,6 +88,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,6 +110,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val searchSaver = listSaver<DiscoverSearch, Any>(
+    save = { listOf(it.text, it.network?.name.orEmpty(), it.attempt) },
+    restore = { values -> DiscoverSearch(values[0] as String, Network.entries.firstOrNull { it.name == values[1] }, values[2] as Int) },
+)
+
 /**
  * Discover: one search across every network, then a tab per network with what that network offers —
  * trends, people, feeds/communities/channels, news and popular posts. "All" mixes the best of each.
@@ -115,44 +122,46 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DiscoverScreen(vm: FeedViewModel, bottom: PaddingValues) {
     var query by rememberSaveable { mutableStateOf("") }
-    var submitted by rememberSaveable { mutableStateOf<String?>(null) }
-    // A trend tapped on one network's tab searches that network only.
-    var scope by rememberSaveable { mutableStateOf<Network?>(null) }
-    // The network tab you're on: searching from it searches that network, and it's where you come back to.
+    var request by rememberSaveable(stateSaver = searchSaver) { mutableStateOf(DiscoverSearch()) }
     var tab by rememberSaveable { mutableStateOf<Network?>(null) }
-    var results by remember { mutableStateOf<SearchResults?>(null) }
-    // Results show as each network answers; [searching] until they all have.
-    var searching by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.loadDiscover() }
-    // Back leaves the results first, then Discover.
-    BackHandler(submitted != null && !LocalCovered.current) { query = ""; submitted = null }
-    val load = remember(submitted, scope) { submitted?.takeIf { it.isNotBlank() }?.let { q -> vm.searchLoad(q, scope) { results = it } } }
-    LaunchedEffect(load) {
-        results = null
-        load?.let {
-            searching = true
-            try { it.start() } finally { searching = false }
-        }
-    }
-    // A search starts on the tab you're on; the chips in the results change what it searches.
-    val search: (String) -> Unit = { q -> query = q; scope = tab; submitted = q.trim() }
+    val clear = { query = ""; request = request.clear() }
+    BackHandler(request.active && !LocalCovered.current, clear)
+    val search: (String) -> Unit = { q -> query = q; request = request.submit(q, tab) }
 
     Scaffold(
         modifier = Modifier.padding(bottom),
         topBar = {
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                if (submitted == null) Text("Discover", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
-                SearchField(query, { query = it }, onSearch = search, onClear = { query = ""; submitted = null }, active = submitted != null, scope = if (submitted == null) tab else null)
+                if (!request.active) Text("Discover", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(bottom = 10.dp))
+                SearchField(query, { query = it }, onSearch = search, onClear = clear, active = request.active, scope = if (request.active) request.network else tab)
             }
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
-            if (submitted.isNullOrBlank()) {
-                Browse(vm, tab, { tab = it }, onTopic = { t -> t.feed?.let { vm.push(Route.ShowcaseOf(it)) } ?: if (t.name.startsWith("#")) vm.push(Route.Tag(t.name.removePrefix("#"), t.network)) else run { query = t.name; scope = t.network; submitted = t.name } })
+            if (!request.active) {
+                Browse(vm, tab, { tab = it }, onTopic = { t -> t.feed?.let { vm.push(Route.ShowcaseOf(it)) } ?: if (t.name.startsWith("#")) vm.push(Route.Tag(t.name.removePrefix("#"), t.network)) else run { query = t.name; request = request.submit(t.name, t.network) } })
                 return@Column
             }
-            // The chips stay while a new search loads (each list shows its own spinner).
-            Results(vm, results ?: SearchResults(emptyList(), emptyList(), emptyList()), "$submitted|$scope", scope, { scope = it }, searching || results == null, hasMore = { load?.hasMore == true }) { load?.more() }
+            // The results, progress and pagination scope all belong to this attempt. Cancelling
+            // an old search cannot switch off the new spinner or inject its late second page.
+            val active = request
+            val generation = vm.feedGeneration
+            androidx.compose.runtime.key(active, generation) {
+                var results by remember { mutableStateOf(SearchResults(emptyList(), emptyList(), emptyList())) }
+                var searching by remember { mutableStateOf(true) }
+                val load = remember {
+                    vm.searchLoad(active.text, active.network) {
+                        if (request == active && generation == vm.feedGeneration) results = it
+                    }
+                }
+                LaunchedEffect(load) {
+                    try { load.start() } finally { searching = false }
+                }
+                Results(vm, results, active.network, { request = request.select(it) }, searching,
+                    load.pageFailures.values.joinToString("\n").ifEmpty { null },
+                    hasMore = { load.hasMore }) { retry -> load.more(retry) }
+            }
         }
     }
 }
@@ -497,8 +506,8 @@ internal fun searchShowcases(items: List<Showcase>, filter: FilterSpec) =
 
 @Composable
 // The loader comes as two functions: an inner class as a parameter crashes Compose's release build (no $stable).
-private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope: Network?, onScope: (Network?) -> Unit, searching: Boolean, hasMore: () -> Boolean, more: suspend () -> Unit) {
-    var loadingMore by remember(search) { mutableStateOf(false) }
+private fun Results(vm: FeedViewModel, all: SearchResults, scope: Network?, onScope: (Network?) -> Unit, searching: Boolean, pageError: String?, hasMore: () -> Boolean, more: suspend (Boolean) -> Unit) {
+    var loadingMore by remember { mutableStateOf(false) }
     // Each chip searches that network; All searches every network.
     val r = all
     // Fixed order (nothing moves when you tap); opens scrolled to the chip that's on.
@@ -520,7 +529,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     val matching = remember(r.posts, vm.filter) { r.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true) }
     val people = remember(r.people, vm.filter) { r.people.filterNot { vm.filter.hidesAuthor(it.network, it.handle, it.host, it.id) } }
     // Keep the first response in place while slower networks add more categories.
-    val order = remember(search) { linkedSetOf("Posts", "People") }
+    val order = remember { linkedSetOf("Posts", "People") }
     val counts = buildMap {
         put("Posts", matching.size)
         put("People", people.size)
@@ -532,6 +541,11 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
     val still = reduceMotion()
     val pager = rememberPagerState { titles.size }
     val scope = rememberCoroutineScope()
+    fun loadPage(retry: Boolean) {
+        if (loadingMore || searching || !hasMore()) return
+        loadingMore = true
+        scope.launch { try { more(retry) } finally { loadingMore = false } }
+    }
     PrimaryScrollableTabRow(
         selectedTabIndex = pager.currentPage.coerceIn(titles.indices),
         edgePadding = 8.dp,
@@ -559,7 +573,9 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
                 } else PostFeed(
                     vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
                     current = page == pager.currentPage && page == pager.settledPage,
-                    onLoadMore = { if (!loadingMore && hasMore()) { loadingMore = true; scope.launch { runCatching { more() }; loadingMore = false } } },
+                    onLoadMore = { loadPage(false) },
+                    pageRetry = pageError?.let { PageRetry(it) { loadPage(true) } },
+                    pageInfo = PageInfo(hasMore(), active = page == pager.currentPage && page == pager.settledPage),
                 )
             }
             "Groups" -> if (groups.isEmpty()) { if (searching) Loading() else NothingHere(vm, "No groups found.", all.errors) } else LazyColumn(Modifier.fillMaxSize()) {

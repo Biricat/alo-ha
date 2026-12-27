@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import app.marumaru.ui.components.ActivityIndicator
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
@@ -146,6 +145,14 @@ internal fun TrackVisiblePosts(
     }
 }
 
+/** An error in an older page keeps the existing rows and their scroll state on screen. */
+class PageRetry(val message: String, val retry: () -> Unit)
+
+internal fun FeedViewModel.pageRetry(tab: app.marumaru.ui.state.HomeTab): PageRetry? =
+    feed(tab).pageFailures.values.takeIf { it.isNotEmpty() }?.let { errors ->
+        PageRetry(errors.distinct().joinToString("\n")) { loadMore(tab, retry = true) }
+    }
+
 /**
  * A list of posts in any layout. [header] scrolls with the list (profile header etc.);
  * the Video layout pages full-screen and has no header.
@@ -162,6 +169,8 @@ fun PostFeed(
     header: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     loadingMore: Boolean = false,
+    pageRetry: PageRetry? = null,
+    pageInfo: PageInfo? = null,
     forYou: Boolean = false,
     groupCopies: Boolean = false,
     /** Changes on each refresh; the list then scrolls back to the top. */
@@ -173,9 +182,17 @@ fun PostFeed(
     current: Boolean = true,
 ) {
     val still = app.marumaru.ui.platform.reduceMotion()
-    val loadMore by rememberUpdatedState(onLoadMore)
+    val loadMore by rememberUpdatedState(onLoadMore.takeIf { pageRetry == null })
+    val paging = remember(resetKey, vm.feedGeneration, display.layout) { PageLookahead() }
+    val headerRows = if (header == null) 0 else 1
     val footer = @Composable {
         if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
+        else if (pageRetry != null) EmptyItem(pageRetry.message, uiText.retry, pageRetry.retry)
+        else if (paging.manual && pageInfo?.hasNext != false && loadMore != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                app.marumaru.ui.components.TextButton(onClick = { loadMore?.invoke() }) { androidx.compose.material3.Text(uiText.loadOlder) }
+            }
+        }
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
     val rows = remember(all, display.layout, vm.deleted, vm.overrides) {
@@ -190,7 +207,10 @@ fun PostFeed(
         val autoplay = remember { AutoplayFocus() }
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides autoplay) {
             when (display.layout) {
-                Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell, current) }
+                Layout.Shorts -> Box(modifier.fillMaxSize()) {
+                    ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, loadMore, onSeen, onDwell, current)
+                    if (pageRetry != null && !loadingMore) androidx.compose.material3.Surface(Modifier.align(Alignment.BottomCenter)) { footer() }
+                }
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
                     PreparePreviews(vm, posts, display, current) {
@@ -211,12 +231,16 @@ fun PostFeed(
                             if (resetKey > 0 && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) state.requestScrollToItem(0)
                         }
                     }
-                    // Ask for the next page a few rows before the end, so scrolling doesn't hit a wall.
-                    LaunchedEffect(state, posts.size, loadingMore) {
-                        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 12 }
-                            .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
+                    paging.Observe(pageInfo, posts.size, loadingMore, vm.savingData, loadMore) {
+                        val layout = state.layoutInfo
+                        val items = layout.visibleItemsInfo
+                        if (layout.viewportSize.height <= 0 || layout.totalItemsCount != posts.size + headerRows + 1) null
+                        else PageViewport(
+                            ((items.firstOrNull()?.index ?: 0) - headerRows).coerceAtLeast(0),
+                            ((items.lastOrNull()?.index ?: 0) - headerRows).coerceAtMost(posts.lastIndex),
+                            posts.size, 3, state.lastScrolledBackward,
+                        )
                     }
-                    val headerRows = if (header == null) 0 else 1
                     TrackVisiblePosts(current, onSeen, onDwell) {
                         state.layoutInfo.visibleItemsInfo.mapNotNull { posts.visiblePost(it.index, it.key, headerRows) }
                     }
@@ -246,12 +270,16 @@ fun PostFeed(
                             if (resetKey > 0 && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) state.requestScrollToItem(0)
                         }
                     }
-                    // Re-checked after every load too: a page that added nothing visible must still lead to the next one.
-                    LaunchedEffect(state, posts.size, loadingMore) {
-                        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 }
-                            .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
+                    paging.Observe(pageInfo, posts.size, loadingMore, vm.savingData, loadMore) {
+                        val layout = state.layoutInfo
+                        val items = layout.visibleItemsInfo
+                        if (layout.viewportSize.height <= 0 || layout.totalItemsCount != posts.size + headerRows + 1) null
+                        else PageViewport(
+                            ((items.firstOrNull()?.index ?: 0) - headerRows).coerceAtLeast(0),
+                            ((items.lastOrNull()?.index ?: 0) - headerRows).coerceAtMost(posts.lastIndex),
+                            posts.size, 1, state.lastScrolledBackward,
+                        )
                     }
-                    val headerRows = if (header == null) 0 else 1
                     TrackVisiblePosts(current, onSeen, onDwell) {
                         state.layoutInfo.visibleItemsInfo.mapNotNull { posts.visiblePost(it.index, it.key, headerRows) }
                     }

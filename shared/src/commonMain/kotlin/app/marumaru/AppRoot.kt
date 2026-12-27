@@ -94,6 +94,8 @@ import app.marumaru.ui.screens.NetworkLogo
 import app.marumaru.ui.screens.NothingHere
 import app.marumaru.ui.screens.OnboardingScreen
 import app.marumaru.ui.screens.PostFeed
+import app.marumaru.ui.screens.PageInfo
+import app.marumaru.ui.screens.pageRetry
 import app.marumaru.ui.screens.ProfileScreen
 import app.marumaru.ui.screens.ReaderScreen
 import app.marumaru.ui.screens.RelaysScreen
@@ -685,12 +687,20 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
             val posts = rememberSteady(matching)
+            val pending = remember(state.posts) { state.posts.any { it.picturesPending } }
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
                     if (Has.deviceFollows) uiText.emptyFollowingLocal else uiText.emptyFollowing,
                     actions = listOfNotNull(EmptyScreenAction(uiText.followSomeone, Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction(uiText.addAccount, Ix.Accounts, onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading && !pulled -> LateLoading() // the first posts usually land within about a second
+                posts.isEmpty() && state.pageFailures.isNotEmpty() -> NothingHere(vm, "", state.pageFailures.values.toList()) {
+                    vm.loadMore(tab, retry = true)
+                }
+                posts.isEmpty() && matching.isEmpty() && state.hasMore && !state.loading && vm.view.display.layout != app.marumaru.model.Layout.Shorts ->
+                    PostFeed(vm, posts, vm.view.display, vm.filter.cw, resetKey = state.version,
+                        onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
+                        current = current, pageInfo = PageInfo(true, vm.pageLatencyMs(tab), state.completedPages, current))
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
@@ -710,7 +720,8 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     PostFeed(
                         vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
                         groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
-                        current = current,
+                        current = current, pageRetry = vm.pageRetry(tab),
+                        pageInfo = PageInfo(state.hasMore || pending, vm.pageLatencyMs(tab), state.completedPages, current && !state.loading),
                     )
                 }
             }

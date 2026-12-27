@@ -761,7 +761,7 @@ private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: 
         when {
             posts.isEmpty() && (state.loading || !state.loaded) -> Loading()
             posts.isEmpty() -> EmptyScreen("Nothing comes through with this recipe right now.")
-            else -> PostFeed(vm, posts, vm.view.display, vm.filter.cw, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore)
+            else -> PostFeed(vm, posts, vm.view.display, vm.filter.cw, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore, pageRetry = vm.pageRetry(tab))
         }
     }
 }

@@ -179,6 +179,9 @@ data class FeedState(
     val loaded: Boolean = false,
     val next: Map<String, String> = emptyMap(),
     val loadingMore: Boolean = false,
+    val pageFailures: Map<String, String> = emptyMap(),
+    val completedPages: Int = 0,
+    val consumedCursors: Map<String, Set<String>> = emptyMap(),
     val updatedAt: Long? = null,
     /** Bumped on every refresh, so the list jumps back to the top. */
     val version: Int = 0,
@@ -859,7 +862,10 @@ class FeedViewModel : ViewModel() {
         activeRefresh[tab.key] = run
         jobsFor[tab.key] = jobs
         checkUpTo.remove(tab.key)
-        setFeed(tab) { it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), version = version) }
+        setFeed(tab) {
+            it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), version = version,
+                pageFailures = emptyMap(), completedPages = 0, consumedCursors = emptyMap())
+        }
 
         suspend fun deliver(label: String, posts: List<Post>) {
             if (posts.isEmpty() || activeRefresh[tab.key] !== run) return
@@ -1188,20 +1194,23 @@ class FeedViewModel : ViewModel() {
     }
 
     /** Loads the next page from every source that still has one. Called as the list nears its end. */
-    fun loadMore(tab: HomeTab) {
-        if (checkFurther(tab)) return
+    fun loadMore(tab: HomeTab, retry: Boolean = false) {
+        if (!retry && checkFurther(tab)) return
         val state = feed(tab)
         if (state.loading || state.loadingMore || !state.hasMore) return
         // Renewed account tokens must be read again before using a saved cursor.
         val sources = if (tab == AllTab || tab == ForYouTab || tab == FollowingTab) sourcesFor(tab) else jobsFor[tab.key].orEmpty()
-        val jobs = sources.filter { (label, _) -> label in state.next }
+        val cursors = state.next.pagesToRead(state.pageFailures, retry)
+        val jobs = sources.filter { it.key in cursors }.distinctBy { it.key }
+        val generation = feedGeneration
+        fun current() = feedGeneration == generation && feed(tab).version == state.version
         if (jobs.isEmpty()) return
         paging[tab.key] = viewModelScope.launch {
             setFeed(tab) { it.copy(loadingMore = true) }
             jobs.map { source ->
                 val label = source.key
                 launch {
-                    val cursor = feed(tab).next[label] ?: return@launch
+                    val cursor = cursors.getValue(label)
                     try {
                         val page = readSource(source, cursor, feed(tab).posts).tagged().let { pg ->
                             if (tab == ForYouTab) {
@@ -1209,23 +1218,26 @@ class FeedViewModel : ViewModel() {
                                 pg.copy(posts = rankPage(pg.posts.filter { it.id !in seenIds }))
                             } else pg
                         }
-                        setFeed(tab) { s ->
+                        if (current() && feed(tab).next[label] == cursor) setFeed(tab) { s ->
                             s.copy(
                                 posts = (s.posts + if (tab == ForYouTab) page.posts else inOrder(page.posts, sortOf(tab))).distinctBy { it.id },
                                 // A source has run out when it stops handing back a new cursor. A page can be empty and still have
                                 // more after it (everything on it was a filtered reply), so emptiness alone doesn't end it.
-                                next = if (page.next != null && page.next != cursor) s.next + (label to page.next!!) else s.next - label,
+                                next = s.next.afterPage(label, cursor, page.next, s.consumedCursors[label].orEmpty()),
+                                consumedCursors = s.consumedCursors + (label to (s.consumedCursors[label].orEmpty() + cursor)),
+                                pageFailures = s.pageFailures - label,
                             )
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // That source stops here; the line above the feed says why (pull to refresh tries again).
-                        setFeed(tab) { it.copy(next = it.next - label, errors = (it.errors + "${source.label}: ${e.friendly}").distinct()) }
+                        if (current() && feed(tab).next[label] == cursor) setFeed(tab) {
+                            it.copy(pageFailures = it.pageFailures + (label to uiText.couldntLoadMoreFromNetworkReason(source.label, e.friendly)))
+                        }
                     }
                 }
             }.joinAll()
-            setFeed(tab) { it.copy(loadingMore = false) }
+            if (current()) setFeed(tab) { it.copy(loadingMore = false, completedPages = it.completedPages + 1) }
         }
     }
 
@@ -1667,6 +1679,9 @@ class FeedViewModel : ViewModel() {
     inner class SearchLoad(private val q: String, private val only: Network?, private val show: (SearchResults) -> Unit) {
         private var cur = SearchResults(emptyList(), emptyList(), emptyList())
         val hasMore get() = cur.next.isNotEmpty()
+        private val consumed = mutableMapOf<Network, MutableSet<String>>()
+        var pageFailures by mutableStateOf(emptyMap<Network, String>())
+            private set
 
         private fun add(scope: kotlinx.coroutines.CoroutineScope, parts: List<SearchResults>) {
             val knownPosts = cur.posts.mapTo(HashSet()) { it.id }
@@ -1697,17 +1712,24 @@ class FeedViewModel : ViewModel() {
             if (gathering) { window.cancel(); gathering = false; add(this, early.toList()); early.clear() }
         }
 
-        /** The next page from every network that has one, each landing below as it answers. */
-        suspend fun more() = kotlinx.coroutines.coroutineScope {
-            cur.next.map { (n, cursor) ->
-                launch(Dispatchers.IO) {
-                    val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor) }
-                        .onFailure { if (it !is CancellationException) withContext(Dispatchers.Main) { message = uiText.couldntLoadMoreFromNetworkReason(n.label, it.friendly) } }.getOrNull()
-                    val ready = page?.let { quickLabels(it.posts) }.orEmpty()
-                    withContext(Dispatchers.Main) {
-                        val next = page?.next?.takeIf { it != cursor }
-                        cur = cur.copy(next = if (next == null) cur.next - n else cur.next + (n to next))
+        /** Results and errors stay with this search, including late page responses. */
+        suspend fun more(retry: Boolean) = kotlinx.coroutines.coroutineScope {
+            cur.next.pagesToRead(pageFailures, retry).map { (n, cursor) ->
+                launch {
+                    try {
+                        val page = withContext(Dispatchers.IO) {
+                            Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor)
+                        }
+                        val ready = quickLabels(page.posts)
+                        val history = consumed.getOrPut(n) { mutableSetOf() }
+                        cur = cur.copy(next = cur.next.afterPage(n, cursor, page.next, history))
+                        history += cursor
+                        pageFailures = pageFailures - n
                         add(this@coroutineScope, listOf(SearchResults(ready, emptyList(), emptyList())))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        pageFailures = pageFailures + (n to uiText.couldntLoadMoreFromNetworkReason(n.label, e.friendly))
                     }
                 }
             }.joinAll()
@@ -1918,10 +1940,11 @@ class FeedViewModel : ViewModel() {
 
     fun refreshInbox() {
         if (inboxLoading || accounts.isEmpty()) return
+        cancelInboxPaging()
         viewModelScope.launch {
             inboxLoading = true
             inboxErrors = emptyList()
-            inboxEnded.clear()
+            val generation = feedGeneration
             // What answers within the first second is merged together; later answers merge as they come.
             val early = mutableListOf<Notice>()
             var gathering = true
@@ -1930,7 +1953,10 @@ class FeedViewModel : ViewModel() {
                 launch {
                     try {
                         val found = InboxCheck.labelled(withContext(Dispatchers.IO) { Social.notifications(a, renewed) }, filter)
-                        if (gathering) early += found else mergeNotices(found)
+                        if (generation == feedGeneration) {
+                            inboxPages = inboxPages.first(a.key, found)
+                            if (gathering) early += found else mergeNotices(found)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1972,26 +1998,54 @@ class FeedViewModel : ViewModel() {
         settings.edit { putLong("inboxSeen", newest) }
     }
 
-    /** Accounts with no older notifications left to load. */
-    private val inboxEnded = mutableSetOf<String>()
+    internal var inboxPages by mutableStateOf(InboxPages())
+        private set
     var inboxLoadingMore by mutableStateOf(false)
         private set
+    private var olderInbox: kotlinx.coroutines.Job? = null
 
-    /** The next older page of notifications from every account, appended (newest first overall). */
-    fun loadMoreInbox() {
-        if (inboxLoading || inboxLoadingMore) return
-        val todo = accounts.filter { it.key !in inboxEnded }
+    internal fun cancelInboxPaging(resetBudget: Boolean = false) {
+        olderInbox?.cancel()
+        olderInbox = null
+        inboxLoadingMore = false
+        if (resetBudget) inboxPages = inboxPages.copy(skipped = 0)
+    }
+
+    /** Each round is based on per-account cursors, never the length of the filtered list. */
+    fun loadMoreInbox(manual: Boolean = false) {
+        if (inboxLoading || inboxLoadingMore || inboxKinds.isEmpty()) return
+        if (!manual && (!inboxPages.automatic || savingData)) return
+        val cursors = inboxPages.requests(retry = manual && inboxPages.failures.isNotEmpty())
+        val todo = accounts.filter { it.key in cursors }
         if (todo.isEmpty()) return
+        val generation = feedGeneration
+        val kinds = inboxKinds
+        val rules = filter
+        fun current() = generation == feedGeneration && rules == filter && kinds == inboxKinds
         inboxLoadingMore = true
-        viewModelScope.launch {
+        olderInbox = viewModelScope.launch {
+            val known = notices.mapTo(HashSet()) { it.id }
+            var matched = false
             todo.map { a ->
                 launch {
-                    val oldest = notices.filter { it.id.startsWith(a.key + ":") }.minByOrNull { it.at } ?: return@launch run { inboxEnded += a.key }
-                    val more = InboxCheck.labelled(runCatching { withContext(Dispatchers.IO) { Social.notifications(a, renewed, oldest) } }.getOrDefault(emptyList()), filter)
-                        .filter { n -> notices.none { it.id == n.id } }
-                    if (more.isEmpty()) inboxEnded += a.key else mergeNotices(more)
+                    try {
+                        val page = InboxCheck.labelled(withContext(Dispatchers.IO) {
+                            Social.notifications(a, renewed, cursors.getValue(a.key))
+                        }, rules)
+                        if (current()) {
+                            inboxPages = inboxPages.advanced(a.key, page, known)
+                            if (page.any { it.id !in known && it.kind in kinds && !rules.hidesNotice(it) }) matched = true
+                            mergeNotices(page)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (current()) inboxPages = inboxPages.copy(failures = inboxPages.failures +
+                            (a.key to uiText.couldntLoadMoreFromNetworkReason(networkName(a.network, a.host), e.friendly)))
+                    }
                 }
             }.joinAll()
+            if (current()) inboxPages = inboxPages.finish(matched, manual)
             inboxLoadingMore = false
         }
     }
@@ -3168,6 +3222,8 @@ class FeedViewModel : ViewModel() {
         stack.removeAll { it != Route.Accounts }
         undo = null
         message = null
+        cancelInboxPaging(resetBudget = true)
+        inboxPages = inboxPages.remove(a.key)
         notices = notices.filterNot { it.id.startsWith(a.key + ":") }
         inboxErrors = emptyList()
         forgetFeeds()
