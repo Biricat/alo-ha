@@ -78,6 +78,9 @@ data class NetAudience(val id: String, val label: String)
 object PrivateNet {
     private val manifests = HashMap<String, NetManifest>()
 
+    /** For skipping previews only. A normalized match must never grant access to credentials. */
+    fun privateImageServer(server: String) = imageSessions.keys.any { normalizedServer(it) == server }
+
     // Shared by the cache and the network client. A queued image must never pick up a different
     // account's credentials if someone signs out or changes accounts before the transfer starts.
     const val IMAGE_SESSION_HEADER = "X-Aloha-Image-Session"
@@ -100,9 +103,6 @@ object PrivateNet {
         // Names for headers and labels before any request has been made.
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
     }
-
-    /** For skipping previews only. A normalized match must never grant access to credentials. */
-    fun privateImageServer(server: String) = imageSessions.keys.any { normalizedServer(it) == server }
 
     /** Ktor's URLBuilder reports 0 when the HTTPS URL omits its port. */
     internal fun imageToken(host: String, port: Int, https: Boolean, session: String?): String? {
