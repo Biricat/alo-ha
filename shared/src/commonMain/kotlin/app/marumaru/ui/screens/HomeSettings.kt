@@ -69,6 +69,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -282,7 +283,7 @@ fun ForYouScreen(vm: FeedViewModel) {
                         "It has learned from ${s.updates} things you did. Changes apply as you scroll and when you pull to refresh.",
                 )
             }
-            item { Part("Show me", "Popular, newer, photos, replies, reposts") { vm.push(Route.ForYouPart("show")) } }
+            item { Part("Show me", uiText.rankingControls) { vm.push(Route.ForYouPart("show")) } }
             item { Part("Networks and servers", count(s.servers.size, "server you engage with", "servers you engage with")) { vm.push(Route.ForYouPart("sources")) } }
             item {
                 Part("Posts it learned from", count(memories.count { it.kind != "Opened" }, "post you engaged with", "posts you engaged with") +
@@ -324,8 +325,24 @@ fun ForYouPartScreen(vm: FeedViewModel, part: String) {
     Scaffold(topBar = { AppBar(title = title, navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             when (part) {
-                "show" -> ForYou.Knob.entries.forEach { k ->
-                    item(key = "k:${k.name}") { Tuner(k.label, s.knobs[k] ?: 0.0) { v -> vm.tuneForYou { setKnob(k, v) } } }
+                "show" -> {
+                    ForYou.Knob.entries.forEach { k ->
+                        item(key = "k:${k.name}") {
+                            val label = when (k) {
+                                ForYou.Knob.Topics -> uiText.topicsYouLike
+                                ForYou.Knob.Following -> uiText.fromTimelines
+                                else -> k.label
+                            }
+                            Tuner(label, s.knobs[k] ?: 0.0) { v -> vm.tuneForYou { setKnob(k, v) } }
+                        }
+                    }
+                    item {
+                        TextButton(
+                            onClick = { vm.tuneForYou { resetKnobs() } },
+                            enabled = s.knobs.values.any { it != 0.0 },
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        ) { Text(uiText.resetRankingControls) }
+                    }
                 }
                 "sources" -> {
                     item { PreferenceGroupHeader("Networks") }

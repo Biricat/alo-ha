@@ -540,7 +540,31 @@ class FeedViewModel : ViewModel() {
     private val settings = keyValues("settings")
 
     /** The on-device ranking model behind For you. */
-    val forYou = ForYou()
+    var profileKey by mutableStateOf(accounts.firstOrNull { it.key == settings.getString("profileKey", null) }?.key ?: accounts.firstOrNull()?.key)
+        private set
+    private var forYou = ForYou(profileKey)
+    private val rankingModels = mutableMapOf(profileKey to forYou)
+
+    fun selectProfile(key: String?) {
+        val next = accounts.firstOrNull { it.key == key }?.key ?: accounts.firstOrNull()?.key
+        if (next == profileKey) return
+        profileKey = next
+        settings.edit { if (next == null) remove("profileKey") else putString("profileKey", next) }
+        // Pending learning and saves keep their original model, including on a quick switch back.
+        forYou = rankingModels.getOrPut(next) { ForYou(next) }
+        forYouSummary = forYou.summary()
+        val tab = ForYouTab.key
+        listOf(refreshing, paging, widening).forEach { it.remove(tab)?.cancel() }
+        jobsFor.remove(tab)
+        savedTabs.remove(tab)
+        feeds = feeds - tab
+        seenInForYou.clear()
+        shownForYou.clear()
+        engaged.clear()
+        dwelt.clear()
+        forYouInNetwork.clear()
+        forYouFollowing = emptySet()
+    }
 
     var relays by mutableStateOf(settings.getString("relays", null)?.split('\n')?.filter { it.isNotBlank() } ?: defaultRelays)
         private set
@@ -854,7 +878,7 @@ class FeedViewModel : ViewModel() {
                         if (fresh.isEmpty()) continue
                         added += fresh.size
                         if (tab == ForYouTab) {
-                            val ranked = withContext(Dispatchers.Default) { forYou.rank(fresh, inNetwork = forYouInNetwork) }
+                            val ranked = rankPage(fresh)
                             setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }) }
                         } else appendBelow(tab, version, fresh)
                     }
@@ -983,6 +1007,15 @@ class FeedViewModel : ViewModel() {
         return true
     }
 
+    // Snapshot the sets on the main thread. Other sources can finish while ranking runs.
+    private suspend fun rankPage(posts: List<Post>, append: Boolean = true): List<Post> {
+        val preceding = if (append) feed(ForYouTab).posts.takeLast(4) else emptyList()
+        val shown = shownForYou.toSet()
+        val following = forYouInNetwork.toSet()
+        val model = forYou
+        return withContext(Dispatchers.Default) { model.rank(posts, shown, following, preceding) }
+    }
+
     /**
      * For you ranks what has arrived after a second (or everything, if that's sooner); sources that answer later are
      * ranked and appended, as later pages are, so what you're reading doesn't jump.
@@ -1003,7 +1036,7 @@ class FeedViewModel : ViewModel() {
             if (label in followingLabels) page.posts.forEach { forYouInNetwork += it.id }
             val known = feed(tab).posts.map { it.id }.toSet()
             val fresh = page.posts.filter { it.id !in known && it.id !in seenIds && it.id !in shownForYou }
-            val ranked = withContext(Dispatchers.Default) { forYou.rank(fresh, shownForYou.toSet(), forYouInNetwork) }
+            val ranked = rankPage(fresh)
             setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }, next = page.next?.let { s.next + (label to it) } ?: s.next) }
         }
         val running = jobs.map { (label, job) ->
@@ -1034,7 +1067,7 @@ class FeedViewModel : ViewModel() {
         shown = true
         val pool = (pages.flatMap { it.second.posts } + previous).distinctBy { it.id }.filter { it.id !in seenIds && it.id !in shownForYou }
         pages.filter { it.first in followingLabels }.forEach { (_, p) -> p.posts.forEach { forYouInNetwork += it.id } }
-        val ranked = withContext(Dispatchers.Default) { forYou.rank(pool, shownForYou.toSet(), forYouInNetwork) }
+        val ranked = rankPage(pool, append = false)
         val top = topChecked(ranked)
         setFeed(tab) { it.copy(posts = ranked.map { p -> top[p.id] ?: p }, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true, updatedAt = nowMillis()) }
         prefetchImages(ranked.take(100))
@@ -1059,7 +1092,7 @@ class FeedViewModel : ViewModel() {
                         val page = withContext(Dispatchers.IO) { job(cursor) }.tagged().let { pg ->
                             if (tab == ForYouTab) {
                                 if (label in forYouFollowing) pg.posts.forEach { forYouInNetwork += it.id }
-                                pg.copy(posts = withContext(Dispatchers.Default) { forYou.rank(pg.posts.filter { it.id !in seenIds }, inNetwork = forYouInNetwork) })
+                                pg.copy(posts = rankPage(pg.posts.filter { it.id !in seenIds }))
                             } else pg
                         }
                         setFeed(tab) { s ->
@@ -1089,7 +1122,10 @@ class FeedViewModel : ViewModel() {
     internal var feedGeneration by mutableStateOf(prefs.getLong("feedGeneration", 0L))
         private set
     private fun owner() = FeedOwner(accounts, feedGeneration)
-    private fun fileName(key: String) = "$feedGeneration-${key.hashCode().toUInt()}.json"
+    private fun fileName(key: String): String {
+        val scope = if (key == ForYouTab.key) "-${forYou.scopeId}" else ""
+        return "$feedGeneration-${key.hashCode().toUInt()}$scope.json"
+    }
 
     // Read only the first visible feed at startup. Never replace a newer result with a slow read.
     private val savedTabs = allTabs.mapTo(mutableSetOf()) { it.key }
@@ -1103,7 +1139,7 @@ class FeedViewModel : ViewModel() {
                 val text = disk.withLock { runCatching { readFileText(path) }.getOrNull() }
                 text?.let { FeedSnapshot.decode(reader, tab.key, it) }
             } ?: return@launch
-            if (reader != owner() || tab !in allTabs || !feed(tab).acceptsSavedPosts()) return@launch
+            if (reader != owner() || path != joinPath(feedDir, fileName(tab.key)) || tab !in allTabs || !feed(tab).acceptsSavedPosts()) return@launch
             setFeed(tab) { it.copy(posts = saved.posts, updatedAt = saved.updatedAt) }
         }
     }
@@ -1114,7 +1150,7 @@ class FeedViewModel : ViewModel() {
         val path = joinPath(feedDir, fileName(key))
         viewModelScope.launch {
             disk.withLock {
-                if (writer != owner()) return@withLock
+                if (writer != owner() || path != joinPath(feedDir, fileName(key))) return@withLock
                 withContext(Dispatchers.IO) {
                     runCatching {
                         makeDirs(feedDir)
@@ -1133,6 +1169,8 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun forgetFeeds() {
+        selectProfile(profileKey)
+        rankingModels.keys.retainAll(accounts.map { it.key }.toSet() + profileKey)
         feedGeneration++
         prefs.edit { putLong("feedGeneration", feedGeneration) }
         listOf(refreshing, paging, widening).forEach { jobs ->
@@ -1862,8 +1900,11 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun learn(p: Post, a: ForYou.Action) {
+        if (!Has.forYou || p.network == Network.Private) return
         if (a.positive) engaged += p.id
-        viewModelScope.launch(Dispatchers.Default) { forYou.learn(p, a, p.id in forYouInNetwork) }
+        val model = forYou
+        val following = p.id in forYouInNetwork
+        viewModelScope.launch(Dispatchers.Default) { model.learn(p, a, following) }
     }
 
     /** Shared out of the app: counts like a bookmark (X weights shares about twice a like). */
@@ -1890,10 +1931,12 @@ class FeedViewModel : ViewModel() {
         while (shownForYou.size > 3000) shownForYou.remove(shownForYou.first())
         seenInForYou.clear()
         val shown = feed(ForYouTab).posts.filter { it.id in shownForYou }
+        val model = forYou
+        val unviewed = skipped.filter { it.id !in dwelt }.take(60).map { it to (it.id in forYouInNetwork) }
         viewModelScope.launch(Dispatchers.Default) {
-            skipped.filter { it.id !in dwelt }.take(60).forEach { forYou.learn(it, ForYou.Action.Skip, it.id in forYouInNetwork) }
-            forYou.shown(shown)
-            forYou.save()
+            unviewed.forEach { (post, following) -> model.learn(post, ForYou.Action.Skip, following) }
+            model.shown(shown)
+            model.flush()
         }
     }
 
@@ -1908,30 +1951,36 @@ class FeedViewModel : ViewModel() {
             // The model learns first, then everything in For you you haven't reached yet is re-ranked with it (posts
             // that mean much the same dropped), so the change shows now, not at the next refresh. What you've
             // already seen keeps its place.
-            withContext(Dispatchers.Default) { forYou.learn(p, ForYou.Action.NotInterested, p.id in forYouInNetwork) }
+            val model = forYou
+            val following = forYouInNetwork.toSet()
+            withContext(Dispatchers.Default) { model.learn(p, ForYou.Action.NotInterested, p.id in following) }
+            if (model !== forYou) return@launch
             val version = feed(ForYouTab).version
             val posts = feed(ForYouTab).posts
             fun seen(x: Post) = x.id in seenInForYou || x.id in shownForYou || x.id in seenIds
             val ahead = posts.filterNot(::seen)
             if (ahead.isEmpty()) return@launch
             val reranked = withContext(Dispatchers.Default) {
-                val alike = forYou.alike(p, ahead)
-                forYou.rank(ahead.filterNot { it.id in alike }, inNetwork = forYouInNetwork)
+                val alike = model.alike(p, ahead)
+                model.rank(ahead.filterNot { it.id in alike }, inNetwork = following)
             }
-            setFeed(ForYouTab) { st -> if (st.version != version) st else st.copy(posts = st.posts.filter(::seen) + reranked) }
+            setFeed(ForYouTab) { st -> if (model !== forYou || st.version != version) st else st.copy(posts = st.posts.filter(::seen) + reranked) }
         }
     }
 
     /** "Don't recommend": the author's posts sink in For you, without blocking or hiding them anywhere else. */
     fun dontRecommend(p: Post) {
+        val model = forYou
         tuneForYou { recommendLess(p, true) }
         setFeed(ForYouTab) { it.copy(posts = it.posts.filterNot { x -> personKey(x.network, x.handle) == personKey(p.network, p.handle) }) }
-        sayWithUndo(uiText.forYouWontRecommendHandle(p.handle)) { tuneForYou { recommendLess(p, false) } }
+        sayWithUndo(uiText.forYouWontRecommendHandle(p.handle)) { if (model === forYou) tuneForYou { recommendLess(p, false) } }
     }
 
     fun resetForYou() = viewModelScope.launch {
-        forYou.reset()
-        forYouSummary = forYou.summary()
+        val model = forYou
+        withContext(Dispatchers.Default) { model.reset() }
+        if (model !== forYou) return@launch
+        forYouSummary = model.summary()
         message = uiText.forYouStartsFresh
         refresh(ForYouTab)
     }
@@ -1940,11 +1989,14 @@ class FeedViewModel : ViewModel() {
     var forYouSummary by mutableStateOf(forYou.summary())
         private set
 
-    /** Changes the model, then refreshes the summary (and For you, so the change shows). */
-    fun tuneForYou(change: suspend ForYou.() -> Unit) = viewModelScope.launch(Dispatchers.Default) {
-        forYou.change()
-        val s = forYou.summary()
-        withContext(Dispatchers.Main) { forYouSummary = s }
+    /** Keep the summary tied to the profile that requested the change. */
+    fun tuneForYou(change: suspend ForYou.() -> Unit) = viewModelScope.launch {
+        val model = forYou
+        val summary = withContext(Dispatchers.Default) {
+            model.change()
+            model.summary()
+        }
+        if (model === forYou) forYouSummary = summary
     }
 
     suspend fun searchBlueskyFeeds(a: Account, q: String) = withContext(Dispatchers.IO) { Feeds.searchBluesky(a, q) }

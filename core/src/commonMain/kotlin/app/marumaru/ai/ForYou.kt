@@ -41,7 +41,7 @@ import kotlinx.serialization.json.Json
  *    engagement velocity, age, and the post's shape.
  * 2. **Blend them** with fixed weights, as X does: `score = Σ weight(action) × P(action)`. Replies and quotes count
  *    most, "not interested" counts strongly against.
- * 3. **Adjust:** repeated authors decay to a floor; posts from outside what you follow are discounted (replies and
+ * 3. **Adjust:** repeated authors, topics and near-identical text move down; posts from outside what you follow are discounted (replies and
  *    reposts from inside a little); authors you haven't been shown get a lift.
  * 4. **Filter:** already-shown posts, duplicate reposts, extra branches of one conversation, and (while enough remain)
  *    out-of-network posts older than three days.
@@ -49,7 +49,10 @@ import kotlinx.serialization.json.Json
  * Each model learns online from what you do. An action trains its own model toward yes; scrolling past trains every
  * engagement model a little toward no.
  */
-class ForYou {
+class ForYou(profileKey: String?, directory: String = filesDir(), private val exploration: Double = 0.05) {
+    // The old, shared foryou.json has no owner. Never attribute its history to a profile or guest.
+    val scopeId = profileKey?.let { app.marumaru.platform.sha256(it.encodeToByteArray()).toHexString() } ?: "guest"
+
     /** What you can do with a post, each with its own model. [weight] blends its prediction into the score. */
     /**
      * [explicit]: you engaged on purpose (liked, replied, reposted, quoted, bookmarked). Only those count as liking
@@ -113,8 +116,10 @@ class ForYou {
 
     /** What you can see and steer. */
     enum class Knob(val label: String, val feature: Int, val scale: Double) {
-        Popular("Popular posts", F_VELOCITY, 2.0),
         Fresh("Newer posts", F_AGE, -2.0),
+        Topics("Topics you like", F_TOPIC, 3.0),
+        Following("From your timelines", F_IN_NETWORK, 2.0),
+        Popular("Popular posts", F_VELOCITY, 2.0),
         Media("Photos and videos", F_MEDIA, 1.5),
         Replies("Replies", F_REPLY, 1.5),
         Reposts("Reposts and boosts", F_REPOST, 1.5),
@@ -136,7 +141,7 @@ class ForYou {
         val serverBias: Map<String, Double> = emptyMap(),
     )
 
-    private val file = joinPath(filesDir(), "foryou.json")
+    private val file = joinPath(directory, "foryou-$scopeId.json")
     private val codec = Json { ignoreUnknownKeys = true }
     private var state = (runCatching { codec.decodeFromString<State>(readFileText(file)) }.getOrNull() ?: State()).let(::aligned)
     private val lock = Mutex()
@@ -212,13 +217,21 @@ class ForYou {
      * Orders [posts] for For you. [inNetwork] are the ids that came from your own timelines (people you follow);
      * [shownBefore] sink, so a refresh brings something new to the top.
      */
-    suspend fun rank(posts: List<Post>, shownBefore: Set<String> = emptySet(), inNetwork: Set<String> = emptySet()): List<Post> = lock.withLock {
+    suspend fun rank(posts: List<Post>, shownBefore: Set<String> = emptySet(), inNetwork: Set<String> = emptySet(), preceding: List<Post> = emptyList()): List<Post> = lock.withLock {
         val now = kotlin.time.Clock.System.now()
         val pool = eligible(posts, now, inNetwork)
         val known = state.shownAuthors.toHashSet()
         val scored = pool.map { p ->
             val inNet = p.id in inNetwork
-            var s = score(p, features(p, now, inNet))
+            val x = features(p, now, inNet)
+            var s = score(p, x)
+            // Only cite a topic when removing its signal would lower this candidate's score.
+            val topicHelps = x[F_TOPIC] > 0 && s > score(p, x.copyOf().also { it[F_TOPIC] = 0.0 })
+            val reason = when {
+                topicHelps -> app.marumaru.model.Recommendation.Topic
+                inNet -> app.marumaru.model.Recommendation.Timeline
+                else -> app.marumaru.model.Recommendation.Discovery
+            }
             // X's adjustments: out-of-network discount (and a smaller one for replies and reposts from inside),
             // and a lift for authors you haven't been shown yet.
             s = adjust(s, when {
@@ -228,24 +241,9 @@ class ForYou {
             })
             if (authorKey(p) !in known) s = adjust(s, NEW_AUTHOR_FACTOR)
             // A little randomness explores beyond the favourites and reshuffles each refresh.
-            p to s + gaussian() * 0.05 - if (p.id in shownBefore) 3.0 else 0.0
-        }.toMutableList()
-        // Author diversity: each further post by an author is worth less (down to a floor), so one prolific
-        // account can't fill the screen; networks take turns a little too.
-        val out = mutableListOf<Post>()
-        val perAuthor = HashMap<String, Int>()
-        while (scored.isNotEmpty()) {
-            val recent = out.takeLast(4)
-            val pick = scored.indices.maxBy { i ->
-                val p = scored[i].first
-                val decay = AUTHOR_DECAY.pow(perAuthor[authorKey(p)] ?: 0).coerceAtLeast(AUTHOR_FLOOR)
-                adjust(scored[i].second, decay) - 0.1 * recent.count { it.network == p.network }
-            }
-            val p = scored.removeAt(pick).first
-            authorKey(p).let { k -> perAuthor[k] = (perAuthor[k] ?: 0) + 1 }
-            out += p
+            p.copy(recommendation = reason) to s + gaussian() * exploration - if (p.id in shownBefore) 3.0 else 0.0
         }
-        out
+        diversify(scored, preceding)
     }
 
     /** X's pre-scoring filters that make sense here: duplicate reposts, conversation branches, stale out-of-network posts. */
@@ -278,6 +276,7 @@ class ForYou {
 
     /** One step of online learning from [a] on [p]. */
     suspend fun learn(p: Post, a: Action, inNetwork: Boolean = false) = lock.withLock {
+        if (p.network == Network.Private) return@withLock
         val x = features(p, kotlin.time.Clock.System.now(), inNetwork)
         val heads = state.heads.toMutableMap()
         fun step(h: Action, label: Double, weight: Double) {
@@ -405,12 +404,20 @@ class ForYou {
 
     suspend fun setNetworkBias(n: Network, v: Double) = lock.withLock { state = state.copy(networkBias = state.networkBias + (n.name to v.coerceIn(-1.0, 1.0))); save() }
 
-    suspend fun reset() = lock.withLock {
-        state = State()
+    suspend fun resetKnobs() = lock.withLock {
+        state = state.copy(knobs = emptyMap())
         save()
     }
 
-    fun save() {
+    suspend fun reset() = lock.withLock {
+        state = State()
+        vectors.clear()
+        save()
+    }
+
+    suspend fun flush() = lock.withLock { save() }
+
+    private fun save() {
         runCatching { writeFileText(file, codec.encodeToString(state)) }
     }
 
@@ -440,8 +447,6 @@ class ForYou {
         private const val SEED = 3.0
         private const val IN_NETWORK_REPLY_FACTOR = 0.9
         private const val NEW_AUTHOR_FACTOR = 1.15
-        private const val AUTHOR_DECAY = 0.55
-        private const val AUTHOR_FLOOR = 0.2
         private const val OON_MAX_AGE_HOURS = 72
         private const val HALF_LIFE_MS = 14 * 24 * 3600_000.0
 

@@ -293,8 +293,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
     AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         // Keep the header and You on the same profile, independent of posting preferences.
-        var profileKey by rememberSaveable { mutableStateOf<String?>(null) }
-        val profile = vm.accounts.firstOrNull { it.key == profileKey } ?: vm.accounts.firstOrNull()
+        val profile = vm.accounts.firstOrNull { it.key == vm.profileKey } ?: vm.accounts.firstOrNull()
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
         var sheetPage by rememberSaveable { mutableStateOf(SheetPage.Display) }
         var inboxFilterOpen by rememberSaveable { mutableStateOf(false) }
@@ -393,7 +392,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
                         // Written from the tabs: to the feed, to see it.
                         onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
                     is Route.MediaOf -> MediaViewer(vm, top.post, top.index, top.coverSensitive)
-                    Route.You -> YouScreen(vm, profile) { profileKey = it }
+                    Route.You -> YouScreen(vm, profile, vm::selectProfile)
                     Route.Accounts -> AccountsScreen(vm)
                     Route.Feeds -> FeedsScreen(vm)
                     is Route.ShowcaseOf -> ShowcaseScreen(vm, top.showcase)
@@ -600,7 +599,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     LaunchedEffect(homeTaps) { if (homeTaps != lastTap) { lastTap = homeTaps; if (current) scrollToTop++ } }
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
-    LaunchedEffect(tab.key, vm.feedGeneration) {
+    LaunchedEffect(tab.key, vm.feedGeneration, if (tab == ForYouTab) vm.profileKey else null) {
         vm.restoreFeed(tab)
         if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) {
             vm.refresh(tab)

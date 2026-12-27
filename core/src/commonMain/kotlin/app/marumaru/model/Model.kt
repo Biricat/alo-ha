@@ -63,6 +63,8 @@ data class Media(
     }
 }
 
+enum class Recommendation { Topic, Timeline, Discovery }
+
 @Serializable
 data class Post(
     val id: String,
@@ -147,6 +149,7 @@ data class Post(
     val featured: Boolean = false,
     /** The group (Friendica group, Hubzilla forum) whose feed this came from; [community] holds its name@server. */
     val groupUrl: String? = null,
+    @kotlinx.serialization.Transient val recommendation: Recommendation? = null,
 ) {
     val sensitive get() = nsfw || nudity || media.any { it.sensitive }
 
