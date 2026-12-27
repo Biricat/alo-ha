@@ -73,9 +73,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.translation
         timeout-minutes: 12
         run: |
-          "$ANDROID_HOME/platform-tools/adb" shell cmd connectivity airplane-mode disable
-          ./gradlew -PjourneyTest=true \
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb shell cmd connectivity airplane-mode disable
+          adb logcat -c
+          if ! ./gradlew -PjourneyTest=true \
             -Pandroid.testInstrumentationRunnerArguments.class=app.marumaru.TranslationRuntimeTest \
-            -Pandroid.testInstrumentationRunnerArguments.translation=true :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.translation=true :app:connectedDebugAndroidTest; then
+            # Gradle only prints a local report link on instrumentation failures.
+            adb logcat -d -s TestRunner:E AndroidRuntime:E Alo-ha:W
+            find app/build/outputs/androidTest-results -name 'TEST-*.xml' -exec grep -h -A12 -E '<(failure|error)[ >]' {} + || true
+            exit 1
+          fi
       - if: always()
         run: $ANDROID_HOME/platform-tools/adb emu kill || true
