@@ -564,7 +564,7 @@ private fun rememberFeedUpdates(vm: FeedViewModel): Map<String, FeedUpdates> {
     return listOf(FollowingTab, AllTab, ForYouTab).associate { tab ->
         val version by remember(vm, tab.key) { androidx.compose.runtime.derivedStateOf { vm.feed(tab).version } }
         val follows = if (tab == AllTab) null else vm.localFollows
-        val updates = remember(vm, tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, follows) {
+        val updates = remember(vm, tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.checkRevision, vm.view.display, vm.browseHosts, follows) {
             vm.updatesFor(tab)
         }
         androidx.compose.runtime.DisposableEffect(updates) { onDispose { updates.retire() } }

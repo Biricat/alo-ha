@@ -20,15 +20,23 @@ internal data class FeedSnapshot(
     val tab: String,
     val updatedAt: Long,
     val posts: List<Post>,
+    /** Older snapshots and feeds saved with picture checks off need checks when enabled. */
+    val pictureChecks: Boolean = false,
 ) {
+    /** A missing flag means the writer cannot vouch for the pictures, not that the text is unusable. */
+    fun restorePosts(checkPictures: Boolean, prepare: (List<Post>) -> List<Post>): List<Post> =
+        if (checkPictures && !pictureChecks) prepare(posts) else posts
+
     companion object {
         private const val LIMIT = 60
 
         private fun cacheable(tab: String, p: Post) =
             !p.picturesPending && (tab != ForYouTab.key || p.publicRecommendation())
 
-        fun encode(owner: FeedOwner, tab: String, time: Long, posts: List<Post>): String =
-            json.encodeToString(FeedSnapshot(owner, tab, time, posts.asSequence().filter { cacheable(tab, it) }.take(LIMIT).toList()))
+        fun encode(owner: FeedOwner, tab: String, time: Long, posts: List<Post>, pictureChecks: Boolean = false): String {
+            val rows = posts.asSequence().filter { cacheable(tab, it) }.take(LIMIT).toList()
+            return json.encodeToString(FeedSnapshot(owner, tab, time, rows, pictureChecks))
+        }
 
         // The filename is just an index. Check the full identity, even on a filename collision.
         // Old bare post lists have no owner and cannot safely be restored.

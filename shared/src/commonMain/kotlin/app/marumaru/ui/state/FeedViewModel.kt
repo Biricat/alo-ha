@@ -805,10 +805,11 @@ class FeedViewModel : ViewModel() {
         val generation = feedGeneration
         val reader = profileKey
         val chosen = filter
+        val checks = checkRevision
         val display = view.display
         return FeedUpdates {
             generation == feedGeneration && version == feed(tab).version &&
-                chosen == filter && display == view.display && reader == profileKey
+                chosen == filter && checks == checkRevision && display == view.display && reader == profileKey
         }
     }
 
@@ -974,6 +975,7 @@ class FeedViewModel : ViewModel() {
             forYouFollowing = jobs.filter { it.operation == "following" || it.key.startsWith("local:") }.mapTo(mutableSetOf()) { it.key }
         }
         val previous = feed(tab).posts
+        val checks = checkRevision
         val version = feed(tab).version + 1
         val run = FeedRefresh(version, previous, keepIfEmpty = ranked)
         activeRefresh[tab.key] = run
@@ -986,10 +988,11 @@ class FeedViewModel : ViewModel() {
 
         suspend fun deliver(label: String, posts: List<Post>, translated: Boolean = false) {
             if (posts.isEmpty() || activeRefresh[tab.key] !== run) return
-            val batch = if (ranked) {
+            val ordered = if (ranked) {
                 if (label in forYouFollowing) posts.forEach { forYouInNetwork += it.id }
                 rankPage(posts.filter { it.id !in seenIds && it.id !in shownForYou }, append = !feed(tab).loading)
             } else posts
+            val batch = ordered.recheckedSince(checks)
             if (activeRefresh[tab.key] !== run || batch.isEmpty()) return
             val ready = if (feed(tab).loading) eligible(feed(tab).posts, batch) else emptySet()
             setFeed(tab) { state ->
@@ -1177,9 +1180,10 @@ class FeedViewModel : ViewModel() {
                     hostTimings.record(host, result.ms, useful, operation = operation, returned = page.posts.size)
                 }
                 if (candidates.isEmpty()) return@readHosts
+                val checks = checkRevision
                 val tagged = Page(candidates, null).tagged().posts
                 if (!current() || !allowed(host)) return@readHosts
-                val posts = if (tab == ForYouTab) rankPage(tagged) else tagged
+                val posts = (if (tab == ForYouTab) rankPage(tagged) else tagged).recheckedSince(checks)
                 if (!current() || !allowed(host)) return@readHosts
                 added += posts.size
                 if (tab == ForYouTab) {
@@ -1279,6 +1283,17 @@ class FeedViewModel : ViewModel() {
         val done = if (!understandPosts) emptyMap() else runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
         if (translate) pretranslate(tagged)
         return copy(posts = withPicturesPending(tagged.map { done[it.id] ?: it }))
+    }
+
+    /** Translation or ranking can suspend after a batch was labelled with the old settings. */
+    private suspend fun List<Post>.recheckedSince(revision: Int): List<Post> {
+        var checked = revision
+        var rows = this
+        while (checked != checkRevision) {
+            checked = checkRevision
+            rows = Page(rows, null).tagged(translate = false).posts
+        }
+        return rows
     }
 
     private fun needsImageLabels(p: Post) = understandPosts &&
@@ -1382,14 +1397,16 @@ class FeedViewModel : ViewModel() {
                 launch {
                     val cursor = cursors.getValue(label)
                     try {
+                        val checks = checkRevision
                         val page = readSource(source, cursor, feed(tab).posts).tagged().let { pg ->
                             if (tab == ForYouTab) {
                                 if (label in forYouFollowing) pg.posts.forEach { forYouInNetwork += it.id }
                                 pg.copy(posts = rankPage(pg.posts.filter { it.id !in seenIds }))
                             } else pg
                         }
+                        val posts = page.posts.recheckedSince(checks)
                         if (current()) setFeed(tab) { s ->
-                            val ordered = if (tab == ForYouTab) page.posts else inOrder(page.posts, sortOf(tab))
+                            val ordered = if (tab == ForYouTab) posts else inOrder(posts, sortOf(tab))
                             s.appendPage(label, cursor, ordered, page.next)
                         }
                     } catch (e: CancellationException) {
@@ -1433,14 +1450,16 @@ class FeedViewModel : ViewModel() {
                 text?.let { FeedSnapshot.decode(reader, tab.key, it) }
             } ?: return@launch
             if (reader != owner(tab.key) || path != joinPath(feedDir, fileName(tab.key)) || tab !in allTabs || !feed(tab).acceptsSavedPosts()) return@launch
-            activeRefresh[tab.key]?.restored(saved.posts)
-            setFeed(tab) { it.copy(posts = saved.posts, updatedAt = saved.updatedAt) }
+            val posts = saved.restorePosts(understandImages, ::withPicturesPending)
+            activeRefresh[tab.key]?.restored(posts)
+            setFeed(tab) { it.copy(posts = posts, updatedAt = saved.updatedAt) }
         }
     }
 
     private fun saveFeed(key: String, posts: List<Post>, time: Long) {
         if (key.startsWith("custom-draft:")) return
         val writer = owner(key)
+        val checked = understandImages
         val path = joinPath(feedDir, fileName(key))
         viewModelScope.launch {
             disk.withLock {
@@ -1448,7 +1467,7 @@ class FeedViewModel : ViewModel() {
                 withContext(Dispatchers.IO) {
                     runCatching {
                         makeDirs(feedDir)
-                        writeFileText(path, FeedSnapshot.encode(writer, key, time, posts))
+                        writeFileText(path, FeedSnapshot.encode(writer, key, time, posts, checked))
                     }
                 }
             }
@@ -2872,6 +2891,8 @@ class FeedViewModel : ViewModel() {
         private set
     var understandImages by mutableStateOf(Brand.PICTURE_CHECKS && settings.getBoolean("understandImages", true))
         private set
+    internal var checkRevision by mutableIntStateOf(0)
+        private set
 
     /** Topic and emotion chips above every post's comments. */
     var commentFilters by mutableStateOf(settings.getBoolean("commentFilters", true))
@@ -2882,8 +2903,18 @@ class FeedViewModel : ViewModel() {
         private set
 
     fun changeUnderstanding(posts: Boolean = understandPosts, images: Boolean = understandImages, comments: Boolean = commentFilters) {
+        val enablePictures = images && !understandImages
+        if (posts != understandPosts || images != understandImages) checkRevision++
         understandPosts = posts; understandImages = images; commentFilters = comments
         settings.edit { putBoolean("understandPosts", posts); putBoolean("understandImages", images); putBoolean("commentFilters", comments) }
+        // Keep timeline positions and cursors. Recheck media before a covered feed becomes visible again.
+        if (enablePictures) {
+            cancelPrefetch()
+            val tabs = allTabs.associateBy { it.key }
+            for (key in feeds.keys) setFeed(tabs[key] ?: HomeTab(key, "")) { state ->
+                state.copy(posts = withPicturesPending(state.posts))
+            }
+        }
     }
 
     fun updateCommentRules(r: CommentRules) {
