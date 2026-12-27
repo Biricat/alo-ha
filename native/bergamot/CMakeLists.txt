@@ -23,6 +23,10 @@ target_link_options(marumaru_lid PRIVATE ${ALOHA_JNI_LINK_OPTIONS})
 
 # Mozilla's inference engine (mozilla/translations, inference/), fetched by build.sh. Its ARM code is AArch64-only.
 if(NOT ANDROID_ABI STREQUAL "armeabi-v7a")
+  # Even quantized models use floating-point products. Marian enables Ruy on
+  # ARM by default, but on x86_64 it otherwise runs without a BLAS backend.
+  set(USE_RUY ON CACHE BOOL "Build the bundled Ruy library")
+  set(USE_RUY_SGEMM ON CACHE BOOL "Use Ruy for floating-point matrix products")
   add_subdirectory(${BERGAMOT_SRC} bergamot EXCLUDE_FROM_ALL)
   add_library(marumaru_bergamot SHARED jni.cpp)
   target_link_libraries(marumaru_bergamot bergamot-translator-source log)
