@@ -65,3 +65,7 @@ actual fun videoAttachment(f: PickedFile): VideoAttachment {
     }
     return VideoAttachment(app.marumaru.net.RequestBody(type, native = body), fileName(f) ?: "video.mp4")
 }
+
+actual fun canReadAttachment(f: PickedFile): Boolean = runCatching {
+    AppContext.context.contentResolver.openInputStream(Uri.parse(f.ref))?.use { it.read() >= 0 } == true
+}.getOrDefault(false)

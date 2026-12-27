@@ -299,8 +299,9 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val accounts = remember(target, vm.accounts) { vm.repliers(target) }
-    val account = vm.replier(target)
-    val text = vm.replyDrafts[target.id].orEmpty()
+    val saved = vm.replyDraft(target)
+    val account = accounts.firstOrNull { it.key in saved?.selected.orEmpty() } ?: vm.replier(target)
+    val text = saved?.text.orEmpty()
     var sending by remember { mutableStateOf(false) }
     if (account == null) {
         // No account can answer here: say so where the reply box would be, with the way to add one.
@@ -341,10 +342,13 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                 if (text.isNotEmpty()) LengthCounts(vm, text, null, listOf(account))
             }
             Row(Modifier.padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                ReplyAs(vm, account, accounts) { vm.replyFrom(target, it) }
+                ReplyAs(vm, account, accounts) {
+                    vm.replyFrom(target, it)
+                    if (saved != null) vm.changeReply(target, it, text)
+                }
                 var typed by app.marumaru.ui.components.rememberTyped(text)
                 androidx.compose.foundation.text.BasicTextField(
-                    typed, { typed = it; if (it.text.isEmpty()) vm.replyDrafts.remove(target.id) else vm.replyDrafts[target.id] = it.text },
+                    typed, { typed = it; vm.changeReply(target, account, it.text) },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
@@ -362,14 +366,18 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                     androidx.compose.material3.Icon(Ix.Maximize, uiText.openFullComposer, Modifier.size(22.dp))
                 }
                 if (text.isNotBlank()) androidx.compose.material3.IconButton(enabled = !sending && vm.limit(account)?.let { app.marumaru.features.Limits.length(text, account.network) > it } != true, onClick = {
+                    if (saved != null && (saved.hasMedia || saved.parts.isNotEmpty() || saved.cw.isNotBlank())) {
+                        vm.push(Route.Compose(target))
+                        return@IconButton
+                    }
                     sending = true
                     scope.launch {
                         val failed = vm.publish(Draft(text.trim(), replyTo = target), listOf(account))
                         sending = false
                         if (failed.isEmpty()) {
                             // A later edit belongs to the next reply.
-                            if (vm.replyDrafts[target.id] == text) {
-                                vm.replyDrafts.remove(target.id)
+                            if (saved != null && vm.replyDraft(target) == saved) {
+                                vm.deleteDraft(saved)
                                 onCleared?.invoke()
                                 focusManager.clearFocus()
                             }

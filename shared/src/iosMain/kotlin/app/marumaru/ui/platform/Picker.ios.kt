@@ -96,3 +96,5 @@ actual fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray {
 actual fun videoAttachment(f: PickedFile): VideoAttachment = VideoAttachment(RequestBody("video/mp4", readFile(f.ref)), fileName(f) ?: "video.mp4")
 
 actual fun fileName(f: PickedFile): String? = f.ref.substringAfterLast('/').ifBlank { null }
+
+actual fun canReadAttachment(f: PickedFile): Boolean = NSFileManager.defaultManager.isReadableFileAtPath(f.ref)

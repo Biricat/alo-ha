@@ -362,7 +362,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
                 when (top) {
                     is Route.ThreadOf -> ThreadScreen(vm, top.post)
                     is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
-                    is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos,
+                    is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos, draftId = top.draftId,
                         // Written from the tabs: to the feed, to see it.
                         onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
                     is Route.MediaOf -> MediaViewer(vm, top.post, top.index, top.coverSensitive)

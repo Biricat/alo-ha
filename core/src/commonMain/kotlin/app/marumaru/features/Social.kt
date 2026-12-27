@@ -98,6 +98,7 @@ class ImageAttachment(val bytes: ByteArray, val alt: String)
 /** A video to upload (PeerTube), streamed from the picker so it never sits in memory. */
 class VideoAttachment(val body: RequestBody, val name: String)
 
+@kotlinx.serialization.Serializable
 data class DraftPoll(val options: List<String>, val hours: Int = 24, val multiple: Boolean = false)
 
 data class Draft(

@@ -191,7 +191,7 @@ sealed interface Route {
      * [text], [community] and [only] start a post in a group: its mention or community, from accounts that can reach it.
      * [photos]: opened to add a photo, so the picker comes up right away.
      */
-    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false) : Route
+    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false, val draftId: Long? = null) : Route
     data class MediaOf(val post: Post, val index: Int, val coverSensitive: Boolean) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */
@@ -1267,8 +1267,12 @@ class FeedViewModel : ViewModel() {
     fun replier(p: Post): Account? = repliers(p).let { all -> all.firstOrNull { it.key == replyAs[replyPlace(p)] } ?: all.firstOrNull() }
     fun replyFrom(p: Post, a: Account) { replyAs[replyPlace(p)] = a.key }
 
-    /** Replies being written, by the post they answer: kept when you leave, until sent or the app closes. */
-    val replyDrafts = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun replyDraft(post: Post) = drafts.firstOrNull { it.answers(post) }
+
+    fun changeReply(post: Post, account: Account, text: String) {
+        val draft = replyDraft(post) ?: SavedDraft("", savedAt = nowMillis(), replyTo = post)
+        saveDraft(draft.copy(text = text, selected = setOf(account.key), owners = setOf(account.key)), typing = true)
+    }
 
     private var limitsRead by mutableIntStateOf(0)
 
@@ -2641,24 +2645,38 @@ class FeedViewModel : ViewModel() {
 
     // ---------- drafts ----------
 
-    @kotlinx.serialization.Serializable
-    data class SavedDraft(val text: String, val cw: String = "", val title: String = "", val community: String = "", val savedAt: Long = nowMillis(), val parts: List<String> = emptyList(), val audiences: Map<String, String> = emptyMap())
+    private var storedDrafts by mutableStateOf(prefs.getString("drafts", null)?.let {
+        runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull()
+    }.orEmpty().mapIndexed { index, draft ->
+        if (draft.savedAt == 0L) draft.copy(savedAt = -1L - index) else draft
+    })
+    val drafts get() = storedDrafts.filter { it.availableTo(accounts) }
 
-    var drafts by mutableStateOf(prefs.getString("drafts", null)?.let { runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull() }.orEmpty())
-        private set
+    private var saveReplies: kotlinx.coroutines.Job? = null
 
-    fun saveDraft(d: SavedDraft) {
-        if (d.text.isBlank() && d.title.isBlank()) return
-        drafts = (listOf(d) + drafts.filterNot { it.text == d.text && it.title == d.title }).take(30)
-        prefs.edit { putString("drafts", json.encodeToString(drafts)) }
+    private fun storeDrafts(next: List<SavedDraft>, typing: Boolean = false) {
+        if (next == storedDrafts) return
+        storedDrafts = next
+        saveReplies?.cancel()
+        fun persist() = prefs.edit { putString("drafts", json.encodeToString(next)) }
+        if (typing) saveReplies = viewModelScope.launch {
+            kotlinx.coroutines.delay(200)
+            persist()
+        } else persist()
     }
 
-    /** [undoable]: thrown away by you, rather than opened. */
+    fun saveDraft(d: SavedDraft, typing: Boolean = false) {
+        if (d.availableTo(accounts)) storeDrafts(storedDrafts.updated(d), typing)
+    }
+
     fun deleteDraft(d: SavedDraft, undoable: Boolean = false) {
-        val before = drafts
-        val keep = { l: List<SavedDraft> -> drafts = l; prefs.edit { putString("drafts", json.encodeToString(l)) } }
-        keep(before - d)
-        if (undoable) sayWithUndo(uiText.draftDeleted) { keep((drafts + d).sortedByDescending { it.savedAt }) }
+        storeDrafts(storedDrafts.filterNot { it.savedAt == d.savedAt })
+        if (undoable) sayWithUndo(uiText.draftDeleted) { saveDraft(d) }
+    }
+
+    fun openDraft(d: SavedDraft) {
+        if (!d.availableTo(accounts) || stack.lastOrNull() !is Route.Compose) return
+        stack[stack.lastIndex] = Route.Compose(d.replyTo, quote = d.quote, only = d.only, draftId = d.savedAt)
     }
 
     /** The accounts your last new post went to; the next one starts with them. Empty until then. */

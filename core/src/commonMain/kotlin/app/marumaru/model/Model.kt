@@ -563,6 +563,7 @@ data class Reaction(val emoji: String, val count: Int, val url: String?, val min
 
 
 /** A browsable feed-like thing: Bluesky custom feed, Misskey channel, Lemmy community, PeerTube channel. */
+@kotlinx.serialization.Serializable
 data class Showcase(
     val network: Network,
     val kind: String, // "feed", "channel", "community" — same kinds Feeds.fetch understands
