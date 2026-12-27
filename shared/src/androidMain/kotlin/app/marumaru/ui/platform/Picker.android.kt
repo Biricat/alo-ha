@@ -121,7 +121,7 @@ actual fun fileName(f: PickedFile): String? = runCatching {
 /** Streams the picked video straight from storage into the upload. */
 actual fun videoAttachment(f: PickedFile): VideoAttachment {
     // A queued file may have gone away since the composer first checked it.
-    check(canReadAttachment(f)) { uiText.attachmentUnavailable }
+    check(canReadAttachment(f, video = true)) { uiText.attachmentUnavailable }
     val ctx = AppContext.context
     val uri = Uri.parse(f.ref)
     val type = ctx.contentResolver.getType(uri) ?: "video/mp4"
@@ -137,6 +137,6 @@ actual fun videoAttachment(f: PickedFile): VideoAttachment {
     return VideoAttachment(app.marumaru.net.RequestBody(type, native = body), fileName(f) ?: "video.mp4", size.takeIf { it >= 0 })
 }
 
-actual fun canReadAttachment(f: PickedFile): Boolean = runCatching {
+actual fun canReadAttachment(f: PickedFile, video: Boolean): Boolean = runCatching {
     AppContext.context.contentResolver.openInputStream(Uri.parse(f.ref))?.use { it.read() >= 0 } == true
 }.getOrDefault(false)

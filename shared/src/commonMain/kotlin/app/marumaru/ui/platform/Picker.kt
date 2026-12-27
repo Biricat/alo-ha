@@ -39,7 +39,22 @@ expect fun videoAttachment(f: PickedFile): VideoAttachment
 /** The picked file's name, when the system says. */
 expect fun fileName(f: PickedFile): String?
 
-expect fun canReadAttachment(f: PickedFile): Boolean
+expect fun canReadAttachment(f: PickedFile, video: Boolean): Boolean
+
+/** A buffered upload needs a positive, representable ByteArray length. Streams need no such bound. */
+internal fun bufferedVideoSize(bytes: Long?): Int? =
+    bytes?.takeIf { it in 1L..Int.MAX_VALUE.toLong() }?.toInt()
+
+/** Keep the provider's movie format. An unknown file must not be advertised as MPEG-4. */
+internal fun videoContentType(name: String, lookup: (String) -> String?): String {
+    val extension = name.substringAfterLast('.', "").lowercase()
+    return when (extension) {
+        "mov", "qt" -> "video/quicktime"
+        "mp4" -> "video/mp4"
+        "" -> "application/octet-stream"
+        else -> lookup(extension)?.takeIf { it.startsWith("video/") } ?: "application/octet-stream"
+    }
+}
 
 /** The original size when the picker exposes it, without loading the file. */
 expect fun pickedSize(f: PickedFile): Long?

@@ -395,13 +395,16 @@ fun ComposeScreen(
         val file = video ?: return@LaunchedEffect
         videoName = withContext(Dispatchers.IO) { fileName(file) }
     }
-    val attachmentRefs = images.map { it.file.ref } + listOfNotNull(video?.ref)
+    val videoRef = video?.ref
+    val attachmentRefs = images.map { it.file.ref } + listOfNotNull(videoRef)
     var unreadable by remember(attachmentRefs) { mutableStateOf<Set<String>?>(if (attachmentRefs.isEmpty()) emptySet() else null) }
     var largestPhoto by remember(attachmentRefs) { mutableStateOf(0L) }
-    LaunchedEffect(attachmentRefs) {
+    LaunchedEffect(attachmentRefs, videoRef) {
         val photoFiles = images.map { it.file }
         largestPhoto = withContext(Dispatchers.IO) { photoFiles.mapNotNull(::pickedSize).maxOrNull() ?: 0L }
-        unreadable = withContext(Dispatchers.IO) { attachmentRefs.filterNot { canReadAttachment(PickedFile(it)) }.toSet() }
+        unreadable = withContext(Dispatchers.IO) {
+            attachmentRefs.filterNot { canReadAttachment(PickedFile(it), video = it == videoRef) }.toSet()
+        }
     }
     val invalidAudience = audienceTargets.any { a ->
         val id = audiences[a.key]

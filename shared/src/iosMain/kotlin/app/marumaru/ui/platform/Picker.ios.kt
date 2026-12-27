@@ -18,11 +18,9 @@ import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
-import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
-import platform.Foundation.dataWithContentsOfFile
 import platform.PhotosUI.PHPickerConfiguration
 import platform.PhotosUI.PHPickerConfigurationSelectionOrdered
 import platform.PhotosUI.PHPickerFilter
@@ -33,11 +31,18 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIGraphicsImageRenderer
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
+import platform.UniformTypeIdentifiers.UTType
 import platform.UniformTypeIdentifiers.UTTypeImage
 import platform.UniformTypeIdentifiers.UTTypeMovie
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
+import platform.posix.EOF
+import platform.posix.fclose
+import platform.posix.ferror
+import platform.posix.fgetc
+import platform.posix.fopen
+import platform.posix.fread
 
 private fun removeCopy(path: String) {
     NSFileManager.defaultManager.removeItemAtPath(path, null)
@@ -97,10 +102,19 @@ private class PickerDelegate(
     }
 }
 
-private fun readFile(path: String): ByteArray {
-    val d = NSData.dataWithContentsOfFile(path) ?: error(uiText.attachmentUnavailable)
-    check(d.length in 1uL..Int.MAX_VALUE.toULong()) { uiText.attachmentUnavailable }
-    return ByteArray(d.length.toInt()).also { b -> b.usePinned { platform.posix.memcpy(it.addressOf(0), d.bytes, d.length) } }
+private fun readVideo(f: PickedFile): ByteArray {
+    // A queued file can change after preflight. Check before allocation, then read directly
+    // into the upload buffer and reject a truncated or longer file.
+    val size = bufferedVideoSize(pickedSize(f)) ?: error(uiText.attachmentUnavailable)
+    val file = fopen(f.ref, "rb") ?: error(uiText.attachmentUnavailable)
+    try {
+        val bytes = ByteArray(size)
+        val read = bytes.usePinned { fread(it.addressOf(0), 1uL, size.toULong(), file) }
+        check(read == size.toULong() && fgetc(file) == EOF && ferror(file) == 0) { uiText.attachmentUnavailable }
+        return bytes
+    } finally {
+        fclose(file)
+    }
 }
 
 @Composable
@@ -160,10 +174,16 @@ actual fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray {
 actual fun pickedSize(f: PickedFile): Long? =
     (NSFileManager.defaultManager.attributesOfItemAtPath(f.ref, null)?.get(NSFileSize) as? NSNumber)?.longLongValue
 
-// shortcut: the video is read into memory for upload; stream it from the file once the iOS client can.
-actual fun videoAttachment(f: PickedFile): VideoAttachment = VideoAttachment(RequestBody("video/mp4", readFile(f.ref)), fileName(f) ?: "video.mp4")
+actual fun videoAttachment(f: PickedFile): VideoAttachment {
+    val name = fileName(f) ?: "video"
+    val type = videoContentType(name) { UTType.typeWithFilenameExtension(it)?.preferredMIMEType }
+    return VideoAttachment(RequestBody(type, readVideo(f)), name)
+}
 
 actual fun fileName(f: PickedFile): String? = f.ref.substringAfterLast('/').ifBlank { null }
 
-actual fun canReadAttachment(f: PickedFile): Boolean =
-    NSFileManager.defaultManager.isReadableFileAtPath(f.ref) && pickedSize(f) != 0L
+actual fun canReadAttachment(f: PickedFile, video: Boolean): Boolean {
+    if (!NSFileManager.defaultManager.isReadableFileAtPath(f.ref)) return false
+    val size = pickedSize(f)
+    return if (video) bufferedVideoSize(size) != null else size != 0L
+}
