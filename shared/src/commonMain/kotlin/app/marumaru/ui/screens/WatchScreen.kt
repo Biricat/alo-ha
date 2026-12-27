@@ -43,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -86,20 +87,14 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val choice = rememberCommentChoice(vm, thread?.getOrNull())
     val aspect = (m?.aspect ?: (16f / 9f)).coerceIn(1f, 2.39f)
-    val video = m?.let { rememberWatchVideo(vm, post, it) }
-    // Leaving the app while watching shrinks the video into a floating window; it stops when that window closes.
     val covered = LocalCovered.current
+    val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+        .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    val video = m?.let { rememberWatchVideo(vm, post, it, !covered && (resumed || Pip.active)) }
+    // Leaving the app while watching shrinks the video into a floating window; it stops when that window closes.
     DisposableEffect(aspect, covered) {
         Pip.aspect = aspect.takeIf { !covered }
         onDispose { Pip.aspect = null }
-    }
-    // Under a picture you opened from here: stay quiet until you come back.
-    LaunchedEffect(covered, video) { if (covered) video?.pause() }
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, video) {
-        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) video?.pause() }
-        lifecycle.addObserver(o)
-        onDispose { lifecycle.removeObserver(o) }
     }
     if (Pip.active && video != null) {
         // In the floating window: only the picture.

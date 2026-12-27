@@ -67,11 +67,12 @@ internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: 
         url = runCatching { vm.playableUrl(post, m, quality.shortSide) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
-    val player = remember { ExoPlayer.Builder(ctx).build() }
+    val player = remember(m.url) { ExoPlayer.Builder(ctx).build().apply {
+        setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+    } }
     LaunchedEffect(player, quality, m.aspect) { player.limitQuality(quality, (m.aspect ?: 1f) < 1f) }
     DisposableEffect(player) {
         onDispose {
-            vm.saveVideoPosition(m.url, player.currentPosition, player.duration)
             player.release()
         }
     }
@@ -81,15 +82,7 @@ internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: 
             player.prepare()
         }
     }
-    // If the user paused in the native controls, returning to the gallery must preserve that pause.
-    var resumePlayback by remember(player) { mutableStateOf(true) }
-    if (playing && url?.isSuccess == true) DisposableEffect(player) {
-        player.playWhenReady = resumePlayback
-        onDispose {
-            resumePlayback = player.playWhenReady
-            player.pause()
-        }
-    }
+    controlVideo(vm, player, m.url, playing && url?.isSuccess == true)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {

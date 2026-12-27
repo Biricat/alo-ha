@@ -2423,6 +2423,8 @@ class FeedViewModel : ViewModel() {
     var videoProgress by mutableStateOf(settings.getString("videoProgress", null)?.let { runCatching { json.decodeFromString<Map<String, List<Long>>>(it) }.getOrNull() }.orEmpty())
         private set
 
+    internal val playbackFocus = app.marumaru.ui.screens.PlaybackFocus()
+
     fun videoPosition(url: String): Long = videoProgress[url]?.getOrNull(0) ?: 0L
 
     fun saveVideoPosition(url: String, position: Long, duration: Long) {
