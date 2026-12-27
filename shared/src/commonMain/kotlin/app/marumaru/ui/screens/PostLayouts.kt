@@ -926,7 +926,7 @@ private val Spacing.vertical get() = when (this) {
  * [divider]: the hairline under it; off inside a comment chain, where the thread line joins the posts.
  * [lineUp] / [lineDown]: a thread line into / out of the avatar, joining it to the post above / below.
  */
-fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, lineDown: Boolean = false) {
+fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, lineDown: Boolean = false, authorAction: (@Composable () -> Unit)? = null) {
     val env = LocalPostEnv.current
     // A reply in a feed comes with the post it answers: that first, joined by a thread line (an opened thread shows it anyway).
     if (p.parent != null && env.op == null) {
@@ -951,6 +951,7 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 RepostLine(p)
                 Meta(p)
+                authorAction?.invoke()
                 CwGate(p) {
                     p.title?.let { Text(it, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge) }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

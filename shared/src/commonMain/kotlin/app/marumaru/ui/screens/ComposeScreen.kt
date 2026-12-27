@@ -386,6 +386,8 @@ fun ComposeScreen(
         }
     }
 
+    val largeType = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    val submitLabel = if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post
     val submitButton: @Composable () -> Unit = {
         Button(
             onClick = send, enabled = ready,
@@ -398,15 +400,19 @@ fun ComposeScreen(
             modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
         ) {
             if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
+            else if (largeType) Icon(if (editing != null) Ix.Tick else Ix.Send, submitLabel)
             else Text(
-                if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post,
+                submitLabel,
                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
     }
     val draftsButton: @Composable () -> Unit = {
         if (replyTo == null && editing == null && vm.drafts.isNotEmpty()) {
-            TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) { Text(uiText.draftsCount(vm.drafts.size), color = MaterialTheme.colorScheme.onSurface) }
+            TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) {
+                if (largeType) Icon(Ix.Edit, uiText.draftsCount(vm.drafts.size))
+                else Text(uiText.draftsCount(vm.drafts.size), color = MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
 
@@ -431,11 +437,11 @@ fun ComposeScreen(
     val behindPicker = if (pickingAudience != null) Modifier.clearAndSetSemantics {} else Modifier
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker).focusRequester(editorGroup).focusGroup()) {
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).height(56.dp).padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.width(96.dp)) {
-                if (iosNavigation) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Box(Modifier.width(if (largeType) 80.dp else 96.dp)) {
+                if (iosNavigation && !largeType) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
                     Text(uiText.close, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 else IconButton(onClick = close, enabled = !locked) { Icon(Ix.Close, uiText.close) }
@@ -452,7 +458,7 @@ fun ComposeScreen(
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Box(Modifier.width(96.dp), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(if (largeType) 80.dp else 96.dp), contentAlignment = Alignment.CenterEnd) {
                 if (iosNavigation) {
                     if (choices.isNotEmpty()) submitButton()
                 } else draftsButton()
@@ -682,7 +688,7 @@ fun ComposeScreen(
                 }
             }
             Row(
-                (if (audienceTargets.isEmpty()) Modifier.fillMaxWidth() else Modifier.widthIn(max = 200.dp)).horizontalScroll(rememberScrollState()),
+                (if (audienceTargets.isEmpty()) Modifier.fillMaxWidth() else Modifier.weight(1f, fill = false).widthIn(max = 200.dp)).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             ) { LengthCounts(vm, text, cw.takeIf { cwOn }, targets) }
         }

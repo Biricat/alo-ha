@@ -162,7 +162,9 @@ fun AppBar(
             title = titleContent,
             subtitle = {},
             titleHorizontalAlignment = if (iosNavigation) Alignment.CenterHorizontally else Alignment.Start,
-            expandedHeight = if (iosNavigation) 52.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
+            expandedHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
+                maxOf(if (iosNavigation) 52.dp else TopAppBarDefaults.TopAppBarExpandedHeight, 44.sp.toDp())
+            },
             actions = actions,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceColorAtElevation(
