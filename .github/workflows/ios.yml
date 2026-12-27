@@ -45,6 +45,10 @@ jobs:
       - name: Build
         run: |
           set -o pipefail
+          # Kotlin/Native's release linker outgrows the local 4 GB heap during devirtualization.
+          # Give it room on this runner and limit competing Gradle work.
+          mkdir -p "$HOME/.gradle"
+          printf '\norg.gradle.jvmargs=-Xmx5632m -Dfile.encoding=UTF-8\norg.gradle.workers.max=2\n' >> "$HOME/.gradle/gradle.properties"
           xcodebuild -workspace Aloha.xcworkspace -scheme Aloha -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -vE '^\s*(cd|export|builtin-|/Applications)' 
       - name: Pack the generated project
