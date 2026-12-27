@@ -94,7 +94,7 @@ import androidx.compose.foundation.verticalScroll
 import app.marumaru.ui.components.ActionDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import app.marumaru.ui.components.ActivityIndicator
 import app.marumaru.ui.components.Menu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -396,7 +396,7 @@ fun ComposeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
         ) {
-            if (sending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.surface)
+            if (sending) ActivityIndicator(Modifier.size(16.dp), label = uiText.sending, color = MaterialTheme.colorScheme.surface)
             else if (largeType) Icon(if (editing != null) Ix.Tick else Ix.Send, submitLabel)
             else Text(
                 submitLabel,
@@ -873,6 +873,7 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
             },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            if (over) Icon(Ix.Danger, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
             if (each.size > 1) NetworkLogo(a.network, Modifier.size(12.dp))
             Text(
                 localizedInteger(n) + (most?.let { " / " + localizedInteger(it) } ?: ""),

@@ -379,7 +379,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         } else vm.message = uiText.replyFailed(failed.values.first())
                     }
                 }) {
-                    if (sending) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    if (sending) app.marumaru.ui.components.ActivityIndicator(Modifier.size(18.dp), label = uiText.sending)
                     else androidx.compose.material3.Icon(Ix.Send, uiText.sendReply, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.mainText)
                 }
             }

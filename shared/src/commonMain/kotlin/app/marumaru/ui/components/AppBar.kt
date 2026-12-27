@@ -198,7 +198,7 @@ fun AppBarTitle(
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.basicMarquee(
+                modifier = if (app.marumaru.ui.platform.reduceMotion()) Modifier else Modifier.basicMarquee(
                     repeatDelayMillis = 2_000,
                 ),
             )
