@@ -1,6 +1,9 @@
 package app.marumaru
 
+import app.marumaru.features.Feeds
 import app.marumaru.features.Sources
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.networks.private.NetManifest
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.net.HttpError
@@ -35,6 +38,79 @@ class FeedUpdatesTest {
 
     private fun post(id: String, time: Long = 100) =
         Post(id, Network.Mastodon, "A", "@a", null, Instant.fromEpochMilliseconds(time), id)
+
+    @Test fun privateFeedsUseTheApiAuthorityAndShareLimitsAcrossOperationsOnlyOnThatPort() {
+        fun reader(host: String, api: String): Account {
+            PrivateNet.remember(host, NetManifest(name = "Friends", api = api))
+            return Account(Network.Private, host, "@lee", "fixture")
+        }
+        val first = reader("one.invalid", "https://API.invalid.:08443/posts/v1")
+        val second = reader("two.invalid", "https://api.invalid:9443/posts/v1")
+        val third = reader("three.invalid:443", "/posts/v1")
+        val other = first.copy(handle = "@ari")
+        val accounts = listOf(first, second, third, other)
+        val sources = Sources.following(accounts) {}
+        assertEquals(listOf("api.invalid:8443", "api.invalid:9443", "three.invalid", "api.invalid:8443"), sources.map { it.host })
+        assertEquals(4, sources.map { it.key }.distinct().size)
+        val tab = Feeds.available(first) {}.single()
+        val pinned = requireNotNull(Feeds.pinned(tab, accounts) {})
+        assertEquals(sources.first().host, pinned.host)
+        assertTrue(sources.none { it.key == pinned.key })
+        assertFalse(pinned.key.contains("fixture"))
+        assertFalse(pinned.key == Feeds.pinned(tab, listOf(first)) {}?.key)
+        assertNull(Feeds.pinned(tab, listOf(other)) {})
+        timings.failure(requireNotNull(pinned.host), pinned.operation, "default", 50, HttpError(429, "", "", "120"))
+        assertEquals(setOf("three.invalid", "api.invalid:9443"), updates.next(sources, timings, now).map { it.host }.toSet())
+        now += 120_001L
+        assertTrue(timings.eligible("api.invalid:8443"))
+    }
+
+    @Test fun unidentifiablePrivateEndpointsCannotSupplySchedulingKeys() {
+        val accounts = listOf("http://example.invalid", "https://name@host.invalid/api", "https://api.invalid:65536/v1").mapIndexed { i, api ->
+            val host = "invalid-api-$i.invalid"
+            PrivateNet.remember(host, NetManifest(name = "Friends", api = api))
+            Account(Network.Private, host, "@lee", "fixture")
+        }
+        assertTrue(Sources.following(accounts) {}.all { it.host == null })
+        assertTrue(updates.next(Sources.following(accounts) {}, timings, now).isEmpty())
+    }
+
+    @Test fun dispatchCanPromoteTheNinthHostWithoutReorderingSourcesOrSharingCursors() {
+        val jobs = (1..9).map { source("host$it.example") } + source("host9.example", key = "second-reader")
+        for (n in 1..9) timings.record("host$n.example", 1000L, 1, operation = "public")
+        timings.record("host9.example", 10L, 6, operation = "public")
+        timings.record("host4.example", 10L, 6, operation = pagingOperation("public"))
+        assertEquals(jobs.takeLast(2), timings.dispatch(jobs).take(2))
+        assertEquals("host4.example", timings.dispatch(jobs, older = true).first().host)
+        assertEquals("host1.example", jobs.first().host)
+        assertEquals(jobs.size, timings.dispatch(jobs).map { it.key }.distinct().size)
+        repeat(3) {
+            timings.record("host9.example", 2000L, 0, operation = "public")
+            timings.record("host1.example", 40L, 5, operation = "public")
+        }
+        assertEquals("host1.example", timings.dispatch(jobs).first().host)
+    }
+
+    @Test fun aPartialPrivatePageKeepsUsableRowsAndDefersBothManualAndAutomaticReads() = runBlocking {
+        val a = Account(Network.Private, "private-host.invalid", "@lee", "first")
+        val b = a.copy(handle = "@ari", token = "second")
+        PrivateNet.remember(a.host, NetManifest(name = "Friends", api = "https://api.invalid:9443/v1"))
+        val feed = Feeds.available(a) {}.single()
+        val readers = listOf(a, b)
+        val host = requireNotNull(Feeds.pinned(feed, readers) {}?.host)
+        val page = Feeds.fetchAll(feed, readers, {}, null) { _, reader, _ ->
+            if (reader == a) throw HttpError(429, "", "", "120")
+            Page(listOf(post("first")), "next")
+        }
+        assertEquals("first", page.posts.single().id)
+        assertEquals(120_000L, page.retryAfterMs)
+        timings.limit(host, page.retryAfterMs)
+        assertFalse(timings.eligible(host))
+        assertTrue(runCatching { timings.readPage(host) { error("limited port") } }.exceptionOrNull() is HttpError)
+        assertTrue(timings.readPage("api.invalid:8443") { true })
+        now += 120_001
+        assertTrue(timings.readPage(host) { true })
+    }
 
     @Test fun newerAndOlderPositionsStayWithTheServingAccount() {
         val accounts = listOf("a", "b").map { Account(Network.Mastodon, "same.example", "@$it", "test") }

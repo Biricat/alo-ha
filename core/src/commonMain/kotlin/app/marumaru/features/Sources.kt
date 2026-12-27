@@ -34,6 +34,7 @@ import app.marumaru.net.post
 import app.marumaru.net.postForm
 import app.marumaru.net.query
 import app.marumaru.net.send
+import app.marumaru.net.normalizedServer
 import app.marumaru.net.str
 import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.networks.loops.Loops
@@ -48,10 +49,22 @@ import kotlinx.serialization.json.put
 /** Feeds and sign-in. Everything here blocks; callers run it on Dispatchers.IO. */
 object Sources {
 
+    /** A private network may serve its API on a different authority from its invitation and photos. */
+    internal fun feedHost(account: Account): String? = when (account.network) {
+        Network.Nostr -> null // relay fan-out
+        Network.Private -> {
+            val base = runCatching { PrivateNet.base(PrivateNet.of(account), account.host) }.getOrNull()
+            base?.takeIf { it.startsWith("https://") }?.removePrefix("https://")
+                ?.substringBefore('/')?.substringBefore('?')?.substringBefore('#')
+                ?.let(::normalizedServer)?.ifEmpty { null }
+        }
+        else -> account.host
+    }
+
     /** Following: each signed-in account's home timeline. */
     fun following(accounts: List<Account>, onRefreshed: (Account) -> Unit): List<Job> =
         accounts.map { a ->
-            job("${networkName(a.network, a.host)} (${a.handle})", a.host.takeUnless { a.network == Network.Nostr || a.network == Network.Private },
+            job("${networkName(a.network, a.host)} (${a.handle})", feedHost(a),
                 "following", "following:${a.key}",
                 newer = when (a.network) {
                     Network.Mastodon, Network.Misskey -> { since -> home(a, onRefreshed, null, since) }

@@ -55,6 +55,7 @@ import app.marumaru.features.Moderation
 import app.marumaru.features.Servers
 import app.marumaru.model.CommentRules
 import app.marumaru.model.FilterSpec
+import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.ThemeMode
 import app.marumaru.model.cleanHost
@@ -557,11 +558,16 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
     }
 }
 
-/** Keep up to three small buffers when another bottom tab replaces Home. FeedPage still owns
+/** Keep the three main tabs and at most one selected private network ready. FeedPage still owns
  * polling, so leaving Home cancels every outstanding check. Never save posts in the activity bundle. */
 @Composable
 private fun rememberFeedUpdates(vm: FeedViewModel): Map<String, FeedUpdates> {
-    return listOf(FollowingTab, AllTab, ForYouTab).associate { tab ->
+    val selected by remember(vm) {
+        androidx.compose.runtime.derivedStateOf {
+            vm.homeTabs.getOrNull(vm.homePage)?.takeIf { it.source?.network == Network.Private && it.source.kind == "network" }
+        }
+    }
+    return listOfNotNull(FollowingTab, AllTab, ForYouTab, selected).associate { tab ->
         val version by remember(vm, tab.key) { androidx.compose.runtime.derivedStateOf { vm.feed(tab).version } }
         val follows = if (tab == AllTab) null else vm.localFollows
         val updates = remember(vm, tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.checkRevision, vm.view.display, vm.browseHosts, follows) {
@@ -633,7 +639,7 @@ private fun HomeScreen(
         HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), key = { tabs.getOrNull(it)?.key ?: it }) { page ->
             val t = tabs.getOrNull(page) ?: return@HorizontalPager
             val current = page == pager.currentPage && page == pager.settledPage
-            val updates = live[t.key] ?: remember(t.key) { FeedUpdates() }
+            val updates = live[t.key] ?: remember(t.key) { FeedUpdates { false } }
             FeedPage(vm, t, scrollToTop, current, refresh.getValue(t.key), updates, onOpenSheet, onAddAccount)
         }
     }
@@ -662,8 +668,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             onPauseOrDispose { if (vm.visibleForYou === visit) vm.visibleForYou = null }
         }
     }
-    val active = visible && state.loaded && !state.loading &&
-        (tab == FollowingTab || tab == AllTab || tab == ForYouTab)
+    val active = visible && state.loaded && !state.loading && updates.isCurrent()
     if (active && !vm.savingData && app.marumaru.ui.screens.onlineConnection()) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(updates, lifecycle) {

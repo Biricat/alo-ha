@@ -3,7 +3,7 @@ package app.marumaru
 import app.marumaru.net.HttpError
 import app.marumaru.ui.state.HostTimings
 import app.marumaru.ui.state.pagingOperation
-import app.marumaru.ui.state.hostRetryDelay
+import app.marumaru.net.hostRetryDelay
 import app.marumaru.ui.state.readHosts
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch

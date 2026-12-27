@@ -2,7 +2,8 @@ package app.marumaru.ui.state
 
 import app.marumaru.net.HttpError
 import app.marumaru.platform.nowMillis
-import app.marumaru.platform.parseHttpDate
+import app.marumaru.net.hostRetryDelay
+import app.marumaru.net.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -42,23 +43,7 @@ internal class HostTimings(
         rotation.clear()
     }
 
-    /** Input is the bare authority of an HTTPS request. Never key a reading by a URL or credentials. */
-    fun server(host: String): String {
-        val value = host.trim().lowercase()
-        if (value.any { it.isWhitespace() || it.isISOControl() || it in "/\\@?#" }) return ""
-        // Colons inside an IPv6 literal are part of its address.
-        val hasPort = value.lastIndexOf(':') > value.lastIndexOf(']')
-        val name = (if (hasPort) value.substringBeforeLast(':') else value).trimEnd('.')
-        if (name.isEmpty()) return ""
-        if (name.startsWith('[')) {
-            if (!name.endsWith(']') || ':' !in name) return ""
-        } else if (name.any { it in ":[]" }) return ""
-        if (!hasPort) return name
-        val digits = value.substringAfterLast(':')
-        if (digits.any { it !in '0'..'9' }) return ""
-        val port = digits.toIntOrNull()?.takeIf { it in 1..65535 } ?: return ""
-        return if (port == 443) name else "$name:$port"
-    }
+    fun server(host: String): String = app.marumaru.net.normalizedServer(host)
 
     /** Fetch duration is known before moderation. Only credit rows that actually entered the reserve. */
     inner class UpdateRead {
@@ -83,14 +68,21 @@ internal class HostTimings(
         val retryAfterMs = error?.let(::hostRetryDelay) ?: 0L
         if (startedOn != connection() && retryAfterMs <= 0L && (error as? HttpError)?.code != 429) return
         if (retryAfterMs > 0L || (error as? HttpError)?.code == 429) {
-            val name = server(host)
-            if (name.isEmpty()) return
-            val until = clock() + retryAfterMs.coerceAtLeast(60_000L)
-            limitedUntil[name] = maxOf(limitedUntil.remove(name) ?: 0L, until)
-            if (limitedUntil.size > 512) limitedUntil.remove(limitedUntil.keys.first())
+            limit(host, retryAfterMs)
         }
         record(host, elapsedMs, 0, failed = true, retryAfterMs = retryAfterMs,
             operation = operation, connectionClass = startedOn)
+    }
+
+    /** One viewer can receive Retry-After while another supplies usable rows. */
+    fun limit(host: String, delayMs: Long) {
+        val name = server(host)
+        if (name.isEmpty()) return
+        val until = clock() + delayMs.coerceIn(60_000L, 86_400_000L)
+        for (deadlines in listOf(limitedUntil, retryAt)) {
+            deadlines[name] = maxOf(deadlines.remove(name) ?: 0L, until)
+            if (deadlines.size > 512) deadlines.remove(deadlines.keys.first())
+        }
     }
 
     fun record(
@@ -151,6 +143,19 @@ internal class HostTimings(
         return if (sample.useful >= 0.5) -(sample.useful * 1_000_000 / sample.ms).toInt() else sample.ms.toInt()
     }
 
+    /** Queue the most productive hosts first when there are more requests than slots.
+     * Never change the feed's configured sources, cursors or sort order. */
+    fun dispatch(jobs: List<Job>, older: Boolean = false): List<Job> {
+        if (jobs.size < 2) return jobs
+        val now = clock()
+        val network = connection()
+        return jobs.map { source ->
+            val operation = if (older) pagingOperation(source.operation) else source.operation
+            val score = source.host?.let { priority(Key(server(it), operation, network), now) } ?: 0
+            source to score
+        }.sortedBy { it.second }.map { it.first }
+    }
+
     /** Home takes just three hosts. Keep two preferred reads and rotate the third through the rest. */
     fun order(hosts: List<String>, operation: String = "trends", connectionClass: String = connection()): List<String> {
         val now = clock()
@@ -180,12 +185,6 @@ internal fun pagingOperation(operation: String) = "$operation:older"
 /** Match the expired-token response handled by Sources.authed. Explicit rate limits still apply. */
 internal fun Throwable.accountFailure() = this is HttpError && retryAfter.isNullOrBlank() &&
     (code == 401 || code == 403 || code == 400 && "Expired" in body)
-
-internal fun hostRetryDelay(error: Throwable): Long {
-    val retry = (error as? HttpError)?.retryAfter?.trim() ?: return 0L
-    return retry.toLongOrNull()?.coerceIn(0L, 86_400L)?.times(1000)
-        ?: parseHttpDate(retry)?.let { (it.toEpochMilliseconds() - nowMillis()).coerceAtLeast(0L) } ?: 0L
-}
 
 /** Workers inherit the caller's serial dispatcher. Only the read switches to IO.
  * All active tabs share the same request budget. A slow server never gates the next ready result. */

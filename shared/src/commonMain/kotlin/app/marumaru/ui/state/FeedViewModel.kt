@@ -727,7 +727,7 @@ class FeedViewModel : ViewModel() {
             src != null && src.account == CustomFeed.CUSTOM -> (draftFeed?.takeIf { tab.key.startsWith("custom-draft:") } ?: customFeeds.firstOrNull { it.id == src.param })?.let { CustomFeeds.jobs(it, accounts, renewed) }.orEmpty()
             src != null && src.account == Groups.GROUP -> Groups.showcase(src, accounts).let { s -> listOf(job(src.title) { c -> Discover.posts(s, accountOn(s.network, s.host), c, renewed) }) }
             // A private network's feed is what any of your accounts there can see.
-            src != null -> Feeds.viewers(src, accounts).takeIf { it.isNotEmpty() }?.let { who -> listOf(job(src.title) { c -> Feeds.fetchAll(src, who, renewed, c) }) }.orEmpty()
+            src != null -> listOfNotNull(Feeds.pinned(src, accounts, renewed))
             else -> emptyList()
         }
     }
@@ -766,6 +766,7 @@ class FeedViewModel : ViewModel() {
             }
             throw e
         }
+        if (generation == feedGeneration && page.retryAfterMs > 0) hostTimings.limit(host, page.retryAfterMs)
         if (generation == feedGeneration && connection == connectionClass()) {
             val ms = start.elapsedNow().inWholeMilliseconds
             if (update != null) {
@@ -1004,7 +1005,7 @@ class FeedViewModel : ViewModel() {
         }
 
         try {
-            jobs.map { source ->
+            hostTimings.dispatch(jobs).map { source ->
                 val label = source.key
                 launch {
                     try {
@@ -1392,7 +1393,7 @@ class FeedViewModel : ViewModel() {
         if (jobs.isEmpty()) return
         requests.paging[tab.key] = viewModelScope.launch {
             setFeed(tab) { it.copy(loadingMore = true) }
-            jobs.map { source ->
+            hostTimings.dispatch(jobs, older = true).map { source ->
                 val label = source.key
                 launch {
                     val cursor = cursors.getValue(label)

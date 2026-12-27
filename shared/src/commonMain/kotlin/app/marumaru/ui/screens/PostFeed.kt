@@ -26,6 +26,8 @@ import app.marumaru.ui.components.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import app.marumaru.ui.components.ActivityIndicator
@@ -176,9 +178,11 @@ class PageRetry(val message: String, val retry: () -> Unit)
 internal fun PageRetryItem(message: String, loading: Boolean, retry: () -> Unit) {
     var height by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
-    if (loading) Loading(Modifier.heightIn(min = height))
-    else Box(Modifier.onSizeChanged { height = with(density) { it.height.toDp() } }) {
-        EmptyItem(message, uiText.retry, retry)
+    val bounds = if (loading) Modifier.heightIn(min = height)
+    else Modifier.onSizeChanged { height = with(density) { it.height.toDp() } }
+    // Keep the retry node mounted so a second failure doesn't strand accessibility focus.
+    Box(bounds) {
+        EmptyItem(message, uiText.retry, loading, retry)
     }
 }
 
@@ -368,14 +372,24 @@ private fun OriginalPosts(vm: FeedViewModel, sources: List<Post>) {
  * item crashes Compose (infinite height), so lists use this instead.
  */
 @Composable
-fun EmptyItem(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+fun EmptyItem(text: String, action: String? = null, loading: Boolean = false, onAction: (() -> Unit)? = null) {
     androidx.compose.foundation.layout.Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
     ) {
-        androidx.compose.material3.Text(text, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action != null && onAction != null) androidx.compose.material3.OutlinedButton(onClick = onAction) { androidx.compose.material3.Text(action) }
+        androidx.compose.material3.Text(
+            text, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = if (action == null) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (action != null && onAction != null) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onAction, enabled = !loading,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            ) { androidx.compose.material3.Text(if (loading) uiText.loading else action) }
+        }
     }
 }
 

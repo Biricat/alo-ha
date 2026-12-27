@@ -1,6 +1,8 @@
 package app.marumaru.net
 
 import kotlinx.coroutines.IO
+import app.marumaru.platform.nowMillis
+import app.marumaru.platform.parseHttpDate
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.networks.bluesky.blueskyPost
@@ -12,11 +14,37 @@ import app.marumaru.networks.peertube.peertubePost
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+fun hostRetryDelay(error: Throwable): Long {
+    val retry = (error as? HttpError)?.retryAfter?.trim() ?: return 0L
+    return retry.toLongOrNull()?.coerceIn(0L, 86_400L)?.times(1000)
+        ?: parseHttpDate(retry)?.let { (it.toEpochMilliseconds() - nowMillis()).coerceAtLeast(0L) } ?: 0L
+}
+
+/** Input is the bare authority of an HTTPS request. Never key a reading by a URL or credentials. */
+fun normalizedServer(host: String): String {
+    val value = host.trim().lowercase()
+    if (value.any { it.isWhitespace() || it.isISOControl() || it in "/\\@?#" }) return ""
+    // Colons inside an IPv6 literal are part of its address.
+    val hasPort = value.lastIndexOf(':') > value.lastIndexOf(']')
+    val name = (if (hasPort) value.substringBeforeLast(':') else value).trimEnd('.')
+    if (name.isEmpty()) return ""
+    if (name.startsWith('[')) {
+        if (!name.endsWith(']') || ':' !in name) return ""
+    } else if (name.any { it in ":[]" }) return ""
+    if (!hasPort) return name
+    val digits = value.substringAfterLast(':')
+    if (digits.any { it !in '0'..'9' }) return ""
+    val port = digits.toIntOrNull()?.takeIf { it in 1..65535 } ?: return ""
+    return if (port == 443) name else "$name:$port"
+}
+
 /** One page of a feed and the cursor for the next, or null when the source has nothing older. */
 data class Page(
     val posts: List<Post>, val next: String?,
     /** Raw timeline ID for a later check. A boost and its original post have different IDs. */
     val newest: String? = null,
+    /** Partial aggregate response. Keep the server's delay without retaining any errors or headers. */
+    val retryAfterMs: Long = 0L,
 )
 
 /** A cursor belongs to a particular timeline. Neither the display label nor the serving host
