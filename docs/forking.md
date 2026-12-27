@@ -12,6 +12,8 @@ This repository never contains a `brand/` folder, so your changes and its update
 
 Working with an AI agent? [AGENTS.md](../AGENTS.md) tells it how to do this with you.
 
+Try [Cove, a one-server example](../examples/cove/README.md), before creating a fork. Its server is fictional. You can build the sample without editing the app.
+
 ## 1. Get your copy
 
 | | Public fork | Private copy |
@@ -120,6 +122,14 @@ Add `private.signUp=false` if accounts are made elsewhere: the app then only off
 | `brand/android/res/drawable/ic_notification.xml` | Your Android notification icon. Without this file, Android uses [Alo-ha’s flower](../app/src/main/res/drawable/ic_notification.xml). |
 | `brand/android/res/` | Any Android resource, replacing the app's file of the same name. |
 
+**Preview your assets.** With JDK 17, run the following from the repository root.
+
+```sh
+java tools/BrandPreview.java brand /tmp/preview.html
+```
+
+Open the output locally. Replace `brand` with `examples/cove` to try the sample. The preview checks a complete set of overrides. Missing files are reported even when a normal build would inherit Alo-ha’s artwork. It checks the PNG dimensions and opacity, the SVG viewBox and the drawable viewport, paths and fill. Inspect the dotted safe area, light and dark tints and the small notification silhouette. These are approximate masks and static marks. Check the real splash, animation and icon on a device before release.
+
 **Android notifications.** Keep the editable artwork in `brand/media/ic_notification.svg`. Use a single silhouette with
 transparent cutouts on a 24 × 24 canvas. Import the SVG in Android Studio as a vector drawable, then save the 24 dp
 XML to `brand/android/res/drawable/ic_notification.xml`. The build reads the XML. Commit both files together.
@@ -177,14 +187,32 @@ For files to give to people or put on Google Play, build all kinds in step 4 (no
 
 ## 5. Pull updates from Alo-ha
 
-```
+Start with a clean working tree and a commit containing your own `brand/` files. Keep a record of your application ID, scheme, server and network list. Use a review branch so you can compare the result before publishing.
+
+```sh
+git switch -c update-alo-ha
+before=$(git rev-parse HEAD)
 git fetch upstream
+git diff "$before" upstream/main -- config/app.properties
 git merge upstream/main
-git push
+git diff --exit-code "$before" HEAD -- brand/
+git diff --name-status upstream/main HEAD
 ```
 
-On a public fork, the **Sync fork** button does the same. New settings arrive with Alo-ha's defaults, so read what changed in
-`config/app.properties` after an update.
+In a configuration-only fork, the first comparison after merging should be empty and the second should show only your own files. Review other intentional changes separately. Never resolve a conflict by replacing your whole settings file with upstream defaults.
+
+Run `./gradlew :core:brandCode`. An unknown setting can indicate a rename. Read the removed setting and its replacement in the upstream diff, check what the new value means, then move your override to the new key in `brand/app.properties`. If a setting was removed without a replacement, check the resulting behavior before dropping the old line. New settings inherit the upstream default.
+
+```sh
+for key in app.name app.id app.scheme networks private.server; do
+  printf '%s  ' "$key"
+  config/get.sh "$key"
+done
+./gradlew :app:assembleDebug :core:testAndroidHostTest --tests app.marumaru.ForkTest
+BRAND_FOLDER=none ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest :app:assembleDebug
+```
+
+Inspect the branded APK before the default build reuses its output path. Regenerate the iPhone project in the fork and use the [release checklist](ios-release.md). Verify sign-in choices, app links, launcher and alert marks. Merge the review branch into your fork after its checks pass.
 
 **To hear about updates,** turn on **Actions > Alo-ha updates**. Once a week it opens an issue in your repository listing what's
 new, and closes it when you've merged.
