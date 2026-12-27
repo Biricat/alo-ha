@@ -30,6 +30,14 @@ internal class SendingPost(val original: SavedDraft, val uploads: PhotoUploads) 
     var destination by mutableStateOf<String?>(null)
 }
 
+/** Check the whole batch before the first destination. A native video stream can have unknown length. */
+private fun SavedDraft.hasPreparedMedia(draft: Draft): Boolean {
+    if (draft.images.size != photos.size || draft.images.any { it.bytes.isEmpty() }) return false
+    val movie = draft.video ?: return video == null
+    if (video == null || movie.size == 0L) return false
+    return movie.body.bytes?.isNotEmpty() ?: (movie.body.native != null)
+}
+
 /** Main-thread state for confirmed sends. A single worker bounds the memory needed to prepare photos.
  * Only draft references and remaining destinations survive a restart. Nothing resumes automatically.
  */
@@ -120,7 +128,12 @@ internal class Outbox(
         post.preparing = true
         val prepared = try {
             // Preparation supplies files. The accepted snapshot owns the destination and visibility.
-            prepare().copy(
+            val files = prepare()
+            if (!pending.hasPreparedMedia(files)) {
+                failures[id] = keys.associateWith { uiText.attachmentUnavailable }
+                return
+            }
+            files.copy(
                 text = pending.text, community = pending.community, quote = pending.quote,
                 replyTo = pending.replyTo, editing = null,
                 audiences = pending.audiences.filterKeys { it in keys }, uploads = post.uploads,

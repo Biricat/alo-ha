@@ -111,10 +111,13 @@ actual fun fileName(f: PickedFile): String? =
 
 /** Streams the picked video straight from storage into the upload. */
 actual fun videoAttachment(f: PickedFile): VideoAttachment {
+    // A queued file may have gone away since the composer first checked it.
+    check(canReadAttachment(f)) { uiText.attachmentUnavailable }
     val ctx = AppContext.context
     val uri = Uri.parse(f.ref)
     val type = ctx.contentResolver.getType(uri) ?: "video/mp4"
-    val size = pickedSize(f) ?: -1L
+    // Some providers return zero for an unknown length even when bytes are readable.
+    val size = pickedSize(f)?.takeIf { it > 0L } ?: -1L
     val body = object : RequestBody() {
         override fun contentType() = type.toMediaTypeOrNull()
         override fun contentLength() = size

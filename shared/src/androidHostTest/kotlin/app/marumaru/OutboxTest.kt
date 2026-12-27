@@ -5,12 +5,14 @@ import app.marumaru.features.Groups
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.PhotoUploads
 import app.marumaru.features.UploadStopped
+import app.marumaru.features.VideoAttachment
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.Epoch
 import app.marumaru.model.Showcase
 import app.marumaru.net.HttpError
+import app.marumaru.net.RequestBody
 import app.marumaru.net.json
 import app.marumaru.ui.state.DraftPhoto
 import app.marumaru.ui.state.Outbox
@@ -32,10 +34,12 @@ import org.junit.Test
 class OutboxTest {
     private val lee = Account(Network.Mastodon, "one.invalid", "@lee", "token-a")
     private val mia = Account(Network.Bluesky, "two.invalid", "@mia", "token-b")
+    private val videoAccount = Account(Network.Loops, "video.invalid", "@lee", "token-v")
     private val saved = SavedDraft(
         "Hello", savedAt = 1, selected = setOf(lee.key), owners = setOf(lee.key),
-        audiences = mapOf(lee.key to "private"), photos = listOf(DraftPhoto("local", "A wave")),
+        audiences = mapOf(lee.key to "private"),
     )
+    private val withPhoto = saved.copy(photos = listOf(DraftPhoto("local", "A wave")))
     private var drafts = emptyList<SavedDraft>()
     private var flushed = emptyList<SavedDraft>()
     private val posted = mutableListOf<Set<String>>()
@@ -51,7 +55,7 @@ class OutboxTest {
         publish: (suspend (Draft, Account, List<String>) -> PublishResult)? = null,
         send: suspend (Account, Draft) -> Post?,
     ) = Outbox(
-        this, account = { key -> listOf(lee, mia).find { it.key == key } },
+        this, account = { key -> listOf(lee, mia, videoAccount).find { it.key == key } },
         save = save, flush = flush, delete = delete, posted = posted,
         publish = { draft, author, more -> publish?.invoke(draft, author, more) ?: publishDestinations(draft, listOf(author), more, send) },
         report = { reports += it },
@@ -70,7 +74,7 @@ class OutboxTest {
             release.await()
             null
         }
-        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) {
+        assertTrue(queue.enqueue(withPhoto, listOf(lee), PhotoUploads()) {
             Draft(saved.text, images = listOf(ImageAttachment(byteArrayOf(1), "A wave")), audiences = saved.audiences)
         })
         start.await()
@@ -89,7 +93,7 @@ class OutboxTest {
     @Test fun confirmedReplyKeepsParentAndAudienceWhileTheNextDraftIsEdited() = runBlocking {
         val parent = Post("parent", Network.Mastodon, "Sam", "@sam", null, Epoch, "Private",
             visibility = "private", host = lee.host, via = lee.key)
-        val reply = saved.copy(replyTo = parent)
+        val reply = withPhoto.copy(replyTo = parent)
         val start = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val queue = outbox { author, draft ->
@@ -188,15 +192,17 @@ class OutboxTest {
                 else -> null
             }
         }
-        var retry = saved
+        var retry = withPhoto
         repeat(4) { index ->
-            assertTrue(queue.enqueue(retry, listOf(lee), PhotoUploads()) { Draft(saved.text) })
+            assertTrue(queue.enqueue(retry, listOf(lee), PhotoUploads()) {
+                Draft(saved.text, images = listOf(ImageAttachment(byteArrayOf(1), "A wave")))
+            })
             queue.active.single().job.join()
             assertEquals(index + 1, attempts)
             if (index < 3) {
                 retry = json.decodeFromString<SavedDraft>(json.encodeToString(drafts.single()))
                 assertEquals(setOf(lee.key), retry.review)
-                assertEquals(saved.photos, retry.photos)
+                assertEquals(withPhoto.photos, retry.photos)
                 assertEquals(saved.audiences, retry.audiences)
             }
         }
@@ -206,7 +212,9 @@ class OutboxTest {
 
     @Test fun cancellingTheFirstUploadDoesNotCreateAnUnknownOutcome() = runBlocking {
         val queue = outbox { _, _ -> throw UploadStopped() }
-        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) { Draft(saved.text) })
+        assertTrue(queue.enqueue(withPhoto, listOf(lee), PhotoUploads()) {
+            Draft(saved.text, images = listOf(ImageAttachment(byteArrayOf(1), "A wave")))
+        })
         queue.active.single().job.join()
         assertTrue(drafts.single().review.isEmpty())
         assertEquals(saved.selected, drafts.single().selected)
@@ -216,19 +224,54 @@ class OutboxTest {
     @Test fun cancelQueuedAndPreparingWorkAndKeepFailedFilesEditable() = runBlocking {
         val queue = outbox { _, _ -> error("no file ready") }
         val preparing = CompletableDeferred<Unit>()
-        queue.enqueue(saved, listOf(lee), PhotoUploads()) { preparing.complete(Unit); awaitCancellation() }
+        queue.enqueue(withPhoto, listOf(lee), PhotoUploads()) { preparing.complete(Unit); awaitCancellation() }
         preparing.await()
-        queue.enqueue(saved.copy(savedAt = 2), listOf(lee), PhotoUploads()) { error("must stay queued") }
+        queue.enqueue(withPhoto.copy(savedAt = 2), listOf(lee), PhotoUploads()) { error("must stay queued") }
         val (first, second) = queue.active
         assertTrue(first.preparing && !second.preparing)
         queue.cancel(second)
         queue.cancel(first)
-        queue.enqueue(saved.copy(savedAt = 3), listOf(lee), PhotoUploads()) { error("unreadable") }
+        queue.enqueue(withPhoto.copy(savedAt = 3), listOf(lee), PhotoUploads()) { error("unreadable") }
         queue.active.single().job.join()
         assertEquals(3, drafts.size)
-        assertTrue(drafts.all { it.pendingSend && it.review.isEmpty() && it.photos == saved.photos })
+        assertTrue(drafts.all { it.pendingSend && it.review.isEmpty() && it.photos == withPhoto.photos })
         assertTrue(queue.errors(3).isNotEmpty())
         assertTrue(posted.isEmpty())
+    }
+
+    @Test fun missingOrEmptyMediaNeverReachesAnyDestination() = runBlocking {
+        var calls = 0
+        val queue = outbox { _, _ -> calls++; null }
+        val both = setOf(lee.key, mia.key)
+        val photos = withPhoto.copy(photos = withPhoto.photos + DraftPhoto("second", "Foam"),
+            owners = both, selected = both, review = setOf(mia.key))
+        val videoKeys = setOf(videoAccount.key)
+        val movie = SavedDraft("Clip", savedAt = 2, video = "local.mp4", owners = videoKeys, selected = videoKeys)
+        suspend fun rejected(original: SavedDraft, targets: List<Account>, prepare: suspend () -> Draft) {
+            assertTrue(queue.enqueue(original, targets, PhotoUploads(), prepare))
+            queue.active.single().job.join()
+            assertEquals(0, calls)
+            assertEquals(original.copy(pendingSend = true), drafts.single { it.savedAt == original.savedAt })
+            assertEquals(original.owners, queue.errors(original.savedAt).keys)
+            assertTrue(posted.isEmpty())
+        }
+        val valid = ImageAttachment(byteArrayOf(1), "A wave")
+        rejected(photos, listOf(lee, mia)) { Draft("Hello", images = listOf(valid)) }
+        rejected(photos, listOf(lee, mia)) { Draft("Hello", images = listOf(valid, ImageAttachment(byteArrayOf(), "Foam"))) }
+        rejected(movie, listOf(videoAccount)) { error("File removed while queued") }
+        rejected(movie, listOf(videoAccount)) { Draft("Clip") }
+        rejected(movie, listOf(videoAccount)) { Draft("Clip", video = VideoAttachment(RequestBody.EMPTY, "clip.mp4")) }
+        rejected(movie, listOf(videoAccount)) { Draft("Clip", video = VideoAttachment(RequestBody("video/mp4"), "clip.mp4")) }
+        assertTrue(flushed.isEmpty())
+        // Both a replacement iOS file and a readable Android stream of unknown length may be sent.
+        for (body in listOf(RequestBody("video/mp4", byteArrayOf(1)), RequestBody("video/mp4", native = Any()))) {
+            assertTrue(queue.enqueue(movie, listOf(videoAccount), PhotoUploads()) {
+                Draft("Clip", video = VideoAttachment(body, "clip.mp4"))
+            })
+            queue.active.single().job.join()
+        }
+        assertEquals(2, calls)
+        assertEquals(photos.copy(pendingSend = true), drafts.single())
     }
 
     @Test fun signOutStopsLaterAccountsAndPreservesTheInterruptedCheckpoint() = runBlocking {

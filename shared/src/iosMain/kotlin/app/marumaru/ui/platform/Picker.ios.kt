@@ -61,8 +61,9 @@ private class PickerDelegate(var kind: PickKind, var onPicked: (List<PickedFile>
 }
 
 private fun readFile(path: String): ByteArray {
-    val d = NSData.dataWithContentsOfFile(path) ?: return ByteArray(0)
-    return ByteArray(d.length.toInt()).also { b -> if (b.isNotEmpty()) b.usePinned { platform.posix.memcpy(it.addressOf(0), d.bytes, d.length) } }
+    val d = NSData.dataWithContentsOfFile(path) ?: error(uiText.attachmentUnavailable)
+    check(d.length in 1uL..Int.MAX_VALUE.toULong()) { uiText.attachmentUnavailable }
+    return ByteArray(d.length.toInt()).also { b -> b.usePinned { platform.posix.memcpy(it.addressOf(0), d.bytes, d.length) } }
 }
 
 @Composable
@@ -114,4 +115,5 @@ actual fun videoAttachment(f: PickedFile): VideoAttachment = VideoAttachment(Req
 
 actual fun fileName(f: PickedFile): String? = f.ref.substringAfterLast('/').ifBlank { null }
 
-actual fun canReadAttachment(f: PickedFile): Boolean = NSFileManager.defaultManager.isReadableFileAtPath(f.ref)
+actual fun canReadAttachment(f: PickedFile): Boolean =
+    NSFileManager.defaultManager.isReadableFileAtPath(f.ref) && pickedSize(f) != 0L

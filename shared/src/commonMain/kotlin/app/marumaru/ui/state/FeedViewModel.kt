@@ -2720,17 +2720,18 @@ class FeedViewModel : ViewModel() {
 
     // ---------- drafts ----------
 
-    private var storedDrafts by mutableStateOf(prefs.getString("drafts", null)?.let {
-        runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull()
-    }.orEmpty().mapIndexed { index, draft ->
+    private val draftFiles = draftStorage(prefs)
+    private var storedDrafts by mutableStateOf(runCatching { draftFiles.restore() }.getOrElse {
+        message = uiText.couldntReadDrafts
+        emptyList()
+    }.mapIndexed { index, draft ->
         if (draft.savedAt == 0L) draft.copy(savedAt = -1L - index) else draft
     })
     internal val outbox: Outbox = Outbox(
         viewModelScope, ::account,
         save = { storeDrafts(storedDrafts.updated(it), checkpoint = it.savedAt) },
         report = { message = it },
-        // Android waits for prior preference writes. NSUserDefaults schedules its own disk writes.
-        flush = { withContext(Dispatchers.IO) { prefs.edit(commit = true) {} } },
+        flush = draftFiles.flush,
         delete = { done ->
             storeDrafts(storedDrafts.filterNot { it.savedAt == done.savedAt }, checkpoint = done.savedAt)
         },
@@ -2758,7 +2759,7 @@ class FeedViewModel : ViewModel() {
         if (next == storedDrafts && !draftsDirty) return
         if (checkpoint != null && !outbox.sending(checkpoint)) {
             // Refuse handoff without changing the open composer or its previous autosave.
-            prefs.edit { putString("drafts", json.encodeToString(next)) }
+            draftFiles.save(next)
             saveReplies?.cancel()
             storedDrafts = next
             draftsDirty = false
@@ -2776,7 +2777,7 @@ class FeedViewModel : ViewModel() {
 
     private fun persistDrafts(checkpoint: Boolean = false) {
         try {
-            prefs.edit { putString("drafts", json.encodeToString(storedDrafts)) }
+            draftFiles.save(storedDrafts)
             draftsDirty = false
         } catch (e: CancellationException) {
             throw e
@@ -3082,7 +3083,14 @@ class FeedViewModel : ViewModel() {
         outbox.disconnect(a.key, storedDrafts)
         if (deleteDrafts) storeDrafts(storedDrafts.filterNot { it.involves(a.key) })
         saveReplies?.cancel()
-        prefs.edit(commit = true) { putString("drafts", json.encodeToString(storedDrafts)) }
+        try {
+            draftFiles.save(storedDrafts, commit = true)
+            draftsDirty = false
+        } catch (error: Exception) {
+            draftsDirty = true
+            message = uiText.couldntSaveDraft
+            if (deleteDrafts) return
+        }
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
