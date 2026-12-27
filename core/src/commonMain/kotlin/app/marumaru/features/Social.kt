@@ -66,6 +66,7 @@ import app.marumaru.networks.nostr.nostrSecret
 import app.marumaru.networks.peertube.peertubeChannel
 import app.marumaru.networks.peertube.peertubeComment
 import app.marumaru.networks.peertube.peertubePost
+import app.marumaru.networks.peertube.peertubeReplies
 import app.marumaru.networks.private.PrivateNet
 import kotlin.time.Instant
 import kotlinx.coroutines.async
@@ -185,6 +186,9 @@ object Social {
         p
     }
 
+    // PeerTube's rating endpoint accepts video IDs. A comment may share its ID with a different video.
+    fun canRate(p: Post) = p.network != Network.PeerTube || !p.id.startsWith("tube-c:")
+
     fun setLiked(a: Account, p: Post, on: Boolean, renewed: Renewed): Post = Sources.authed(a, renewed) { t ->
         val h = "https://${a.host}"
         when (a.network) {
@@ -205,7 +209,10 @@ object Social {
                 post("$h/api/v3/${if (comment) "comment" else "post"}/like", buildJsonObject { put(if (comment) "comment_id" else "post_id", localId(a, p).toInt()); put("score", if (on) 1 else 0) }, t)
             }
             Network.Loops -> Loops.like(a.copy(token = t), p, on)
-            Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toRequestBody("application/json".toMediaType()), t)
+            Network.PeerTube -> {
+                require(canRate(p) && p.network == Network.PeerTube && p.host == a.host) { uiText.peerTubeVideoRating }
+                send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toRequestBody("application/json".toMediaType()), t)
+            }
             Network.Hubzilla -> error(uiText.hubzillaReaction(a.host))
             Network.Private -> PrivateNet.setLiked(a, p, on)
             Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
@@ -419,11 +426,7 @@ object Social {
                 } to if (list.isEmpty()) null else (page + 1).toString()
             }
             Network.Loops -> Loops.comments(p, cursor)
-            Network.PeerTube -> {
-                val start = cursor?.toIntOrNull() ?: 0
-                val list = get("https://${p.host}/api/v1/videos/${p.nativeId}/comment-threads?count=30&start=$start&sort=-createdAt")["data"].list
-                list.filterNot { it["isDeleted"].bool }.map { peertubeComment(it, p.host, p.via) to 1 } to if (list.isEmpty()) null else (start + list.size).toString()
-            }
+            Network.PeerTube -> peertubeReplies(p, cursor)
             Network.Nostr -> {
                 // Oldest first on screen, but fetched newest first: the next page is the older replies.
                 val until = cursor?.let { ",\"until\":$it" }.orEmpty()

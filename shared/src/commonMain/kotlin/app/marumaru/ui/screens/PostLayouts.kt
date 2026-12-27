@@ -610,7 +610,7 @@ private fun canForward(p: Post, vm: FeedViewModel?) =
 private fun Modifier.postActions(p: Post): Modifier {
     val env = LocalPostEnv.current
     val actions = buildList {
-        add(CustomAccessibilityAction(p.network.reactionAction(p.liked)) { env.like(p); true })
+        if (Social.canRate(p)) add(CustomAccessibilityAction(p.network.reactionAction(p.liked)) { env.like(p); true })
         if (p.network == Network.Lemmy) add(CustomAccessibilityAction(if (p.disliked) uiText.removeDownvote else uiText.downvote) { env.downvote(p); true })
         add(CustomAccessibilityAction(uiText.reply) { env.reply(p); true })
         if (canForward(p, env.vm)) add(CustomAccessibilityAction(p.network.forwardAction(p.reposted)) { env.repost(p); true })
@@ -737,7 +737,7 @@ fun Counts(p: Post) {
                     }
                 }
             }
-        } else {
+        } else if (Social.canRate(p)) {
             Stat(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, { p.network.reactionCount(it) }, p.liked, p.network.reactionAction(p.liked), likeColor) { env.like(p) }
         }
         Stat(Ix.Message, p.replies, { uiText.countReplies(it) }, false, uiText.reply) { env.reply(p) }

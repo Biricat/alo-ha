@@ -1432,12 +1432,11 @@ class FeedViewModel : ViewModel() {
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
     suspend fun moreReplies(t: Thread): Thread {
         val cursor = t.next ?: return t
-        val (more, next) = withContext(Dispatchers.IO) { runCatching { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) } }
-            .getOrElse { if (it is CancellationException) throw it; message = uiText.couldntLoadMoreRepliesReason(it.friendly); return t.copy(next = null) }
+        val (more, next) = withContext(Dispatchers.IO) { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) }
         val known = t.replies.mapTo(HashSet()) { it.first.id }
         val fresh = more.filter { it.first.id !in known }
         val checked = picturesChecked(quickLabels(fresh.map { it.first })).associateBy { it.id }
-        return t.copy(replies = t.replies + fresh.map { (r, d) -> (checked[r.id] ?: r) to d }, next = next?.takeIf { it != cursor && fresh.isNotEmpty() })
+        return t.copy(replies = t.replies + fresh.map { (r, d) -> (checked[r.id] ?: r) to d }, next = next?.takeIf { it != cursor && (fresh.isNotEmpty() || t.focus.network == Network.PeerTube) })
     }
 
     /** [t]'s posts that had pictures to check, now checked (see [picturesChecked]). */

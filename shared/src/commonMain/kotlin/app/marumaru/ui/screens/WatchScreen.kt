@@ -188,8 +188,12 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                             comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                             val loaded = t.getOrNull()
                             if (loaded?.next != null) item(key = "more:${loaded.next}") {
-                                LaunchedEffect(loaded.next) { val more = vm.moreReplies(loaded); if (thread?.getOrNull()?.next == loaded.next) thread = Result.success(more) }
-                                Loading()
+                                NextReplies(vm, loaded) { more ->
+                                    val current = thread?.getOrNull()
+                                    if (current?.next == loaded.next && current != null) {
+                                        thread = Result.success(current.copy(replies = current.replies + more.replies.drop(loaded.replies.size), next = more.next))
+                                    }
+                                }
                             }
                         }
                     }
