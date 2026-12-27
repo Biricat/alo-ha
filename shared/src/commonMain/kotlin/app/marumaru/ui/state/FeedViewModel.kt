@@ -197,10 +197,10 @@ sealed interface Route {
     /** [known]: what's already known about them (from the post or list you tapped), shown while the profile loads. */
     data class ProfileOf(val ref: ProfileRef, val known: Person? = null) : Route
     /**
-     * [text], [community] and [only] start a post in a group: its mention or community, from accounts that can reach it.
+     * [group] identifies the destination behind [text] or [community]. [only] limits eligible accounts for older drafts.
      * [photos]: opened to add a photo, so the picker comes up right away.
      */
-    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false, val draftId: Long? = null) : Route
+    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false, val draftId: Long? = null, val group: Showcase? = null) : Route
     data class MediaOf(val post: Post, val index: Int, val coverSensitive: Boolean) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */
@@ -415,10 +415,10 @@ class FeedViewModel : ViewModel() {
     /** Starts a post in [s]: Lemmy gets the community, others a mention, from the accounts that can reach it. */
     fun postIn(s: Showcase) {
         val lemmy = s.network == Network.Lemmy
-        // Only Lemmy accounts post in a Lemmy community; other accounts can join one but not post a thread in it.
-        val from = Groups.joiners(s, accounts).filter { !lemmy || it.network == Network.Lemmy }
+        val from = Groups.posters(s, accounts)
+        if (!lemmy && Groups.mention(s).isBlank()) { message = uiText.checkPostGroup; return }
         if (from.isEmpty()) { needAccount = uiText.postWithANetworkAccount(if (lemmy) "Lemmy" else Groups.joinableFrom(s)); return }
-        push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", only = from.map { it.key }.toSet()))
+        push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", group = s))
     }
 
     /** Groups you can post in from the new post screen: Lemmy communities, Friendica groups and Hubzilla forums. */
@@ -2726,12 +2726,10 @@ class FeedViewModel : ViewModel() {
             storeDrafts(storedDrafts.filterNot { it.savedAt == done.savedAt }, checkpoint = done.savedAt)
         },
         publish = { draft, author, more -> sendPosts(draft, listOf(author), more) },
+        rememberDestinations = ::rememberPostTo,
         posted = { draft, posted ->
             refreshPosted(posted)
             val author = posted.singleOrNull()?.let(::account)
-            if (posted == draft.selected && draft.quote == null && draft.only == null && draft.group == null && draft.community.isBlank()) {
-                rememberPostTo(posted)
-            }
             message = when {
                 posted.size < draft.owners.size -> uiText.partialPost(posted.size, draft.owners.size)
                 author != null -> uiText.postedToNetwork(networkName(author.network, author.host))
@@ -2800,7 +2798,7 @@ class FeedViewModel : ViewModel() {
         stack[stack.lastIndex] = Route.Compose(d.replyTo, quote = d.quote, only = d.only, draftId = d.savedAt)
     }
 
-    /** The accounts your last new post went to; the next one starts with them. Empty until then. */
+    /** The accounts you chose for your last ordinary post; the next one starts with them. Empty until then. */
     var postTo by mutableStateOf(prefs.getStringSet("postTo", null)?.toSet().orEmpty())
         private set
 

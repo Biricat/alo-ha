@@ -1,11 +1,14 @@
 package app.marumaru
 
 import app.marumaru.features.Draft
+import app.marumaru.features.Groups
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.PhotoUploads
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Post
+import app.marumaru.model.Epoch
+import app.marumaru.model.Showcase
 import app.marumaru.net.json
 import app.marumaru.ui.state.DraftPhoto
 import app.marumaru.ui.state.Outbox
@@ -36,6 +39,7 @@ class OutboxTest {
     private val posted = mutableListOf<Set<String>>()
 
     private val reports = mutableListOf<String>()
+    private var defaults = emptySet<String>()
 
     private fun CoroutineScope.outbox(
         save: (SavedDraft) -> Unit = { drafts = drafts.updated(it) },
@@ -49,6 +53,7 @@ class OutboxTest {
         save = save, flush = flush, delete = delete, posted = posted,
         publish = { draft, author, more -> publish?.invoke(draft, author, more) ?: publishDestinations(draft, listOf(author), more, send) },
         report = { reports += it },
+        rememberDestinations = { defaults = it },
     )
 
     @Test fun sendContinuesOutsideTheComposerAndPreservesTheConfirmedSelection() = runBlocking {
@@ -224,5 +229,48 @@ class OutboxTest {
         assertTrue(drafts.single().pendingSend && drafts.single().review.isEmpty())
         assertFalse(queue.enqueue(saved.copy(savedAt = 2), listOf(lee), PhotoUploads()) { error("unexpected preparation") })
         assertEquals(1, drafts.size)
+    }
+
+    @Test fun latestAcceptedAccountsWinBeforeEarlierSendFinishes() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        val queue = outbox { _, _ -> release.await(); null }
+        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) { Draft("First") })
+        assertEquals(setOf(lee.key), defaults)
+        val second = SavedDraft("Second", savedAt = 2, selected = setOf(mia.key))
+        assertTrue(queue.enqueue(second, listOf(mia), PhotoUploads()) { Draft("Second") })
+        assertEquals(setOf(mia.key), defaults)
+        val jobs = queue.active.map { it.job }
+        release.complete(Unit)
+        jobs.forEach { it.join() }
+        assertEquals(setOf(mia.key), defaults)
+        val original = Post("id", Network.Mastodon, "Lee", "@lee", null, Epoch, "Post", host = lee.host)
+        assertTrue(queue.enqueue(saved.copy(quote = original), listOf(lee), PhotoUploads()) { Draft("Quote", quote = original) })
+        queue.active.single().job.join()
+        assertEquals(setOf(mia.key), defaults)
+    }
+
+    @Test fun pinnedAndRestoredGroupsRequireTheirOwnAddressAndAnEligibleAccount() = runBlocking {
+        val group = Showcase(Network.Friendica, "group", "https://forum.invalid/group", "forum.invalid", "Forum", "", null, "forum@forum.invalid")
+        val pinned = Groups.showcase(Groups.source(group), listOf(lee))
+        assertEquals(group.name, pinned.name)
+        val original = saved.copy(group = pinned, text = Groups.mention(pinned) + "Hello")
+        val restored = json.decodeFromString<SavedDraft>(json.encodeToString(original))
+        val queue = outbox { _, payload ->
+            assertEquals(restored.text, payload.text)
+            assertEquals(restored.audiences, payload.audiences)
+            null
+        }
+        for (wrong in listOf("Hello", "@forum@forum.invalid.other Hello")) {
+            assertFalse(queue.enqueue(restored.copy(text = wrong), listOf(lee), PhotoUploads()) { error("missing group") })
+        }
+        assertFalse(queue.enqueue(restored.copy(selected = setOf(mia.key)), listOf(mia), PhotoUploads()) { error("ineligible") })
+        assertTrue(queue.enqueue(restored, listOf(lee), PhotoUploads()) { Draft("Stale preparation") })
+        queue.active.single().job.join()
+        assertTrue(defaults.isEmpty())
+        val lemmy = group.copy(network = Network.Lemmy, kind = "community", name = "wave@forum.invalid")
+        val account = lee.copy(network = Network.Lemmy)
+        assertEquals(listOf(account), Groups.posters(lemmy, listOf(lee, account)))
+        assertTrue(Groups.addressedTo(lemmy, "", lemmy.name))
+        assertFalse(Groups.addressedTo(lemmy, "", "other@forum.invalid"))
     }
 }

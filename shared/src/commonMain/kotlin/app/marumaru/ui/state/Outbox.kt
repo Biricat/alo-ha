@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.marumaru.features.Draft
+import app.marumaru.features.Groups
 import app.marumaru.features.PhotoUploads
 import app.marumaru.i18n.uiText
 import app.marumaru.model.Account
@@ -39,6 +40,7 @@ internal class Outbox(
     private val publish: suspend (Draft, Account, List<String>) -> PublishResult,
     private val posted: (SavedDraft, Set<String>) -> Unit,
     private val report: (String) -> Unit = {},
+    private val rememberDestinations: (Set<String>) -> Unit = {},
 ) {
     private val worker = Mutex()
     val active = mutableStateListOf<SendingPost>()
@@ -62,6 +64,11 @@ internal class Outbox(
             report(uiText.checkPostAccounts)
             return false
         }
+        val group = draft.group
+        if (group != null && (!Groups.addressedTo(group, draft.text, draft.community) || Groups.posters(group, targets).size != targets.size)) {
+            report(uiText.checkPostGroup)
+            return false
+        }
         val pending = draft.copy(owners = keys, pendingSend = true)
         val post = SendingPost(pending, uploads)
         if (!attempt(uiText.couldntSaveDraft) { save(pending) }) return false
@@ -72,7 +79,12 @@ internal class Outbox(
         }
         // Cancellation can precede dispatch, in which case the coroutine body's finally never runs.
         post.job.invokeOnCompletion { active.remove(post) }
-        return post.job.start()
+        if (!post.job.start()) return false
+        // The next composer can open immediately, before this or any earlier send finishes.
+        if (draft.replyTo == null && draft.quote == null && draft.only == null && group == null && draft.community.isBlank()) {
+            attempt(uiText.couldntSavePostAccounts) { rememberDestinations(keys) }
+        }
+        return true
     }
 
     private inline fun attempt(message: String, action: () -> Unit): Boolean = try {
@@ -94,7 +106,11 @@ internal class Outbox(
         var pending = post.original
         post.preparing = true
         val prepared = try {
-            prepare().copy(uploads = post.uploads)
+            // Preparation supplies files. The accepted snapshot owns the destination and visibility.
+            prepare().copy(
+                text = pending.text, community = pending.community, quote = pending.quote,
+                audiences = pending.audiences, uploads = post.uploads,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

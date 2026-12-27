@@ -105,11 +105,19 @@ object Groups {
     fun showcase(f: FeedSource, accounts: List<Account>): Showcase {
         val host = if (f.kind == "group") Ap.host(f.param)
             else accounts.firstOrNull { it.network == Network.Lemmy }?.host ?: f.param.substringAfter('@')
-        return Showcase(f.network, f.kind, f.param, host, f.title, f.subtitle, null, f.param.takeIf { f.kind != "group" }.orEmpty())
+        // Pinned actor groups store the actor URL in param and the address first in the subtitle.
+        val name = if (f.kind != "group") f.param else f.subtitle.substringBefore(' ')
+            .takeIf { it.startsWith('@') && '@' in it.drop(1) }?.drop(1).orEmpty()
+        return Showcase(f.network, f.kind, f.param, host, f.title, f.subtitle, null, name)
     }
 
     /** [s] as a Home tab that needs no account. */
-    fun source(s: Showcase): FeedSource = FeedSource(GROUP, s.network, s.kind, if (s.kind == "group") s.param else lemmyName(s), s.title, s.subtitle)
+    fun source(s: Showcase): FeedSource {
+        val address = mention(s).trimEnd()
+        val subtitle = if (address.isEmpty() || s.subtitle.substringBefore(' ') == address) s.subtitle
+            else listOf(address, s.subtitle).filter(String::isNotBlank).joinToString(" · ")
+        return FeedSource(GROUP, s.network, s.kind, if (s.kind == "group") s.param else lemmyName(s), s.title, subtitle)
+    }
 
     private fun lemmyName(s: Showcase) = s.name.ifBlank { s.param }.removePrefix("c/").removePrefix("!")
 
@@ -192,7 +200,19 @@ object Groups {
     }
 
     /** How to post in [s]: Lemmy takes a community; Friendica groups and Hubzilla forums share posts that mention them. */
-    fun mention(s: Showcase) = if (s.kind == "group") "@${s.name} " else ""
+    fun mention(s: Showcase) = if (s.kind == "group" && s.name.isNotBlank()) "@${s.name} " else ""
+
+    /** Only Lemmy accounts can publish a community thread, even if other accounts can join. */
+    fun posters(s: Showcase, accounts: List<Account>) =
+        joiners(s, accounts).filter { s.network != Network.Lemmy || it.network == Network.Lemmy }
+
+    /** The destination shown in the editor must also be present in the network payload. */
+    fun addressedTo(s: Showcase, text: String, community: String): Boolean {
+        if (s.network == Network.Lemmy) return community.isNotBlank() && community == s.name.ifBlank { s.param }
+        val address = mention(s).trimEnd()
+        return address.isNotEmpty() && text.startsWith(address) &&
+            (text.length == address.length || text[address.length].isWhitespace())
+    }
 
     // ---------- running a group ----------
 

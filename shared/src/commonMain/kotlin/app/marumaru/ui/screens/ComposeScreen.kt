@@ -122,6 +122,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.MutableState
+import app.marumaru.net.json
+import kotlinx.serialization.encodeToString
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -168,6 +172,12 @@ internal fun photoSlots(
     return (capacity - attached).coerceAtLeast(0)
 }
 
+// Keep the group and its editable mention together when Android recreates the screen.
+private val GroupSaver = Saver<MutableState<Showcase?>, String>(
+    save = { json.encodeToString(it.value) },
+    restore = { mutableStateOf(json.decodeFromString<Showcase?>(it)) },
+)
+
 private class PollDraft {
     val options = mutableStateListOf("", "")
     var hours by mutableStateOf(24)
@@ -192,6 +202,7 @@ fun ComposeScreen(
     /** A post in a group starts with its mention or community, from only the accounts that can reach it. */
     startText: String = "",
     startCommunity: String = "",
+    startGroup: Showcase? = null,
     only: Set<String>? = null,
     /** Opened to add a photo: the picker comes up right away. */
     photos: Boolean = false,
@@ -203,7 +214,8 @@ fun ComposeScreen(
     val savedAt = rememberSaveable { restored?.savedAt ?: nowMillis() }
     val otherDrafts = vm.drafts.filterNot { it.savedAt == savedAt }
     val scope = rememberCoroutineScope()
-    val choices = when {
+    var group by rememberSaveable(saver = GroupSaver) { mutableStateOf(restored?.group ?: startGroup) }
+    val accounts = when {
         editing != null -> listOfNotNull(vm.owner(editing))
         // Any account that can reach the post: its own network's, or another fediverse account through federation.
         replyTo != null -> vm.repliers(replyTo)
@@ -212,6 +224,7 @@ fun ComposeScreen(
         else -> vm.accounts
     }
 
+    val choices = group?.let { Groups.posters(it, accounts) } ?: accounts
     var text by rememberSaveable { mutableStateOf(editing?.text ?: restored?.text ?: startText) }
     var cwOn by rememberSaveable { mutableStateOf(editing?.cw != null || !restored?.cw.isNullOrEmpty()) }
     var cw by rememberSaveable { mutableStateOf((editing?.cw ?: restored?.cw).orEmpty()) }
@@ -219,7 +232,7 @@ fun ComposeScreen(
     var community by rememberSaveable { mutableStateOf(restored?.community ?: startCommunity) }
     // A new post starts with the accounts the last one went to; before that, with one on every server you can post to
     // (two accounts on the same one would post it twice).
-    val everywhere = remember(vm.accounts) {
+    val everywhere = remember(choices) {
         vm.postTo.filter { k -> choices.any { it.key == k } }.toSet().ifEmpty {
             choices.filter { !PostOptions.video(it) && (it.network != Network.Nostr || it.secret != null) }.groupBy { it.network to it.host }.values
                 .map { same -> (same.firstOrNull { it.preferred } ?: same.first()).key }.toSet()
@@ -228,35 +241,39 @@ fun ComposeScreen(
     // A reply goes out from one account; a quote starts with one (the best match).
     val first = {
         if (replyTo != null) setOfNotNull(vm.replier(replyTo)?.key)
-        else if (quote != null || editing != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere
+        else if (quote != null || editing != null || only != null || group != null) choices.take(1).map { it.key }.toSet() else everywhere
     }
-    var selected by rememberSaveable { mutableStateOf(restored?.selected ?: first()) }
+    var selected by rememberSaveable {
+        val saved = restored?.selected
+        mutableStateOf(if (saved != null && group != null) saved.intersect(choices.map { it.key }.toSet()) else saved ?: first())
+    }
     // Opened without an account, then added one from here.
     LaunchedEffect(choices.isEmpty()) { if (selected.isEmpty() && restored == null) selected = first() }
-    // The group it's posted in, picked here: a Lemmy community, or a Friendica group or Hubzilla forum it mentions.
-    var group by remember { mutableStateOf(restored?.group) }
     var pickingGroup by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val canChooseGroup = replyTo == null && editing == null && quote == null && vm.postableGroupNetworks.any { it in publicNetworks }
-    val destination = group?.title?.takeIf { it.isNotBlank() } ?: group?.name?.takeIf { it.isNotBlank() } ?: community.ifBlank { null }
+    val destination = group?.let { it.title.ifBlank { it.name.ifBlank { it.param } } } ?: community.ifBlank { null }
+    val invalidGroup = group?.let { !Groups.addressedTo(it, text, community) } == true
     val chooseGroup = {
         focusManager.clearFocus()
         pickingGroup = true
     }
     val leaveGroup = {
-        group?.let { g -> text = text.removePrefix(Groups.mention(g)) }
-        if (group != null || community.isNotBlank()) selected = everywhere
+        group?.let { g ->
+            if (g.kind == "group" && Groups.addressedTo(g, text, community)) text = text.removePrefix(Groups.mention(g).trimEnd()).removePrefix(" ")
+        }
         group = null; community = ""
     }
     val enterGroup: (Showcase) -> Unit = { s ->
         val lemmy = s.network == Network.Lemmy
-        val from = Groups.joiners(s, choices).filter { !lemmy || it.network == Network.Lemmy }
-        if (from.isEmpty()) vm.needAccount = uiText.postWithANetworkAccount(if (lemmy) "Lemmy" else Groups.joinableFrom(s))
+        val from = Groups.posters(s, accounts)
+        if (!lemmy && Groups.mention(s).isBlank()) vm.message = uiText.checkPostGroup
+        else if (from.isEmpty()) vm.needAccount = uiText.postWithANetworkAccount(if (lemmy) "Lemmy" else Groups.joinableFrom(s))
         else {
             leaveGroup()
             group = s
             if (lemmy) community = s.name.ifBlank { s.param } else text = Groups.mention(s) + text
-            selected = from.map { it.key }.toSet()
+            selected = from.map { it.key }.filter { it in selected }.ifEmpty { listOf(from.first().key) }.toSet()
         }
         pickingGroup = false
     }
@@ -381,7 +398,7 @@ fun ComposeScreen(
         id == null || PostOptions.audiences(a).none { it.id == id }
     }
     val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
-        unreadable?.isEmpty() == true && !invalidAudience
+        unreadable?.isEmpty() == true && !invalidAudience && !invalidGroup
     val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank() || cwOn && cw.isNotBlank()
     var review by remember { mutableStateOf(restored?.review.orEmpty()) }
     var confirmRetry by remember { mutableStateOf(false) }
@@ -492,7 +509,6 @@ fun ComposeScreen(
             if (failed.isEmpty()) {
                 sent = true
                 vm.deleteDraft(snapshot)
-                if (replyTo == null && editing == null && quote == null && only == null && group == null && community.isBlank()) vm.rememberPostTo(targets.map { it.key }.toSet())
                 vm.message = when {
                     editing != null -> uiText.saved
                     replyTo != null -> uiText.replySent
@@ -642,7 +658,7 @@ fun ComposeScreen(
                                 Modifier.clip(CircleShape)
                                     .border(if (on) 1.dp else 0.5.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
                                     .semantics { this.selected = on }
-                                    .clickable(enabled = choices.size > 1, onClickLabel = tap) {
+                                    .clickable(enabled = choices.size > 1 || !on, onClickLabel = tap) {
                                         if (replyTo != null) { selected = setOf(a.key); vm.replyFrom(replyTo, a) }
                                         else selected = if (on) selected - a.key else selected + a.key
                                     }
@@ -828,6 +844,7 @@ fun ComposeScreen(
             // Requirements only show once you've started, so an empty composer isn't covered in red.
             (listOfNotNull(
                 uiText.chooseAnAccountToPostFrom.takeIf { targets.isEmpty() },
+                uiText.checkPostGroup.takeIf { invalidGroup },
                 uiText.attachmentUnavailable.takeIf { !unreadable.isNullOrEmpty() },
                 uiText.chooseValidAudience.takeIf { invalidAudience && (hasContent || restored != null) },
             ) + blockers.filter { hasContent || media || canVideo || mixedVideo }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
