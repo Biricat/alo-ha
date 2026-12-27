@@ -23,11 +23,15 @@ internal fun Thread.appendReplyPage(
     return copy(replies = merged.rows, next = cursor)
 }
 
-/** On a same-reader reload, the refreshed first page wins. Keep the already paged tail and its cursor. */
-internal fun Thread.retainReplyTail(previous: Thread?, deleted: Set<String> = emptySet()): Thread {
-    val tail = previous?.takeIf { focus.sameThread(it.focus) }
+/** Only the rows beyond the first page can be carried over. A terminal response replaces everything. */
+internal fun Thread.retainReplyTail(
+    previous: Thread?, previousFirst: Set<String>, deleted: Set<String> = emptySet(),
+): Thread {
+    val tail = previous?.takeIf { next != null && focus.sameThread(it.focus) }
     if (tail == null && deleted.isEmpty()) return this
-    val merged = mergeReplies(tail?.replies.orEmpty(), deleted)
+    // A missing parent also suppresses its old children, even when they came on a later page.
+    val missing = if (tail == null) emptySet() else previousFirst - replies.map { it.first.id }.toSet()
+    val merged = mergeReplies(tail?.replies.orEmpty(), deleted + missing)
     return copy(replies = merged.rows, next = if (tail == null) next else tail.next)
 }
 

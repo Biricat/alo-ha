@@ -74,18 +74,18 @@ class ReplyPagesTest {
         val previous = thread.copy(replies = listOf(a to 1, deep to 2, b to 1, post("hidden") to 2, post("tail") to 1), next = "fourth")
         val changed = a.copy(text = "Edited")
         val refreshed = thread.copy(replies = listOf(post("new") to 1, changed to 1, b to 1))
-        val kept = refreshed.retainReplyTail(previous, setOf(b.id))
+        val kept = refreshed.retainReplyTail(previous, setOf(a.id, b.id), setOf(b.id))
         assertEquals(listOf(post("new") to 1, changed to 1, deep to 2, post("tail") to 1), kept.replies)
         assertSame(deep, kept.replies[2].first)
         assertEquals("fourth", kept.next)
-        assertNull(refreshed.retainReplyTail(previous.copy(next = null)).next)
-        assertEquals(listOf(a to 1), thread.retainReplyTail(null, setOf(b.id)).replies)
+        assertNull(refreshed.retainReplyTail(previous.copy(next = null), setOf(a.id, b.id)).next)
+        assertEquals(listOf(a to 1), thread.retainReplyTail(null, emptySet(), setOf(b.id)).replies)
     }
 
     @Test fun anotherFocusHostOrReaderCannotSupplyAnOldTailOrPage() {
         for (wrong in listOf(post("other"), root.copy(host = "b.example"), root.copy(via = null), root.copy(via = "other"))) {
             val previous = thread.copy(focus = wrong, replies = listOf(post("private") to 1))
-            assertSame(thread, thread.retainReplyTail(previous))
+            assertSame(thread, thread.retainReplyTail(previous, setOf(a.id, b.id)))
             assertSame(thread, thread.appendReplyPage(ReplyPage(wrong, "second", previous.replies, "third")))
         }
     }
