@@ -188,7 +188,7 @@ private fun Refreshing(state: RefreshDrag, refreshing: Boolean, still: Boolean, 
     }
     RefreshMark(
         pull = { if (still) 1f else state.distanceFraction },
-        round = { if (still) 0f else round.value },
+        round = { state.round(round.value) },
         dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
         modifier = modifier.graphicsLayer { alpha = shown(state.distanceFraction) }
             .then(if (refreshing) Modifier.progressSemantics().semantics { contentDescription = uiText.refreshing } else Modifier),
