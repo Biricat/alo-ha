@@ -33,6 +33,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -169,6 +171,17 @@ internal fun FeedViewport(
 /** An error in an older page keeps the existing rows and their scroll state on screen. */
 class PageRetry(val message: String, val retry: () -> Unit)
 
+/** At the bottom of a list, shrinking the error row to a spinner moves the post being read. */
+@Composable
+internal fun PageRetryItem(message: String, loading: Boolean, retry: () -> Unit) {
+    var height by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    if (loading) Loading(Modifier.heightIn(min = height))
+    else Box(Modifier.onSizeChanged { height = with(density) { it.height.toDp() } }) {
+        EmptyItem(message, uiText.retry, retry)
+    }
+}
+
 internal fun FeedViewModel.pageRetry(tab: app.marumaru.ui.state.HomeTab): PageRetry? =
     feed(tab).pageFailures.values.takeIf { it.isNotEmpty() }?.let { errors ->
         PageRetry(errors.distinct().joinToString("\n")) { loadMore(tab, retry = true) }
@@ -209,8 +222,8 @@ fun PostFeed(
     val paging = remember(resetKey, revealId, vm.feedGeneration, display.layout) { PageLookahead() }
     val headerRows = if (header == null) 0 else 1
     val footer = @Composable {
-        if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
-        else if (pageRetry != null) EmptyItem(pageRetry.message, uiText.retry, pageRetry.retry)
+        if (pageRetry != null) PageRetryItem(pageRetry.message, loadingMore, pageRetry.retry)
+        else if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
         else if (paging.manual && pageInfo?.hasNext != false && loadMore != null) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 app.marumaru.ui.components.TextButton(onClick = { loadMore?.invoke() }) { androidx.compose.material3.Text(uiText.loadOlder) }

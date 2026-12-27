@@ -205,11 +205,13 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                         } else {
                             LazyColumn(Modifier.fillMaxSize(), list) {
                                 items(shown, key = { it.id }) { n -> NoticeRow(vm, n, new = n.at.toEpochMilliseconds() > seenBefore) }
-                                if (vm.inboxLoadingMore) item { Loading() }
+                                if (canPage && !vm.inboxLoading && pages.failures.isNotEmpty()) item {
+                                    PageRetryItem(pages.failures.values.joinToString("\n"), vm.inboxLoadingMore) {
+                                        vm.loadMoreInbox(manual = true)
+                                    }
+                                } else if (vm.inboxLoadingMore) item { Loading() }
                                 else if (canPage && !vm.inboxLoading && (!pages.automatic || vm.savingData)) item {
-                                    if (pages.failures.isNotEmpty()) {
-                                        EmptyItem(pages.failures.values.joinToString("\n"), uiText.retry) { vm.loadMoreInbox(manual = true) }
-                                    } else Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                                         app.marumaru.ui.components.TextButton(onClick = { vm.loadMoreInbox(manual = true) }) {
                                             Text(uiText.loadOlder)
                                         }
