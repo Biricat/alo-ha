@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.compositeOver
 import app.marumaru.ui.components.padding
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import app.marumaru.ui.components.MenuAction
@@ -493,8 +494,14 @@ private fun Reactions(p: Post) {
     val colors = MaterialTheme.colorScheme
     val shown = p.reactions.take(10)
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        shown.forEach { r ->
-            val label = r.emoji.removeSurrounding(":").substringBefore('@')
+        // Counts reorder these chips after a tap. Keep focus on the same Misskey reaction key.
+        for (r in shown) key(r.emoji) {
+            val code = r.emoji.removeSurrounding(":")
+            val name = code.substringBefore('@')
+            val ambiguous = code != name && shown.any {
+                it.emoji != r.emoji && it.emoji.removeSurrounding(":").substringBefore('@') == name
+            }
+            val label = if (ambiguous) isolateHandle(if (code.endsWith("@.")) "$name@${p.host}" else code) else name
             val ink = if (r.mine) colors.surface else colors.onSurface
             Row(
                 Modifier.clip(CircleShape)
