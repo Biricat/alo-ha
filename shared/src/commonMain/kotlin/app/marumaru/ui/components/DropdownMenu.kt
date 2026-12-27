@@ -100,7 +100,8 @@ internal fun MenuAction(label: String, icon: ImageVector, danger: Boolean = fals
     DropdownMenuItem(
         text = {
             val style = MaterialTheme.typography.bodyLarge
-            Text(label, color = ink, style = if (iosNavigation) style.copy(fontSize = 17.sp) else style)
+            Text(label, modifier = Modifier.padding(vertical = 8.dp), color = ink,
+                style = if (iosNavigation) style.copy(fontSize = 17.sp, lineHeight = 22.sp) else style)
         },
         leadingIcon = if (iosNavigation) null else glyph,
         trailingIcon = if (iosNavigation) glyph else null,

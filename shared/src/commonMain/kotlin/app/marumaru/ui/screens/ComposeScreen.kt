@@ -118,15 +118,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import app.marumaru.ui.components.menuTrigger
-import app.marumaru.ui.platform.imeVisible
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -424,18 +421,8 @@ fun ComposeScreen(
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
-    val editorGroup = remember { FocusRequester() }
-    val keyboardOpen = iosNavigation && imeVisible()
-    var restoreEditor by remember { mutableStateOf(false) }
-    LaunchedEffect(pickingAudience) {
-        if (pickingAudience == null && restoreEditor) {
-            restoreEditor = false
-            withFrameNanos { }
-            editorGroup.restoreFocusedChild()
-        }
-    }
     val behindPicker = if (pickingAudience != null) Modifier.clearAndSetSemantics {} else Modifier
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker).focusRequester(editorGroup).focusGroup()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker)) {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -679,10 +666,6 @@ fun ComposeScreen(
                     AudienceButton(
                         PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
                     ) {
-                        if (iosNavigation) {
-                            restoreEditor = keyboardOpen && editorGroup.saveFocusedChild()
-                            focusManager.clearFocus()
-                        }
                         pickingAudience = a.key
                     }
                 }
@@ -721,17 +704,14 @@ fun ComposeScreen(
                 dismiss()
             }
         }
-        if (iosNavigation) {
-            AdaptiveSheet(onDismissRequest = dismiss, content = options)
-        } else {
-            // The route already fits above the IME. Keep this sheet in its window so opening
-            // and dismissing it never moves the keyboard or changes the active thread field.
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f))) {
-                AdaptiveSheet(
-                    isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
-                    enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
-                )
-            }
+        // Keep the active field and its selection. A separate dialog takes keyboard focus
+        // away from the editor. The Android sheet already handles its own IME padding.
+        val insets = if (iosNavigation) Modifier.imePadding() else Modifier
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f)).then(insets)) {
+            AdaptiveSheet(
+                isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
+                enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
+            )
         }
     }
 

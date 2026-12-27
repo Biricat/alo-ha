@@ -428,6 +428,14 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
 fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     val c = MaterialTheme.colorScheme
     val ios = iosNavigation
+    val largeType = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+    val labelStyle = androidx.compose.ui.text.TextStyle(
+        fontSize = if (ios) 11.sp else 12.sp,
+        lineHeight = if (ios) 13.sp else 16.sp,
+        fontWeight = FontWeight.SemiBold,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+    val measure = if (largeType) androidx.compose.ui.text.rememberTextMeasurer() else null
     Column(Modifier.background(if (ios) c.background else c.surfaceContainerLow)) {
         if (ios) HorizontalDivider(thickness = 0.5.dp, color = c.outline)
         Row(
@@ -441,8 +449,13 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                 val source = remember(t) { MutableInteractionSource() }
                 val pressed by source.collectIsPressedAsState()
                 val tint = if (active) c.mainText else c.onSurfaceVariant
+                // At accessibility sizes, let longer names use spare space from short tabs.
+                val weight = if (measure == null) 1f else {
+                    val width = measure.measure(t.label, labelStyle, maxLines = 1).size.width
+                    with(androidx.compose.ui.platform.LocalDensity.current) { (width / 60.dp.toPx()).coerceIn(1f, 1.55f) }
+                }
                 Column(
-                    Modifier.weight(1f)
+                    Modifier.weight(weight)
                         .semantics {
                             if (!post) selected = active
                             if (t == news) stateDescription = uiText.newLabel
@@ -470,8 +483,8 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                         }
                     }
                     Text(
-                        t.label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        fontSize = if (ios) 11.sp else 12.sp, lineHeight = if (ios) 13.sp else 16.sp,
+                        t.label, color = tint, maxLines = if (largeType) 2 else 1, overflow = TextOverflow.Ellipsis,
+                        style = labelStyle,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     )
                 }
