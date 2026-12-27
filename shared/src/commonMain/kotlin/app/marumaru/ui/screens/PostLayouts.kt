@@ -8,8 +8,9 @@ import app.marumaru.platform.localizedInteger
 import app.marumaru.config.Has
 import app.marumaru.model.Person
 import app.marumaru.ui.components.Portrait
-import app.marumaru.ui.theme.main
 import app.marumaru.ui.theme.mainText
+import app.marumaru.ui.theme.postActionTint
+import app.marumaru.ui.theme.reactionFill
 import app.marumaru.config.Brand
 import app.marumaru.ui.components.CheckMark
 import app.marumaru.ui.platform.YoutubePlayer
@@ -493,27 +494,35 @@ private fun Reactions(p: Post) {
     val vm = env.vm ?: return
     if (!vm.showReactions || p.reactions.isEmpty()) return
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val colors = MaterialTheme.colorScheme
     val shown = p.reactions.take(10)
     androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         shown.forEach { r ->
             val label = r.emoji.removeSurrounding(":").substringBefore('@')
+            val ink = if (r.mine) colors.surface else colors.onSurface
             Row(
-                Modifier.clip(RoundedCornerShape(50))
-                    .background(if (r.mine) MaterialTheme.colorScheme.main.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(0.5.dp, if (r.mine) MaterialTheme.colorScheme.main else MaterialTheme.colorScheme.outline, RoundedCornerShape(50))
-                    .clickable(onClickLabel = if (r.mine) uiText.removeYourLabelReaction(label) else uiText.reactWithLabel(label)) {
+                Modifier.clip(CircleShape)
+                    .background(colors.reactionFill(r.mine))
+                    .border(1.dp, if (r.mine) colors.onSurface else colors.onSurfaceVariant, CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = if (r.mine) uiText.removeYourLabelReaction(label) else uiText.reactWithLabel(label)) {
                         fun mine() = vm.shown(p).reactions.any { it.emoji == r.emoji && it.mine }
                         val before = mine()
                         vm.react(p, r.emoji)
                         feedback.reactionChanged(before, mine())
                     }
-                    .semantics(mergeDescendants = true) { contentDescription = if (r.mine) uiText.myReaction(label, localizedInteger(r.count)) else uiText.reactionTotal(label, localizedInteger(r.count)) }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                    .semantics(mergeDescendants = true) {
+                        selected = r.mine
+                        contentDescription = if (r.mine) uiText.myReaction(label, localizedInteger(r.count)) else uiText.reactionTotal(label, localizedInteger(r.count))
+                    }
+                    .heightIn(min = 32.dp)
+                    // Exchange 10 dp of padding per side for the check and its gap without moving adjacent chips.
+                    .padding(horizontal = if (r.mine) 8.dp else 18.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (r.url != null) AsyncImage(r.url, null, Modifier.size(18.dp)) else Text(r.emoji, style = MaterialTheme.typography.bodyMedium)
-                Text(compact(r.count), style = MaterialTheme.typography.labelMedium)
+                if (r.url != null) AsyncImage(r.url, null, Modifier.size(18.dp)) else Text(r.emoji, Modifier.clearAndSetSemantics {}, color = ink, style = MaterialTheme.typography.bodyMedium)
+                Text(compact(r.count), Modifier.clearAndSetSemantics {}, color = ink, style = MaterialTheme.typography.labelMedium)
+                if (r.mine) Icon(Ix.Tick, null, Modifier.size(16.dp), tint = ink)
             }
         }
         if (p.reactions.size > shown.size) Text("+${p.reactions.size - shown.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 3.dp))
@@ -746,7 +755,7 @@ fun Counts(p: Post) {
         if (p.network == Network.Lemmy) {
             Stat(if (p.liked) Ix.ArrowUpBold else Ix.ArrowUp, p.upvotes ?: p.appreciations, { uiText.countUpvotes(it) }, p.liked, if (p.liked) uiText.removeUpvote else uiText.upvote, upvoteColor) { env.like(p) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Stat(Ix.ArrowDown, p.downvotes, { uiText.countDownvotes(it) }, p.disliked, if (p.disliked) uiText.removeDownvote else uiText.downvote, downvoteColor) { env.downvote(p) }
+                Stat(if (p.disliked) Ix.ArrowDownBold else Ix.ArrowDown, p.downvotes, { uiText.countDownvotes(it) }, p.disliked, if (p.disliked) uiText.removeDownvote else uiText.downvote, downvoteColor) { env.downvote(p) }
                 val up = p.upvotes ?: 0
                 val total = up + (p.downvotes ?: 0)
                 // Keep the share of upvotes beside the votes, with room even before the first vote.
@@ -788,7 +797,10 @@ private val downvoteColor = Color(0xFF6C8CFF)
 
 @Composable
 private fun Stat(icon: ImageVector, n: Int?, describe: ((Int) -> String)?, active: Boolean, action: String, activeColor: Color? = null, onClick: () -> Unit) {
-    val tint = if (active) activeColor ?: MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface
+    val colors = MaterialTheme.colorScheme
+    val tint = if (active && activeColor != null) {
+        remember(colors, activeColor) { colors.postActionTint(activeColor) }
+    } else colors.onSurface
     val target = if (iosNavigation) 44.dp else 48.dp
     Row(
         Modifier
