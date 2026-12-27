@@ -229,7 +229,7 @@ fun ComposeScreen(
     val canChooseGroup = replyTo == null && editing == null && quote == null && vm.postableGroupNetworks.any { it in publicNetworks }
     val destination = group?.title?.takeIf { it.isNotBlank() } ?: group?.name?.takeIf { it.isNotBlank() } ?: community.ifBlank { null }
     val chooseGroup = {
-        focusManager.clearFocus()
+        // Keep the current editor and selection underneath the search dialog.
         pickingGroup = true
     }
     val leaveGroup = {
@@ -541,7 +541,9 @@ fun ComposeScreen(
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
-    val behindPicker = if (pickingAudience != null) Modifier.clearAndSetSemantics {} else Modifier
+    val screenReader = app.marumaru.ui.platform.rememberScreenReaderCheck()
+    val readerSheet = pickingAudience != null && remember(pickingAudience) { screenReader() }
+    val behindPicker = if (pickingAudience != null && !readerSheet) Modifier.clearAndSetSemantics {} else Modifier
     val header: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 56.dp).padding(horizontal = 4.dp),
@@ -853,21 +855,26 @@ fun ComposeScreen(
                 dismiss()
             }
         }
-        // Keep the active field and its selection. A separate dialog takes keyboard focus
-        // away from the editor. The Android sheet already handles its own IME padding.
-        val insets = if (iosNavigation) Modifier.imePadding() else Modifier
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f)).then(insets)) {
-            AdaptiveSheet(
-                isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
-                enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
-            )
+        if (readerSheet) {
+            // A separate accessibility window leaves the trigger in the original tree
+            // so the reader can return to it. Never move input focus to the button.
+            AdaptiveSheet(onDismissRequest = dismiss, content = options)
+        } else {
+            // Keep the editor window and keyboard steady during ordinary touch interaction.
+            val insets = if (iosNavigation) Modifier.imePadding() else Modifier
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f)).then(insets)) {
+                AdaptiveSheet(
+                    isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
+                    enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
+                )
+            }
         }
     }
 
     if (pickingGroup) GroupPicker(
         vm,
         onPick = { enterGroup(it); runCatching { focus.requestFocus() } },
-        onDismiss = { pickingGroup = false; runCatching { focus.requestFocus() } },
+        onDismiss = { pickingGroup = false },
     )
 
     if (leaving) {
