@@ -8,9 +8,7 @@ import app.marumaru.platform.nowMillis
 import app.marumaru.platform.isSlowPhone
 import app.marumaru.platform.shouldEaseOff
 import kotlinx.coroutines.IO
-import app.marumaru.ui.platform.platformContext
 import app.marumaru.ui.platform.MediaCache
-import app.marumaru.platform.synchronized
 import app.marumaru.platform.Lru
 import app.marumaru.platform.ConcurrentHashMap
 import app.marumaru.platform.writeFileText
@@ -129,6 +127,8 @@ import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.screens.AutoplayMode
 import app.marumaru.ui.screens.feedRows
 import app.marumaru.ui.screens.meteredConnection
+import app.marumaru.ui.screens.onlineConnection
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -729,7 +729,6 @@ class FeedViewModel : ViewModel() {
             setFeed(tab) { state ->
                 run.arrive(state, batch, ready, nowMillis()) { p -> !ranked || p.id !in seenIds && p.id !in shownForYou }
             }
-            prefetchImages(batch)
         }
 
         try {
@@ -769,55 +768,9 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    /** Image URLs already sent to the image cache. */
-    private val prefetched = HashSet<String>()
-    private val downloads = mutableMapOf<String, coil3.request.Disposable>()
-
-    private fun cancelPrefetch() {
-        val active = synchronized(prefetched) {
-            prefetched.removeAll(downloads.keys)
-            downloads.values.toList().also { downloads.clear() }
-        }
-        active.forEach { it.dispose() }
-    }
-
-    init {
-        viewModelScope.launch {
-            androidx.compose.runtime.snapshotFlow { savingData }.collect { if (it) cancelPrefetch() }
-        }
-    }
-
-    /**
-     * The pictures and avatars of [posts] start downloading now, into the image cache, so they're already there when
-     * you scroll to them. Decoded tiny: it's the download that matters, the screen loads its own size from the cache.
-     */
-    fun prefetchImages(posts: List<Post>) {
-        if (savingData) return
-        val ctx = platformContext()
-        val loader = coil3.SingletonImageLoader.get(ctx)
-        synchronized(prefetched) {
-            if (savingData) return@synchronized
-            if (prefetched.size > 50_000) prefetched.clear()
-            posts.forEach { p ->
-                // Pictures still to be checked are downloaded by the check itself (into the same cache); not twice.
-                val media = if (understandImages && !Classify.picturesKnown(p.id)) emptyList() else p.media.take(4)
-                val urls = media.mapNotNull { it.feedImage(false) } +
-                    listOfNotNull(p.avatar, p.card?.image) +
-                    listOfNotNull(p.quoted).flatMap { q -> q.media.take(2).mapNotNull { it.feedImage(false) } }
-                urls.forEach { u ->
-                    if (prefetched.add(u)) {
-                        val call = loader.enqueue(
-                            coil3.request.ImageRequest.Builder(ctx).data(u).size(64).memoryCachePolicy(coil3.request.CachePolicy.DISABLED).build(),
-                        )
-                        downloads[u] = call
-                        call.job.invokeOnCompletion {
-                            synchronized(prefetched) { if (downloads[u] === call) downloads.remove(u) }
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // The foreground feed owns speculative work. Cancelling its job also cancels Coil requests.
+    internal val previewQueue = PreviewQueue(viewModelScope, allowed = { !savingData && !app.marumaru.platform.savingPower() })
+    private fun cancelPrefetch() = previewQueue.cancel()
 
     /** [posts] sorted as Home's sort asks. Each batch is sorted on its own and added below, so a feed never reshuffles. */
     /** A custom feed's own order, else yours. */
@@ -854,40 +807,119 @@ class FeedViewModel : ViewModel() {
     /** Posts the background pass adds to one tab from each network; past this, a feed is long enough to scroll for a while. */
     private val wideMax = 1000
 
-    /**
-     * All and For you start from your server on each network; then this asks the rest of the fediverse: the big
-     * servers, then every server in each network's directory, a dozen at a time, adding what's trending on each as
-     * it answers. For you ranks each batch and appends it, as with later pages, so what you're reading doesn't move.
-     */
+    private fun connectionClass() = if (meteredConnection()) "metered" else "unmetered"
+    internal val hostTimings = HostTimings(connection = ::connectionClass)
+    private val backgroundSlots = kotlinx.coroutines.sync.Semaphore(4)
+    // A directory lookup must not consume every slot before the known hosts get a turn.
+    private val directorySlots = kotlinx.coroutines.sync.Semaphore(1)
+
+    init {
+        viewModelScope.launch {
+            androidx.compose.runtime.snapshotFlow { !onlineConnection() || savingData }.collect { paused ->
+                if (paused) {
+                    widening.values.forEach { it.cancel() }
+                    widening.clear()
+                }
+            }
+        }
+    }
+
+    private data class HostPage(val page: Page, val ms: Long, val fromCache: Boolean, val connection: String)
+
+    /** Share a small request budget across All, For you and custom tabs. The directory can be slow,
+     * so ask the already known hosts independently. Only the main dispatcher changes the feed or timings. */
+    private suspend fun widenHosts(
+        tab: HomeTab, version: Int, n: Network, custom: Pair<CustomFeed, CustomSource>? = null,
+    ) = kotlinx.coroutines.coroutineScope {
+        val generation = feedGeneration
+        val account = accounts.firstOrNull { it.network == n }
+        val operation = custom?.second?.kind?.name ?: "trends"
+        var added = 0
+        fun current() = generation == feedGeneration && feed(tab).version == version && !savingData && onlineConnection()
+        fun allowed(host: String) = !app.marumaru.model.domainBlocked(host.lowercase(), Discover.blockedServers)
+        if (!current()) return@coroutineScope
+
+        suspend fun read(host: String): HostPage? {
+            if (!allowed(host) || !hostTimings.eligible(host)) return null
+            val connection = connectionClass()
+            val start = TimeSource.Monotonic.markNow()
+            val signedIn = accounts
+            var cached = false
+            var retry = 0L
+            val page = try {
+                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) {
+                    if (custom == null) {
+                        val posts = interruptible(Dispatchers.IO) {
+                            Discover.trendingOn(n, host, account) { cached = true }
+                        }
+                        Page(posts, null)
+                    } else withContext(Dispatchers.IO) {
+                        CustomFeeds.serverPage(custom.first, custom.second, n, host, signedIn, renewed, null)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                retry = hostRetryDelay(e)
+                null
+            }
+            val elapsed = start.elapsedNow().inWholeMilliseconds
+            if (page == null) {
+                if (current() && connection == connectionClass()) {
+                    hostTimings.record(host, elapsed, 0, failed = true, retryAfterMs = retry, operation = operation)
+                }
+                return null
+            }
+            return HostPage(page, elapsed, cached, connection)
+        }
+
+        suspend fun collect(hosts: List<String>) {
+            val ordered = hostTimings.order(hosts, operation)
+            readHosts(ordered, backgroundSlots, { current() && (custom != null || added < wideMax) }, ::read) { host, result ->
+                if (result == null || !allowed(host)) return@readHosts
+                val page = result.page
+                if (custom != null && page.next != null) {
+                    val (feed, source) = custom
+                    val label = "${source.title}|${n.name}|$host"
+                    jobsFor[tab.key] = jobsFor[tab.key].orEmpty() + job(label) { c ->
+                        CustomFeeds.serverPage(feed, source, n, host, accounts, renewed, c)
+                    }
+                    val cursor = requireNotNull(page.next)
+                    setFeed(tab) { it.copy(next = it.next + (label to cursor)) }
+                }
+                val known = feed(tab).posts.mapTo(HashSet()) { if (custom == null) it.id else it.url ?: it.id }
+                val fresh = page.posts.filter { p ->
+                    if (custom == null) p.id !in seenIds && known.add(p.id) else known.add(p.url ?: p.id)
+                }
+                if (!result.fromCache && result.connection == connectionClass()) {
+                    val useful = fresh.filtered(filter, keepOrder = true).count { it.id !in seenIds }
+                    hostTimings.record(host, result.ms, useful, operation = operation)
+                }
+                if (fresh.isEmpty()) return@readHosts
+                val tagged = Page(fresh, null).tagged().posts
+                if (!current() || !allowed(host)) return@readHosts
+                val posts = if (tab == ForYouTab) rankPage(tagged) else tagged
+                if (!current() || !allowed(host)) return@readHosts
+                added += posts.size
+                if (tab == ForYouTab) setFeed(tab) { it.copy(posts = (it.posts + posts).distinctBy { p -> p.id }) }
+                else appendBelow(tab, version, posts)
+            }
+        }
+
+        launch { collect(Discover.big(n, account)) }
+        val rest = directorySlots.withPermit {
+            if (!current()) return@coroutineScope
+            withContext(Dispatchers.IO) { Discover.beyond(n, account).second }
+        }
+        if (current()) collect(rest)
+    }
+
     private fun widen(tab: HomeTab) {
         widening.remove(tab.key)?.cancel()
         val version = feed(tab).version
         widening[tab.key] = viewModelScope.launch {
             firstScreenReady()
-            Discover.fediverse.map { n ->
-                launch {
-                    var added = 0 // per network, so one chatty network can't crowd out the rest
-                    val a = accounts.firstOrNull { it.network == n }
-                    val (big, rest) = withContext(Dispatchers.IO) { Discover.beyond(n, a) }
-                    for (group in big.chunked(12) + rest.chunked(12)) {
-                        // A dead or slow server just adds nothing; hundreds of them shouldn't fill the error list.
-                        val found = group.map { h ->
-                            async(Dispatchers.IO) {
-                                kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { interruptible { runCatching { Discover.trendingOn(n, h, a) }.getOrNull() } }.orEmpty()
-                            }
-                        }.awaitAll().flatten()
-                        if (feed(tab).version != version || added >= wideMax) return@launch // refreshed since, or plenty already
-                        val known = feed(tab).posts.map { it.id }.toSet()
-                        val fresh = Page(found.distinctBy { it.id }.filter { it.id !in known && it.id !in seenIds }, null).tagged().posts
-                        if (fresh.isEmpty()) continue
-                        added += fresh.size
-                        if (tab == ForYouTab) {
-                            val ranked = rankPage(fresh)
-                            setFeed(tab) { s -> if (s.version != version) s else s.copy(posts = (s.posts + ranked).distinctBy { it.id }) }
-                        } else appendBelow(tab, version, fresh)
-                    }
-                }
-            }.joinAll()
+            Discover.fediverse.forEach { n -> launch { widenHosts(tab, version, n) } }
         }
     }
 
@@ -897,39 +929,17 @@ class FeedViewModel : ViewModel() {
         return if (tab.key.startsWith("custom-draft:")) draftFeed else customFeeds.firstOrNull { it.id == src.param }
     }
 
-    /**
-     * A custom feed's hashtags and keywords from every server of every network, after its first page: big servers
-     * first, then the whole directory, a dozen at a time, each server's posts going below what's shown. Each server
-     * that answers becomes a source of its own, so scrolling pages through it too.
-     */
+    /** Each server with a cursor remains independently pageable in the custom feed. */
     private fun widenCustom(tab: HomeTab, feed: CustomFeed) {
         widening.remove(tab.key)?.cancel()
         val version = feed(tab).version
         widening[tab.key] = viewModelScope.launch {
             firstScreenReady()
-            feed.sources.flatMap { s -> CustomFeeds.everyServerOf(feed, s).map { n -> s to n } }.map { (s, n) ->
-                launch {
-                    val a = accounts.firstOrNull { it.network == n }
-                    val (big, rest) = withContext(Dispatchers.IO) { runCatching { Discover.beyond(n, a) }.getOrDefault(emptyList<String>() to emptyList()) }
-                    for (group in big.chunked(12) + rest.chunked(12)) {
-                        val pages = group.map { h ->
-                            async(Dispatchers.IO) {
-                                h to kotlinx.coroutines.withTimeoutOrNull(AppConfig.SERVER_TIMEOUT_MS) { runCatching { CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, null) }.getOrNull() }
-                            }
-                        }.awaitAll()
-                        if (feed(tab).version != version) return@launch // refreshed since
-                        pages.forEach { (h, page) ->
-                            val next = page?.next ?: return@forEach
-                            val label = "${s.title}|${n.name}|$h"
-                            jobsFor[tab.key] = jobsFor[tab.key].orEmpty() + job(label) { c -> CustomFeeds.serverPage(feed, s, n, h, accounts, renewed, c) }
-                            setFeed(tab) { st -> if (st.version != version) st else st.copy(next = st.next + (label to next)) }
-                        }
-                        val known = feed(tab).posts.mapTo(HashSet()) { it.id }
-                        val fresh = Page(pages.flatMap { it.second?.posts.orEmpty() }.distinctBy { it.url ?: it.id }.filter { it.id !in known }, null).tagged().posts
-                        if (fresh.isNotEmpty()) appendBelow(tab, version, fresh)
-                    }
+            feed.sources.forEach { source ->
+                CustomFeeds.everyServerOf(feed, source).forEach { n ->
+                    launch { widenHosts(tab, version, n, feed to source) }
                 }
-            }.joinAll()
+            }
         }
     }
 
@@ -1120,6 +1130,7 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun forgetFeeds() {
+        hostTimings.clear()
         profileLinks = ProfileLinks()
         selectProfile(profileKey)
         rankingModels.keys.retainAll(accounts.map { it.key }.toSet() + profileKey)
@@ -1601,7 +1612,6 @@ class FeedViewModel : ViewModel() {
                     discover = discover + (n to Result.success(shownPage))
                 }
                 fun arrived(pg: DiscoverPage) {
-                    prefetchImages(pg.posts.take(100))
                     latest = pg
                     show()
                     if (labelling?.isActive == true) return
@@ -2952,7 +2962,6 @@ class FeedViewModel : ViewModel() {
 
     fun clearImageCache() {
         cancelPrefetch()
-        synchronized(prefetched) { prefetched.clear() }
         viewModelScope.launch {
             message = try {
                 withContext(Dispatchers.IO) { MediaCache.clear() }
@@ -3052,7 +3061,6 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    // A fast response can reach prefetchImages before the constructor returns.
     // Start feed work only after the image queues, filters and disk cache are ready.
     init {
         restoreFeed(homeTabs.first())

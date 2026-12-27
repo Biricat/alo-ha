@@ -220,7 +220,7 @@ private fun Browse(vm: FeedViewModel, tab: Network?, onTab: (Network?) -> Unit, 
             failed -> NothingHere(vm, "", listOf("${n!!.label}: ${vm.discover[n]?.exceptionOrNull()?.friendly}")) { vm.retryDiscover(n) }
             n == null && page != null && page.isEmpty -> NothingHere(vm, "", publicNetworks.mapNotNull { m -> vm.discover[m]?.exceptionOrNull()?.let { "${m.label}: ${it.friendly}" } }) { publicNetworks.forEach(vm::retryDiscover) }
             page == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(28.dp)) }
-            else -> DiscoverPageView(vm, page, n, onTopic)
+            else -> DiscoverPageView(vm, page, n, onTopic, i == pager.currentPage && i == pager.settledPage)
         }
     }
 }
@@ -258,7 +258,7 @@ private fun mixed(vm: FeedViewModel): DiscoverPage? {
 }
 
 @Composable
-private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?, onTopic: (Topic) -> Unit) {
+private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?, onTopic: (Topic) -> Unit, current: Boolean) {
     val uri = LocalUriHandler.current
     val display = vm.view.display.copy(layout = Layout.Timeline)
     val env = rememberPostEnv(vm, display, vm.filter.cw)
@@ -266,6 +266,16 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
     val all = if (n == null) page.posts else page.posts + vm.discoverMore[n].orEmpty()
     val posts = rememberSteady(all.distinctBy { it.id }.filtered(vm.filter.copy(networks = Network.entries.toSet(), sort = Sort.Latest), keepOrder = true))
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    val loadingMore = if (n == null) vm.discoverLoading.isNotEmpty() else n in vm.discoverLoading
+    PreparePreviews(vm, posts, display, current) {
+        if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
+            // Popular posts follow a variable number of sections and precede the spinner.
+            val start = info.totalItemsCount - posts.size - if (loadingMore) 1 else 0
+            val rows = info.visibleItemsInfo
+            previewWindow(rows.firstOrNull()?.index?.minus(start), rows.lastOrNull()?.index?.minus(start),
+                false, state.lastScrolledBackward, info.viewportSize.width)
+        }
+    }
     // Keep loading Popular posts as the list nears its end.
     LaunchedEffect(state, posts.size) {
         androidx.compose.runtime.snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 }
@@ -307,7 +317,7 @@ private fun DiscoverPageView(vm: FeedViewModel, page: DiscoverPage, n: Network?,
                 if (posts.isNotEmpty()) {
                     section("Popular posts")
                     items(posts, key = { "p:" + it.id }) { p -> TimelinePost(vm.shown(p)) }
-                    if (if (n == null) vm.discoverLoading.isNotEmpty() else n in vm.discoverLoading) item { Loading() }
+                    if (loadingMore) item { Loading() }
                 }
             }
         }
@@ -548,6 +558,7 @@ private fun Results(vm: FeedViewModel, all: SearchResults, search: String, scope
                     }
                 } else PostFeed(
                     vm, posts, vm.view.display.copy(layout = Layout.Timeline), vm.filter.cw, loadingMore = searching || loadingMore,
+                    current = page == pager.currentPage && page == pager.settledPage,
                     onLoadMore = { if (!loadingMore && hasMore()) { loadingMore = true; scope.launch { runCatching { more() }; loadingMore = false } } },
                 )
             }

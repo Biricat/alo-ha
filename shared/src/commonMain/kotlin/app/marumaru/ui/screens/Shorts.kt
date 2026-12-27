@@ -1,7 +1,6 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
-import app.marumaru.platform.nowMillis
 import app.marumaru.features.Message
 import app.marumaru.model.Comments
 import app.marumaru.model.Media
@@ -78,11 +77,10 @@ fun ShortsFeed(
     onLoadMore: (() -> Unit)?,
     onSeen: ((Post) -> Unit)?,
     onDwell: ((Post, Long) -> Unit)?,
+    current: Boolean = true,
 ) {
     val pager = rememberPagerState { posts.size }
     val loadMore by rememberUpdatedState(onLoadMore)
-    val seen by rememberUpdatedState(onSeen)
-    val dwell by rememberUpdatedState(onDwell)
     val still = reduceMotion()
     LaunchedEffect(scrollToTop) {
         if (scrollToTop > 0) {
@@ -94,14 +92,6 @@ fun ShortsFeed(
     LaunchedEffect(pager, posts.size, loadingMore) {
         snapshotFlow { pager.currentPage >= posts.size - 4 }.distinctUntilChanged().collect { if (it && !loadingMore) loadMore?.invoke() }
     }
-    // For you learns from what you watch: seen when it comes on screen, and for how long.
-    LaunchedEffect(pager, posts) {
-        var shown: Pair<Post, Long>? = null
-        snapshotFlow { pager.settledPage }.collect { i ->
-            shown?.let { (p, at) -> dwell?.invoke(p, nowMillis() - at) }
-            shown = posts.getOrNull(i)?.also { seen?.invoke(it) }?.let { it to nowMillis() }
-        }
-    }
     if (posts.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (loadingMore) Loading() else Text(uiText.noVerticalVideos, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
@@ -112,6 +102,11 @@ fun ShortsFeed(
     // or their first videos would play underneath with sound.
     var onScreen by remember { mutableStateOf(false) }
     val covered = LocalCovered.current
+    TrackVisiblePosts(current && onScreen, onSeen, onDwell) {
+        val settled = pager.settledPage
+        val page = pager.layoutInfo.visiblePagesInfo.firstOrNull { it.index == settled }
+        listOfNotNull(page?.let { posts.visiblePost(it.index, it.key) })
+    }
     VerticalPager(
         pager,
         Modifier.fillMaxSize().background(Color.Black).onGloballyPositioned { c ->

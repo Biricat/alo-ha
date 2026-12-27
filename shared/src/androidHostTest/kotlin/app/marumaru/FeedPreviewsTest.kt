@@ -1,0 +1,102 @@
+package app.marumaru
+
+import app.marumaru.model.Account
+import app.marumaru.model.Epoch
+import app.marumaru.model.FilterSpec
+import app.marumaru.model.Media
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.networks.private.PrivateNet
+import app.marumaru.ui.screens.previewWindow
+import app.marumaru.ui.screens.requests
+import app.marumaru.ui.state.Preview
+import app.marumaru.ui.state.PreviewQueue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeedPreviewsTest {
+    private fun thumb(i: Int) = "https://photos.example/$i.jpg"
+    private fun photo(i: Int) = Post("$i", Network.Mastodon, "Lee", "@lee", null, Epoch, "Test",
+        media = listOf(Media("https://photos.example/$i-original.jpg", thumb(i), 1f)))
+    private val filter = FilterSpec(muted = listOf("spoiler"))
+
+    @Test fun screenAheadFollowsDirectionEvenWhenAPageArrivesAtRest() {
+        val posts = List(30, ::photo)
+        val ahead = checkNotNull(previewWindow(4, 6, true, false, 1080))
+        assertTrue(ahead.requests(posts.take(6), filter, false, false).isEmpty())
+        assertEquals((6..8).map(::thumb), ahead.requests(posts, filter, false, false).map { it.url })
+        val back = checkNotNull(previewWindow(4, 6, true, true, 1080))
+        assertEquals((2 downTo 0).map(::thumb), back.requests(posts, filter, false, false).map { it.url })
+        assertNull(previewWindow(null, null, false, false, 0))
+        val grid = checkNotNull(previewWindow(0, 14, false, false, 360))
+        assertEquals(6, grid.requests(posts, filter, false, false).size)
+        assertEquals(2, grid.requests(posts, filter, true, false).size)
+        assertEquals(240, grid.requests(posts, filter, false, true).first().width)
+    }
+
+    @Test fun noOriginalMovieHiddenOrPrivateContent() {
+        val p = photo(1)
+        val media = p.media.single()
+        val posts = listOf(p.copy(text = "spoiler"), p.copy(covered = true), p.copy(nsfw = true),
+            p.copy(cw = "warning"), p.copy(picturesPending = true), p.copy(network = Network.Private),
+            p.copy(media = listOf(media.copy(thumb = null))),
+            p.copy(media = listOf(media.copy(url = "loop.gif"))),
+            p.copy(media = listOf(media.copy(video = true, thumb = "https://photos.example/movie.mp4"))),
+            p.copy(media = listOf(media.copy(sensitive = true))), p, p)
+        val window = checkNotNull(previewWindow(12, 23, false, true, 800))
+        assertEquals(listOf(thumb(1)), window.requests(posts, filter, false, false).map { it.url })
+    }
+
+    @Test fun privateHostNeverGetsASpeculativeRequestEvenAfterAccountSwitch() = runBlocking {
+        val user = Account(Network.Private, "photos.example", "@alice", "test")
+        val calls = mutableListOf<Preview>()
+        val queue = PreviewQueue(this, { true }) { calls += it }
+        val candidate = Preview(thumb(1), 360, 360)
+        try {
+            queue.update(this, listOf(candidate))
+            PrivateNet.useAccounts(listOf(user))
+            val window = checkNotNull(previewWindow(0, 0, false, false, 360))
+            assertTrue(window.requests(listOf(photo(0), photo(1)), filter, false, false).isEmpty())
+            coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+            PrivateNet.useAccounts(listOf(user.copy(handle = "@bob")))
+            assertTrue(window.requests(listOf(photo(0), photo(1)), filter, false, false).isEmpty())
+            assertTrue(calls.isEmpty())
+        } finally {
+            queue.cancel()
+            PrivateNet.useAccounts(emptyList())
+        }
+    }
+
+    @Test fun cancelledRequestsCanRetryAndThePreviousFeedCannotCancelItsReplacement() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val retried = CompletableDeferred<Unit>()
+        val first = Any()
+        val second = Any()
+        val one = Preview(thumb(1), 360, 360)
+        val two = Preview(thumb(2), 360, 360)
+        val calls = mutableListOf<Preview>()
+        var allowed = true
+        val queue = PreviewQueue(this, { allowed }) {
+            calls += it
+            if (started.complete(Unit)) awaitCancellation()
+            allowed = false
+            retried.complete(Unit)
+        }
+        try {
+            queue.update(first, listOf(one, two))
+            withTimeout(3000) { started.await() }
+            queue.update(second, listOf(one, two))
+            queue.cancel(first)
+            withTimeout(3000) { retried.await() }
+            assertEquals(listOf(one, one), calls)
+        } finally {
+            queue.cancel()
+        }
+    }
+}

@@ -362,7 +362,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier
         Box(Modifier.fillMaxSize().then(sides)) {
             // While a screen covers the tabs, their videos stop (or you'd hear two at once).
-            if (vm.onboarding) OnboardingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null)) {
+            if (vm.onboarding) OnboardingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null || sheetOpen || vm.needAccount != null)) {
             Scaffold(
                 // What's covered isn't read out, or offered to a screen reader, under the screen over it.
                 modifier = if (top != null) Modifier.clearAndSetSemantics { } else Modifier,
@@ -609,7 +609,8 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
     ) { pad ->
         HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1, key = { tabs.getOrNull(it)?.key ?: it }) { page ->
             val t = tabs.getOrNull(page) ?: return@HorizontalPager
-            FeedPage(vm, t, scrollToTop, page == pager.currentPage, refresh.getValue(t.key), onOpenSheet, onAddAccount)
+            val current = page == pager.currentPage && page == pager.settledPage
+            FeedPage(vm, t, scrollToTop, current, refresh.getValue(t.key), onOpenSheet, onAddAccount)
         }
     }
 }
@@ -684,6 +685,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                 else -> PostFeed(
                     vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
                     groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
+                    current = current,
                 )
             }
         }

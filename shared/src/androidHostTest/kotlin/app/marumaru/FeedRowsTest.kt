@@ -8,6 +8,7 @@ import app.marumaru.model.Post
 import app.marumaru.ui.screens.VisiblePosts
 import app.marumaru.ui.screens.feedRows
 import app.marumaru.ui.screens.translationWindow
+import app.marumaru.ui.screens.visiblePost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -49,5 +50,36 @@ class FeedRowsTest {
         frame(5_000, video)
         assertEquals(listOf("a", "b", "c"), seen)
         assertEquals(listOf(text to 1_900L, liked to 4_900L), dwell)
+    }
+
+    @Test fun listAndGridUseDisplayedKeysAndSkipHeadersFootersAndOldPositions() {
+        val page = listOf(text, photo, video)
+        val grid = feedRows(page, Layout.Grid, emptySet(), emptyMap())
+        val tiles = listOf("header", "b", "c", "footer")
+        assertEquals(listOf(photo, video), tiles.mapIndexedNotNull { i, key -> grid.visiblePost(i, key, headerRows = 1) })
+        assertEquals(text, page.visiblePost(0, "a"))
+        // The list now starts with another post, but layout still reports the previous key.
+        assertEquals(null, page.visiblePost(0, "b"))
+        assertEquals(null, grid.visiblePost(1, "b"))
+    }
+
+    @Test fun coveredAndBackgroundIntervalsDoNotCountAsReadingOrNewImpressions() {
+        val tracker = VisiblePosts()
+        val seen = mutableListOf<String>()
+        val dwell = mutableListOf<Pair<Post, Long>>()
+        fun frame(now: Long, vararg rows: Post) =
+            tracker.update(rows.toList(), now, { seen += it.id }, { post, time -> dwell += post to time })
+        frame(100, text, photo)
+        tracker.pause(600) // a thread covers Home
+        tracker.pause(1_600) // the app also goes to the background
+        assertTrue(dwell.isEmpty())
+        val liked = photo.copy(liked = true)
+        frame(60_000, liked, video)
+        assertEquals(listOf(text to 500L), dwell)
+        tracker.pause(61_000) // switch to another Home page
+        frame(100_000, liked, video)
+        frame(101_000)
+        assertEquals(listOf("a", "b", "c"), seen)
+        assertEquals(listOf(text to 500L, liked to 2_500L, video to 2_000L), dwell)
     }
 }

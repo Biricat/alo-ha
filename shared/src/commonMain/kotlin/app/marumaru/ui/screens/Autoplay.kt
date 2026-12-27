@@ -58,6 +58,7 @@ expect fun autoplayAllowed(mode: AutoplayMode): Boolean
 
 /** Updated by the OS when the connection changes, including while the feed stays on screen. */
 internal expect fun meteredConnection(): Boolean
+internal expect fun onlineConnection(): Boolean
 
 internal val Post.mediaRevealKey get() = "media:$id"
 
