@@ -360,7 +360,7 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         inner()
                     },
                 )
-                if (text.isBlank() && Social.takesReplyPhotos(account)) androidx.compose.material3.IconButton(onClick = { vm.push(Route.Compose(target, photos = true)) }) {
+                if (text.isBlank() && vm.photoLimit(account, replying = true) > 0) androidx.compose.material3.IconButton(onClick = { vm.push(Route.Compose(target, photos = true)) }) {
                     androidx.compose.material3.Icon(Ix.Gallery, uiText.addPhoto, Modifier.size(22.dp))
                 }
                 // What's written so far goes along.
@@ -372,11 +372,16 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                         vm.push(Route.Compose(target))
                         return@IconButton
                     }
+                    val draft = Draft(text.trim(), replyTo = target)
+                    Social.blocker(account, draft)?.let {
+                        vm.message = it
+                        return@IconButton
+                    }
                     sending = true
                     scope.launch {
                         val pending = saved?.copy(review = setOf(account.key))
                         if (pending != null) vm.saveDraft(pending)
-                        val result = vm.publish(Draft(text.trim(), replyTo = target), listOf(account))
+                        val result = vm.publish(draft, listOf(account))
                         sending = false
                         if (result.failed.isEmpty()) {
                             // A later edit belongs to the next reply.

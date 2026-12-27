@@ -20,7 +20,8 @@ import app.marumaru.ui.components.LocalRouteEntering
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.model.publicNetworks
-import app.marumaru.networks.private.NetManifest
+import app.marumaru.networks.private.NetAudience
+import app.marumaru.features.PostOptions
 import app.marumaru.features.Limits
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
@@ -60,7 +61,6 @@ import app.marumaru.net.post
 import app.marumaru.net.send
 import app.marumaru.net.time
 import app.marumaru.networks.hubzilla.Hubzilla
-import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.theme.switchColors
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
@@ -206,7 +206,7 @@ fun ComposeScreen(
     // (two accounts on the same one would post it twice).
     val everywhere = remember(vm.accounts) {
         vm.postTo.filter { k -> choices.any { it.key == k } }.toSet().ifEmpty {
-            choices.filter { it.network != Network.PeerTube && (it.network != Network.Nostr || it.secret != null) }.groupBy { it.network to it.host }.values
+            choices.filter { !PostOptions.video(it) && (it.network != Network.Nostr || it.secret != null) }.groupBy { it.network to it.host }.values
                 .map { same -> (same.firstOrNull { it.preferred } ?: same.first()).key }.toSet()
         }.ifEmpty { choices.take(1).map { it.key }.toSet() }
     }
@@ -285,26 +285,34 @@ fun ComposeScreen(
         detected = runCatching { Lang.detect(text) }.getOrNull()
     }
 
+    val targets = choices.filter { it.key in selected }
+    val photoLimit = targets.minOfOrNull { vm.photoLimit(it, replyTo != null) } ?: 4
+    val canVideo = targets.isNotEmpty() && targets.all(PostOptions::video) && replyTo == null && editing == null
+    val canPoll = targets.isNotEmpty() && targets.all(PostOptions::poll) && editing == null
     val pickImages = rememberPicker(PickKind.Images, 4) { uris ->
         val room = 4 - images.size
         if (uris.size > room) vm.message = uiText.tooManyPhotos
         uris.take(room).forEach { images += PickedImage(it) }
     }
-    val pickVideo = rememberPicker(PickKind.Video) { video = it.firstOrNull() }
+    val pickVideo = rememberPicker(PickKind.Video) { it.firstOrNull()?.let { file -> video = file } }
     var opened by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (photos && !opened) { opened = true; pickImages() } }
+    LaunchedEffect(Unit) {
+        if (photos && !opened) {
+            opened = true
+            if (canVideo) pickVideo() else if (photoLimit > 0) pickImages()
+        }
+    }
 
-    val targets = choices.filter { it.key in selected }
     LaunchedEffect(selected) { vm.loadLimits(targets) }
-    // Private networks with audiences: start on your own default there; changeable per post.
+    // Selections belong to accounts. Never copy visibility from another destination.
     val audiences = remember {
         androidx.compose.runtime.mutableStateMapOf<String, String>().apply { putAll(restored?.audiences.orEmpty()) }
     }
     var pickingAudience by remember { mutableStateOf<String?>(null) }
-    val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { it.network == Network.Private && PrivateNet.of(it).audiences.isNotEmpty() }
+    val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { PostOptions.audiences(it).isNotEmpty() }
     LaunchedEffect(audienceTargets.map { it.key }) {
         audienceTargets.filter { it.key !in audiences }.forEach { a ->
-            val default = vm.defaultAudience(a)
+            val default = if (a.network == Network.Mastodon) "default" else vm.defaultAudience(a)
             // A selection or restored draft wins over a late server response.
             if (default != null && a.key !in audiences) audiences[a.key] = default
         }
@@ -318,10 +326,18 @@ fun ComposeScreen(
         video = video?.let { VideoAttachment(app.marumaru.net.RequestBody.EMPTY, "") },
         audiences = audiences.toMap(),
     )
-    val blockers = targets.mapNotNull { a -> Social.blocker(a, draft)?.let { a to it } }
+    val mixedVideo = replyTo == null && editing == null && !canVideo && targets.any(PostOptions::video)
+    val blockers = targets.mapNotNull { a ->
+        when {
+            mixedVideo && PostOptions.video(a) -> a to uiText.separateVideoPost
+            else -> Social.blocker(a, draft)?.let { a to it }
+        }
+    }
     val canThread = editing == null && targets.isNotEmpty() && targets.all { it.network in Social.threadable }
-    val threadParts = if (canThread) parts.toList() else emptyList()
-    val partIssues = threadParts.mapIndexedNotNull { i, t ->
+    val threadParts = parts.toList()
+    val partIssues = targets.filter { threadParts.isNotEmpty() && it.network !in Social.threadable }.map {
+        uiText.threadNotSupported(networkName(it.network, it.host))
+    } + threadParts.mapIndexedNotNull { i, t ->
         when {
             t.isBlank() -> uiText.partNumberIsEmpty(i + 2)
             targets.any { a -> vm.limit(a)?.let { Limits.length(t, a.network) > it } == true } -> uiText.partNumberIsTooLong(i + 2)
@@ -336,7 +352,7 @@ fun ComposeScreen(
     }
     val invalidAudience = audienceTargets.any { a ->
         val id = audiences[a.key]
-        id == null || PrivateNet.of(a).audiences.none { it.id == id }
+        id == null || PostOptions.audiences(a).none { it.id == id }
     }
     val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
         unreadable?.isEmpty() == true && !invalidAudience
@@ -390,7 +406,7 @@ fun ComposeScreen(
     BackHandler(enabled = (unsaved || sending) && !LocalCovered.current) { close() }
 
     val send: () -> Unit = publish@{
-        if (sending || sent) return@publish
+        if (!ready) return@publish
         sending = true
         focusManager.clearFocus(force = true)
         val photos = images.map { it.file to it.alt }
@@ -681,7 +697,7 @@ fun ComposeScreen(
                 }
             }
 
-            if (canThread) {
+            if (canThread || parts.isNotEmpty()) {
                 parts.forEachIndexed { i, part ->
                     Row(
                         Modifier.threadLine(threadLine, up = true, down = true).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
@@ -710,7 +726,7 @@ fun ComposeScreen(
                     }
                 }
                 LaunchedEffect(parts.size) { if (parts.isNotEmpty()) runCatching { partFocus.requestFocus() } }
-                Row(
+                if (canThread) Row(
                     Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = uiText.addAnotherPostToThisThread) { parts.add("") }
                         .padding(start = 25.dp, top = 4.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -726,7 +742,7 @@ fun ComposeScreen(
                 uiText.chooseAnAccountToPostFrom.takeIf { targets.isEmpty() },
                 uiText.attachmentUnavailable.takeIf { !unreadable.isNullOrEmpty() },
                 uiText.chooseValidAudience.takeIf { invalidAudience && (hasContent || restored != null) },
-            ) + blockers.filter { hasContent || images.isNotEmpty() || video != null }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
+            ) + blockers.filter { hasContent || media || canVideo || mixedVideo }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 64.dp, end = 16.dp, bottom = 2.dp))
             }
             Spacer(Modifier.height(24.dp))
@@ -741,7 +757,9 @@ fun ComposeScreen(
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 audienceTargets.forEach { a ->
                     AudienceButton(
-                        PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
+                        PostOptions.audiences(a),
+                        if (audienceTargets.count { it.network == a.network } > 1) a.handle else networkName(a.network, a.host),
+                        audiences[a.key], named = targets.size > 1,
                     ) {
                         pickingAudience = a.key
                     }
@@ -757,12 +775,12 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                val photosOk = editing == null && video == null && images.size < 4
-                if (replyTo == null || targets.all(Social::takesReplyPhotos)) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
-                if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, uiText.addVideo, editing == null && images.isEmpty()) {
+                val photosOk = editing == null && video == null && images.size < photoLimit && (poll == null || targets.none { it.network == Network.Mastodon })
+                if (photoLimit > 0) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
+                if (canVideo) Tool(Ix.Video, uiText.addVideo, editing == null && images.isEmpty()) {
                     pickVideo()
                 }
-                if (targets.any { it.network == Network.Mastodon || it.network == Network.Misskey } && editing == null) {
+                if (poll != null || (canPoll && (images.isEmpty() || targets.none { it.network == Network.Mastodon }))) {
                     Tool(Ix.Chart, if (poll == null) uiText.addPoll else uiText.removePoll, true, active = poll != null) { poll = if (poll == null) PollDraft() else null }
                 }
                 if (canChooseGroup) Tool(Ix.People, if (destination == null) uiText.chooseGroup else uiText.changeGroup, true, active = destination != null, onClick = chooseGroup)
@@ -776,7 +794,7 @@ fun ComposeScreen(
     audienceTargets.firstOrNull { it.key == pickingAudience }?.let { a ->
         val dismiss = { pickingAudience = null }
         val options: @Composable () -> Unit = {
-            AudienceOptions(PrivateNet.of(a), audiences[a.key]) {
+            AudienceOptions(PostOptions.audiences(a), audiences[a.key]) {
                 audiences[a.key] = it
                 dismiss()
             }
@@ -961,26 +979,26 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
 
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable
-private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit) {
-    val label = net.audiences.firstOrNull { it.id == chosen }?.label ?: "…"
+private fun AudienceButton(options: List<NetAudience>, name: String, chosen: String?, named: Boolean, onOpen: () -> Unit) {
+    val label = options.firstOrNull { it.id == chosen }?.label ?: "…"
     Row(
         Modifier.heightIn(min = if (iosNavigation) 44.dp else 48.dp).clip(CircleShape)
-            .menuTrigger(uiText.chooseAudience(net.name), onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
+            .menuTrigger(uiText.chooseAudience(name), onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
-        Text((if (named) net.name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text((if (named) name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
 @Composable
-private fun AudienceOptions(net: NetManifest, chosen: String?, onPick: (String) -> Unit) {
+private fun AudienceOptions(options: List<NetAudience>, chosen: String?, onPick: (String) -> Unit) {
     val title = uiText.whoCanSeeThis
     Column(Modifier.fillMaxWidth().semantics { paneTitle = title }.selectableGroup()
         .verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.semantics { heading() }.padding(horizontal = 24.dp, vertical = 8.dp))
-        net.audiences.forEach { o ->
+        options.forEach { o ->
             val source = remember(o.id) { MutableInteractionSource() }
             val pressed by source.collectIsPressedAsState()
             Row(
