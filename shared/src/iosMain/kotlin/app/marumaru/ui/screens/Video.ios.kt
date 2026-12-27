@@ -38,6 +38,9 @@ import platform.AVFoundation.currentItem
 import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
 import platform.AVFoundation.pause
+import platform.AVFoundation.setPreferredPeakBitRate
+import platform.AVFoundation.setPreferredMaximumResolution
+import platform.CoreGraphics.CGSizeMake
 import platform.AVFoundation.play
 import platform.AVFoundation.rate
 import platform.AVFoundation.replaceCurrentItemWithPlayerItem
@@ -65,10 +68,20 @@ private class AvVideo(val player: AVPlayer) {
 private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, start: Boolean = true): AvVideo {
     val v = remember(m.url) { AvVideo(AVPlayer()) }
     val player = v.player
+    val quality = currentVideoQuality(vm, m.aspect)
+    // Update the current item in place. Do not reset a paused player or lose its position.
+    LaunchedEffect(v.url, quality, m.aspect) {
+        val item = player.currentItem ?: return@LaunchedEffect
+        val short = quality.shortSide.toDouble()
+        val long = quality.longSide.toDouble()
+        item.setPreferredPeakBitRate(quality.peakBitrate.toDouble())
+        item.setPreferredMaximumResolution(if ((m.aspect ?: 1f) < 1f) CGSizeMake(short, long) else CGSizeMake(long, short))
+    }
     LaunchedEffect(m.url) {
-        val url = runCatching { vm.playableUrl(p, m) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; v.failed = "Couldn't play this video. ${it.friendly}" }.getOrNull()
+        val url = runCatching { vm.playableUrl(p, m, quality.shortSide) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; v.failed = "Couldn't play this video. ${it.friendly}" }.getOrNull()
             ?: return@LaunchedEffect
         val item = NSURL.URLWithString(url)?.let { AVPlayerItem(uRL = it) } ?: return@LaunchedEffect run { v.failed = "Couldn't play this video." }
+        item.setPreferredPeakBitRate(quality.peakBitrate.toDouble())
         player.replaceCurrentItemWithPlayerItem(item)
         vm.videoPosition(m.url).takeIf { it > 0 }?.let { player.seekToTime(CMTimeMakeWithSeconds(it / 1000.0, 600)) }
         if (start) player.play()

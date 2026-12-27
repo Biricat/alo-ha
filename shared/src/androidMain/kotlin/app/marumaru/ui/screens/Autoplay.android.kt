@@ -80,6 +80,16 @@ actual fun autoplayAllowed(mode: AutoplayMode): Boolean {
     return mode == AutoplayMode.Always || !meteredConnection()
 }
 
+/** Adjust the existing player so changing networks never seeks or unpauses the video. */
+internal fun ExoPlayer.limitQuality(quality: VideoQuality, vertical: Boolean) {
+    val short = quality.shortSide
+    val long = quality.longSide
+    trackSelectionParameters = trackSelectionParameters.buildUpon()
+        .setMaxVideoSize(if (vertical) short else long, if (vertical) long else short)
+        .setMaxVideoBitrate(quality.peakBitrate)
+        .build()
+}
+
 /** An ExoPlayer for [m], following the app-wide mute setting, resuming where you left off and remembering where you stop. */
 @Composable
 fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): Triple<ExoPlayer, String?, String?> {
@@ -87,8 +97,10 @@ fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): Tr
     var url by remember(m.url) { mutableStateOf<String?>(null) }
     // Why it can't play (the address couldn't be found, or the player gave up), instead of a spinner forever.
     var failed by remember(m.url) { mutableStateOf<String?>(null) }
-    LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(p, m) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = "Couldn't play this video. ${it.friendly}" }.getOrNull() }
+    val quality = currentVideoQuality(vm, m.aspect)
+    LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(p, m, quality.shortSide) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = "Couldn't play this video. ${it.friendly}" }.getOrNull() }
     val player = remember { ExoPlayer.Builder(ctx).build().apply { if (loop) repeatMode = Player.REPEAT_MODE_ONE } }
+    LaunchedEffect(player, quality, m.aspect) { player.limitQuality(quality, (m.aspect ?: 1f) < 1f) }
     DisposableEffect(player) {
         val l = object : Player.Listener { override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = "Couldn't play this video (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})." } }
         player.addListener(l)
