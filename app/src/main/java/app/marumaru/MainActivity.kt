@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import app.marumaru.config.AppConfig
 import app.marumaru.ui.screens.Pip
 import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.platform.withMediaCache
 import app.marumaru.ui.state.Route
 import android.content.Intent
 import android.os.Build
@@ -25,14 +26,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Animated GIFs (and animated WebP) play instead of showing their first frame.
         coil3.SingletonImageLoader.setSafe { ctx ->
-            coil3.ImageLoader.Builder(ctx).components {
+            coil3.ImageLoader.Builder(ctx).withMediaCache(ctx) {
                 // Private networks may only serve pictures to signed-in members.
                 // Many pictures at once, and many from the same server (OkHttp's default is 5 per server, which made
                 // checks and scrolling queue behind each other).
                 add(coil3.network.okhttp.OkHttpNetworkFetcherFactory(callFactory = {
                     okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequests = AppConfig.MAX_REQUESTS; maxRequestsPerHost = AppConfig.MAX_REQUESTS_PER_SERVER })
                         .addInterceptor(app.marumaru.networks.private.imageAuth).build()
-                }))
+                }, cacheStrategy = { coil3.network.cachecontrol.CacheControlCacheStrategy() }))
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }.build()
         }

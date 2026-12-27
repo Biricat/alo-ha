@@ -1,6 +1,7 @@
 package app.marumaru
 
 import app.marumaru.networks.private.ImageAuth
+import app.marumaru.ui.platform.withMediaCache
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.config.Brand
 import app.marumaru.ui.state.Background
@@ -30,7 +31,17 @@ fun MainViewController() = ComposeUIViewController {
     // signed-in members.
     remember {
         coil3.SingletonImageLoader.setSafe { ctx ->
-            coil3.ImageLoader.Builder(ctx).components { add(coil3.network.ktor3.KtorNetworkFetcherFactory(httpClient = { io.ktor.client.HttpClient(io.ktor.client.engine.darwin.Darwin) { install(ImageAuth) } })) }.build()
+            coil3.ImageLoader.Builder(ctx).withMediaCache(ctx) {
+                add(coil3.network.ktor3.KtorNetworkFetcherFactory(
+                    httpClient = {
+                        io.ktor.client.HttpClient(io.ktor.client.engine.darwin.Darwin) {
+                            engine { configureSession { URLCache = null } }
+                            install(ImageAuth)
+                        }
+                    },
+                    cacheStrategy = { coil3.network.cachecontrol.CacheControlCacheStrategy() },
+                ))
+            }.build()
         }
     }
     val vm = viewModel { FeedViewModel() }

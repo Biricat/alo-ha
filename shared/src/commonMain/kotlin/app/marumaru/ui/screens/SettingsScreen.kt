@@ -127,15 +127,6 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     uiText.autoplayVideos, AutoplayMode.entries, vm.autoplay, { it.label }, { open = false }, vm::changeAutoplay,
                 )
             }
-            item {
-                SwitchPreferenceWidget(
-                    title = uiText.dataSaver,
-                    subtitle = uiText.dataSaverSummary,
-                    icon = Ix.ArrowDown,
-                    checked = vm.dataSaver,
-                    onCheckedChanged = vm::changeDataSaver,
-                )
-            }
             if (Network.Misskey in publicNetworks) item {
                 SwitchPreferenceWidget(
                     title = uiText.showEmojiReactions,
@@ -235,6 +226,28 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     subtitle = if (vm.autoTranslate) uiText.automaticTranslationOn(Lang.name(vm.translateTo)) else uiText.automaticTranslationOff(Lang.name(vm.translateTo)),
                     icon = Ix.Translate,
                     disclosure = true, onPreferenceClick = { vm.push(Route.Translation) },
+                )
+            }
+            section(uiText.dataAndStorage)
+            item {
+                SwitchPreferenceWidget(
+                    title = uiText.dataSaver,
+                    subtitle = uiText.dataSaverSummary,
+                    icon = Ix.ArrowDown,
+                    checked = vm.dataSaver,
+                    onCheckedChanged = vm::changeDataSaver,
+                )
+            }
+            item {
+                var confirm by remember { mutableStateOf(false) }
+                TextPreferenceWidget(
+                    title = uiText.clearImageCache,
+                    subtitle = uiText.imageCacheSummary,
+                    icon = Ix.Trash, onPreferenceClick = { confirm = true },
+                )
+                if (confirm) ConfirmDialog(
+                    uiText.clearImageCache, uiText.clearImageCacheHint, uiText.clearImages,
+                    { confirm = false }, vm::clearImageCache,
                 )
             }
             if (Brand.NOTIFICATIONS) section(uiText.notifications)

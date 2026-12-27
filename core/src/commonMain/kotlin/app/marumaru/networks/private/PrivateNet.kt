@@ -77,14 +77,25 @@ data class NetAudience(val id: String, val label: String)
 object PrivateNet {
     private val manifests = HashMap<String, NetManifest>()
 
-    /** Your token per private-network host, sent with image requests there (their media may need signing in). */
-    @Volatile var tokens: Map<String, String> = emptyMap()
+    // Shared by the cache and the network client. A queued image must never pick up a different
+    // account's credentials if someone signs out or changes accounts before the transfer starts.
+    const val IMAGE_SESSION_HEADER = "X-Aloha-Image-Session"
+    private class ImageSession(val account: String, val token: String, val id: String = kotlin.uuid.Uuid.random().toString())
+    @Volatile private var imageSessions = emptyMap<String, ImageSession>()
 
-    /** Your token for a picture at [host]: only for a private network you're signed in to, and only over https. */
-    fun imageToken(host: String, https: Boolean): String? = tokens[host].takeIf { https }
+    fun imageSession(host: String): String? = imageSessions[host]?.id
+
+    /** The platform strips the internal session header before sending the request. */
+    fun imageToken(host: String, https: Boolean, session: String? = imageSession(host)): String? {
+        if (!https || session == null) return null
+        return imageSessions[host]?.takeIf { it.id == session }?.token
+    }
 
     fun useAccounts(accounts: List<Account>) {
-        tokens = accounts.filter { it.network == Network.Private }.associate { it.host to it.token }
+        val old = imageSessions
+        imageSessions = accounts.filter { it.network == Network.Private }.associate { a ->
+            a.host to (old[a.host]?.takeIf { it.account == a.key && it.token == a.token } ?: ImageSession(a.key, a.token))
+        }
         // Names for headers and labels before any request has been made.
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
     }
