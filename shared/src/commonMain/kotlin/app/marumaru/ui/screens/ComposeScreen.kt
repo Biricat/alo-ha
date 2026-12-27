@@ -20,7 +20,8 @@ import app.marumaru.ui.components.LocalRouteEntering
 import app.marumaru.ui.platform.BackHandler
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.model.publicNetworks
-import app.marumaru.networks.private.NetManifest
+import app.marumaru.networks.private.NetAudience
+import app.marumaru.features.PostOptions
 import app.marumaru.features.Limits
 import app.marumaru.ui.components.Portrait
 import app.marumaru.ui.theme.mainText
@@ -34,6 +35,10 @@ import app.marumaru.ui.platform.PickedFile
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.marumaru.features.Draft
 import app.marumaru.features.DraftPoll
+import app.marumaru.platform.nowMillis
+import app.marumaru.ui.platform.canReadAttachment
+import app.marumaru.ui.state.DraftPhoto
+import app.marumaru.ui.state.SavedDraft
 import app.marumaru.features.Groups
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.Lang
@@ -56,7 +61,6 @@ import app.marumaru.net.post
 import app.marumaru.net.send
 import app.marumaru.net.time
 import app.marumaru.networks.hubzilla.Hubzilla
-import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.theme.switchColors
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
@@ -176,7 +180,13 @@ fun ComposeScreen(
     only: Set<String>? = null,
     /** Opened to add a photo: the picker comes up right away. */
     photos: Boolean = false,
+    draftId: Long? = null,
 ) {
+    val restored = remember {
+        if (draftId != null) vm.drafts.firstOrNull { it.savedAt == draftId } else replyTo?.let(vm::replyDraft)
+    }
+    val savedAt = rememberSaveable { restored?.savedAt ?: nowMillis() }
+    val otherDrafts = vm.drafts.filterNot { it.savedAt == savedAt }
     val scope = rememberCoroutineScope()
     val choices = when {
         editing != null -> listOfNotNull(vm.owner(editing))
@@ -187,16 +197,16 @@ fun ComposeScreen(
         else -> vm.accounts
     }
 
-    var text by rememberSaveable { mutableStateOf(editing?.text ?: replyTo?.let { vm.replyDrafts[it.id] } ?: startText) }
-    var cwOn by rememberSaveable { mutableStateOf(editing?.cw != null) }
-    var cw by rememberSaveable { mutableStateOf(editing?.cw.orEmpty()) }
-    var title by rememberSaveable { mutableStateOf(editing?.title.orEmpty()) }
-    var community by rememberSaveable { mutableStateOf(startCommunity) }
+    var text by rememberSaveable { mutableStateOf(editing?.text ?: restored?.text ?: startText) }
+    var cwOn by rememberSaveable { mutableStateOf(editing?.cw != null || !restored?.cw.isNullOrEmpty()) }
+    var cw by rememberSaveable { mutableStateOf((editing?.cw ?: restored?.cw).orEmpty()) }
+    var title by rememberSaveable { mutableStateOf((editing?.title ?: restored?.title).orEmpty()) }
+    var community by rememberSaveable { mutableStateOf(restored?.community ?: startCommunity) }
     // A new post starts with the accounts the last one went to; before that, with one on every server you can post to
     // (two accounts on the same one would post it twice).
     val everywhere = remember(vm.accounts) {
         vm.postTo.filter { k -> choices.any { it.key == k } }.toSet().ifEmpty {
-            choices.filter { it.network != Network.PeerTube && (it.network != Network.Nostr || it.secret != null) }.groupBy { it.network to it.host }.values
+            choices.filter { !PostOptions.video(it) && (it.network != Network.Nostr || it.secret != null) }.groupBy { it.network to it.host }.values
                 .map { same -> (same.firstOrNull { it.preferred } ?: same.first()).key }.toSet()
         }.ifEmpty { choices.take(1).map { it.key }.toSet() }
     }
@@ -205,11 +215,11 @@ fun ComposeScreen(
         if (replyTo != null) setOfNotNull(vm.replier(replyTo)?.key)
         else if (quote != null || editing != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere
     }
-    var selected by rememberSaveable { mutableStateOf(first()) }
+    var selected by rememberSaveable { mutableStateOf(restored?.selected ?: first()) }
     // Opened without an account, then added one from here.
-    LaunchedEffect(choices.isEmpty()) { if (selected.isEmpty()) selected = first() }
+    LaunchedEffect(choices.isEmpty()) { if (selected.isEmpty() && restored == null) selected = first() }
     // The group it's posted in, picked here: a Lemmy community, or a Friendica group or Hubzilla forum it mentions.
-    var group by remember { mutableStateOf<Showcase?>(null) }
+    var group by remember { mutableStateOf(restored?.group) }
     var pickingGroup by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val canChooseGroup = replyTo == null && editing == null && quote == null && vm.postableGroupNetworks.any { it in publicNetworks }
@@ -235,13 +245,26 @@ fun ComposeScreen(
         }
         pickingGroup = false
     }
-    val images = remember { mutableStateListOf<PickedImage>() }
+    val images = remember {
+        mutableStateListOf<PickedImage>().apply {
+            restored?.photos?.forEach { photo -> add(PickedImage(PickedFile(photo.ref)).apply { alt = photo.alt }) }
+        }
+    }
     // More posts after this one, each replying to the last: a thread.
-    val parts = remember { mutableStateListOf<String>() }
+    val parts = remember { mutableStateListOf<String>().apply { addAll(restored?.parts.orEmpty()) } }
     val partFocus = remember { FocusRequester() }
-    var video by remember { mutableStateOf<PickedFile?>(null) }
-    var poll by remember { mutableStateOf<PollDraft?>(null) }
-    var lang by rememberSaveable { mutableStateOf<String?>(null) } // null = detect
+    var video by remember { mutableStateOf(restored?.video?.let(::PickedFile)) }
+    var poll by remember {
+        mutableStateOf(restored?.poll?.let { old ->
+            PollDraft().apply {
+                options.clear()
+                options.addAll(old.options)
+                hours = old.hours
+                multiple = old.multiple
+            }
+        })
+    }
+    var lang by rememberSaveable { mutableStateOf(restored?.language) } // null = detect
     var detected by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
@@ -262,24 +285,34 @@ fun ComposeScreen(
         detected = runCatching { Lang.detect(text) }.getOrNull()
     }
 
+    val targets = choices.filter { it.key in selected }
+    val photoLimit = targets.minOfOrNull { vm.photoLimit(it, replyTo != null) } ?: 4
+    val canVideo = targets.isNotEmpty() && targets.all(PostOptions::video) && replyTo == null && editing == null
+    val canPoll = targets.isNotEmpty() && targets.all(PostOptions::poll) && editing == null
     val pickImages = rememberPicker(PickKind.Images, 4) { uris ->
         val room = 4 - images.size
         if (uris.size > room) vm.message = uiText.tooManyPhotos
         uris.take(room).forEach { images += PickedImage(it) }
     }
-    val pickVideo = rememberPicker(PickKind.Video) { video = it.firstOrNull() }
+    val pickVideo = rememberPicker(PickKind.Video) { it.firstOrNull()?.let { file -> video = file } }
     var opened by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (photos && !opened) { opened = true; pickImages() } }
+    LaunchedEffect(Unit) {
+        if (photos && !opened) {
+            opened = true
+            if (canVideo) pickVideo() else if (photoLimit > 0) pickImages()
+        }
+    }
 
-    val targets = choices.filter { it.key in selected }
     LaunchedEffect(selected) { vm.loadLimits(targets) }
-    // Private networks with audiences: start on your own default there; changeable per post.
-    val audiences = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+    // Selections belong to accounts. Never copy visibility from another destination.
+    val audiences = remember {
+        androidx.compose.runtime.mutableStateMapOf<String, String>().apply { putAll(restored?.audiences.orEmpty()) }
+    }
     var pickingAudience by remember { mutableStateOf<String?>(null) }
-    val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { it.network == Network.Private && PrivateNet.of(it).audiences.isNotEmpty() }
+    val audienceTargets = if (replyTo != null || editing != null) emptyList() else targets.filter { PostOptions.audiences(it).isNotEmpty() }
     LaunchedEffect(audienceTargets.map { it.key }) {
         audienceTargets.filter { it.key !in audiences }.forEach { a ->
-            val default = vm.defaultAudience(a)
+            val default = if (a.network == Network.Mastodon) "default" else vm.defaultAudience(a)
             // A selection or restored draft wins over a late server response.
             if (default != null && a.key !in audiences) audiences[a.key] = default
         }
@@ -293,10 +326,18 @@ fun ComposeScreen(
         video = video?.let { VideoAttachment(app.marumaru.net.RequestBody.EMPTY, "") },
         audiences = audiences.toMap(),
     )
-    val blockers = targets.mapNotNull { a -> Social.blocker(a, draft)?.let { a to it } }
+    val mixedVideo = replyTo == null && editing == null && !canVideo && targets.any(PostOptions::video)
+    val blockers = targets.mapNotNull { a ->
+        when {
+            mixedVideo && PostOptions.video(a) -> a to uiText.separateVideoPost
+            else -> Social.blocker(a, draft)?.let { a to it }
+        }
+    }
     val canThread = editing == null && targets.isNotEmpty() && targets.all { it.network in Social.threadable }
-    val threadParts = if (canThread) parts.toList() else emptyList()
-    val partIssues = threadParts.mapIndexedNotNull { i, t ->
+    val threadParts = parts.toList()
+    val partIssues = targets.filter { threadParts.isNotEmpty() && it.network !in Social.threadable }.map {
+        uiText.threadNotSupported(networkName(it.network, it.host))
+    } + threadParts.mapIndexedNotNull { i, t ->
         when {
             t.isBlank() -> uiText.partNumberIsEmpty(i + 2)
             targets.any { a -> vm.limit(a)?.let { Limits.length(t, a.network) > it } == true } -> uiText.partNumberIsTooLong(i + 2)
@@ -304,20 +345,46 @@ fun ComposeScreen(
         }
     }
     val locked = sending || sent
-    val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty()
-    // Something of yours, not just the mention a group's post starts with.
-    val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank()
-
-    // However this screen goes, what's written stays: a new post as a draft, a reply with the post it answers.
+    val attachmentRefs = images.map { it.file.ref } + listOfNotNull(video?.ref)
+    var unreadable by remember(attachmentRefs) { mutableStateOf<Set<String>?>(if (attachmentRefs.isEmpty()) emptySet() else null) }
+    LaunchedEffect(attachmentRefs) {
+        unreadable = withContext(Dispatchers.IO) { attachmentRefs.filterNot { canReadAttachment(PickedFile(it)) }.toSet() }
+    }
+    val invalidAudience = audienceTargets.any { a ->
+        val id = audiences[a.key]
+        id == null || PostOptions.audiences(a).none { it.id == id }
+    }
+    val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
+        unreadable?.isEmpty() == true && !invalidAudience
+    val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank() || cwOn && cw.isNotBlank()
+    var review by remember { mutableStateOf(restored?.review.orEmpty()) }
+    var confirmRetry by remember { mutableStateOf(false) }
+    val snapshot = SavedDraft(
+        text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts.toList(),
+        audiences.toMap().filterKeys { it in selected }, selected, only, replyTo, quote, group,
+        images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, draft.poll, lang,
+        review = review,
+        owners = selected.ifEmpty { restored?.owners?.takeIf { it.isNotEmpty() } ?: choices.map { it.key }.toSet() },
+    )
     val keep by rememberUpdatedState {
-        when {
-            sent || editing != null -> Unit
-            replyTo != null -> if (text.isBlank()) vm.replyDrafts.remove(replyTo.id) else vm.replyDrafts[replyTo.id] = text
-            hasContent || parts.any { it.isNotBlank() } -> vm.saveDraft(FeedViewModel.SavedDraft(text, cw, title, community, parts = parts.filter { it.isNotBlank() }, audiences = audiences.toMap()))
+        if (!sent && !sending && editing == null) {
+            if (hasContent || snapshot.hasMedia || parts.any { it.isNotBlank() }) vm.saveDraft(snapshot)
+            else vm.deleteDraft(snapshot)
         }
-        Unit
+    }
+    // A lifecycle callback alone misses process death. Coalesce keystrokes and flush on close.
+    LaunchedEffect(snapshot, sent, sending) {
+        if (!sent && !sending && editing == null) {
+            delay(250)
+            keep()
+        }
     }
     DisposableEffect(Unit) { onDispose { keep() } }
+    val discard = {
+        sent = true
+        vm.deleteDraft(snapshot)
+        onClose()
+    }
 
     // Closing asks first when that would lose something, or fill Drafts without you knowing.
     val media = images.isNotEmpty() || video != null || poll != null
@@ -339,7 +406,7 @@ fun ComposeScreen(
     BackHandler(enabled = (unsaved || sending) && !LocalCovered.current) { close() }
 
     val send: () -> Unit = publish@{
-        if (sending || sent) return@publish
+        if (!ready) return@publish
         sending = true
         focusManager.clearFocus(force = true)
         val photos = images.map { it.file to it.alt }
@@ -358,7 +425,12 @@ fun ComposeScreen(
                 sending = false
                 return@launch
             }
-            val failed = vm.publish(prepared, targets, threadParts)
+            // Save before the first network request so a force-close cannot make retry look safe.
+            val attempting = targets.mapTo(mutableSetOf()) { it.key }
+            if (editing == null) vm.saveDraft(snapshot.copy(review = review + attempting))
+            val result = vm.publish(prepared, targets, threadParts)
+            val failed = result.failed
+            review = (review - attempting) + result.review
             failures = failed
             sending = false
             // Some took it: trying again goes only to the ones that didn't.
@@ -367,10 +439,16 @@ fun ComposeScreen(
                 selected = failed.keys
                 vm.message = uiText.partialPost(done, done + failed.size)
             }
+            if (failed.isNotEmpty() && editing == null) {
+                vm.saveDraft(snapshot.copy(
+                    selected = failed.keys, owners = failed.keys,
+                    audiences = snapshot.audiences.filterKeys { it in failed }, review = review,
+                ))
+            }
             if (failed.isEmpty()) {
                 sent = true
-                if (replyTo != null) vm.replyDrafts.remove(replyTo.id)
-                else if (editing == null && quote == null && only == null && group == null && community.isBlank()) vm.rememberPostTo(targets.map { it.key }.toSet())
+                vm.deleteDraft(snapshot)
+                if (replyTo == null && editing == null && quote == null && only == null && group == null && community.isBlank()) vm.rememberPostTo(targets.map { it.key }.toSet())
                 vm.message = when {
                     editing != null -> uiText.saved
                     replyTo != null -> uiText.replySent
@@ -383,11 +461,22 @@ fun ComposeScreen(
         }
     }
 
+    val requestSend: () -> Unit = {
+        if (targets.any { it.key in review }) confirmRetry = true else send()
+    }
+    if (confirmRetry) ActionDialog(
+        onDismissRequest = { confirmRetry = false },
+        title = { Text(uiText.checkBeforeSending) },
+        text = { Text(uiText.postMayAlreadyExist(targets.filter { it.key in review }.joinToString { it.handle })) },
+        confirmButton = { TextButton(onClick = { confirmRetry = false; send() }) { Text(uiText.sendAgain) } },
+        dismissButton = { TextButton(onClick = { confirmRetry = false }) { Text(uiText.cancel) } },
+    )
+
     val largeType = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    val submitLabel = if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post
+    val submitLabel = if (failures.isNotEmpty()) uiText.retry else if (editing != null) uiText.save else if (replyTo != null) uiText.reply else uiText.post
     val submitButton: @Composable () -> Unit = {
         Button(
-            onClick = send, enabled = ready,
+            onClick = requestSend, enabled = ready,
             shape = CircleShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface,
@@ -405,10 +494,10 @@ fun ComposeScreen(
         }
     }
     val draftsButton: @Composable () -> Unit = {
-        if (replyTo == null && editing == null && vm.drafts.isNotEmpty()) {
+        if (replyTo == null && editing == null && otherDrafts.isNotEmpty()) {
             TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) {
-                if (largeType) Icon(Ix.Edit, uiText.draftsCount(vm.drafts.size))
-                else Text(uiText.draftsCount(vm.drafts.size), color = MaterialTheme.colorScheme.onSurface)
+                if (largeType) Icon(Ix.Edit, uiText.draftsCount(otherDrafts.size))
+                else Text(uiText.draftsCount(otherDrafts.size), color = MaterialTheme.colorScheme.onSurface)
             }
         }
     }
@@ -608,7 +697,7 @@ fun ComposeScreen(
                 }
             }
 
-            if (canThread) {
+            if (canThread || parts.isNotEmpty()) {
                 parts.forEachIndexed { i, part ->
                     Row(
                         Modifier.threadLine(threadLine, up = true, down = true).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
@@ -637,7 +726,7 @@ fun ComposeScreen(
                     }
                 }
                 LaunchedEffect(parts.size) { if (parts.isNotEmpty()) runCatching { partFocus.requestFocus() } }
-                Row(
+                if (canThread) Row(
                     Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = uiText.addAnotherPostToThisThread) { parts.add("") }
                         .padding(start = 25.dp, top = 4.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -649,7 +738,11 @@ fun ComposeScreen(
             }
 
             // Requirements only show once you've started, so an empty composer isn't covered in red.
-            (listOfNotNull(uiText.chooseAnAccountToPostFrom.takeIf { targets.isEmpty() }) + blockers.filter { hasContent || images.isNotEmpty() || video != null }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
+            (listOfNotNull(
+                uiText.chooseAnAccountToPostFrom.takeIf { targets.isEmpty() },
+                uiText.attachmentUnavailable.takeIf { !unreadable.isNullOrEmpty() },
+                uiText.chooseValidAudience.takeIf { invalidAudience && (hasContent || restored != null) },
+            ) + blockers.filter { hasContent || media || canVideo || mixedVideo }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(start = 64.dp, end = 16.dp, bottom = 2.dp))
             }
             Spacer(Modifier.height(24.dp))
@@ -664,7 +757,9 @@ fun ComposeScreen(
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 audienceTargets.forEach { a ->
                     AudienceButton(
-                        PrivateNet.of(a), audiences[a.key], named = audienceTargets.size > 1 || targets.size > 1,
+                        PostOptions.audiences(a),
+                        if (audienceTargets.count { it.network == a.network } > 1) a.handle else networkName(a.network, a.host),
+                        audiences[a.key], named = targets.size > 1,
                     ) {
                         pickingAudience = a.key
                     }
@@ -680,12 +775,12 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                val photosOk = editing == null && video == null && images.size < 4
-                if (replyTo == null || targets.all(Social::takesReplyPhotos)) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
-                if (targets.any { it.network == Network.PeerTube } && replyTo == null) Tool(Ix.Video, uiText.addVideo, editing == null && images.isEmpty()) {
+                val photosOk = editing == null && video == null && images.size < photoLimit && (poll == null || targets.none { it.network == Network.Mastodon })
+                if (photoLimit > 0) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
+                if (canVideo) Tool(Ix.Video, uiText.addVideo, editing == null && images.isEmpty()) {
                     pickVideo()
                 }
-                if (targets.any { it.network == Network.Mastodon || it.network == Network.Misskey } && editing == null) {
+                if (poll != null || (canPoll && (images.isEmpty() || targets.none { it.network == Network.Mastodon }))) {
                     Tool(Ix.Chart, if (poll == null) uiText.addPoll else uiText.removePoll, true, active = poll != null) { poll = if (poll == null) PollDraft() else null }
                 }
                 if (canChooseGroup) Tool(Ix.People, if (destination == null) uiText.chooseGroup else uiText.changeGroup, true, active = destination != null, onClick = chooseGroup)
@@ -699,7 +794,7 @@ fun ComposeScreen(
     audienceTargets.firstOrNull { it.key == pickingAudience }?.let { a ->
         val dismiss = { pickingAudience = null }
         val options: @Composable () -> Unit = {
-            AudienceOptions(PrivateNet.of(a), audiences[a.key]) {
+            AudienceOptions(PostOptions.audiences(a), audiences[a.key]) {
                 audiences[a.key] = it
                 dismiss()
             }
@@ -722,17 +817,17 @@ fun ComposeScreen(
     )
 
     if (leaving) {
-        val draftable = editing == null && replyTo == null && (hasContent || parts.any { it.isNotBlank() })
+        val draftable = editing == null && snapshot.hasContent
         ActionDialog(
             onDismissRequest = { leaving = false },
-            title = { Text(if (editing != null) uiText.discardYourChanges else if (replyTo != null) uiText.discardThePhotos else if (draftable) uiText.saveAsADraft else uiText.discardThisPost) },
-            text = if (replyTo != null) ({ Text(uiText.whatWroteKeptPost) }) else if (draftable && media) ({ Text(uiText.photosVideosPollsArentKeptDrafts) }) else null,
+            title = { Text(if (editing != null) uiText.discardYourChanges else if (draftable) uiText.saveAsADraft else uiText.discardThisPost) },
+            text = if (draftable && attachmentRefs.isNotEmpty()) ({ Text(uiText.attachmentReferences) }) else null,
             confirmButton = {
-                if (draftable) TextButton(onClick = { leaving = false; vm.message = uiText.savedInDrafts; onClose() }) { Text(uiText.saveDraft) }
-                else TextButton(onClick = { leaving = false; if (replyTo == null) sent = true; onClose() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
+                if (draftable) TextButton(onClick = { leaving = false; keep(); vm.message = uiText.savedInDrafts; onClose() }) { Text(uiText.saveDraft) }
+                else TextButton(onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                if (draftable) TextButton(onClick = { leaving = false; sent = true; onClose() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
+                if (draftable) TextButton(onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
                 TextButton(onClick = { leaving = false }) { Text(uiText.keepWriting) }
             },
         )
@@ -745,24 +840,22 @@ fun ComposeScreen(
             scrollableContent = true,
             text = {
                 LazyColumn {
-                    items(vm.drafts, key = { it.savedAt }) { d ->
+                    items(otherDrafts, key = { it.savedAt }) { d ->
                         Row(
                             Modifier.fillMaxWidth().clickable {
                                 keep()
-                                text = d.text; cw = d.cw; cwOn = d.cw.isNotBlank(); title = d.title; community = d.community
-                                parts.clear(); parts.addAll(d.parts)
-                                audiences.putAll(d.audiences) // still only for who it was written for
-                                vm.deleteDraft(d)
+                                vm.openDraft(d)
                                 showDrafts = false
                             }.padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
+                                d.replyTo?.let { Text(uiText.replyToHandle(it.handle), style = MaterialTheme.typography.labelMedium) }
                                 if (d.title.isNotBlank()) Text(d.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(d.text.ifBlank { uiText.noText }, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 Text(listOfNotNull(timeLabel(kotlin.time.Instant.fromEpochMilliseconds(d.savedAt), TimeStyle.Relative), uiText.draftThread(d.parts.size + 1).takeIf { d.parts.isNotEmpty() }).joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { vm.deleteDraft(d, undoable = true); if (vm.drafts.isEmpty()) showDrafts = false }) { Icon(Ix.Trash, uiText.deleteDraft) }
+                            IconButton(onClick = { vm.deleteDraft(d, undoable = true); if (otherDrafts.size == 1) showDrafts = false }) { Icon(Ix.Trash, uiText.deleteDraft) }
                         }
                     }
                 }
@@ -886,26 +979,26 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
 
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable
-private fun AudienceButton(net: NetManifest, chosen: String?, named: Boolean, onOpen: () -> Unit) {
-    val label = net.audiences.firstOrNull { it.id == chosen }?.label ?: "…"
+private fun AudienceButton(options: List<NetAudience>, name: String, chosen: String?, named: Boolean, onOpen: () -> Unit) {
+    val label = options.firstOrNull { it.id == chosen }?.label ?: "…"
     Row(
         Modifier.heightIn(min = if (iosNavigation) 44.dp else 48.dp).clip(CircleShape)
-            .menuTrigger(uiText.chooseAudience(net.name), onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
+            .menuTrigger(uiText.chooseAudience(name), onOpen).padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(audienceIcon(chosen), null, Modifier.size(16.dp))
-        Text((if (named) net.name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        Text((if (named) name + ": " else "") + label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
     }
 }
 
 @Composable
-private fun AudienceOptions(net: NetManifest, chosen: String?, onPick: (String) -> Unit) {
+private fun AudienceOptions(options: List<NetAudience>, chosen: String?, onPick: (String) -> Unit) {
     val title = uiText.whoCanSeeThis
     Column(Modifier.fillMaxWidth().semantics { paneTitle = title }.selectableGroup()
         .verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.semantics { heading() }.padding(horizontal = 24.dp, vertical = 8.dp))
-        net.audiences.forEach { o ->
+        options.forEach { o ->
             val source = remember(o.id) { MutableInteractionSource() }
             val pressed by source.collectIsPressedAsState()
             Row(

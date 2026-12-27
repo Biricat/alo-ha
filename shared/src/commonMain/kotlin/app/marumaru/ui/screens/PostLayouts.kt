@@ -1,6 +1,7 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
+import app.marumaru.model.Recommendation
 import app.marumaru.ui.text.isolateHandle
 import androidx.compose.ui.unit.LayoutDirection
 import app.marumaru.platform.localizedInteger
@@ -343,6 +344,9 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             val own = vm?.owner(p)
             val actors = vm?.let { Social.actors(p, it.accounts) }.orEmpty()
             val signedIn = actors.isNotEmpty()
+            if (env.forYou && p.recommendation != null && vm != null) {
+                item(uiText.whyThisPost, Ix.Info) { dialog = "reason" }()
+            }
             if (vm != null) {
                 when {
                     vm.translations.containsKey(p.id) -> item(uiText.showOriginal, Ix.Translate) { vm.showOriginal(p) }()
@@ -399,6 +403,25 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
     val d = dialog
     if (vm != null && d != null) {
         when {
+            d == "reason" && env.forYou && p.recommendation != null -> {
+                val reason = p.recommendation ?: return
+                AlertDialog(
+                    onDismissRequest = { dialog = null },
+                    title = { Text(uiText.whyThisPost) },
+                    text = { Text(when (reason) {
+                        Recommendation.Topic -> uiText.recommendationTopic
+                        Recommendation.Timeline -> uiText.recommendationTimeline
+                        Recommendation.Discovery -> uiText.recommendationDiscovery
+                    }) },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            dialog = null
+                            vm.push(Route.ForYouPart(if (reason == Recommendation.Discovery) "sources" else "show"))
+                        }) { Text(uiText.adjustRanking) }
+                    },
+                    dismissButton = { TextButton(onClick = { dialog = null }) { Text(uiText.close) } },
+                )
+            }
             d == "report" -> ReportDialog(vm, p.target()) { dialog = null }
             d == "modremove" -> ConfirmDialog(uiText.removeThisFromTheCommunity, uiText.membersWontSeeItAnyMore, uiText.remove, { dialog = null }) { vm.modRemove(p, true) }
             d == "modban" -> ConfirmDialog(uiText.banHandle(p.handle), uiText.communityBanWarning, uiText.ban, { dialog = null }) { vm.modBan(p, removeData = true) }
