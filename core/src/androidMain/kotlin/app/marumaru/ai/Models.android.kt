@@ -1,6 +1,8 @@
 package app.marumaru.ai
 
 import app.marumaru.config.AppConfig
+import app.marumaru.config.Brand
+import app.marumaru.config.Has
 import app.marumaru.platform.AppContext
 import app.marumaru.platform.shouldEaseOff
 import android.graphics.Bitmap
@@ -38,7 +40,10 @@ actual object Models {
 
     /** The sentence vector for [text] (100 numbers, unit length); one model shared with For you. */
     @Synchronized
-    actual fun embed(text: String): FloatArray? = runCatching { embedder.embed(text).embeddingResult().embeddings()[0].floatEmbedding() }.getOrNull()
+    actual fun embed(text: String): FloatArray? {
+        if (!Brand.TOPICS && !Has.forYou) return null
+        return runCatching { embedder.embed(text).embeddingResult().embeddings()[0].floatEmbedding() }.getOrNull()
+    }
 
     actual fun heads(): String = app.assets.open("classifiers.json").bufferedReader().readText()
 
@@ -93,6 +98,7 @@ actual object Models {
 
     /** What's in the picture at [url], from Coil's cache when the feed already loaded it. */
     actual suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture? {
+        if (!Brand.PICTURE_CHECKS) return null
         val bmp = downloads.run(priority) {
             withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
                 val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())

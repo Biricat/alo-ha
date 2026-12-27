@@ -62,6 +62,7 @@ jobs:
           for apk in "${apks[@]}"; do
             echo "== $apk"
             dir=$(mktemp -d); unzip -q "$apk" -d "$dir"
+            wc -c "$apk" "$dir"/lib/*/*.so "$dir"/assets/*tflite "$dir"/assets/lid.176.ftz "$dir"/classes*.dex
             find "$dir/lib" -name 'libmarumaru_*.so' | grep -q libmarumaru_lid.so || { echo "::error::Language detection library missing"; exit 1; }
             case $apk$(config/get.sh feature.translation) in *armeabi*|*false) ;; *) find "$dir/lib" -name libmarumaru_bergamot.so | grep -q . || { echo "::error::Translation library missing"; exit 1; } ;; esac
             # Keep the log uploader and analytics out of both variants.
@@ -132,6 +133,11 @@ jobs:
         run: |
           cmp brand/refresh/Refresh.kt shared/build/generated/brand/Refresh.kt
           apk=app/build/outputs/apk/debug/app-x86_64-debug.apk
+          unzip -Z1 "$apk" > contents.txt
+          grep -qx 'assets/lid.176.ftz' contents.txt
+          if grep -E '(^assets/.*\.tflite$|^assets/(classifiers.json|imagenet_labels.txt)$|/(libmediapipe_tasks_jni|libLiteRt|liblitert_jni)\.so$)' contents.txt; then
+            echo "::error::Disabled model packaged in the minimal fork"; exit 1
+          fi
           tools="$ANDROID_HOME/build-tools/37.0.0"
           "$tools/aapt2" dump badging "$apk" | tee badging.txt | grep -E "^package|^application:"
           grep -q "package: name='org.example.birds'" badging.txt
