@@ -793,10 +793,15 @@ fun ComposeScreen(
                                         LengthCounts(vm, content, null, targets)
                                     }
                                 }
-                                IconButton(enabled = !locked, onClick = {
-                                    val nearby = thread.remove(part)
-                                    if (part.focused) (nearby?.focus ?: focus).requestFocus()
-                                }) { Icon(Ix.Close, uiText.removePostNumber(position), Modifier.size(18.dp)) }
+                                val removeLabel = uiText.removePostNumber(position)
+                                IconButton(
+                                    modifier = Modifier.semantics { contentDescription = removeLabel },
+                                    enabled = !locked,
+                                    onClick = {
+                                        val nearby = thread.remove(part)
+                                        if (part.focused) (nearby?.focus ?: focus).requestFocus()
+                                    },
+                                ) { Icon(Ix.Close, null, Modifier.size(18.dp)) }
                             }
                         }
                     }
