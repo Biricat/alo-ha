@@ -1,10 +1,10 @@
 import BackgroundTasks
 import Shared
 import UIKit
+import UserNotifications
 #if canImport(FirebaseMessaging)
 import FirebaseCore
 import FirebaseMessaging
-import UserNotifications
 #endif
 
 /** Launch work SwiftUI has no place for: the background check's task. */
@@ -14,8 +14,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             task.expirationHandler = { task.setTaskCompleted(success: false) }
             IosBackground.shared.run { task.setTaskCompleted(success: true) }
         }
-        #if canImport(FirebaseMessaging)
         UNUserNotificationCenter.current().delegate = self
+        #if canImport(FirebaseMessaging)
         IosBackground.shared.installPush(register: { [weak self] in
             if FirebaseApp.app() == nil { FirebaseApp.configure() }
             Messaging.messaging().delegate = self
@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 }
 
 #if canImport(FirebaseMessaging)
-extension AppDelegate: MessagingDelegate, UNUserNotificationCenterDelegate {
+extension AppDelegate: MessagingDelegate {
     func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         guard IosBackground.shared.pushEnabled(), FirebaseApp.app() != nil else { return }
         Messaging.messaging().apnsToken = token
@@ -50,12 +50,16 @@ extension AppDelegate: MessagingDelegate, UNUserNotificationCenterDelegate {
         IosBackground.shared.wakeInbox { completion(.newData) }
     }
 
+}
+#endif
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completion: @escaping () -> Void) {
         if response.notification.request.content.categoryIdentifier == "inbox" {
-            DispatchQueue.main.async { IosBackground.shared.openInbox = true }
+            let target = response.notification.request.identifier
+            DispatchQueue.main.async { IosBackground.shared.openInbox = target }
         }
         completion()
     }
 }
-#endif

@@ -20,6 +20,14 @@ The table describes the [shared inbox reader](../core/src/commonMain/kotlin/app/
 | Hubzilla | Check activity in the web interface | No inbox adapter | Use the server’s notification page. |
 | Private network | Reply, like, follow or mention | [Manifest](private-networks.md) must offer `notifications`. GET `/notifications` at its API root | Check the server if the feature is absent. A [configured fork](push.md) can also request wake-ups for its own network. |
 
+## Opening an alert
+
+Tap a reply to open its conversation or a follow to open the profile. Alo-ha checks the receiving account’s latest inbox page before opening anything. If you signed out, the post disappeared, or the event aged off that page, a message tells you the alert is unavailable. Close it to see Inbox. Older alerts from a previous version may also open Inbox directly.
+
+The tap carries a pair of hashes for the account and event. It contains no message, account handle or sign-in token. Android uses a generic lock-screen version when previews are hidden. On iPhone, choose Show Previews in the app’s notification settings.
+
+To check routing, use two test accounts on the same server. Trigger a reply to each, close the app, then open the first alert. Open the second while the first conversation is on screen. Check the author, reply and responding account each time. Repeat after deleting the post and after signing out of one account. Neither alert should open the other account’s conversation.
+
 ## While Inbox is open
 
 Inbox checks for updates after 30 seconds. If the newest event stays the same, the next interval grows to one minute and then two. A new event brings the interval back to 30 seconds. Leaving Inbox, covering it with another screen or putting the app in the background stops the timer. On a metered connection with Data Saver enabled, pull down to refresh.

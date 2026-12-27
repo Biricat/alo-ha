@@ -47,8 +47,12 @@ object InboxCheck {
         val store = AccountStore()
         var accounts = store.load()
         val renewed: Renewed = { updated ->
+            val previous = accounts.firstOrNull { it.key == updated.key }
+            val current = store.load()
+            if (previous != null && current.any { it.key == previous.key && it.token == previous.token }) {
+                store.save(current.map { if (it.key == updated.key) it.copy(token = updated.token, refresh = updated.refresh) else it })
+            }
             accounts = accounts.map { if (it.key == updated.key) updated else it }
-            store.save(accounts)
         }
         // A private wake never starts public moderation work. On a timed run use the same Bluesky
         // response for both features, including replies older than the notification cursor.
@@ -68,9 +72,10 @@ object InboxCheck {
             // The first run only records where we are, so installing doesn't flood the shade.
             val fresh = fresh(notices, since, seen.getStringSet("ids:" + a.key, null))
             val removed = if (moderate && a.network == Network.Bluesky) {
-                runCatching { CommentGuard.check(a, notices, renewed) }.getOrDefault(emptySet())
+                runCatching { CommentGuard.check(accounts.first { it.key == a.key }, notices, renewed) }.getOrDefault(emptySet())
             } else emptySet()
-            fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(a, it) }
+            val session = accounts.first { it.key == a.key }
+            fresh.filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(session, it) }
             record(a, notices, since)
         }
         // PeerTube checks video comments directly. It has no equivalent inbox response to reuse.

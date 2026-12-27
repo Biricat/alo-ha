@@ -31,6 +31,26 @@ class InboxReadsTest {
         assertEquals(4, requests)
     }
 
+    @Test fun foregroundAndBackgroundBothReceiveTheRenewedSession() = runBlocking {
+        val inbox = InboxReads { 0 }
+        val gate = CompletableDeferred<Unit>()
+        val sessions = mutableListOf<Account>()
+        val updated = a.copy(token = "renewed")
+        val one = async {
+            inbox.fetch(a, null, { sessions += it }) { renew ->
+                gate.await()
+                renew(updated)
+                emptyList()
+            }
+        }
+        val two = async { inbox.fetch(a, null, { sessions += it }) { error("duplicate read") } }
+        yield()
+        gate.complete(Unit)
+        one.await()
+        two.await()
+        assertEquals(listOf(updated, updated), sessions)
+    }
+
     @Test fun retryAfterBlocksOnlyThisAccountUntilTheDeadline() = runBlocking {
         var now = 0L
         val inbox = InboxReads { now }

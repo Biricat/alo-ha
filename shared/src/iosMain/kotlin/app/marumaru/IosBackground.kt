@@ -33,7 +33,7 @@ object IosBackground {
     private const val EVERY_SECONDS = 15.0 * 60
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    var openInbox by mutableStateOf(false)
+    var openInbox by mutableStateOf<String?>(null)
 
     fun installPush(register: () -> Unit, unregister: () -> Unit) {
         if (!Brand.FCM) return
@@ -57,10 +57,9 @@ object IosBackground {
     private suspend fun checkInbox(wake: Boolean) {
         InboxCheck.run(wake) { a, n ->
             if (!keyValues("settings").getBoolean("notifications", false) || (wake && !pushEnabled())) return@run
-            val privateAccount = PrivatePush.owns(a)
-            if (privateAccount && AccountStore().load().none { it.token == a.token }) return@run
+            if (AccountStore().load().none { it.key == a.key && it.token == a.token }) return@run
             val (title, text) = InboxCheck.preview(a, n)
-            show(if (privateAccount) n.id.hashCode().toString() else n.id, title, text)
+            show(app.marumaru.features.InboxTarget.id(a, n), title, text)
         }
     }
 

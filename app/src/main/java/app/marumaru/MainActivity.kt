@@ -39,8 +39,8 @@ class MainActivity : ComponentActivity() {
         }
         Pip.activity = java.lang.ref.WeakReference(this)
         if (savedInstanceState == null) handleAuthRedirect(intent)
-        if (intent?.getStringExtra("tab") == "inbox") openInbox = true
-        setContent { App(vm, openInbox) { openInbox = false } }
+        consumeNotification(intent)
+        setContent { App(vm, openInbox) { openInbox = null } }
     }
 
     // Going home while a video is open floats it (picture in picture).
@@ -57,11 +57,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleAuthRedirect(intent)
-        if (intent.getStringExtra("tab") == "inbox") openInbox = true
+        consumeNotification(intent)
     }
 
-    /** Set when a notification opened the app, so it lands on Inbox. */
-    private var openInbox by androidx.compose.runtime.mutableStateOf(false)
+    private var openInbox by androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    private fun consumeNotification(intent: Intent?) {
+        if (intent?.getStringExtra("tab") != "inbox") return
+        openInbox = intent.getStringExtra("target").orEmpty()
+        intent.removeExtra("tab")
+        intent.removeExtra("target")
+    }
 
     private fun handleAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return

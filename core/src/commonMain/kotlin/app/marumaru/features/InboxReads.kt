@@ -14,23 +14,38 @@ import kotlinx.coroutines.withContext
 /** Coalesce overlapping reads for one authenticated session and page. Keep no response cache. */
 internal class InboxReads(private val clock: () -> Long = ::nowMillis) {
     private val lock = Mutex()
-    private val requests = mutableMapOf<Pair<Account, String?>, CompletableDeferred<List<Notice>>>()
+    private class Read {
+        val result = CompletableDeferred<List<Notice>>()
+        var session: Account? = null
+    }
+    private val requests = mutableMapOf<Pair<Account, String?>, Read>()
     private val retryAt = mutableMapOf<String, Long>()
 
-    suspend fun fetch(account: Account, cursor: String?, read: suspend () -> List<Notice>): List<Notice> {
+    suspend fun fetch(account: Account, cursor: String?, renewed: Renewed = {}, read: suspend (Renewed) -> List<Notice>): List<Notice> {
         val key = account to cursor
-        val mine = CompletableDeferred<List<Notice>>()
+        val mine = Read()
         val shared = lock.withLock {
             val now = clock()
             retryAt.entries.removeAll { it.value <= now }
             if (account.key in retryAt) throw HttpError(429, "", "HTTP 429")
             requests.getOrPut(key) { mine }
         }
-        if (shared !== mine) return shared.await()
+        if (shared !== mine) {
+            // A refreshed session must reach the foreground and background account stores,
+            // even when the subsequent page request failed.
+            try {
+                return shared.result.await()
+            } finally {
+                if (shared.result.isCompleted) shared.session?.let(renewed)
+            }
+        }
         try {
-            return read().also { mine.complete(it) }
+            return read { updated ->
+                mine.session = updated
+                renewed(updated)
+            }.also { mine.result.complete(it) }
         } catch (error: Throwable) {
-            mine.completeExceptionally(error)
+            mine.result.completeExceptionally(error)
             if (error is HttpError && (error.code == 429 || error.code == 503)) {
                 val now = clock()
                 val retry = error.retryAfter?.trim()

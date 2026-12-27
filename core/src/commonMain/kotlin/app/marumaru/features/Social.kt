@@ -677,7 +677,7 @@ object Social {
     private val inboxReads = InboxReads()
 
     suspend fun notifications(a: Account, renewed: Renewed, older: Notice? = null): List<Notice> =
-        inboxReads.fetch(a, older?.id) { readNotifications(a, renewed, older) }
+        inboxReads.fetch(a, older?.id, renewed) { readNotifications(a, it, older) }
 
     private suspend fun readNotifications(a: Account, renewed: Renewed, older: Notice?): List<Notice> {
         val oldId = older?.id?.removePrefix(a.key + ":")
