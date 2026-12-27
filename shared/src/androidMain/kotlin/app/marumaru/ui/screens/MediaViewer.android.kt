@@ -62,16 +62,32 @@ import coil3.compose.AsyncImage
 internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean) {
     val ctx = LocalContext.current
     var url by remember { mutableStateOf<Result<String>?>(null) }
-    LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(post, m) } }
+    LaunchedEffect(m.url) {
+        url = runCatching { vm.playableUrl(post, m) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
     val player = remember { ExoPlayer.Builder(ctx).build() }
-    DisposableEffect(Unit) { onDispose { player.release() } }
+    DisposableEffect(player) {
+        onDispose {
+            vm.saveVideoPosition(m.url, player.currentPosition, player.duration)
+            player.release()
+        }
+    }
     LaunchedEffect(url) {
         url?.getOrNull()?.let {
-            player.setMediaItem(MediaItem.fromUri(it))
+            player.setMediaItem(MediaItem.fromUri(it), vm.videoPosition(m.url))
             player.prepare()
         }
     }
-    LaunchedEffect(playing, url) { player.playWhenReady = playing && url?.isSuccess == true }
+    // If the user paused in the native controls, returning to the gallery must preserve that pause.
+    var resumePlayback by remember(player) { mutableStateOf(true) }
+    if (playing && url?.isSuccess == true) DisposableEffect(player) {
+        player.playWhenReady = resumePlayback
+        onDispose {
+            resumePlayback = player.playWhenReady
+            player.pause()
+        }
+    }
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
@@ -81,6 +97,7 @@ internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: 
             }
             else -> AndroidView(
                 factory = { PlayerView(it).apply { this.player = player; setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING) } },
+                onRelease = { it.player = null },
                 modifier = Modifier.fillMaxSize(),
             )
         }

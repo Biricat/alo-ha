@@ -39,6 +39,7 @@ import platform.AVFoundation.currentTime
 import platform.AVFoundation.duration
 import platform.AVFoundation.pause
 import platform.AVFoundation.play
+import platform.AVFoundation.rate
 import platform.AVFoundation.replaceCurrentItemWithPlayerItem
 import platform.AVFoundation.seekToTime
 import platform.AVFoundation.setMuted
@@ -61,7 +62,7 @@ private class AvVideo(val player: AVPlayer) {
 
 /** Follows the app-wide mute setting, resumes where you left off and remembers where you stop, as on Android. */
 @Composable
-private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): AvVideo {
+private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, start: Boolean = true): AvVideo {
     val v = remember(m.url) { AvVideo(AVPlayer()) }
     val player = v.player
     LaunchedEffect(m.url) {
@@ -70,7 +71,7 @@ private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean)
         val item = NSURL.URLWithString(url)?.let { AVPlayerItem(uRL = it) } ?: return@LaunchedEffect run { v.failed = "Couldn't play this video." }
         player.replaceCurrentItemWithPlayerItem(item)
         vm.videoPosition(m.url).takeIf { it > 0 }?.let { player.seekToTime(CMTimeMakeWithSeconds(it / 1000.0, 600)) }
-        player.play()
+        if (start) player.play()
         v.url = url
         // shortcut: the first frame is taken as drawn 300 ms after starting; observe readyForDisplay if stills flicker.
         kotlinx.coroutines.delay(300)
@@ -110,6 +111,7 @@ private class PlayerLayerView(val playerLayer: AVPlayerLayer) : UIView(frame = p
 private fun FillingVideo(v: AvVideo, modifier: Modifier) = UIKitView(
     factory = { PlayerLayerView(AVPlayerLayer.playerLayerWithPlayer(v.player).apply { videoGravity = AVLayerVideoGravityResizeAspectFill }) },
     modifier = modifier,
+    onRelease = { it.playerLayer.player = null },
 )
 
 /** Whether the current connection costs money (cellular, a hotspot), kept up to date by the system. */
@@ -190,7 +192,7 @@ actual fun WatchVideoSurface(v: WatchVideo, modifier: Modifier, controls: Boolea
     if (controls) {
         // The system's own player, with its play bar, AirPlay and picture in picture.
         val controller = remember(player) { platform.AVKit.AVPlayerViewController().apply { this.player = player } }
-        UIKitView(factory = { controller.view }, modifier = modifier)
+        UIKitView(factory = { controller.view }, modifier = modifier, onRelease = { controller.player = null })
     } else FillingVideo(av, modifier)
 }
 
@@ -204,15 +206,22 @@ actual object Pip {
 
 @Composable
 internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: Boolean) {
-    val v = rememberAvVideo(vm, post, m, loop = false)
-    LaunchedEffect(playing, v.url) { if (v.url != null) { if (playing) v.player.play() else v.player.pause() } }
+    val v = rememberAvVideo(vm, post, m, loop = false, start = false)
+    var resumePlayback by remember(v) { mutableStateOf(true) }
+    if (playing && v.url != null) DisposableEffect(v) {
+        if (resumePlayback) v.player.play()
+        onDispose {
+            resumePlayback = v.player.rate > 0f
+            v.player.pause()
+        }
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
             v.failed != null -> Text(v.failed!!, color = Color.White)
             v.url == null -> androidx.compose.material3.CircularProgressIndicator()
             else -> {
                 val controller = remember(v.player) { platform.AVKit.AVPlayerViewController().apply { this.player = v.player } }
-                UIKitView(factory = { controller.view }, modifier = Modifier.fillMaxSize())
+                UIKitView(factory = { controller.view }, modifier = Modifier.fillMaxSize(), onRelease = { controller.player = null })
             }
         }
     }
