@@ -13,6 +13,7 @@ import app.marumaru.features.Messages
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
 import app.marumaru.features.UserList
+import app.marumaru.features.ownsProfile
 import app.marumaru.features.target
 import app.marumaru.model.Layout
 import app.marumaru.model.Network
@@ -158,7 +159,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             }
         }
         // Mutuals are yours to check: shown only on your own profiles.
-        val mine = vm.accounts.any { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
+        val own = vm.accounts.firstOrNull { it.ownsProfile(person) }
         val stats = listOfNotNull(
             person.posts?.let { uiText.countPosts(it, compact(it)) },
             person.followers?.let { uiText.countFollowers(it, compact(it)) },
@@ -169,7 +170,7 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             val ref = ProfileRef(person.network, person.host, person.id, person.via)
             androidx.compose.foundation.layout.FlowRow(Modifier.offset(x = (-8).dp), verticalArrangement = Arrangement.Center) {
                 person.posts?.let { Text(uiText.countPosts(it, compact(it)), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) }
-                listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (mine) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
+                listOf(Connection.Followers to person.followers, Connection.Following to person.following).plus(if (own != null) listOf(Connection.Mutuals to null) else emptyList()).forEach { (kind, n) ->
                     Text(
                         when {
                             n == null -> kind.label.lowercase()
@@ -184,6 +185,23 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
             }
         } else if (stats.isNotEmpty()) Text(stats.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium)
         if (person.bio.isNotBlank()) PostBody(bioPost, maxLines = 8, style = MaterialTheme.typography.bodyMedium)
+        val linked = vm.linkedProfiles(person)
+        if (linked.isNotEmpty()) {
+            Column {
+                Text(uiText.linkedProfiles, style = MaterialTheme.typography.titleSmall)
+                Text(uiText.publicBioEvidence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                linked.forEach { link ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { vm.push(Route.ProfileOf(link.ref)) }.padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(link.address, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(link.ref.network.label, Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelMedium)
+                        androidx.compose.material3.Icon(Ix.ArrowRight, null, Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
         val key = listOf(personKey(person.network, person.handle, person.host), personKey(person.network, person.handle)).firstOrNull { it in vm.filter.hiddenPeople }
         if (key != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +209,6 @@ private fun ProfileHeader(vm: FeedViewModel, initial: Person) {
                 TextButton(onClick = { vm.unhide(key) }) { Text("Unhide") }
             }
         }
-        val own = vm.accounts.firstOrNull { a -> a.network == person.network && (person.id == a.extra || person.id == a.token || person.handle.removePrefix("@").equals(a.handle.removePrefix("@"), true)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (own != null) {
                 OutlinedButton(onClick = { vm.push(Route.EditProfile(own.key)) }, modifier = Modifier.weight(1f)) { Text("Edit profile") }

@@ -290,8 +290,11 @@ object Social {
         val h = "https://${a.host}"
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val id = if (person.host == a.host) person.id else get("$h/api/v2/search?${query("q" to person.handle, "resolve" to "true", "type" to "accounts", "limit" to "1")}", t)["accounts"][0]["id"].str
-                    ?: error(uiText.personMissing(a.host, person.handle))
+                val id = if (person.host == a.host) person.id else {
+                    val address = "@" + person.target().fullHandle
+                    val results = get("$h/api/v2/search?${query("q" to address, "resolve" to "true", "type" to "accounts", "limit" to "5")}", t)
+                    mastodonFollowId(person, a.host, results) ?: error(uiText.personMissing(a.host, address))
+                }
                 postForm("$h/api/v1/accounts/$id/${if (on) "follow" else "unfollow"}", token = t)
             }
             Network.Bluesky -> return@authed if (on) {
@@ -302,8 +305,8 @@ object Social {
                 person.copy(isFollowing = false, followRef = null)
             }
             Network.Misskey -> {
-                val id = if (person.host == a.host) person.id else person.handle.removePrefix("@").split('@').let { parts ->
-                    post("$h/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.let { put("host", it) } })["id"].str
+                val id = if (person.host == a.host) person.id else person.target().fullHandle.split('@').let { (user, host) ->
+                    post("$h/api/users/show", buildJsonObject { put("i", t); put("username", user); if (host != a.host) put("host", host) })["id"].str
                 } ?: error(uiText.personMissing(a.host, person.handle))
                 post("$h/api/following/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", id) })
             }

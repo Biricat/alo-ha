@@ -51,6 +51,8 @@ import app.marumaru.features.Moderation
 import app.marumaru.features.PostActions
 import app.marumaru.features.Profile
 import app.marumaru.features.ProfileRef
+import app.marumaru.features.ProfileLinks
+import app.marumaru.features.followAccount
 import app.marumaru.features.Renewed
 import app.marumaru.features.ReportReason
 import app.marumaru.features.SearchResults
@@ -616,7 +618,7 @@ class FeedViewModel : ViewModel() {
     var localFollows by mutableStateOf(settings.getString("localFollows", null)?.let { runCatching { json.decodeFromString<List<LocalFollow>>(it) }.getOrNull() }.orEmpty())
         private set
 
-    fun followsLocally(p: Person) = localFollows.any { it.network == p.network && personKey(it.network, it.handle) == personKey(p.network, p.handle) }
+    fun followsLocally(p: Person) = localFollows.any { personKey(it.network, it.handle, it.host) == personKey(p.network, p.handle, p.host) }
 
     /** Whether a follow button makes sense: anyone public can be followed on this device; private networks need their account. */
     fun canFollow(p: Person) = when {
@@ -628,7 +630,7 @@ class FeedViewModel : ViewModel() {
     fun isFollowing(p: Person) = p.isFollowing == true || followsLocally(p)
 
     private fun setLocalFollow(p: Person, on: Boolean) {
-        localFollows = localFollows.filterNot { personKey(it.network, it.handle) == personKey(p.network, p.handle) } +
+        localFollows = localFollows.filterNot { personKey(it.network, it.handle, it.host) == personKey(p.network, p.handle, p.host) } +
             (if (on) listOf(LocalFollow(p.network, p.host, p.id, p.handle, p.name, p.avatar)) else emptyList())
         settings.edit { putString("localFollows", json.encodeToString(localFollows)) }
         refresh(FollowingTab)
@@ -1169,6 +1171,7 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun forgetFeeds() {
+        profileLinks = ProfileLinks()
         selectProfile(profileKey)
         rankingModels.keys.retainAll(accounts.map { it.key }.toSet() + profileKey)
         feedGeneration++
@@ -1415,7 +1418,11 @@ class FeedViewModel : ViewModel() {
     val followKnown = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
 
     suspend fun follow(person: Person, on: Boolean): Person? {
-        val a = accounts.firstOrNull { it.key == person.via } ?: accounts.firstOrNull { it.network == person.network }
+        val a = person.followAccount(accounts)
+        if (a == null && (person.via != null || person.network == Network.Private)) {
+            message = uiText.signedOutSignInAgain
+            return null
+        }
         // No account there (or one that can't sign, like a read-only Nostr key), or followed here already: on this device.
         if (a == null || (a.network == Network.Nostr && a.secret == null) || (!on && followsLocally(person))) {
             setLocalFollow(person, on)
@@ -1491,10 +1498,21 @@ class FeedViewModel : ViewModel() {
     /** [t]'s posts that had pictures to check, now checked (see [picturesChecked]). */
     suspend fun picturesChecked(t: Thread): List<Post> = picturesChecked((t.ancestors + t.focus + t.replies.map { it.first }).filter { it.picturesPending })
 
+    internal var profileLinks by mutableStateOf(ProfileLinks())
+        private set
+
+    fun linkedProfiles(person: Person) = profileLinks.connections(person).filter { link ->
+        val ref = link.ref
+        ref.network in publicNetworks && !filter.hidesAuthor(ref.network, link.address, ref.host, ref.id)
+    }
+
     suspend fun profile(ref: ProfileRef) = withContext(Dispatchers.IO) {
         Social.profile(ref, accounts.firstOrNull { it.key == ref.via } ?: accounts.firstOrNull { it.network == ref.network && it.host == ref.host }
             ?: accounts.firstOrNull { it.network == Network.Bluesky && ref.network == Network.Bluesky }, renewed)
-    }.let { it.copy(posts = quickLabels(it.posts)) }.also { Pictures.heard(it.person) }
+    }.let { it.copy(posts = quickLabels(it.posts)) }.also {
+        Pictures.heard(it.person)
+        if (it.person.network in publicNetworks) profileLinks = profileLinks.observed(it.person)
+    }
 
     /** [profile]'s next page of posts, labelled like any feed (see [Social.profilePosts]). */
     suspend fun profileMore(ref: ProfileRef, profile: Profile): Page {
