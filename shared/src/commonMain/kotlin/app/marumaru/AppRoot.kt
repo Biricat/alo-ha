@@ -566,6 +566,14 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
     LaunchedEffect(pager.currentPage) { vm.homePage = pager.currentPage }
     val scope = rememberCoroutineScope()
     val refresh = remember(tabs.map { it.key }) { tabs.associate { it.key to HeaderRefresh() } }
+    // Keep the three live feeds' small update buffers across swipes. Keeping entire
+    // neighbouring pages composed also starts image requests for their offscreen rows.
+    val live = listOf(FollowingTab, AllTab, ForYouTab).associate { tab ->
+        val version by remember(vm, tab.key) { androidx.compose.runtime.derivedStateOf { vm.feed(tab).version } }
+        tab.key to remember(tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, vm.localFollows) {
+            FeedUpdates()
+        }
+    }
     val currentTab = tabs[pager.currentPage.coerceIn(tabs.indices)]
     // Only what this button's sheet changes: blocks and hidden languages have their own places in Settings.
     val filtered = vm.filter.let { f -> FilterSpec().let { d -> f.networks != d.networks || f.reposts != d.reposts || f.replies != d.replies || f.mediaOnly != d.mediaOnly } }
@@ -611,16 +619,17 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
             }
         },
     ) { pad ->
-        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1, key = { tabs.getOrNull(it)?.key ?: it }) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), key = { tabs.getOrNull(it)?.key ?: it }) { page ->
             val t = tabs.getOrNull(page) ?: return@HorizontalPager
             val current = page == pager.currentPage && page == pager.settledPage
-            FeedPage(vm, t, scrollToTop, current, refresh.getValue(t.key), onOpenSheet, onAddAccount)
+            val updates = live[t.key] ?: remember(t.key) { FeedUpdates() }
+            FeedPage(vm, t, scrollToTop, current, refresh.getValue(t.key), updates, onOpenSheet, onAddAccount)
         }
     }
 }
 
 @Composable
-private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Boolean, refresh: HeaderRefresh, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Boolean, refresh: HeaderRefresh, updates: FeedUpdates, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     // Up to the top when Home is tapped while this page is showing; not when you only come back to it.
     var scrollToTop by remember { mutableIntStateOf(0) }
     var lastTap by remember { mutableIntStateOf(homeTaps) }
@@ -632,9 +641,6 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
         if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) {
             vm.refresh(tab)
         }
-    }
-    val updates = remember(tab.key, vm.feedGeneration, state.version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, vm.localFollows) {
-        FeedUpdates()
     }
     val active = current && !LocalCovered.current && state.loaded && !state.loading &&
         (tab == FollowingTab || tab == AllTab || tab == ForYouTab)
