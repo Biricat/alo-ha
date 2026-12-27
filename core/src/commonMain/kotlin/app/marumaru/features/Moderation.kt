@@ -66,7 +66,7 @@ object Moderation {
 
     /** Private networks and Hubzilla have no way for an app to report, block or mute, or to see what is. */
     fun reachable(n: Network) = n != Network.Private && n != Network.Hubzilla
-    fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr, Network.PeerTube)
+    fun canMute(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey, Network.Nostr)
     fun canBlockServer(n: Network) = n in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey, Network.Lemmy, Network.PeerTube)
 
     // ---------- resolving ids on your own server ----------
@@ -196,8 +196,7 @@ object Moderation {
             Network.Nostr -> kotlinx.coroutines.runBlocking {
                 NostrSign.updateList(a.nostrSecret(), 10000) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == x.authorId } + if (on) listOf(listOf("p", x.authorId)) else emptyList() }
             }
-            // Lemmy and PeerTube only block.
-            else -> block(a, x, on, renewed)
+            else -> error("This account does not support muting.")
         }
     }
 

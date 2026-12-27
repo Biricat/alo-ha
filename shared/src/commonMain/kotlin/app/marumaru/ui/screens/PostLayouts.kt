@@ -374,7 +374,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                     // These two steer For you.
                     if (Has.forYou) item(uiText.notInterested, Ix.EyeSlash) { vm.showLess(p) }()
                     if (Has.forYou) item(uiText.dontRecommendHandle(p.handle), Ix.Minus) { vm.dontRecommend(p) }()
-                    item(uiText.muteHandle(p.handle), Ix.VolumeSlash) { vm.block(p.target(), mute = true) }()
+                    item(uiText.muteHandle(p.handle), Ix.VolumeSlash) { dialog = "mute" }()
                     item(uiText.blockHandle(p.handle), Ix.Forbidden, danger = true) { dialog = "block" }()
                     p.authorDomain.takeIf { '.' in it && p.network != Network.Bluesky && p.network != Network.Nostr }?.let { d ->
                         item(uiText.blockDomain(d), Ix.Global, danger = true) { dialog = "server:$d" }()
@@ -403,11 +403,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
             d == "modremove" -> ConfirmDialog(uiText.removeThisFromTheCommunity, uiText.membersWontSeeItAnyMore, uiText.remove, { dialog = null }) { vm.modRemove(p, true) }
             d == "modban" -> ConfirmDialog(uiText.banHandle(p.handle), uiText.communityBanWarning, uiText.ban, { dialog = null }) { vm.modBan(p, removeData = true) }
             d == "delete" -> ConfirmDialog(uiText.deleteThisPost, uiText.deletePostWarning(p.sourceName), uiText.delete, { dialog = null }) { vm.deletePost(p) }
-            d == "block" -> ConfirmDialog(
-                uiText.confirmBlockHandle(p.handle),
-                uiText.wontSeeTheirPostsAnywhereApp(Brand.NAME) + if (vm.accounts.any { it.network == p.network && vm.canModerate(it, p.target()) }) " " + uiText.alsoBlocked(p.sourceName) else "",
-                uiText.block, { dialog = null },
-            ) { vm.block(p.target(), mute = false) }
+            d == "mute" || d == "block" -> PersonActionDialog(vm, p.target(), d == "mute") { dialog = null }
             d.startsWith("server:") -> d.removePrefix("server:").let { domain ->
                 ConfirmDialog(
                     uiText.confirmBlockDomain(domain),

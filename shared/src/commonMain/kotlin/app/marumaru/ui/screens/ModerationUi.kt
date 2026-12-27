@@ -15,7 +15,8 @@ import app.marumaru.features.BlockKind
 import app.marumaru.features.Lang
 import app.marumaru.features.Moderation
 import app.marumaru.features.ReportReason
-import app.marumaru.features.Social
+import app.marumaru.features.ModerationAction
+import app.marumaru.features.moderationAccounts
 import app.marumaru.features.Target
 import app.marumaru.model.Account
 import app.marumaru.model.Network
@@ -105,29 +106,107 @@ fun rememberLeave(changed: Boolean, leave: () -> Unit): () -> Unit {
     return { if (changed) asking = true else leave() }
 }
 
+@Composable
+private fun Destination(label: String, selected: Boolean, enabled: Boolean, select: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = select)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioMark(selected)
+        Text(label, Modifier.padding(start = 12.dp))
+    }
+}
+
+@Composable
+fun PersonActionDialog(vm: FeedViewModel, target: Target, mute: Boolean, onDismiss: () -> Unit) {
+    val action = if (mute) ModerationAction.Mute else ModerationAction.Block
+    val choices = moderationAccounts(vm.accounts, target, action)
+    val scope = rememberCoroutineScope()
+    var key by remember(target, mute) { mutableStateOf(choices.firstOrNull()?.key) }
+    var sending by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val selected = choices.firstOrNull { it.key == key }
+    AlertDialog(
+        onDismissRequest = { if (!sending) onDismiss() },
+        title = { Text(if (mute) uiText.muteHandle(target.handle) else uiText.blockHandle(target.handle)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                choices.forEach { a ->
+                    Destination("${a.handle} · ${a.host}", a.key == key, !sending) { key = a.key; failed = false }
+                }
+                Destination(uiText.onThisDeviceOnly, key == null, !sending) { key = null; failed = false }
+                Text(when {
+                    choices.isEmpty() -> if (mute) uiText.noRemoteMute else uiText.noRemoteBlock
+                    selected == null -> uiText.localHideEffect
+                    selected.network == Network.Nostr -> uiText.nostrMuteEffect
+                    mute -> uiText.serverMuteEffect
+                    else -> uiText.serverBlockEffect
+                }, style = MaterialTheme.typography.bodySmall)
+                if (failed) Text(uiText.moderationUnconfirmed, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !sending && (key == null || selected != null), onClick = {
+                if (selected == null) {
+                    vm.hideHere(target)
+                    onDismiss()
+                } else {
+                    sending = true
+                    scope.launch {
+                        failed = !vm.moderate(selected.key, target, mute)
+                        sending = false
+                        if (!failed) onDismiss()
+                    }
+                }
+            }) {
+                Text(when {
+                    sending -> uiText.sending
+                    selected == null -> uiText.hide
+                    mute -> uiText.mute
+                    else -> uiText.block
+                })
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !sending) { Text(uiText.cancel) } },
+    )
+}
+
 /** Report a post or person to their server's moderators, through your account on that network. */
 @Composable
 fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var reason by remember { mutableStateOf<ReportReason?>(null) }
     var comment by remember { mutableStateOf("") }
-    var forward by remember { mutableStateOf(true) }
+    var forward by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    val account = x.post?.let { Social.accountFor(it, vm.accounts) } ?: vm.accounts.firstOrNull { it.network == x.network }
+    val choices = moderationAccounts(vm.accounts, x, ModerationAction.Report)
+    var chosen by remember(x) { mutableStateOf(choices.firstOrNull()?.key) }
+    val account = choices.firstOrNull { it.key == chosen }
+    var failed by remember { mutableStateOf(false) }
     val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!sending) onDismiss() },
         icon = { Icon(Ix.Flag, null) },
         title = { Text(if (x.post != null) "Report post" else "Report ${x.handle}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
-                    account == null -> Text("Reports go to ${x.network.label} moderators through your account there. Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
                     !Moderation.reachable(x.network) -> Text("${networkName(x.network, x.host)} doesn't take reports from apps. Tell the people who run it, or block ${x.handle} to stop seeing them.")
                     x.post == null && !Moderation.canReport(x.network, false) -> Text("Lemmy takes reports on posts and comments. Open one of their posts to report it.")
+                    account == null -> Text("Reports go to ${x.network.label} moderators through your account there. Add a ${x.network.label} account to report, or block ${x.handle} to stop seeing them.")
                     else -> {
-                        Text("Your report goes to the moderators of ${account.host}. ${x.handle} isn't told who reported them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                        if (choices.size > 1) choices.forEach { a ->
+                            Destination("${a.handle} · ${a.host}", chosen == a.key, !sending) {
+                                chosen = a.key
+                                failed = false
+                                forward = false
+                            }
+                        }
+                        Text(if (account.network == Network.Nostr) uiText.publicNostrReport(account.handle)
+                            else uiText.reportDestination(account.handle, account.host), style = MaterialTheme.typography.bodySmall)
+                        if (failed) Text(uiText.moderationUnconfirmed, color = MaterialTheme.colorScheme.error)
                         ReportReason.entries.forEach { r ->
                             Row(
                                 Modifier.fillMaxWidth().selectable(reason == r, role = Role.RadioButton) { reason = r }.padding(vertical = 6.dp),
@@ -156,7 +235,8 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                     onClick = {
                         sending = true
                         scope.launch {
-                            if (vm.report(x, reason!!, comment, forward)) onDismiss()
+                            failed = !vm.report(account.key, x, reason!!, comment, remote && forward)
+                            if (!failed) onDismiss()
                             sending = false
                         }
                     },
@@ -167,7 +247,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                 TextButton(onClick = { runCatching { uri.openUri(Brand.CONTACT.let { if ('@' in it && "://" !in it) "mailto:$it" else it }) }; onDismiss() }) { Text("Contact us") }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !sending) { Text(uiText.cancel) } },
     )
 }
 

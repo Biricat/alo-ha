@@ -231,7 +231,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Add to list") }, onClick = { open = false; scope.launch { lists = vm.listsFor(person) } })
             }
             androidx.compose.material3.DropdownMenuItem(text = { Text("Add to custom feed") }, onClick = { open = false; dialog = "custom" })
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Mute") }, onClick = { open = false; vm.block(person.target(), mute = true) })
+            androidx.compose.material3.DropdownMenuItem(text = { Text("Mute") }, onClick = { open = false; dialog = "mute" })
             androidx.compose.material3.DropdownMenuItem(text = { Text("Block", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "block" })
             if ('.' in domain && person.network != Network.Bluesky && person.network != Network.Nostr) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Block $domain", color = MaterialTheme.colorScheme.error) }, onClick = { open = false; dialog = "server" })
@@ -245,7 +245,7 @@ private fun ProfileMenu(vm: FeedViewModel, person: Person) {
             vm,
             CustomSource(CustomSource.Kind.Person, when (person.network) { Network.Nostr -> bech32("npub", person.id); else -> person.target().fullHandle }),
         ) { dialog = null }
-        "block" -> ConfirmDialog("Block ${person.handle}?", "You won't see them anywhere in ${Brand.NAME}" + if (vm.accounts.any { vm.canModerate(it, person.target()) }) ", and they're blocked on your account too." else ".", "Block", { dialog = null }) { vm.block(person.target(), mute = false) }
+        "mute", "block" -> PersonActionDialog(vm, person.target(), dialog == "mute") { dialog = null }
         "server" -> ConfirmDialog("Block $domain?", "Hides everyone on $domain across your feeds and blocks the server on each of your accounts that supports it.", "Block server", { dialog = null }) { vm.blockServer(domain) }
     }
     lists?.let { ls ->

@@ -301,8 +301,11 @@ data class FilterSpec(
      * A notification from someone hidden, or about a post that would be hidden for its words: left out of the inbox
      * and never shown as a phone notification.
      */
-    fun hidesNotice(n: Notice) = n.who?.let { hidesAuthor(it.network, it.handle, it.host, it.id) } == true ||
-        n.post?.let { p -> p.handle != "" && listOf(p).filtered(copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, showSensitive = true, cw = CwMode.Show), keepOrder = true).isEmpty() } == true
+    fun hidesNotice(n: Notice) =
+        n.who?.let { hidesAuthor(it.network, it.handle, it.host, it.id) } == true ||
+            n.post?.passesContent(this) == false ||
+            muted.any { it.isNotBlank() && n.text.contains(it, ignoreCase = true) } ||
+            accountBlocks.hidesText(n.text)
 
     /** Every server blocked here or on one of your accounts. */
     fun blockedServers() = blockedDomains + accountBlocks.servers
@@ -472,17 +475,10 @@ val defaultViews = listOf(
     ViewSpec("Shorts", DisplaySpec(layout = Layout.Shorts)),
 )
 
-/** [keepOrder] leaves the order alone, for feeds that are already ranked (For you). */
-
-fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> = filter { p ->
-    // Saved filters from before private networks existed don't list them, so private posts always pass this check.
-    (p.network in f.networks || p.network == Network.Private) &&
-        (f.reposts || p.repostBy == null) &&
-        (f.replies || !p.isReply) &&
-        (!f.mediaOnly || p.media.isNotEmpty()) &&
-        // Marked sensitive by its author (the post or any picture), or found so on the device: hidden. Posts with pictures
-        // only appear once checked, so this never takes away a post already on screen.
-        !f.hidesSensitive(p) &&
+/** Content rules apply everywhere. Feed layout choices such as media-only and hiding replies do not. */
+fun Post.passesContent(f: FilterSpec): Boolean {
+    val p = this
+    return !f.hidesSensitive(p) &&
         !f.blockedByAccounts(p) &&
         (p.lang == null || p.lang.substringBefore('-') !in f.hiddenLanguages) &&
         !f.hidesAuthor(p.network, p.handle, p.host, p.authorId) &&
@@ -491,12 +487,24 @@ fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> =
         (p.repostByHandle == null || !f.hidesAuthor(p.network, p.repostByHandle, p.host) && !f.mutesRepostsBy(p.network, p.repostByHandle, p.host)) &&
         (p.quoted == null || !f.hidesAuthor(p.quoted.network, p.quoted.handle, p.quoted.host, p.quoted.authorId)) &&
         (p.parent == null || !f.hidesAuthor(p.parent.network, p.parent.handle, p.parent.host, p.parent.authorId)) &&
+        (p.quoted == null || f.trusts(p.quoted) || (p.quoted.topics.none { it in f.hiddenTopics } && p.quoted.emotion !in f.hiddenEmotions)) &&
         (f.trusts(p) || (p.topics.none { it in f.hiddenTopics } && p.emotion !in f.hiddenEmotions)) &&
         !(f.cw == CwMode.Hide && p.cw != null) &&
         f.muted.none { w ->
             p.text.contains(w, ignoreCase = true) || p.title?.contains(w, ignoreCase = true) == true || p.cw?.contains(w, ignoreCase = true) == true ||
-                p.imageLabels.any { it.equals(w, ignoreCase = true) } || p.quoted?.text?.contains(w, ignoreCase = true) == true
+                p.imageLabels.any { it.equals(w, ignoreCase = true) } || p.quoted?.text?.contains(w, ignoreCase = true) == true ||
+                p.quoted?.title?.contains(w, ignoreCase = true) == true
         }
+}
+
+/** [keepOrder] leaves the order alone, for feeds that are already ranked (For you). */
+fun List<Post>.filtered(f: FilterSpec, keepOrder: Boolean = false): List<Post> = filter { p ->
+    // Saved filters from before private networks existed don't list them, so private posts always pass this check.
+    (p.network in f.networks || p.network == Network.Private) &&
+        (f.reposts || p.repostBy == null) &&
+        (f.replies || !p.isReply) &&
+        (!f.mediaOnly || p.media.isNotEmpty()) &&
+        p.passesContent(f)
 }.let { list ->
     if (keepOrder) return@let list
     when (f.sort) {
@@ -619,8 +627,10 @@ data class AccountBlocks(
         }
         if (regexes.isEmpty()) return false
         val text = listOfNotNull(p.title, p.cw, p.text, p.quoted?.text).joinToString("\n")
-        return regexes.any { all -> all.all { it.containsMatchIn(text) } }
+        return hidesText(text)
     }
+
+    fun hidesText(text: String) = regexes.any { all -> all.all { it.containsMatchIn(text) } }
 
     companion object {
         fun merge(all: Collection<AccountBlocks>) = AccountBlocks(
