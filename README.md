@@ -33,7 +33,7 @@ Check [Releases](https://github.com/alekoii/alo-ha/releases) for APKs. Most phon
 
 Alo-ha looks for a new version once a day and shows it in Settings, under About. To have updates installed for you, add `https://github.com/alekoii/alo-ha` to [Obtainium](https://github.com/ImranR98/Obtainium).
 
-Requires Android 8.0 or later. Translation needs a 64-bit phone. No Google Play Services needed.
+Requires Android 8.0 or later. Translation needs a 64-bit phone.
 
 ### iPhone
 
