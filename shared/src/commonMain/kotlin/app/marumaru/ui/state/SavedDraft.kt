@@ -32,6 +32,8 @@ data class SavedDraft(
     val owners: Set<String> = emptySet(),
     /** Includes requests in flight if the process stopped before a response arrived. */
     val review: Set<String> = emptySet(),
+    /** A confirmed send still needs attention. On relaunch it is only offered for manual review. */
+    val pendingSend: Boolean = false,
 ) {
     val hasMedia get() = photos.isNotEmpty() || video != null || poll != null
     val hasContent get() = hasMedia || text.isNotBlank() || title.isNotBlank() || cw.isNotBlank() || parts.any { it.isNotBlank() }
@@ -41,9 +43,12 @@ data class SavedDraft(
 
     fun availableTo(accounts: List<Account>): Boolean {
         val keys = accounts.mapTo(mutableSetOf()) { it.key }
-        return keys.containsAll(review) && listOfNotNull(replyTo?.via, quote?.via).all { it in keys } &&
-            keys.containsAll(owners) && keys.containsAll(selected.orEmpty()) && keys.containsAll(audiences.keys) && keys.containsAll(only.orEmpty())
+        return availableTo(keys::contains)
     }
+
+    internal fun availableTo(signedIn: (String) -> Boolean) =
+        review.all(signedIn) && listOfNotNull(replyTo?.via, quote?.via).all(signedIn) &&
+            owners.all(signedIn) && selected.orEmpty().all(signedIn) && audiences.keys.all(signedIn) && only.orEmpty().all(signedIn)
 
     fun answers(post: Post) = replyTo?.let { it.network == post.network && it.host == post.host && it.id == post.id } == true
 }
@@ -51,5 +56,8 @@ data class SavedDraft(
 /** Editing a saved draft replaces only that draft. Equal text can have different audiences. */
 internal fun List<SavedDraft>.updated(draft: SavedDraft): List<SavedDraft> {
     val rest = filterNot { it.savedAt == draft.savedAt }
-    return if (draft.hasContent) (listOf(draft) + rest).take(30) else rest
+    if (!draft.hasContent) return rest
+    // New drafts must never evict the recovery record for a send in progress.
+    var ordinary = 0
+    return (listOf(draft) + rest).filter { it.pendingSend || ++ordinary <= 30 }
 }

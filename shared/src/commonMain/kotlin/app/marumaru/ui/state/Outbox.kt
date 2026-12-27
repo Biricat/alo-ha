@@ -1,0 +1,168 @@
+package app.marumaru.ui.state
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import app.marumaru.features.Draft
+import app.marumaru.features.PhotoUploads
+import app.marumaru.i18n.uiText
+import app.marumaru.model.Account
+import app.marumaru.net.friendly
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal class SendingPost(val original: SavedDraft, val uploads: PhotoUploads) {
+    lateinit var job: Job
+    var preparing by mutableStateOf(false)
+    var destination by mutableStateOf<String?>(null)
+}
+
+/** Main-thread state for confirmed sends. A single worker bounds the memory needed to prepare photos.
+ * Only draft references and remaining destinations survive a restart. Nothing resumes automatically.
+ */
+internal class Outbox(
+    private val scope: CoroutineScope,
+    private val account: (String) -> Account?,
+    private val save: (SavedDraft) -> Unit,
+    private val flush: suspend () -> Unit,
+    private val delete: (SavedDraft) -> Unit,
+    private val publish: suspend (Draft, Account, List<String>) -> PublishResult,
+    private val posted: (SavedDraft, Set<String>) -> Unit,
+    private val report: (String) -> Unit = {},
+) {
+    private val worker = Mutex()
+    val active = mutableStateListOf<SendingPost>()
+    private val receipts = mutableMapOf<Long, PhotoUploads>()
+    private val failures = mutableStateMapOf<Long, Map<String, String>>()
+
+    fun sending(id: Long) = active.any { it.original.savedAt == id }
+    fun errors(id: Long) = failures[id].orEmpty()
+    fun uploads(id: Long) = receipts.remove(id) ?: PhotoUploads()
+    fun forget(id: Long) {
+        receipts.remove(id)
+        failures.remove(id)
+    }
+
+    fun enqueue(draft: SavedDraft, targets: List<Account>, uploads: PhotoUploads, prepare: suspend () -> Draft): Boolean {
+        val keys = targets.map { it.key }.toSet()
+        if (!scope.isActive || !draft.hasContent || keys.isEmpty() || keys != draft.selected ||
+            keys.size != targets.size || sending(draft.savedAt) || targets.any { account(it.key) != it } ||
+            draft.only?.containsAll(keys) == false || !draft.availableTo { account(it) != null }
+        ) {
+            report(uiText.checkPostAccounts)
+            return false
+        }
+        val pending = draft.copy(owners = keys, pendingSend = true)
+        val post = SendingPost(pending, uploads)
+        if (!attempt(uiText.couldntSaveDraft) { save(pending) }) return false
+        forget(draft.savedAt)
+        active += post
+        post.job = scope.launch(start = CoroutineStart.LAZY) {
+            worker.withLock { deliver(post, keys, prepare) }
+        }
+        // Cancellation can precede dispatch, in which case the coroutine body's finally never runs.
+        post.job.invokeOnCompletion { active.remove(post) }
+        return post.job.start()
+    }
+
+    private inline fun attempt(message: String, action: () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        report(message)
+        false
+    }
+
+    private fun checkpoint(pending: SavedDraft) {
+        if (pending.owners.isEmpty()) delete(pending) else save(pending)
+    }
+
+    private suspend fun deliver(post: SendingPost, keys: Set<String>, prepare: suspend () -> Draft) {
+        val id = post.original.savedAt
+        var pending = post.original
+        post.preparing = true
+        val prepared = try {
+            prepare().copy(uploads = post.uploads)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            failures[id] = keys.associateWith { uiText.couldntReadThatFileReason(e.friendly) }
+            return
+        }
+        post.preparing = false
+        val successes = mutableSetOf<String>()
+        try {
+            for (key in keys) {
+                currentCoroutineContext().ensureActive()
+                post.destination = key
+                val attempting = pending.copy(review = pending.review + key)
+                checkpoint(attempting)
+                flush()
+                currentCoroutineContext().ensureActive()
+                val destination = checkNotNull(account(key))
+                // From this point a thrown publish may still have reached the server.
+                pending = attempting
+                val result = publish(prepared, destination, pending.parts)
+                currentCoroutineContext().ensureActive()
+                val remaining = if (key in result.failed) {
+                    failures[id] = errors(id) + result.failed
+                    pending.owners
+                } else {
+                    successes += key
+                    pending.owners - key
+                }
+                pending = pending.copy(
+                    owners = remaining, selected = remaining, audiences = pending.audiences.filterKeys { it in remaining },
+                    only = pending.only?.intersect(remaining), review = (pending.review - key) + result.review,
+                )
+                checkpoint(pending)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // A failed flush never began publishing. A lost response needs review. A failed
+            // save after success must never put the acknowledged destination back in the draft.
+            currentCoroutineContext().ensureActive()
+            attempt(uiText.couldntSaveDraft) { checkpoint(pending) }
+        }
+        if (pending.owners.isNotEmpty()) receipts[id] = post.uploads
+        attempt(uiText.couldntSaveDraft) { flush() }
+        currentCoroutineContext().ensureActive()
+        if (successes.isNotEmpty()) attempt(uiText.postedRefreshFailed) { posted(post.original, successes) }
+    }
+
+    fun cancel(post: SendingPost) {
+        if (post !in active) return
+        // Once a server may be accepting a post only a photo upload can still safely be stopped.
+        if (post.destination != null) post.uploads.cancel() else {
+            failures[post.original.savedAt] = post.original.owners.associateWith { uiText.uploadStopped }
+            stop(post)
+        }
+    }
+
+    private fun stop(post: SendingPost) {
+        post.uploads.abandon()
+        post.job.cancel()
+        active.remove(post)
+    }
+
+    fun disconnect(key: String, drafts: List<SavedDraft>) {
+        active.filter { it.original.involves(key) }.forEach(::stop)
+        drafts.filter { it.involves(key) }.forEach { forget(it.savedAt) }
+    }
+
+    fun close() = active.toList().forEach(::stop)
+}

@@ -138,6 +138,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.first
@@ -1871,17 +1872,24 @@ class FeedViewModel : ViewModel() {
 
     suspend fun defaultAudience(a: Account) = withContext(Dispatchers.IO) { runCatching { PrivateNet.defaultAudience(a) }.getOrNull() }
 
-    /** Posts [d] to each account, then each of [more] as a reply to the part before it: a thread. */
-    internal suspend fun publish(d: Draft, to: List<Account>, more: List<String> = emptyList()): PublishResult {
-        val result = withContext(Dispatchers.IO) {
-            publishDestinations(d, to, more) { account, part -> Social.publish(account, part, renewed) }
+    private suspend fun sendPosts(d: Draft, to: List<Account>, more: List<String>) = withContext(Dispatchers.IO) {
+        publishDestinations(d, to, more) { account, part ->
+            ensureActive()
+            Social.publish(account, part, renewed)
         }
+    }
+
+    private fun refreshPosted(keys: Set<String>) {
+        refresh(FollowingTab)
+        allTabs.filter { t -> t.source?.let { s -> s.account in keys || viewers(s).any { it.key in keys } } == true }.forEach(::refresh)
+    }
+
+    /** Replies and edits keep the composer open until the server confirms them. */
+    internal suspend fun publish(d: Draft, to: List<Account>, more: List<String> = emptyList()): PublishResult {
+        val result = sendPosts(d, to, more)
         if (result.failed.size < to.size) {
             if (d.replyTo != null || d.editing != null) threadChanges++
-            // Following, plus any tab fed by an account you posted to (a private network's own tab), so the post shows.
-            refresh(FollowingTab)
-            val keys = to.map { it.key }.toSet()
-            allTabs.filter { t -> t.source?.let { s -> s.account in keys || viewers(s).any { it.key in keys } } == true }.forEach(::refresh)
+            refreshPosted(to.map { it.key }.toSet() - result.failed.keys)
         }
         return result
     }
@@ -1915,6 +1923,7 @@ class FeedViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        outbox.close()
         cancelPrefetch()
         saveSeen()
         super.onCleared()
@@ -2707,33 +2716,81 @@ class FeedViewModel : ViewModel() {
     }.orEmpty().mapIndexed { index, draft ->
         if (draft.savedAt == 0L) draft.copy(savedAt = -1L - index) else draft
     })
-    val drafts get() = storedDrafts.filter { it.availableTo(accounts) }
+    internal val outbox: Outbox = Outbox(
+        viewModelScope, ::account,
+        save = { storeDrafts(storedDrafts.updated(it), checkpoint = it.savedAt) },
+        report = { message = it },
+        // Android waits for prior preference writes. NSUserDefaults schedules its own disk writes.
+        flush = { withContext(Dispatchers.IO) { prefs.edit(commit = true) {} } },
+        delete = { done ->
+            storeDrafts(storedDrafts.filterNot { it.savedAt == done.savedAt }, checkpoint = done.savedAt)
+        },
+        publish = { draft, author, more -> sendPosts(draft, listOf(author), more) },
+        posted = { draft, posted ->
+            refreshPosted(posted)
+            val author = posted.singleOrNull()?.let(::account)
+            if (posted == draft.selected && draft.quote == null && draft.only == null && draft.group == null && draft.community.isBlank()) {
+                rememberPostTo(posted)
+            }
+            message = when {
+                posted.size < draft.owners.size -> uiText.partialPost(posted.size, draft.owners.size)
+                author != null -> uiText.postedToNetwork(networkName(author.network, author.host))
+                else -> uiText.postedToAccounts(posted.size)
+            }
+        },
+    )
+    val drafts get() = storedDrafts.filter { !outbox.sending(it.savedAt) && it.availableTo(accounts) }
 
     private var saveReplies: kotlinx.coroutines.Job? = null
 
-    private fun storeDrafts(next: List<SavedDraft>, typing: Boolean = false) {
-        if (next == storedDrafts) return
-        storedDrafts = next
+    private var draftsDirty = false
+
+    private fun storeDrafts(next: List<SavedDraft>, typing: Boolean = false, checkpoint: Long? = null) {
+        if (next == storedDrafts && !draftsDirty) return
+        if (checkpoint != null && !outbox.sending(checkpoint)) {
+            // Refuse handoff without changing the open composer or its previous autosave.
+            prefs.edit { putString("drafts", json.encodeToString(next)) }
+            saveReplies?.cancel()
+            storedDrafts = next
+            draftsDirty = false
+            return
+        }
+        // After handoff the latest outcome must win in memory even if storage fails.
         saveReplies?.cancel()
-        fun persist() = prefs.edit { putString("drafts", json.encodeToString(next)) }
+        storedDrafts = next
+        draftsDirty = true
         if (typing) saveReplies = viewModelScope.launch {
             kotlinx.coroutines.delay(200)
-            persist()
-        } else persist()
+            persistDrafts()
+        } else persistDrafts(checkpoint != null)
+    }
+
+    private fun persistDrafts(checkpoint: Boolean = false) {
+        try {
+            prefs.edit { putString("drafts", json.encodeToString(storedDrafts)) }
+            draftsDirty = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (checkpoint) throw e
+            message = uiText.couldntSaveDraft
+        }
     }
 
     internal fun flushReplyDrafts() {
-        if (saveReplies?.isActive != true) return
+        if (!draftsDirty) return
         saveReplies?.cancel()
         saveReplies = null
-        prefs.edit { putString("drafts", json.encodeToString(storedDrafts)) }
+        persistDrafts()
     }
 
     fun saveDraft(d: SavedDraft, typing: Boolean = false) {
-        if (d.availableTo(accounts)) storeDrafts(storedDrafts.updated(d), typing)
+        if (!outbox.sending(d.savedAt) && d.availableTo(accounts)) storeDrafts(storedDrafts.updated(d), typing)
     }
 
     fun deleteDraft(d: SavedDraft, undoable: Boolean = false) {
+        if (outbox.sending(d.savedAt)) return
+        outbox.forget(d.savedAt)
         storeDrafts(storedDrafts.filterNot { it.savedAt == d.savedAt })
         if (undoable) sayWithUndo(uiText.draftDeleted) { saveDraft(d) }
     }
@@ -3013,6 +3070,7 @@ class FeedViewModel : ViewModel() {
 
     fun remove(a: Account, deleteDrafts: Boolean) {
         if (accounts.none { it.key == a.key }) return
+        outbox.disconnect(a.key, storedDrafts)
         if (deleteDrafts) storeDrafts(storedDrafts.filterNot { it.involves(a.key) })
         saveReplies?.cancel()
         prefs.edit(commit = true) { putString("drafts", json.encodeToString(storedDrafts)) }
@@ -3050,6 +3108,7 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun addAccount(a: Account) {
+        outbox.disconnect(a.key, storedDrafts)
         rememberPostTo(emptySet()) // the next post starts from every network again, this one too
         if (pushOn) accounts.firstOrNull { it.key == a.key && it.token != a.token }?.let { Background.disconnectPush(it) }
         accounts = accounts.filterNot { it.key == a.key } + a

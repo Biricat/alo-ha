@@ -32,6 +32,9 @@ class PhotoUploads {
         }
     }
 
+    /** The account went away. Also stop work that has not reached the first file yet. */
+    fun abandon() = synchronized(this) { cancelled = true }
+
     fun checkActive() = synchronized(this) {
         if (cancelled) throw UploadStopped()
     }

@@ -1,0 +1,228 @@
+package app.marumaru
+
+import app.marumaru.features.Draft
+import app.marumaru.features.ImageAttachment
+import app.marumaru.features.PhotoUploads
+import app.marumaru.model.Account
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.net.json
+import app.marumaru.ui.state.DraftPhoto
+import app.marumaru.ui.state.Outbox
+import app.marumaru.ui.state.SavedDraft
+import app.marumaru.ui.state.PublishResult
+import app.marumaru.ui.state.publishDestinations
+import app.marumaru.ui.state.updated
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import org.junit.Assert.*
+import org.junit.Test
+
+class OutboxTest {
+    private val lee = Account(Network.Mastodon, "one.invalid", "@lee", "token-a")
+    private val mia = Account(Network.Bluesky, "two.invalid", "@mia", "token-b")
+    private val saved = SavedDraft(
+        "Hello", savedAt = 1, selected = setOf(lee.key), owners = setOf(lee.key),
+        audiences = mapOf(lee.key to "private"), photos = listOf(DraftPhoto("local", "A wave")),
+    )
+    private var drafts = emptyList<SavedDraft>()
+    private var flushed = emptyList<SavedDraft>()
+    private val posted = mutableListOf<Set<String>>()
+
+    private val reports = mutableListOf<String>()
+
+    private fun CoroutineScope.outbox(
+        save: (SavedDraft) -> Unit = { drafts = drafts.updated(it) },
+        flush: suspend () -> Unit = { flushed = drafts },
+        delete: (SavedDraft) -> Unit = { done -> drafts = drafts.filterNot { it.savedAt == done.savedAt } },
+        posted: (SavedDraft, Set<String>) -> Unit = { _, success -> this@OutboxTest.posted += success },
+        publish: (suspend (Draft, Account, List<String>) -> PublishResult)? = null,
+        send: suspend (Account, Draft) -> Post?,
+    ) = Outbox(
+        this, account = { key -> listOf(lee, mia).find { it.key == key } },
+        save = save, flush = flush, delete = delete, posted = posted,
+        publish = { draft, author, more -> publish?.invoke(draft, author, more) ?: publishDestinations(draft, listOf(author), more, send) },
+        report = { reports += it },
+    )
+
+    @Test fun sendContinuesOutsideTheComposerAndPreservesTheConfirmedSelection() = runBlocking {
+        val start = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val queue = outbox { author, draft ->
+            assertEquals(lee, author)
+            assertEquals("A wave", draft.images.single().alt)
+            assertEquals("private", draft.audiences[author.key])
+            assertEquals(setOf(lee.key), flushed.first { it.savedAt == 1L }.review)
+            start.complete(Unit)
+            release.await()
+            null
+        }
+        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) {
+            Draft(saved.text, images = listOf(ImageAttachment(byteArrayOf(1), "A wave")), audiences = saved.audiences)
+        })
+        start.await()
+        val first = queue.active.single()
+        assertFalse(queue.enqueue(saved, listOf(lee), PhotoUploads()) { error("duplicate") })
+        drafts = drafts.updated(SavedDraft("Still writing", savedAt = 2))
+        assertTrue(queue.sending(1))
+        assertTrue(posted.isEmpty())
+        release.complete(Unit)
+        first.job.join()
+        assertEquals("Still writing", drafts.single().text)
+        assertEquals(listOf(setOf(lee.key)), posted)
+        assertTrue(queue.active.isEmpty())
+    }
+
+    @Test fun partialSuccessAndLostAcknowledgementRecoverOnlyTheAmbiguousDestination() = runBlocking {
+        val calls = mutableListOf<String>()
+        val queue = outbox { author, _ ->
+            calls += author.key
+            val checkpoint = flushed.single()
+            assertEquals(setOf(author.key), checkpoint.review)
+            if (author == mia) {
+                assertEquals(setOf(mia.key), checkpoint.selected)
+                throw SocketTimeoutException()
+            }
+            null
+        }
+        val both = saved.copy(selected = setOf(lee.key, mia.key))
+        val uploads = PhotoUploads()
+        assertTrue(queue.enqueue(both, listOf(lee, mia), uploads) { Draft("Hello") })
+        queue.active.single().job.join()
+        val encoded = json.encodeToString(drafts.single())
+        assertFalse(encoded.contains(lee.token) || encoded.contains(mia.token))
+        val retry = json.decodeFromString<SavedDraft>(encoded)
+        assertEquals(setOf(mia.key), retry.review)
+        assertEquals(retry.review, retry.selected)
+        assertEquals(retry.review, retry.owners)
+        assertTrue(retry.pendingSend && retry.audiences.isEmpty())
+        assertSame(uploads, queue.uploads(retry.savedAt))
+        assertEquals(listOf(setOf(lee.key)), posted)
+        val restarted = outbox { _, _ -> error("cannot automatically resend") }
+        assertTrue(restarted.active.isEmpty())
+        assertEquals(listOf(lee.key, mia.key), calls)
+    }
+
+    @Test fun cancelQueuedAndPreparingWorkAndKeepFailedFilesEditable() = runBlocking {
+        val queue = outbox { _, _ -> error("no file ready") }
+        val preparing = CompletableDeferred<Unit>()
+        queue.enqueue(saved, listOf(lee), PhotoUploads()) { preparing.complete(Unit); awaitCancellation() }
+        preparing.await()
+        queue.enqueue(saved.copy(savedAt = 2), listOf(lee), PhotoUploads()) { error("must stay queued") }
+        val (first, second) = queue.active
+        assertTrue(first.preparing && !second.preparing)
+        queue.cancel(second)
+        queue.cancel(first)
+        queue.enqueue(saved.copy(savedAt = 3), listOf(lee), PhotoUploads()) { error("unreadable") }
+        queue.active.single().job.join()
+        assertEquals(3, drafts.size)
+        assertTrue(drafts.all { it.pendingSend && it.review.isEmpty() && it.photos == saved.photos })
+        assertTrue(queue.errors(3).isNotEmpty())
+        assertTrue(posted.isEmpty())
+    }
+
+    @Test fun signOutStopsLaterAccountsAndPreservesTheInterruptedCheckpoint() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val queue = outbox { account, _ ->
+            assertEquals(lee, account)
+            started.complete(Unit)
+            awaitCancellation()
+        }
+        val both = saved.copy(selected = setOf(lee.key, mia.key))
+        assertFalse(queue.enqueue(saved, listOf(mia), PhotoUploads()) { error("wrong account") })
+        assertTrue(queue.enqueue(both, listOf(lee, mia), PhotoUploads()) { Draft("Hello") })
+        started.await()
+        val job = queue.active.single().job
+        queue.disconnect(lee.key, drafts)
+        job.join()
+        assertTrue(queue.active.isEmpty() && posted.isEmpty())
+        assertFalse(drafts.single().availableTo(listOf(mia)))
+        assertEquals(setOf(lee.key), drafts.single().review)
+        repeat(40) { drafts = drafts.updated(SavedDraft("Another", savedAt = 10L + it)) }
+        assertEquals(31, drafts.size)
+        assertTrue(drafts.any { it.savedAt == 1L && it.pendingSend })
+    }
+
+    @Test fun failedHandoffOrMissingDraftOwnerDoesNotStartASend() = runBlocking {
+        var writes = 0
+        val queue = outbox(save = { writes++; error("storage unavailable") }) { _, _ -> error("unexpected send") }
+        for (draft in listOf(saved.copy(owners = setOf("gone")), saved.copy(review = setOf("gone")), saved.copy(only = setOf(mia.key)))) {
+            assertFalse(queue.enqueue(draft, listOf(lee), PhotoUploads()) { error("unexpected preparation") })
+        }
+        assertEquals(0, writes)
+        assertFalse(queue.enqueue(saved, listOf(lee), PhotoUploads()) { error("unexpected preparation") })
+        assertEquals(1, writes)
+        assertTrue(reports.last().isNotBlank())
+        assertTrue(queue.active.isEmpty() && drafts.isEmpty())
+    }
+
+    @Test fun failedFlushDoesNotSendOrMarkUnattemptedAccounts() = runBlocking {
+        val sent = mutableListOf<Account>()
+        val queue = outbox(flush = { error("storage unavailable") }) { account, _ -> sent += account; null }
+        val both = saved.copy(selected = setOf(lee.key, mia.key), review = setOf(mia.key))
+        assertTrue(queue.enqueue(both, listOf(lee, mia), PhotoUploads()) { Draft("Hello") })
+        queue.active.single().job.join()
+        assertTrue(sent.isEmpty() && queue.active.isEmpty())
+        assertEquals(setOf(mia.key), drafts.single().review)
+        assertEquals(both.selected, drafts.single().selected)
+        assertTrue(reports.isNotEmpty())
+    }
+
+    @Test fun unexpectedPublishFailureOrCancellationLeavesOnlyUnconfirmedTargets() = runBlocking {
+        for (failure in listOf(IllegalStateException("lost response"), CancellationException("interrupted"))) {
+            val sent = mutableListOf<Account>()
+            val queue = outbox(publish = { _, author, _ ->
+                sent += author
+                if (author == mia) throw failure
+                PublishResult(emptyMap(), emptySet())
+            }) { _, _ -> error("unexpected send") }
+            val both = saved.copy(selected = setOf(lee.key, mia.key))
+            assertTrue(queue.enqueue(both, listOf(lee, mia), PhotoUploads()) { Draft("Hello") })
+            queue.active.single().job.join()
+            assertEquals(listOf(lee, mia), sent)
+            assertEquals(setOf(mia.key), drafts.single().review)
+            assertEquals(setOf(mia.key), drafts.single().selected)
+            assertTrue(queue.active.isEmpty())
+        }
+    }
+
+    @Test fun acknowledgedPostsAreNeverResentAfterCleanupOrRefreshFailures() = runBlocking {
+        var calls = 0
+        var flushes = 0
+        var deletes = 0
+        val queue = outbox(
+            delete = {
+                deletes++
+                if (deletes == 1) error("interrupted cleanup")
+                drafts = emptyList()
+            },
+            flush = { if (++flushes > 1) error("storage unavailable") },
+            posted = { _, _ -> error("refresh failed") },
+        ) { _, _ -> calls++; null }
+        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) { Draft("Hello") })
+        queue.active.single().job.join()
+        assertEquals(1, calls)
+        assertEquals(2, deletes)
+        assertTrue(reports.isNotEmpty())
+        assertTrue(queue.active.isEmpty() && drafts.isEmpty())
+    }
+
+    @Test fun cancelledScopeNeverHidesDraftEvenBeforeFirstDispatch() = runBlocking {
+        val job = Job()
+        val scope = CoroutineScope(coroutineContext + job)
+        val queue = scope.outbox { _, _ -> error("unexpected send") }
+        assertTrue(queue.enqueue(saved, listOf(lee), PhotoUploads()) { error("unexpected preparation") })
+        job.cancel()
+        job.join()
+        assertTrue(queue.active.isEmpty())
+        assertTrue(drafts.single().pendingSend && drafts.single().review.isEmpty())
+        assertFalse(queue.enqueue(saved.copy(savedAt = 2), listOf(lee), PhotoUploads()) { error("unexpected preparation") })
+        assertEquals(1, drafts.size)
+    }
+}

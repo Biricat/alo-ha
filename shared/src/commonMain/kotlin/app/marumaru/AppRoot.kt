@@ -70,6 +70,7 @@ import app.marumaru.ui.screens.BrowseServersScreen
 import app.marumaru.ui.screens.ChatScreen
 import app.marumaru.ui.screens.CommentRulesScreen
 import app.marumaru.ui.screens.ComposeScreen
+import app.marumaru.ui.screens.OutboxStatus
 import app.marumaru.ui.screens.ConnectionsScreen
 import app.marumaru.ui.screens.CustomFeedEditor
 import app.marumaru.ui.screens.DiscoverScreen
@@ -442,7 +443,11 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
                 }
             }
 
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = 88.dp)) { m ->
+            val statusPosition = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = 88.dp)
+            if (!vm.onboarding && top !is Route.Compose && top !is Route.MediaOf && top !is Route.Watch && top !is Route.YouTube) {
+                OutboxStatus(vm, statusPosition, snackbar.currentSnackbarData != null)
+            }
+            SnackbarHost(snackbar, statusPosition) { m ->
                 // Flat: Material's own message has a shadow.
                 Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

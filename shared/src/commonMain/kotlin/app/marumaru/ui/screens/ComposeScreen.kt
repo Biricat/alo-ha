@@ -22,7 +22,6 @@ import app.marumaru.ui.components.RadioMark
 import app.marumaru.model.publicNetworks
 import app.marumaru.networks.private.NetAudience
 import app.marumaru.features.PostOptions
-import app.marumaru.features.PhotoUploads
 import androidx.compose.runtime.collectAsState
 import app.marumaru.features.Limits
 import app.marumaru.ui.components.Portrait
@@ -282,11 +281,11 @@ fun ComposeScreen(
     }
     var lang by rememberSaveable { mutableStateOf(restored?.language) } // null = detect
     var detected by remember { mutableStateOf<String?>(null) }
-    val uploads = remember(savedAt) { PhotoUploads() }
+    val uploads = remember(savedAt) { vm.outbox.uploads(savedAt) }
     val uploading by uploads.progress.collectAsState()
     var sending by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
-    var failures by remember { mutableStateOf(mapOf<String, String>()) }
+    var failures by remember(savedAt) { mutableStateOf(vm.outbox.errors(savedAt)) }
     var showDrafts by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val canFocus by rememberUpdatedState(!LocalRouteEntering.current && !LocalCovered.current)
@@ -408,7 +407,7 @@ fun ComposeScreen(
     }
     // Home, screen lock or a system sheet can suspend the typing delay.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { keep() }
-    DisposableEffect(Unit) { onDispose { uploads.cancel(); keep() } }
+    DisposableEffect(Unit) { onDispose { if (!sent) uploads.cancel(); keep() } }
     val discard = {
         sent = true
         vm.deleteDraft(snapshot)
@@ -435,23 +434,36 @@ fun ComposeScreen(
     BackHandler(enabled = (unsaved || sending) && !LocalCovered.current) { close() }
 
     val send: () -> Unit = publish@{
-        if (!ready) return@publish
+        if (!ready || sending || sent) return@publish
         thread.forgetRemoved()
         uploads.restart()
-        sending = true
         focusManager.clearFocus(force = true)
         val photos = images.map { it.file to it.alt }
         val movie = video
+        val prepare: suspend () -> Draft = {
+            withContext(Dispatchers.IO) {
+                draft.copy(
+                    uploads = uploads,
+                    images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file, imageLimit), alt) },
+                    video = movie?.let { videoAttachment(it) },
+                )
+            }
+        }
+        if (editing == null && replyTo == null) {
+            // Hand off this exact snapshot. The outgoing screen must never cancel or overwrite it.
+            if (vm.outbox.enqueue(snapshot, targets, uploads, prepare)) {
+                sent = true
+                thread.forgetRemoved()
+                onClose()
+            }
+            return@publish
+        }
+        thread.forgetRemoved()
+        sending = true
         failures = emptyMap()
         scope.launch {
             val prepared = try {
-                withContext(Dispatchers.IO) {
-                    draft.copy(
-                        uploads = uploads,
-                        images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file, imageLimit), alt) },
-                        video = movie?.let { videoAttachment(it) },
-                    )
-                }
+                prepare()
             } catch (e: Exception) {
                 vm.message = uiText.couldntReadThatFileReason(e.friendly)
                 sending = false
@@ -506,7 +518,7 @@ fun ComposeScreen(
         confirmButton = { TextButton(onClick = { confirmResize = false; send() }) { Text(uiText.useSmallerCopy) } },
         dismissButton = { TextButton(onClick = { confirmResize = false }) { Text(uiText.cancel) } },
     )
-    uploading?.let { file ->
+    uploading?.takeUnless { sent }?.let { file ->
         ActionDialog(
             onDismissRequest = {},
             title = { Text(if (file.stopping) uiText.stoppingUpload else uiText.uploadingPhoto(file.index, file.total, file.handle)) },
