@@ -8,6 +8,9 @@ import kotlin.math.sqrt
 object MediaFit {
     const val DEFAULT_IMAGE_LIMIT = 950_000
 
+    /** Each unknown destination already contributes the fallback through Limits.imageBytes. */
+    fun imageLimit(destinations: List<Int>) = destinations.minOrNull() ?: DEFAULT_IMAGE_LIMIT
+
     fun tooLarge(bytes: Long?, limit: Long?): Boolean = bytes != null && limit != null && bytes > limit
 
     /** Negative quotas are unlimited. Check both the daily and lifetime balance. */
