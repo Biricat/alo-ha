@@ -7,6 +7,7 @@ targets:
     info:
       properties:
         FirebaseAppDelegateProxyEnabled: false
+        FirebaseMessagingInstallationIdEnabled: true
         FirebaseMessagingAutoInitEnabled: false
         FirebaseDataCollectionDefaultEnabled: false
         UIBackgroundModes: [remote-notification]

@@ -67,6 +67,10 @@ jobs:
             # Keep the log uploader and analytics out of both variants.
             forbidden='api\.openai\.com|api\.anthropic\.com|firebase/analytics/FirebaseAnalytics|firebaselogging|CctBackendFactory|CctTransportBackend|datatransport/runtime/backends'
             if [ "$(config/get.sh push.provider)" = fcm ]; then
+              # register() fails silently without installation-ID mode. Keep auto-init off until opt-in.
+              "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump xmltree "$apk" --file AndroidManifest.xml > "$dir/manifest.txt"
+              grep -A1 'firebase_messaging_installation_id_enabled' "$dir/manifest.txt" | grep -q '=true'
+              grep -A1 'firebase_messaging_auto_init_enabled' "$dir/manifest.txt" | grep -q '=false'
               grep -aq 'app/marumaru/InboxMessagingService' "$dir"/classes*.dex || { echo "::error::Missing inbox service"; exit 1; }
             else
               forbidden="$forbidden|firebase/messaging/FirebaseMessaging"
