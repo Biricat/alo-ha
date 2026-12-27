@@ -138,7 +138,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.first
@@ -1882,10 +1882,12 @@ class FeedViewModel : ViewModel() {
     suspend fun defaultAudience(a: Account) = withContext(Dispatchers.IO) { runCatching { PrivateNet.defaultAudience(a) }.getOrNull() }
 
     private suspend fun sendPosts(d: Draft, to: List<Account>, more: List<String>) = withContext(Dispatchers.IO) {
-        publishDestinations(d, to, more) { account, part ->
-            ensureActive()
-            Social.publish(account, part, renewed)
-        }
+        val sending = coroutineContext.job
+        publishDestinations(d, to, more, onRenewed = { previous, next ->
+            viewModelScope.launch(Dispatchers.Main) {
+                if (!sending.isCancelled) account(previous.key).renewedForPost(previous, next)?.let(::replaceAccount)
+            }
+        }) { account, part, renew -> Social.publish(account, part, renew) }
     }
 
     private fun refreshPosted(keys: Set<String>) {

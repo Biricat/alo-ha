@@ -58,7 +58,8 @@ class OutboxTest {
     ) = Outbox(
         this, account = { key -> listOf(lee, mia, videoAccount).find { it.key == key } },
         save = save, flush = flush, delete = delete, posted = posted,
-        publish = { draft, author, more -> publish?.invoke(draft, author, more) ?: publishDestinations(draft, listOf(author), more, send) },
+        publish = { draft, author, more -> publish?.invoke(draft, author, more)
+            ?: publishDestinations(draft, listOf(author), more) { a, part, _ -> send(a, part) } },
         report = { reports += it },
         rememberDestinations = { defaults = it },
         beginTask = beginTask,
