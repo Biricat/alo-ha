@@ -11,7 +11,10 @@ import app.marumaru.ui.screens.feedRows
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 
-internal fun Post.publicRecommendation() = network != Network.Private && !PostOptions.restricted(this)
+/** A recommendation also displays the post it quotes or replies to. Check every embedded audience. */
+internal fun Post.publicRecommendation(): Boolean =
+    network != Network.Private && !PostOptions.restricted(this) &&
+        quoted?.publicRecommendation() != false && parent?.publicRecommendation() != false
 
 private fun Post.readyRecommendation() = publicRecommendation() && !picturesPending && !unchecked && !covered
 
