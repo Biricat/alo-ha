@@ -1,6 +1,6 @@
 package app.marumaru.ui.components
 
-import app.marumaru.ui.platform.accountImage
+import app.marumaru.model.accountImage
 import app.marumaru.ui.state.Pictures
 import app.marumaru.model.authorAddress
 import app.marumaru.model.Post

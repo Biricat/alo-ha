@@ -59,7 +59,7 @@ import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.theme.Ix
 import androidx.lifecycle.compose.currentStateAsState
-import app.marumaru.ui.platform.imageModel
+import app.marumaru.model.imageModel
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch

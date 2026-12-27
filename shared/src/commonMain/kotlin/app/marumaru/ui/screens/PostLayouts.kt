@@ -151,7 +151,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.marumaru.ui.platform.imageModel
+import app.marumaru.model.imageModel
 import coil3.compose.AsyncImage
 import kotlin.time.Instant
 

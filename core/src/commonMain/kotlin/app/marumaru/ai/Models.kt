@@ -9,11 +9,11 @@ expect object Models {
     fun embed(text: String): FloatArray?
 
     /**
-     * What's in the picture at [url] (downloaded small, from the picture cache when it's there): whether it shows
+     * What's in the picture at [model] (a public URL or a reader-bound image): whether it shows
      * [nudity], and [labels] naming what's in it, each only when asked for. [priority] orders downloads. Null when it
      * couldn't be looked at.
      */
-    suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture?
+    suspend fun picture(model: Any, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture?
 
     /** The topic and emotion heads (classifiers.json). */
     fun heads(): String

@@ -3,6 +3,7 @@ package app.marumaru.ai
 import kotlin.concurrent.Volatile
 import app.marumaru.config.AppConfig
 import app.marumaru.model.Post
+import app.marumaru.model.imageModel
 import app.marumaru.model.Topics
 import app.marumaru.net.json
 import kotlin.math.exp
@@ -85,8 +86,8 @@ object Classify {
 
     data class Picture(val labels: List<String>, val nudity: Boolean)
 
-    /** What's in the picture at [url], from the picture cache when the feed already loaded it. */
-    private suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Picture? = Models.picture(url, priority, nudity, labels)
+    /** Use the same reader-bound image as the displayed post. */
+    private suspend fun picture(model: Any, priority: Int, nudity: Boolean, labels: Boolean): Picture? = Models.picture(model, priority, nudity, labels)
 
 
 
@@ -138,7 +139,9 @@ object Classify {
     }
 
     /** The pictures of [p] that get looked at: two at most, by thumbnail (GIFs and videos by their still). */
-    private fun looked(p: Post) = p.media.take(2).mapNotNull { m -> m.preview ?: m.url.takeIf { !m.video } }
+    internal fun looked(p: Post) = p.media.take(2).mapNotNull { m ->
+        p.imageModel(m.preview ?: m.url.takeIf { !m.video })
+    }
 
     /**
      * [p] with its pictures checked for nudity and nothing else: all it needs before it can show. What's in them is

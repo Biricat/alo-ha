@@ -8,7 +8,7 @@ import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.networks.private.imageAuth
-import app.marumaru.ui.platform.accountImage
+import app.marumaru.model.accountImage
 import app.marumaru.ui.platform.withMediaCache
 import coil3.BitmapImage
 import coil3.ImageLoader
@@ -106,6 +106,17 @@ class AccountImageDeviceTest {
             }
             expect(other, DataSource.MEMORY_CACHE, Color.BLUE)
             assertEquals(2, transfers.get())
+            assertEquals(0L, disk.size)
+
+            // Even a separate signed-in server must not lend credentials to this reader's CDN URL.
+            val third = first.copy(host = "cdn.invalid")
+            PrivateNet.useAccounts(listOf(second, third))
+            for (origin in listOf(third.host, "unlisted.invalid")) {
+                val external = accountImage("https://$origin/private.png", second.host, second.key)
+                expect(external, DataSource.NETWORK, Color.GREEN)
+                expect(external, DataSource.MEMORY_CACHE, Color.GREEN)
+            }
+            assertEquals(4, transfers.get())
             assertEquals(0L, disk.size)
         } finally {
             PrivateNet.useAccounts(emptyList())

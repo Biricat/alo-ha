@@ -50,7 +50,9 @@ data class Media(
 ) {
     /** Some servers repeat the movie URL as its own thumbnail. Never pass it to an image loader. */
     val preview: String? get() = thumb?.takeIf {
-        it.isNotBlank() && it != url && (!video || when (it.substringBefore('?').substringAfterLast('.').lowercase()) {
+        // Fragments are never sent to the server and cannot identify a smaller image.
+        val target = it.substringBefore('#')
+        target.isNotBlank() && target != url.substringBefore('#') && (!video || when (target.substringBefore('?').substringAfterLast('.').lowercase()) {
             "mp4", "webm", "m3u8", "mov", "m4v", "mpd" -> false
             else -> true
         })
@@ -61,7 +63,7 @@ data class Media(
         // Even a cached thumbnail would reveal colors behind a cover.
         hidden -> null
         video || savingData -> preview
-        url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> url
+        url.substringBefore('#').substringBefore('?').endsWith(".gif", ignoreCase = true) -> url
         else -> preview ?: url
     }
 }

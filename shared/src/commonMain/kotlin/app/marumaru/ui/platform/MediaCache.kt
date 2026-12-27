@@ -3,8 +3,7 @@ package app.marumaru.ui.platform
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.platform.cacheDir
 import app.marumaru.platform.joinPath
-import app.marumaru.model.Network
-import app.marumaru.model.Post
+import app.marumaru.model.AccountImage
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -33,16 +32,6 @@ fun ImageLoader.Builder.withMediaCache(
         platformComponents()
     }
 }
-
-/** Bind the image to its reader before Coil queues it. Only opaque IDs
- * enter the model and private cache keys. A stale model cannot switch readers. */
-private data class AccountImage(val url: String, val host: String, val session: String?)
-
-fun accountImage(url: String, host: String, via: String?): Any =
-    AccountImage(url, host, PrivateNet.imageSession(host, via))
-
-internal fun Post.imageModel(url: String?): Any? =
-    if (network == Network.Private && !url.isNullOrEmpty()) accountImage(url, host, via) else url
 
 /** Only public requests can use disk. Protected images live in RAM for the current session. */
 internal object MediaCache : Interceptor {
