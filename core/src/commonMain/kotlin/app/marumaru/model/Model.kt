@@ -1,6 +1,9 @@
 package app.marumaru.model
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import app.marumaru.config.Brand
+import app.marumaru.i18n.uiText
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
@@ -305,18 +308,42 @@ data class FilterSpec(
 }
 
 /** What [Classify] can tell a post is about, by id. Pictures count too (a photo of a cat is Animals). */
-val Topics = linkedMapOf(
-    "news" to "News and politics", "tech" to "Technology", "science" to "Science", "gaming" to "Gaming", "sports" to "Sports",
-    "music" to "Music", "film" to "Movies and TV", "art" to "Art and design", "books" to "Books and writing", "food" to "Food and drink",
-    "animals" to "Animals and pets", "nature" to "Nature and outdoors", "travel" to "Travel", "fashion" to "Fashion and beauty",
-    "health" to "Health and fitness", "money" to "Business and money", "crypto" to "Crypto", "humor" to "Memes and humor",
-    "religion" to "Religion", "adult" to "Adult content",
-)
+val Topics by derivedStateOf {
+    linkedMapOf(
+        "news" to uiText.topicNews,
+        "tech" to uiText.topicTech,
+        "science" to uiText.topicScience,
+        "gaming" to uiText.topicGaming,
+        "sports" to uiText.topicSports,
+        "music" to uiText.topicMusic,
+        "film" to uiText.topicFilm,
+        "art" to uiText.topicArt,
+        "books" to uiText.topicBooks,
+        "food" to uiText.topicFood,
+        "animals" to uiText.topicAnimals,
+        "nature" to uiText.topicNature,
+        "travel" to uiText.topicTravel,
+        "fashion" to uiText.topicFashion,
+        "health" to uiText.topicHealth,
+        "money" to uiText.topicMoney,
+        "crypto" to uiText.topicCrypto,
+        "humor" to uiText.topicHumor,
+        "religion" to uiText.topicReligion,
+        "adult" to uiText.topicAdult,
+    )
+}
 
 /** How a post or comment comes across, by id (neutral ones get none). */
-val Emotions = linkedMapOf(
-    "joy" to "Happy", "funny" to "Amused", "love" to "Warm", "sad" to "Sad", "fear" to "Anxious", "anger" to "Angry or hostile",
-)
+val Emotions by derivedStateOf {
+    linkedMapOf(
+        "joy" to uiText.emotionJoy,
+        "funny" to uiText.emotionFunny,
+        "love" to uiText.emotionLove,
+        "sad" to uiText.emotionSad,
+        "fear" to uiText.emotionFear,
+        "anger" to uiText.emotionAnger,
+    )
+}
 
 enum class RuleAction(val label: String, val detail: String) {
     Hide("Hide them", "Only you stop seeing them."),

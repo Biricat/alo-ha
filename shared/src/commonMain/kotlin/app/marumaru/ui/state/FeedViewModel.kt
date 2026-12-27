@@ -2596,23 +2596,23 @@ class FeedViewModel : ViewModel() {
      * Feeds offered in setup, each a custom feed bringing in its hashtags and its words from everywhere (most posts,
      * on Bluesky especially, have no hashtags); picture-led ones keep only posts with pictures or video.
      */
-    val starterFeeds = listOf(
-        StarterFeed("Cats", "cats, caturday, catsofmastodon, catsofbluesky", "cat, cats, kitten", pictures = true),
-        StarterFeed("Dogs", "dogs, dogsofmastodon, dogsofbluesky", "dog, dogs, puppy", pictures = true),
-        StarterFeed("Art", "art, mastoart, illustration, painting", "artwork, painting, illustration", pictures = true),
-        StarterFeed("Photography", "photography, photo, landscapephotography", "photography, photo", pictures = true),
-        StarterFeed("Nature", "nature, wildlife, birds", "wildlife, birds, nature", pictures = true),
-        StarterFeed("Space", "space, astronomy, astrophotography", "astronomy, telescope, nebula"),
-        StarterFeed("Music", "music, nowplaying, newmusic", "new album, new song"),
-        StarterFeed("Gaming", "gaming, videogames, indiegames", "video game, gaming"),
-        StarterFeed("Books", "books, reading, bookstodon", "novel, reading, books"),
-        StarterFeed("Food", "food, cooking, foodphotography", "recipe, cooking, baking"),
-        StarterFeed("Science", "science, physics, biology", "science, research paper"),
-        StarterFeed("Tech", "tech, programming, linux", "programming, open source, software"),
-        StarterFeed("Movies", "movies, film, tv", "movie, film, trailer"),
-    ).associateBy { it.name }.let { all -> Brand.startFeeds.mapNotNull(all::get) }.filter { Has.customFeeds }
+    val starterFeeds get() = listOf(
+        StarterFeed("Cats", uiText.starterCats, "cats, caturday, catsofmastodon, catsofbluesky", "cat, cats, kitten", pictures = true),
+        StarterFeed("Dogs", uiText.starterDogs, "dogs, dogsofmastodon, dogsofbluesky", "dog, dogs, puppy", pictures = true),
+        StarterFeed("Art", uiText.starterArt, "art, mastoart, illustration, painting", "artwork, painting, illustration", pictures = true),
+        StarterFeed("Photography", uiText.starterPhotography, "photography, photo, landscapephotography", "photography, photo", pictures = true),
+        StarterFeed("Nature", uiText.starterNature, "nature, wildlife, birds", "wildlife, birds, nature", pictures = true),
+        StarterFeed("Space", uiText.starterSpace, "space, astronomy, astrophotography", "astronomy, telescope, nebula"),
+        StarterFeed("Music", uiText.starterMusic, "music, nowplaying, newmusic", "new album, new song"),
+        StarterFeed("Gaming", uiText.starterGaming, "gaming, videogames, indiegames", "video game, gaming"),
+        StarterFeed("Books", uiText.starterBooks, "books, reading, bookstodon", "novel, reading, books"),
+        StarterFeed("Food", uiText.starterFood, "food, cooking, foodphotography", "recipe, cooking, baking"),
+        StarterFeed("Science", uiText.starterScience, "science, physics, biology", "science, research paper"),
+        StarterFeed("Tech", uiText.starterTech, "tech, programming, linux", "programming, open source, software"),
+        StarterFeed("Movies", uiText.starterMovies, "movies, film, tv", "movie, film, trailer"),
+    ).associateBy { it.id }.let { all -> Brand.startFeeds.mapNotNull(all::get) }.filter { Has.customFeeds }
 
-    data class StarterFeed(val name: String, val tags: String, val words: String, val pictures: Boolean = false)
+    data class StarterFeed(val id: String, val name: String, val tags: String, val words: String, val pictures: Boolean = false)
 
     /** The end of setup: what to hide, what For you starts from, and the feeds picked for Home. */
     fun finishOnboarding(hide: Set<String>, more: Set<String> = emptySet(), less: Set<String> = emptySet(), picked: List<StarterFeed> = emptyList()) {

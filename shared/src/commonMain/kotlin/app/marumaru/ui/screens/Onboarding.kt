@@ -62,6 +62,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -218,7 +220,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
                 val next = {
                     // Without topics there is nothing for For you to start from.
                     val n = after.drop(after.indexOf(s) + 1).firstOrNull { it != Ob.Likes || vm.understandPosts }
-                    if (n != null) go(n) else vm.finishOnboarding(hide, more, less, vm.starterFeeds.filter { it.name in feeds })
+                    if (n != null) go(n) else vm.finishOnboarding(hide, more, less, vm.starterFeeds.filter { it.id in feeds })
                 }
                 val action = if (s == after.last()) uiText.done else uiText.next
                 when (s) {
@@ -308,7 +310,7 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
                 }
                 n == Network.Bluesky -> {
                     Primary(uiText.signIn, enabled = user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "bsky.social", user, password) }
-                    Quiet(uiText.noAccountCreateOneBskyApp) { runCatching { uri.openUri("https://bsky.app/") } }
+                    Quiet(uiText.createAccountAt("bsky.app")) { runCatching { uri.openUri("https://bsky.app/") } }
                 }
                 n == Network.Nostr -> Primary(uiText.signIn, enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "relays", user, "") }
                 else -> Primary(uiText.signIn, enabled = host.isNotBlank() && user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
@@ -561,7 +563,7 @@ private fun Feeds(vm: FeedViewModel, picked: Set<String>, set: (Set<String>) -> 
     Page(title = uiText.feeds, actions = { Primary(uiText.done, onClick = done) }) {
         Text(uiText.pickFeedsForHome, color = Muted, fontSize = 15.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            vm.starterFeeds.forEach { f -> Pill(f.name, f.name in picked, big = true) { set(if (f.name in picked) picked - f.name else picked + f.name) } }
+            vm.starterFeeds.forEach { f -> Pill(f.name, f.id in picked, big = true) { set(if (f.id in picked) picked - f.id else picked + f.id) } }
         }
     }
 
@@ -606,25 +608,25 @@ private fun Tile(onClick: () -> Unit, content: @Composable androidx.compose.foun
 
 @Composable
 private fun Primary(label: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) = Box(
-    Modifier.fillMaxWidth().height(54.dp).clip(CircleShape).background(if (enabled) Color.White else Color(0xFF3A3A3A))
+    Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(CircleShape).background(if (enabled) Color.White else Color(0xFF3A3A3A))
         .clickable(enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
 ) {
     if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Ink, strokeWidth = 2.dp)
-    else Text(label, color = if (enabled) Ink else Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    else Text(label, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), textAlign = TextAlign.Center, color = if (enabled) Ink else Muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
 private fun Secondary(label: String, enabled: Boolean = true, onClick: () -> Unit) = Box(
-    Modifier.fillMaxWidth().height(54.dp).clip(CircleShape).border(1.dp, Line, CircleShape).clickable(enabled = enabled, onClick = onClick),
+    Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(CircleShape).border(1.dp, Line, CircleShape).clickable(enabled = enabled, onClick = onClick),
     contentAlignment = Alignment.Center,
-) { Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+) { Text(label, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), textAlign = TextAlign.Center, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
 
 @Composable
 private fun Quiet(label: String, onClick: () -> Unit) = Box(
-    Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).clickable(onClick = onClick),
+    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).clickable(onClick = onClick),
     contentAlignment = Alignment.Center,
-) { Text(label, color = Muted, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+) { Text(label, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), textAlign = TextAlign.Center, color = Muted, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
 
 @Composable
 private fun Pill(label: String, on: Boolean, big: Boolean = false, onClick: () -> Unit) = Box(
