@@ -2798,11 +2798,37 @@ class FeedViewModel : ViewModel() {
         if (!outbox.sending(d.savedAt) && d.availableTo(accounts)) storeDrafts(storedDrafts.updated(d), typing)
     }
 
+    internal fun pickedAttachment(ref: String) = draftFiles.picked(ref)
+
+    /** The explicit Save button waits for disk before it closes the composer. */
+    internal suspend fun confirmDraft(d: SavedDraft): Boolean {
+        if (outbox.sending(d.savedAt) || !d.availableTo(accounts)) return false
+        saveDraft(d)
+        if (draftsDirty || d !in storedDrafts) return false
+        return try {
+            draftFiles.flush()
+            !draftsDirty && d in storedDrafts
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            draftsDirty = true
+            false
+        }
+    }
+
     fun deleteDraft(d: SavedDraft, undoable: Boolean = false) {
         if (outbox.sending(d.savedAt)) return
+        if (undoable) draftFiles.preserveUndo(d)
         outbox.forget(d.savedAt)
         storeDrafts(storedDrafts.filterNot { it.savedAt == d.savedAt })
         if (undoable) sayWithUndo(uiText.draftDeleted) { saveDraft(d) }
+    }
+
+    internal fun finishUndo(action: () -> Unit) {
+        if (undo?.second !== action) return
+        undo = null
+        // A failed autosave can leave a restored photo only in memory. Keep it for retry.
+        if (!draftsDirty) draftFiles.preserveUndo(null)
     }
 
     fun openDraft(d: SavedDraft) {
@@ -3105,6 +3131,7 @@ class FeedViewModel : ViewModel() {
         translations = emptyMap()
         stack.removeAll { it != Route.Accounts }
         undo = null
+        if (!draftsDirty) draftFiles.preserveUndo(null)
         message = null
         notices = notices.filterNot { it.id.startsWith(a.key + ":") }
         inboxErrors = emptyList()

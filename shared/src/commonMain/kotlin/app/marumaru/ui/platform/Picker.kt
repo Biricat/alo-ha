@@ -10,7 +10,13 @@ enum class PickKind { Image, Images, Video }
 
 /** The system's photo and video picker; [max] above 1 lets [PickKind.Images] pick several. */
 @Composable
-expect fun rememberPicker(kind: PickKind, max: Int = 1, onPicked: (List<PickedFile>) -> Unit): () -> Unit
+expect fun rememberPicker(
+    kind: PickKind,
+    max: Int = 1,
+    importing: (Boolean) -> Unit = {},
+    onFailure: () -> Unit = {},
+    onPicked: (List<PickedFile>) -> Unit,
+): () -> Unit
 
 /**
  * Re-encodes a picked photo as JPEG under [maxBytes] (Bluesky's blob limit is about 1 MB),

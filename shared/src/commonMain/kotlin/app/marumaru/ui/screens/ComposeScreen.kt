@@ -327,13 +327,24 @@ fun ComposeScreen(
     val canPoll = targets.isNotEmpty() && targets.all(PostOptions::poll) && editing == null
     val photosOk = available > 0 && editing == null && video == null && (poll == null || targets.none { it.network == Network.Mastodon })
     // A selection limit of zero means unlimited on iOS. Keep the launcher registered but disabled.
-    val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1)) { uris ->
+    var importing by remember { mutableStateOf(false) }
+    val importState: (Boolean) -> Unit = { importing = it }
+    val pickFailed: () -> Unit = { vm.message = uiText.attachmentUnavailable }
+    val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1), importState, pickFailed) { uris ->
         // Limits may have arrived since launch. Some system pickers also ignore the maximum.
         val room = slots()
         if (uris.size > room) vm.message = if (room == 0) uiText.noPhotoSlots else uiText.photosThatFit(room)
-        uris.take(room).forEach { images += PickedImage(it) }
+        uris.take(room).forEach {
+            vm.pickedAttachment(it.ref)
+            images += PickedImage(it)
+        }
     }
-    val pickVideo = rememberPicker(PickKind.Video) { it.firstOrNull()?.let { file -> video = file } }
+    val pickVideo = rememberPicker(PickKind.Video, importing = importState, onFailure = pickFailed) { files ->
+        files.firstOrNull()?.let { file ->
+            vm.pickedAttachment(file.ref)
+            video = file
+        }
+    }
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (photos && !opened) {
@@ -386,6 +397,11 @@ fun ComposeScreen(
     // A cross-post uses one prepared copy that fits every selected destination.
     val imageLimit = MediaFit.imageLimit(targets.map { vm.imageLimit(it) })
     var confirmResize by remember { mutableStateOf(false) }
+    var videoName by remember(video) { mutableStateOf<String?>(null) }
+    LaunchedEffect(video) {
+        val file = video ?: return@LaunchedEffect
+        videoName = withContext(Dispatchers.IO) { fileName(file) }
+    }
     val attachmentRefs = images.map { it.file.ref } + listOfNotNull(video?.ref)
     var unreadable by remember(attachmentRefs) { mutableStateOf<Set<String>?>(if (attachmentRefs.isEmpty()) emptySet() else null) }
     var largestPhoto by remember(attachmentRefs) { mutableStateOf(0L) }
@@ -398,7 +414,7 @@ fun ComposeScreen(
         val id = audiences[a.key]
         id == null || PostOptions.audiences(a).none { it.id == id }
     }
-    val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
+    val ready = !locked && !importing && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
         unreadable?.isEmpty() == true && !invalidAudience && !invalidGroup
     val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank() || cwOn && cw.isNotBlank()
     val review = restored?.review.orEmpty()
@@ -543,7 +559,8 @@ fun ComposeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
         ) {
-            if (sending) ActivityIndicator(Modifier.size(16.dp), label = uiText.sending, color = MaterialTheme.colorScheme.surface)
+            if (importing) ActivityIndicator(Modifier.size(16.dp))
+            else if (sending) ActivityIndicator(Modifier.size(16.dp), label = uiText.sending, color = MaterialTheme.colorScheme.surface)
             else if (largeType) Icon(if (editing != null) Ix.Tick else Ix.Send, submitLabel)
             else Text(
                 submitLabel,
@@ -553,7 +570,7 @@ fun ComposeScreen(
     }
     val draftsButton: @Composable () -> Unit = {
         if (replyTo == null && editing == null && otherDrafts.isNotEmpty()) {
-            TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) {
+            TextButton(enabled = !importing, onClick = { focusManager.clearFocus(); showDrafts = true }) {
                 if (largeType) Icon(Ix.Edit, uiText.draftsCount(otherDrafts.size))
                 else Text(uiText.draftsCount(otherDrafts.size), color = MaterialTheme.colorScheme.onSurface)
             }
@@ -736,13 +753,13 @@ fun ComposeScreen(
                             }
                         }
                     }
-                    video?.let { uri ->
+                    if (video != null) {
                         Row(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Ix.Video, null, Modifier.size(18.dp))
-                            Text(fileName(uri) ?: uiText.video, Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(videoName ?: uiText.video, Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IconButton(onClick = { video = null }) { Icon(Ix.Close, uiText.removeVideo) }
                         }
                     }
@@ -878,8 +895,8 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                if (available > 0 || images.isNotEmpty()) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
-                if (canVideo) Tool(Ix.Video, uiText.addVideo, editing == null && images.isEmpty()) {
+                if (available > 0 || images.isNotEmpty()) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk && !importing) { pickImages() }
+                if (canVideo) Tool(Ix.Video, uiText.addVideo, !importing && editing == null && images.isEmpty()) {
                     pickVideo()
                 }
                 if (poll != null || (canPoll && (images.isEmpty() || targets.none { it.network == Network.Mastodon }))) {
@@ -919,18 +936,29 @@ fun ComposeScreen(
     )
 
     if (leaving) {
+        var saving by remember { mutableStateOf(false) }
         val draftable = editing == null && snapshot.hasContent
         ActionDialog(
-            onDismissRequest = { leaving = false },
+            onDismissRequest = { if (!saving) leaving = false },
             title = { Text(if (editing != null) uiText.discardYourChanges else if (draftable) uiText.saveAsADraft else uiText.discardThisPost) },
             text = if (draftable && attachmentRefs.isNotEmpty()) ({ Text(uiText.attachmentReferences) }) else null,
             confirmButton = {
-                if (draftable) TextButton(onClick = { leaving = false; keep(); vm.message = uiText.savedInDrafts; onClose() }) { Text(uiText.saveDraft) }
+                if (draftable) TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        val saved = vm.confirmDraft(snapshot)
+                        leaving = false
+                        if (saved) {
+                            vm.message = uiText.savedInDrafts
+                            onClose()
+                        } else vm.message = uiText.couldntSaveDraft
+                    }
+                }) { Text(uiText.saveDraft) }
                 else TextButton(onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                if (draftable) TextButton(onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = { leaving = false }) { Text(uiText.keepWriting) }
+                if (draftable) TextButton(enabled = !saving, onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
+                TextButton(enabled = !saving, onClick = { leaving = false }) { Text(uiText.keepWriting) }
             },
         )
     }

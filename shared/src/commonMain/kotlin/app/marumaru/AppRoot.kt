@@ -321,13 +321,15 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
         val version = appVersion()
         LaunchedEffect(Unit) { vm.checkForUpdate(version) }
 
-        LaunchedEffect(vm.message) {
+        LaunchedEffect(vm.message, vm.undo) {
+            val pending = vm.undo
             vm.message?.let {
-                val undo = vm.undo?.takeIf { u -> u.first == it }?.second
+                val undo = pending?.takeIf { u -> u.first == it }?.second
                 val tapped = snackbar.showSnackbar(it, uiText.undo.takeIf { undo != null }, duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
                 vm.message = null
                 if (tapped == SnackbarResult.ActionPerformed) undo?.invoke()
             }
+            pending?.let { vm.finishUndo(it.second) }
         }
         // Writing covers the tabs like any other screen, so it closes like one.
         val open: (Tab) -> Unit = { t -> if (t == Tab.Compose) vm.push(Route.Compose(null)) else tab = t }

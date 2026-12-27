@@ -21,7 +21,13 @@ import okio.source
 import java.io.ByteArrayOutputStream
 
 @Composable
-actual fun rememberPicker(kind: PickKind, max: Int, onPicked: (List<PickedFile>) -> Unit): () -> Unit = when (kind) {
+actual fun rememberPicker(
+    kind: PickKind,
+    max: Int,
+    importing: (Boolean) -> Unit,
+    onFailure: () -> Unit,
+    onPicked: (List<PickedFile>) -> Unit,
+): () -> Unit = when (kind) {
     PickKind.Images -> {
         // Keep both launchers registered if a server limit changes while the picker is open.
         val single = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -106,8 +112,11 @@ actual fun pickedSize(f: PickedFile): Long? {
     }.getOrNull() ?: reported
 }
 
-actual fun fileName(f: PickedFile): String? =
-    AppContext.context.contentResolver.query(Uri.parse(f.ref), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+actual fun fileName(f: PickedFile): String? = runCatching {
+    AppContext.context.contentResolver.query(Uri.parse(f.ref), arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+    }
+}.getOrNull()
 
 /** Streams the picked video straight from storage into the upload. */
 actual fun videoAttachment(f: PickedFile): VideoAttachment {

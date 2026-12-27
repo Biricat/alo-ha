@@ -3,6 +3,7 @@
 package app.marumaru.ui.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import app.marumaru.features.VideoAttachment
 import app.marumaru.features.MediaFit
@@ -11,6 +12,7 @@ import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 import platform.UIKit.UIGraphicsImageRendererFormat
 import app.marumaru.net.RequestBody
+import app.marumaru.ui.state.copyDraftMedia
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
@@ -36,24 +38,42 @@ import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
-private class PickerDelegate(var kind: PickKind, var onPicked: (List<PickedFile>) -> Unit) : NSObject(), PHPickerViewControllerDelegateProtocol {
+private class PickerDelegate(
+    var kind: PickKind,
+    var importing: (Boolean) -> Unit,
+    var onFailure: () -> Unit,
+    var onPicked: (List<PickedFile>) -> Unit,
+) : NSObject(), PHPickerViewControllerDelegateProtocol {
+    var active = true
+
     override fun picker(picker: PHPickerViewController, didFinishPicking: List<*>) {
         picker.dismissViewControllerAnimated(true, null)
         val results = didFinishPicking.filterIsInstance<PHPickerResult>()
-        if (results.isEmpty()) return
+        if (!active || results.isEmpty()) return
+        importing(true)
+        val draft = kind != PickKind.Image
         val type = if (kind == PickKind.Video) UTTypeMovie else UTTypeImage
         val got = arrayOfNulls<PickedFile>(results.size)
         var left = results.size
         results.forEachIndexed { i, r ->
-            // The picker's file is gone once this block returns: copied to a temporary file first.
+            // The provider owns the original and removes it when the callback returns.
             r.itemProvider.loadFileRepresentationForTypeIdentifier(type.identifier) { url, _ ->
                 val copy = url?.let { u ->
-                    val dest = NSTemporaryDirectory() + kotlin.uuid.Uuid.random().toString() + "." + (u.pathExtension ?: "")
-                    if (NSFileManager.defaultManager.copyItemAtURL(u, NSURL.fileURLWithPath(dest), null)) dest else null
+                    val ext = u.pathExtension?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,12}")) }
+                    val name = kotlin.uuid.Uuid.random().toString() + (ext?.let { ".$it" } ?: "")
+                    if (draft) copyDraftMedia(u, name) else {
+                        val dest = NSTemporaryDirectory() + name
+                        if (NSFileManager.defaultManager.copyItemAtURL(u, NSURL.fileURLWithPath(dest), null)) dest else null
+                    }
                 }
                 dispatch_async(dispatch_get_main_queue()) {
                     got[i] = copy?.let(::PickedFile)
-                    if (--left == 0) onPicked(got.filterNotNull())
+                    if (--left == 0 && active) {
+                        importing(false)
+                        val picked = got.filterNotNull()
+                        if (picked.isNotEmpty()) onPicked(picked)
+                        if (picked.size != results.size) onFailure()
+                    }
                 }
             }
         }
@@ -67,9 +87,21 @@ private fun readFile(path: String): ByteArray {
 }
 
 @Composable
-actual fun rememberPicker(kind: PickKind, max: Int, onPicked: (List<PickedFile>) -> Unit): () -> Unit {
-    val delegate = remember { PickerDelegate(kind, onPicked) }
+actual fun rememberPicker(
+    kind: PickKind,
+    max: Int,
+    importing: (Boolean) -> Unit,
+    onFailure: () -> Unit,
+    onPicked: (List<PickedFile>) -> Unit,
+): () -> Unit {
+    val delegate = remember { PickerDelegate(kind, importing, onFailure, onPicked) }
+    DisposableEffect(delegate) {
+        delegate.active = true
+        onDispose { delegate.active = false }
+    }
     delegate.kind = kind
+    delegate.importing = importing
+    delegate.onFailure = onFailure
     delegate.onPicked = onPicked
     return {
         val config = PHPickerConfiguration().apply {
