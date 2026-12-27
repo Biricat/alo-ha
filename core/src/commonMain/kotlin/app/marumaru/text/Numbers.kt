@@ -1,12 +1,14 @@
 package app.marumaru.text
 
+import app.marumaru.i18n.uiText
+import app.marumaru.platform.localizedInteger
 import app.marumaru.platform.oneDecimal
 
 fun compact(n: Int): String = when {
-    n >= 1_000_000 -> oneDecimal(n / 1_000_000f) + "M"
-    n >= 10_000 -> "${n / 1000}K"
-    n >= 1_000 -> oneDecimal(n / 1000f) + "K"
-    else -> n.toString()
+    n >= 1_000_000 -> uiText.compactMillion(oneDecimal(n / 1_000_000f))
+    n >= 10_000 -> uiText.compactThousand(localizedInteger(n / 1000))
+    n >= 1_000 -> uiText.compactThousand(oneDecimal(n / 1000f))
+    else -> localizedInteger(n)
 }
 
 private val codePointEscape = Regex("""\\x\{([0-9A-Fa-f]+)\}""")

@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.ChoiceChip
 
 import androidx.compose.ui.semantics.contentDescription
@@ -211,7 +212,7 @@ internal fun ReplySortBar(count: Int, sort: ReplySort, onSort: (ReplySort) -> Un
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        Text("$count ${if (count == 1) "reply" else "replies"}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(uiText.countReplies(count), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
         Box {
             app.marumaru.ui.components.TextButton(onClick = { open = true }) {
                 Text(sort.label, color = MaterialTheme.colorScheme.onSurface)
@@ -470,7 +471,7 @@ private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawB
 @Composable
 private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show ${hidden.size} more replies", onClick = onOpen)
+        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = uiText.showMoreReplies(hidden.size), onClick = onOpen)
             .padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
@@ -480,7 +481,7 @@ private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
             }
         }
         Text(
-            if (hidden.size == 1) "Show 1 reply" else "Show ${hidden.size} replies",
+            uiText.showReplies(hidden.size),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp),
         )
     }

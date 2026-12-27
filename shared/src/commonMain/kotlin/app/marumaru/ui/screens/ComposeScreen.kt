@@ -1,6 +1,7 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
+import app.marumaru.platform.localizedInteger
 import app.marumaru.ui.platform.iosNavigation
 import app.marumaru.ui.components.AdaptiveSheet
 import androidx.compose.ui.input.pointer.pointerInput
@@ -857,13 +858,13 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
         val over = most != null && n > most
         Row(
             Modifier.semantics(mergeDescendants = true) {
-                contentDescription = networkName(a.network, a.host) + ": " + (if (most == null) uiText.countCharacters(n) else if (over) uiText.countCharactersTooMany(n - most) else uiText.countOfLimitCharacters(n, most))
+                contentDescription = networkName(a.network, a.host) + ": " + (if (most == null) uiText.countCharacters(n) else if (over) uiText.countCharactersTooMany(n - most) else uiText.countOfLimitCharacters(localizedInteger(n), localizedInteger(most)))
             },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (each.size > 1) NetworkLogo(a.network, Modifier.size(12.dp))
             Text(
-                grouped(n) + (most?.let { " / " + grouped(it) } ?: ""),
+                localizedInteger(n) + (most?.let { " / " + localizedInteger(it) } ?: ""),
                 style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1, fontWeight = if (over) FontWeight.Bold else null,
                 color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -872,7 +873,6 @@ internal fun LengthCounts(vm: FeedViewModel, text: String, cw: String?, to: List
 }
 
 /** 10000 as "10,000". */
-private fun grouped(n: Int) = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
 /** Who can see a post on a private network: says who, and opens the choice as a sheet. */
 @Composable

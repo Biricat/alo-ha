@@ -13,6 +13,10 @@ expect fun parseHttpDate(s: String): Instant?
 /** [x] with one decimal in the phone's number format ("%.1f"). */
 expect fun oneDecimal(x: Float): String
 
+/** A count in the device's digits and grouping, for both visual and spoken labels. */
+expect fun localizedInteger(value: Int): String
+
+
 /** Base64 without line breaks. */
 expect fun base64Encode(b: ByteArray): String
 

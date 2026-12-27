@@ -145,7 +145,7 @@ private fun ServerRow(s: ServerInfo, onClick: () -> Unit) {
             if (s.description.isNotBlank()) Text(s.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val facts = listOfNotNull(
                 s.software?.takeIf { it != "Misskey" },
-                s.users?.let { uiText.countPeople(compact(it)) },
+                s.users?.let { uiText.countPeople(it, compact(it)) },
                 when { s.open == false -> uiText.closed; s.approval -> uiText.approvalNeeded; s.open == true -> uiText.openLabel; else -> null },
                 s.languages.take(3).joinToString(", ") { it.uppercase() }.ifBlank { null },
             )
@@ -177,7 +177,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
                         Text(d.info.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(
                             listOfNotNull(
-                                d.info.users?.let { if (n == Network.Mastodon) uiText.activePeople(compact(it)) else uiText.countPeople(compact(it)) },
+                                d.info.users?.let { if (n == Network.Mastodon) uiText.activePeople(it, compact(it)) else uiText.countPeople(it, compact(it)) },
                                 when { d.info.open == false -> uiText.signUpsClosed; d.info.approval -> uiText.signUpsNeedApproval; d.info.open == true -> uiText.openForSignUps; else -> null },
                                 d.version?.let { "v$it" },
                             ).joinToString(" · "),

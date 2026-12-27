@@ -61,6 +61,15 @@ private val decimal = NSNumberFormatter().apply { minimumFractionDigits = 1u; ma
 
 actual fun oneDecimal(x: Float): String = decimal.stringFromNumber(NSNumber(float = x)) ?: x.toString()
 
+private val integers = NSNumberFormatter().apply {
+    numberStyle = platform.Foundation.NSNumberFormatterDecimalStyle
+    maximumFractionDigits = 0u
+    usesGroupingSeparator = true
+}
+
+actual fun localizedInteger(value: Int): String = integers.stringFromNumber(NSNumber(int = value)) ?: value.toString()
+
+
 actual fun base64Encode(b: ByteArray): String = Base64.Default.encode(b)
 
 /** Under 4 GB: iPhone XR, SE and older. */

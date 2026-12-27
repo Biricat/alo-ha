@@ -1,7 +1,6 @@
 package app.marumaru.model
 
 import app.marumaru.config.Brand
-import app.marumaru.i18n.uiText
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 
@@ -25,24 +24,7 @@ enum class Network(
     /** Short vertical video, TikTok-style, from Pixelfed's maker; federated over ActivityPub. */
     Loops("Loops", "Lo", 0xFFF0285A, Layout.Shorts),
     /** Someone's own network, added by address ([PrivateNet]). */
-    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline);
-
-    val forwards get() = when (this) {
-        Mastodon -> uiText.boostCountLabel
-        Misskey -> uiText.renoteCountLabel
-        Bluesky, Nostr -> uiText.repostCountLabel
-        Lemmy -> uiText.crosspostCountLabel
-        Private -> ""
-        else -> uiText.shareCountLabel
-    }
-
-    val appreciations get() = when (this) {
-        Mastodon -> uiText.favouriteCountLabel
-        Misskey -> uiText.reactionCountLabel
-        Lemmy -> uiText.points
-        Nostr -> uiText.zapCountLabel
-        else -> uiText.likeCountLabel
-    }
+    Private("Private", "Pv", 0xFF5C6B7A, Layout.Timeline),
 }
 
 

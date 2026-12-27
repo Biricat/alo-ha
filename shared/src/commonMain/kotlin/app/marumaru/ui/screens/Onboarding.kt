@@ -369,7 +369,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
             Tile(onClick = { onPick(s.domain) }) {
                 Column(Modifier.weight(1f)) {
                     Text(s.name.ifBlank { s.domain }, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(listOfNotNull(s.domain, s.users?.let { uiText.countPeople(compact(it)) }, uiText.approval.takeIf { s.approval }).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1)
+                    Text(listOfNotNull(s.domain, s.users?.let { uiText.countPeople(it, compact(it)) }, uiText.approval.takeIf { s.approval }).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1)
                 }
                 Icon(Ix.ArrowRight, null, tint = Muted, modifier = Modifier.size(18.dp))
             }
