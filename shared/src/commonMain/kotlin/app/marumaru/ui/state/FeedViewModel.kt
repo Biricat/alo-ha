@@ -2094,8 +2094,8 @@ class FeedViewModel : ViewModel() {
         private set
     var inboxErrors by mutableStateOf<List<String>>(emptyList())
         private set
-    var inboxLoading by mutableStateOf(false)
-        private set
+    private var inboxGeneration by mutableStateOf<Long?>(null)
+    val inboxLoading get() = inboxGeneration == feedGeneration
     var inboxKinds by mutableStateOf(NoticeKind.entries.toSet())
 
     /** Only fresh, still-visible events can open a conversation. Never guess from a bare post ID. */
@@ -2126,14 +2126,21 @@ class FeedViewModel : ViewModel() {
     fun refreshInbox() {
         if (inboxLoading || accounts.isEmpty()) return
         cancelInboxPaging()
+        // A sign-in must start its own pass. InboxReads shares any unchanged account's
+        // in-flight request, while only the latest generation can publish its result.
+        val generation = feedGeneration
+        inboxGeneration = generation
+        inboxErrors = emptyList()
         viewModelScope.launch {
-            inboxLoading = true
-            inboxErrors = emptyList()
-            val generation = feedGeneration
             // What answers within the first second is merged together; later answers merge as they come.
             val early = mutableListOf<Notice>()
             var gathering = true
-            val window = launch { kotlinx.coroutines.delay(Timing.GATHER_MS); gathering = false; mergeNotices(early.toList()); early.clear() }
+            fun publishEarly() {
+                gathering = false
+                if (generation == feedGeneration) mergeNotices(early.toList())
+                early.clear()
+            }
+            val window = launch { kotlinx.coroutines.delay(Timing.GATHER_MS); publishEarly() }
             accounts.map { a ->
                 launch {
                     try {
@@ -2145,14 +2152,13 @@ class FeedViewModel : ViewModel() {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        inboxErrors = inboxErrors + "${networkName(a.network, a.host)}: ${e.friendly}"
+                        if (generation == feedGeneration) inboxErrors = inboxErrors + "${networkName(a.network, a.host)}: ${e.friendly}"
                     }
                 }
             }.joinAll()
             window.cancel()
-            gathering = false
-            mergeNotices(early.toList())
-            inboxLoading = false
+            publishEarly()
+            if (inboxGeneration == generation) inboxGeneration = null
         }
     }
 

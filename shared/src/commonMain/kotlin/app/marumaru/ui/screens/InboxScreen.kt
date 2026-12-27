@@ -120,18 +120,19 @@ private fun Notice.headline(): String {
 fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, onFilter: (Boolean) -> Unit, onAddAccount: () -> Unit) {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val covered = LocalCovered.current
-    LaunchedEffect(vm.accounts.map { it.key }, lifecycle, covered, vm.savingData) {
+    val cadence = remember(vm, vm.feedGeneration) { app.marumaru.ui.state.InboxCadence() }
+    LaunchedEffect(cadence, lifecycle, covered, vm.savingData) {
         if (!covered && vm.accounts.isNotEmpty()) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-                vm.refreshInbox()
-                if (!vm.savingData) {
-                    val cadence = app.marumaru.ui.state.InboxCadence()
-                    while (true) {
-                        val newest = vm.notices.firstOrNull()?.id
-                        kotlinx.coroutines.delay(cadence.next(newest))
-                        // A background check must not cancel the page the reader just requested.
-                        if (!vm.inboxLoadingMore) vm.refreshInbox()
-                    }
+                val remaining = cadence.remaining()
+                if (vm.savingData && remaining > 0) return@repeatOnLifecycle
+                kotlinx.coroutines.delay(remaining)
+                while (true) {
+                    // Resuming must not cancel a page the reader just requested.
+                    if (!vm.inboxLoadingMore) vm.refreshInbox()
+                    val delayMs = cadence.next(vm.notices.firstOrNull()?.id)
+                    if (vm.savingData) break
+                    kotlinx.coroutines.delay(delayMs)
                 }
             }
         }
