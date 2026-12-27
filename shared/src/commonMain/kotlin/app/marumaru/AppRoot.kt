@@ -12,6 +12,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
@@ -474,34 +475,46 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
 fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (Tab) -> Unit) {
     val c = MaterialTheme.colorScheme
     val ios = iosNavigation
-    val largeType = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
-    val labelStyle = androidx.compose.ui.text.TextStyle(
-        fontSize = if (ios) 11.sp else 12.sp,
+    val tabs = Tab.entries.filter { it != Tab.Discover || Has.discover }
+    val labels = tabs.map { it.label }
+    val labelStyle = androidx.compose.material3.LocalTextStyle.current.copy(
         lineHeight = if (ios) 13.sp else 16.sp,
         fontWeight = FontWeight.SemiBold,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
-    val measure = if (largeType) androidx.compose.ui.text.rememberTextMeasurer() else null
-    Column(Modifier.background(if (ios) c.background else c.surfaceContainerLow)) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val measure = androidx.compose.ui.text.rememberTextMeasurer()
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().background(if (ios) c.background else c.surfaceContainerLow)
+            .windowInsetsPadding(WindowInsets.navigationBars),
+    ) {
+        // Keep all icons on one baseline. Share surplus space before reducing the labels together.
+        val width = constraints.maxWidth
+        val fit = remember(width, labels, labelStyle, density, measure, ios) {
+            val normal = if (ios) 11 else 12
+            val smallest = (normal / density.fontScale).let { kotlin.math.ceil(it).toInt().coerceIn(9, normal) }
+            val minimum = with(density) { (if (ios) 44.dp else 58.dp).roundToPx() }
+            val gap = with(density) { 8.dp.roundToPx() }
+            (normal downTo smallest).firstNotNullOfOrNull { size ->
+                val style = labelStyle.copy(fontSize = size.sp)
+                val widths = labels.map { measure.measure(it, style, maxLines = 1).size.width + gap }
+                tabWidths(width, minimum, widths)?.let { style to it }
+            }
+        }
         if (ios) HorizontalDivider(thickness = 0.5.dp, color = c.outline)
         Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).heightIn(min = if (ios) 54.dp else 72.dp),
+            Modifier.fillMaxWidth().heightIn(min = if (ios) 54.dp else 72.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Tab.entries.filter { it != Tab.Discover || Has.discover }.forEach { t ->
+            tabs.forEachIndexed { index, t ->
                 val post = t == Tab.Compose
                 val active = t == current && !post
                 val menu = t == Tab.Home || t == Tab.Inbox
                 val source = remember(t) { MutableInteractionSource() }
                 val pressed by source.collectIsPressedAsState()
                 val tint = if (active) c.mainText else c.onSurfaceVariant
-                // At accessibility sizes, let longer names use spare space from short tabs.
-                val weight = if (measure == null) 1f else {
-                    val width = measure.measure(t.label, labelStyle, maxLines = 1).size.width
-                    with(androidx.compose.ui.platform.LocalDensity.current) { (width / 60.dp.toPx()).coerceIn(1f, 1.55f) }
-                }
                 Column(
-                    Modifier.weight(weight)
+                    Modifier.weight(fit?.second?.get(index) ?: 1f)
                         .semantics {
                             if (!post) selected = active
                             if (t == news) stateDescription = uiText.newLabel
@@ -524,13 +537,13 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                         .background(if (active) c.main.copy(alpha = .15f) else Color.Transparent, CircleShape)
                     Box(indicator, contentAlignment = Alignment.Center) {
                         Box {
-                            Icon(if (active) t.selectedIcon else t.icon, null, Modifier.size(if (ios) 25.dp else 24.dp), tint)
+                            Icon(if (active) t.selectedIcon else t.icon, if (fit == null) t.label else null, Modifier.size(if (ios) 25.dp else 24.dp), tint)
                             if (t == news) Box(Modifier.align(Alignment.TopEnd).size(10.dp).background(c.background, CircleShape).padding(1.5.dp).background(c.mainText, CircleShape))
                         }
                     }
-                    Text(
-                        t.label, color = tint, maxLines = if (largeType) 2 else 1, overflow = TextOverflow.Ellipsis,
-                        style = labelStyle,
+                    if (fit != null) Text(
+                        t.label, color = tint, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                        style = fit.first,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     )
                 }
