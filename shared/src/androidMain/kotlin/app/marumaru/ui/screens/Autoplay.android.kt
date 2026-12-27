@@ -76,6 +76,7 @@ private object Metered : ConnectivityManager.NetworkCallback() {
 
 internal actual fun meteredConnection() = Metered.now
 internal actual fun onlineConnection() = Metered.online
+internal actual fun constrainedConnection() = false
 
 /** Whether videos may play on their own right now: the setting, the connection, and Android's "remove animations". */
 actual fun autoplayAllowed(mode: AutoplayMode): Boolean {

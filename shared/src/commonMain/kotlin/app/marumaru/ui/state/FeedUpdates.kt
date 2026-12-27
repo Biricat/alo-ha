@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import app.marumaru.model.Post
+import app.marumaru.model.Network
 import app.marumaru.model.Sort
 import app.marumaru.net.Job
 import app.marumaru.net.Page
@@ -35,6 +36,33 @@ internal class FeedUpdates(private val matches: () -> Boolean = { true }) {
     fun advance(source: Job, page: Page) {
         if (pending.size == LIMIT || !isCurrent() || source.newer == null) return
         page.newest?.takeIf { it.isNotBlank() }?.let { positions[source.key] = it }
+    }
+
+    // The regular classifier can fall back to originals and follows quotes. A background
+    // poll can only check public previews. Leave everything else for an explicit read.
+    private fun canCheck(post: Post): Boolean =
+        post.network != Network.Private && post.media.all { it.preview?.let(::publicPreview) == true } &&
+            (post.quoted?.let(::canCheck) != false)
+
+    suspend fun checkPreviews(
+        source: Job, page: Page, posts: List<Post>, current: () -> Boolean,
+        check: suspend (Post, Int) -> Unit,
+    ) {
+        var checked = 0
+        var complete = true
+        for (post in posts) {
+            if (!post.picturesPending) continue
+            if (checked == 3) return
+            awaitIdle()
+            if (!current() || pending.size == LIMIT) return
+            if (!canCheck(post)) {
+                complete = false
+                continue
+            }
+            check(post, checked++)
+        }
+        // Advancing past a skipped photo would lose it on the next incremental read.
+        if (complete && current()) advance(source, page)
     }
 
     var pending by mutableStateOf(emptyList<Post>())

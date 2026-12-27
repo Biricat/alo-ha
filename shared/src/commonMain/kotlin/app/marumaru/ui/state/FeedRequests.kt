@@ -18,7 +18,21 @@ internal class FeedRequests {
         refreshing[key] = start()
     }
 
-    private fun cancel(key: String) = groups.forEach { it.remove(key)?.cancel() }
+    // Keep a completed pass until refresh. Stop an unfinished pass when its page is
+    // covered, and never let disposal of an old page cancel a newer visit.
+    fun widen(key: String, start: () -> Job): () -> Unit {
+        if (widening[key]?.isCancelled == false) return {}
+        val work = start()
+        widening[key] = work
+        return {
+            if (widening[key] === work && work.isActive) {
+                widening.remove(key)
+                work.cancel()
+            }
+        }
+    }
+
+    fun cancel(key: String) = groups.forEach { it.remove(key)?.cancel() }
 
     fun invalidate(key: String, previous: FeedState): FeedState {
         cancel(key)

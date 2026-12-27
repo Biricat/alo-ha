@@ -5,6 +5,7 @@ import app.marumaru.features.Sources
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.model.Account
+import app.marumaru.model.Media
 import app.marumaru.model.Network
 import app.marumaru.net.HttpError
 import app.marumaru.net.Page
@@ -129,6 +130,39 @@ class FeedUpdatesTest {
         assertEquals(mapOf(a.key to "81", b.key to "281"), both.next)
         assertNull(FeedUpdates().since(a, FeedState()))
         assertNull(updates.since(source("same.example", key = a.key), both))
+    }
+
+    @Test fun pollingChecksOnlyPublicPreviewsAndRetainsSkippedRowsForTheNextRead() = runBlocking {
+        val reader = Account(Network.Mastodon, "social.example", "@a", "test")
+        val a = Sources.following(listOf(reader)) {}.single()
+        val feed = FeedState(newest = mapOf(a.key to "100"))
+        val media = Media("https://media.example/full.jpg", "https://media.example/small.jpg", null)
+        val ready = post("preview").copy(picturesPending = true, media = listOf(media))
+        val original = ready.copy(id = "original", media = listOf(media.copy(thumb = null)))
+        val privatePost = ready.copy(id = "private", network = Network.Private)
+        val hidden = listOf(original, privatePost, ready.copy(id = "quote", quoted = original),
+            ready.copy(id = "mixed", media = ready.media + original.media),
+            ready.copy(id = "protected", media = listOf(media.copy(thumb = "https://private.example/photo"))))
+        val checks = mutableListOf<String>()
+        suspend fun read(posts: List<Post>) {
+            updates.checkPreviews(a, Page(posts, null, "110"), posts, { true }) { post, index ->
+                checks += "${post.id}-$index"
+            }
+        }
+        try {
+            PrivateNet.useAccounts(listOf(Account(Network.Private, "private.example", "@a", "test")))
+            read(hidden + ready)
+            assertEquals(listOf("preview-0"), checks)
+            assertEquals("100", updates.since(a, feed))
+            checks.clear()
+            read(List(4) { ready.copy(id = "p$it") })
+            assertEquals(listOf("p0-0", "p1-1", "p2-2"), checks)
+            assertEquals("100", updates.since(a, feed))
+            read(listOf(ready))
+            assertEquals("110", updates.since(a, feed))
+        } finally {
+            PrivateNet.useAccounts(emptyList())
+        }
     }
 
     @Test fun doNotAdvanceAnInvalidOrFullBufferPastUnstagedRows() {

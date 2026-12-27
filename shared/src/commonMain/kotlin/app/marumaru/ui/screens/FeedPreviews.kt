@@ -58,7 +58,7 @@ internal fun PreparePreviews(
     current: Boolean,
     window: () -> PreviewWindow?,
 ) {
-    if (!current || LocalCovered.current || display.media == MediaMode.Hidden || vm.savingData) return
+    if (!current || LocalCovered.current || display.media == MediaMode.Hidden || !vm.canPrepareFeed) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
     if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
     val rows by rememberUpdatedState(posts)

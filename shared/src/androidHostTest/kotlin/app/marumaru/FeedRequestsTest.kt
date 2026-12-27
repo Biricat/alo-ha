@@ -16,6 +16,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FeedRequestsTest {
+    @Test fun customSearchEndsOnCoverAndOnlyRepeatsIfInterruptedOrRefreshed() {
+        val requests = FeedRequests()
+        val key = "custom:coast"
+        val first = Job()
+        val leave = requests.widen(key) { first }
+        leave()
+        assertTrue(first.isCancelled)
+        val retry = Job()
+        val hide = requests.widen(key) { retry }
+        leave()
+        assertTrue(retry.isActive)
+        retry.complete()
+        hide()
+        requests.widen(key) { error("Already checked this feed version") }
+        requests.refresh(key) { Job() }
+        val fresh = Job()
+        requests.widen(key) { fresh }
+        requests.cancel(key)
+        assertTrue(fresh.isCancelled)
+    }
+
     @Test fun repeatedPullsJoinUntilSourceChangesSupersedeTheOldRefresh() {
         val requests = FeedRequests()
         val key = FollowingTab.key

@@ -73,6 +73,7 @@ import app.marumaru.ui.screens.CommentRulesScreen
 import app.marumaru.ui.screens.ComposeScreen
 import app.marumaru.ui.screens.ConnectionsScreen
 import app.marumaru.ui.screens.CustomFeedEditor
+import app.marumaru.ui.screens.CustomFeedExpansion
 import app.marumaru.ui.screens.DiscoverScreen
 import app.marumaru.ui.screens.EditProfileScreen
 import app.marumaru.ui.screens.FeedsScreen
@@ -660,6 +661,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
         }
     }
     val visible = current && !LocalCovered.current
+    if (visible) CustomFeedExpansion(vm, tab)
     if (visible && tab == ForYouTab) {
         // A pull can finish after a thread, another tab or a background transition.
         androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
@@ -669,7 +671,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
         }
     }
     val active = visible && state.loaded && !state.loading && updates.isCurrent()
-    if (active && !vm.savingData && app.marumaru.ui.screens.onlineConnection()) {
+    if (active && vm.canPrepareFeed) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(updates, lifecycle) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { vm.prepareUpdates(tab, updates) }

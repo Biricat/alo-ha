@@ -145,11 +145,14 @@ private object Metered {
         private set
     var now by mutableStateOf(true)
         private set
+    var constrained by mutableStateOf(false)
+        private set
     init {
         val monitor = platform.Network.nw_path_monitor_create()
         platform.Network.nw_path_monitor_set_update_handler(monitor) { path ->
+            constrained = platform.Network.nw_path_is_constrained(path)
+            now = platform.Network.nw_path_is_expensive(path) || constrained
             online = platform.Network.nw_path_get_status(path) == platform.Network.nw_path_status_satisfied
-            now = platform.Network.nw_path_is_expensive(path) || platform.Network.nw_path_is_constrained(path)
         }
         platform.Network.nw_path_monitor_set_queue(monitor, platform.darwin.dispatch_get_main_queue())
         platform.Network.nw_path_monitor_start(monitor)
@@ -158,6 +161,7 @@ private object Metered {
 
 internal actual fun meteredConnection() = Metered.now
 internal actual fun onlineConnection() = Metered.online
+internal actual fun constrainedConnection() = Metered.constrained
 
 actual fun autoplayAllowed(mode: AutoplayMode): Boolean {
     if (mode == AutoplayMode.Never) return false

@@ -128,8 +128,11 @@ import app.marumaru.networks.nostr.NostrSign
 import app.marumaru.networks.private.NetManifest
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.screens.AutoplayMode
+import app.marumaru.ui.screens.allowPrefetch
+import app.marumaru.ui.screens.constrainedConnection
 import app.marumaru.ui.screens.meteredConnection
 import app.marumaru.ui.screens.onlineConnection
+import app.marumaru.ui.screens.shouldSaveData
 import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -334,7 +337,11 @@ class FeedViewModel : ViewModel() {
         if (f != draftFeed || draftTab == null) {
             draftFeed = f
             draftRun?.cancel()
-            draftTab?.let { old -> feeds = feeds - old.key; jobsFor.remove(old.key) }
+            draftTab?.let { old ->
+                requests.cancel(old.key)
+                feeds = feeds - old.key
+                jobsFor.remove(old.key)
+            }
             val tab = HomeTab("custom-draft:${draftCount++}", f.name, FeedSource(CustomFeed.CUSTOM, Network.Mastodon, "custom", f.id, f.name, ""))
             draftTab = tab
             draftRun = viewModelScope.launch {
@@ -348,6 +355,7 @@ class FeedViewModel : ViewModel() {
     /** Leaving the editor: the preview's posts go. */
     fun endPreview() {
         draftRun?.cancel()
+        draftTab?.let { requests.cancel(it.key) }
         feeds = feeds.filterKeys { !it.startsWith("custom-draft:") }
         jobsFor.keys.removeAll { it.startsWith("custom-draft:") }
         draftTab = null; draftFeed = null
@@ -589,7 +597,8 @@ class FeedViewModel : ViewModel() {
 
     var dataSaver by mutableStateOf(settings.getBoolean("dataSaver", false))
         private set
-    val savingData get() = dataSaver && meteredConnection()
+    val savingData get() = shouldSaveData(dataSaver, meteredConnection(), constrainedConnection())
+    internal val canPrepareFeed get() = allowPrefetch(onlineConnection(), savingData)
 
     fun changeDataSaver(on: Boolean) {
         dataSaver = on
@@ -817,7 +826,7 @@ class FeedViewModel : ViewModel() {
     /** Only called by a resumed, visible Home page. An inactive tab never owns a polling timer. */
     internal suspend fun prepareUpdates(tab: HomeTab, updates: FeedUpdates) {
         val ranked = tab == ForYouTab
-        fun valid() = updates.isCurrent() && !savingData && onlineConnection()
+        fun valid() = updates.isCurrent() && canPrepareFeed
         fun current() = valid() && !app.marumaru.platform.savingPower()
         kotlinx.coroutines.coroutineScope {
             if (current()) launch { widen(tab, updates) }
@@ -881,13 +890,9 @@ class FeedViewModel : ViewModel() {
                                 useful += updates.offer(ordered, feed(tab).posts, seenIds, ranked, sort = sortOf(tab)) { visibleUpdates(tab, it) }
                             }
                             stage(ready)
-                            // Only a few thumbnails merit speculative checks. A slow check never
-                            // withholds already readable rows or reveals unclassified media.
-                            if (current()) tagged.filter { it.picturesPending }.take(3).forEachIndexed { i, post ->
-                                if (current()) stage(listOf(checkOne(post, LATER + i)))
+                            updates.checkPreviews(source, page, tagged, current) { post, index ->
+                                stage(listOf(checkOne(post, LATER + index)))
                             }
-                            // Keep the previous lower bound when the speculative photo budget ran out.
-                            if (current() && tagged.count { it.picturesPending } <= 3) updates.advance(source, page)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (error: Exception) {
@@ -1053,7 +1058,7 @@ class FeedViewModel : ViewModel() {
     }
 
     // The foreground feed owns speculative work. Cancelling its job also cancels Coil requests.
-    internal val previewQueue = PreviewQueue(viewModelScope, allowed = { !savingData && !app.marumaru.platform.savingPower() })
+    internal val previewQueue = PreviewQueue(viewModelScope, allowed = { canPrepareFeed && !app.marumaru.platform.savingPower() })
     private fun cancelPrefetch() = previewQueue.cancel()
 
     /** [posts] sorted as Home's sort asks. Each batch is sorted on its own and added below, so a feed never reshuffles. */
@@ -1094,17 +1099,6 @@ class FeedViewModel : ViewModel() {
     // A directory lookup must not consume every slot before the known hosts get a turn.
     private val directorySlots = kotlinx.coroutines.sync.Semaphore(1)
 
-    init {
-        viewModelScope.launch {
-            androidx.compose.runtime.snapshotFlow { !onlineConnection() || savingData }.collect { paused ->
-                if (paused) {
-                    requests.widening.values.forEach { it.cancel() }
-                    requests.widening.clear()
-                }
-            }
-        }
-    }
-
     private data class HostPage(val page: Page, val ms: Long, val fromCache: Boolean, val connection: String)
 
     /** Share a small request budget across All, For you and custom tabs. The directory can be slow,
@@ -1117,7 +1111,7 @@ class FeedViewModel : ViewModel() {
         val account = accounts.firstOrNull { it.network == n }
         val operation = custom?.second?.kind?.name ?: "trends"
         var added = 0
-        fun current() = generation == feedGeneration && feed(tab).version == version && !savingData && onlineConnection() && !app.marumaru.platform.savingPower()
+        fun current() = generation == feedGeneration && feed(tab).version == version && canPrepareFeed && !app.marumaru.platform.savingPower()
         fun allowed(host: String) = !app.marumaru.model.domainBlocked(host.lowercase(), Discover.blockedServers)
         if (!current()) return@coroutineScope
 
@@ -1226,8 +1220,8 @@ class FeedViewModel : ViewModel() {
         val version = feed(tab).version
         val generation = feedGeneration
         firstScreenReady()
-        if (coolingDown() || version != feed(tab).version || generation != feedGeneration || savingData ||
-            !onlineConnection() || app.marumaru.platform.savingPower()
+        if (coolingDown() || version != feed(tab).version || generation != feedGeneration ||
+            !canPrepareFeed || app.marumaru.platform.savingPower()
         ) return
         if (tab == ForYouTab) {
             val pool = publicCopies(visibleRows(feed(tab).posts + updates.pending), profileLinks)
@@ -1257,14 +1251,16 @@ class FeedViewModel : ViewModel() {
     }
 
     /** Each server with a cursor remains independently pageable in the custom feed. */
-    private fun widenCustom(tab: HomeTab, feed: CustomFeed) {
-        requests.widening.remove(tab.key)?.cancel()
+    internal fun widenCustom(tab: HomeTab): () -> Unit {
+        val feed = customFor(tab) ?: return {}
         val version = feed(tab).version
-        requests.widening[tab.key] = viewModelScope.launch {
-            firstScreenReady()
-            feed.sources.forEach { source ->
-                CustomFeeds.everyServerOf(feed, source).forEach { n ->
-                    launch { widenHosts(tab, version, n, feed to source) }
+        return requests.widen(tab.key) {
+            viewModelScope.launch {
+                firstScreenReady()
+                feed.sources.forEach { source ->
+                    CustomFeeds.everyServerOf(feed, source).forEach { n ->
+                        launch { widenHosts(tab, version, n, feed to source) }
+                    }
                 }
             }
         }
@@ -1509,9 +1505,6 @@ class FeedViewModel : ViewModel() {
         val before = feed(tab)
         val next = f(before)
         feeds = feeds + (tab.key to next)
-        if (before.loading && !next.loading) {
-            customFor(tab)?.let { widenCustom(tab, it) }
-        }
         if (next.loaded && !next.loading && next.updatedAt != null && next.updatedAt != before.updatedAt) {
             saveFeed(tab.key, next.posts, next.updatedAt)
         }

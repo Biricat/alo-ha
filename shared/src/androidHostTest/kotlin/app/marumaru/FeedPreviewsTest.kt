@@ -7,8 +7,10 @@ import app.marumaru.model.Media
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.networks.private.PrivateNet
+import app.marumaru.ui.screens.allowPrefetch
 import app.marumaru.ui.screens.previewWindow
 import app.marumaru.ui.screens.requests
+import app.marumaru.ui.screens.shouldSaveData
 import app.marumaru.ui.state.Preview
 import app.marumaru.ui.state.PreviewQueue
 import app.marumaru.ui.state.previewServer
@@ -17,6 +19,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,6 +29,43 @@ class FeedPreviewsTest {
     private fun photo(i: Int) = Post("$i", Network.Mastodon, "Lee", "@lee", null, Epoch, "Test",
         media = listOf(Media("https://photos.example/$i-original.jpg", thumb(i), 1f)))
     private val filter = FilterSpec(muted = listOf("spoiler"))
+
+    @Test fun lowDataModeIsIndependentOfTheMeteredPreference() {
+        for (metered in listOf(false, true)) {
+            assertTrue(shouldSaveData(dataSaver = false, metered = metered, constrained = true))
+            assertFalse(shouldSaveData(dataSaver = false, metered = metered, constrained = false))
+            assertEquals(metered, shouldSaveData(dataSaver = true, metered = metered, constrained = false))
+        }
+    }
+
+    @Test fun losingConnectivityOrEnteringLowDataModeStopsQueuedPreviews() = runBlocking {
+        val one = Preview(thumb(1), 360, 360)
+        val two = Preview(thumb(2), 360, 360)
+        val calls = mutableListOf<Preview>()
+        var online = true
+        var constrained = false
+        val queue = PreviewQueue(this, { allowPrefetch(online, shouldSaveData(false, true, constrained)) }) {
+            calls += it
+            constrained = true
+        }
+        suspend fun drain() = coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+        try {
+            queue.update(this, listOf(one, two))
+            online = false
+            drain()
+            assertTrue(calls.isEmpty())
+            online = true
+            queue.update(this, listOf(one, two))
+            drain()
+            assertEquals(listOf(one), calls)
+            constrained = false
+            queue.update(this, listOf(two))
+            drain()
+            assertEquals(listOf(one, two), calls)
+        } finally {
+            queue.cancel()
+        }
+    }
 
     @Test fun screenAheadFollowsDirectionEvenWhenAPageArrivesAtRest() {
         val posts = List(30, ::photo)
