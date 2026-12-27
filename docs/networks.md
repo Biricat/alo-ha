@@ -12,7 +12,7 @@ The table tracks the current client code. Live server behavior is unverified unl
 | Pixelfed | Public photos, browser sign-in | Text and photos | Favorite, boost if allowed by server | Photo required for new posts | Mute, block, report, block server |
 | Lemmy | Communities, account sign-in | Comments with text or photos | Vote, downvotes depend on server. Gap in reposts | Title and community required, photos embedded in body | Block, report a post or comment, block server |
 | PeerTube | Videos, account sign-in | Text comments, nested discussions and retry | Rate video. Gaps in comment likes and reposts | Video and title required, server needs a channel | Block channel owner, report, block server |
-| Loops | Videos, browser sign-in. Server requires sign-in for search | Text comments | Like video or comment. Gap in reposts | Video required. Gap in video picker for a Loops-only destination | Block on same server, report |
+| Loops | Videos, browser sign-in. Server requires sign-in for search | Text comments | Like video or comment. Gap in reposts | Video picker for a Loops-only destination. Video required for a new post | Block on same server, report |
 | Nostr | Public notes, public key for reading, signing key for writing | Text | Reaction, repost. Gap in undoing a repost | Text and threads. Gap in photo uploads | Mute list, public report event. Relays decide what to accept |
 
 ## How to check a row

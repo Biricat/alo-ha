@@ -41,7 +41,7 @@ To install Alo-ha on an iPhone running iOS 18.5 or later, [build and sign the ap
 
 ## Build for Android
 
-Requires JDK 17 and the Android SDK.
+Requires JDK 17 and the Android SDK. For tool versions and first launch, see [Android setup](CONTRIBUTING.md#android).
 
 ```
 ./gradlew assembleDebug
@@ -75,6 +75,8 @@ For a release build, follow the [iPhone archive and device checklist](docs/ios-r
 - [Terms](TERMS.md)
 
 ## Contributing
+
+[Start with a clean checkout and make your first change](CONTRIBUTING.md).
 
 [Translate Alo-ha](docs/translating.md) for Android and iPhone.
 
