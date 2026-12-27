@@ -34,11 +34,17 @@ android {
 
     defaultConfig {
         applicationId = brand.id
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
         versionCode = brand.versionCode
         versionName = brand.version
         manifestPlaceholders += mapOf("appName" to brand.name, "appScheme" to brand.scheme, "appIcon" to if (brandIcon != null) "@mipmap/brand_launcher" else "@mipmap/ic_launcher")
+    }
+
+    // Isolate the fixture from every ordinary install, including locally signed debug builds.
+    if (providers.gradleProperty("journeyTest").orNull == "true") {
+        buildTypes.getByName("debug").applicationIdSuffix = ".journey"
     }
 
     // Release key from keystore.properties (git-ignored; the .jks lives outside the repo). Without it, falls back to the debug key.
@@ -165,6 +171,8 @@ dependencies {
     // Nostr signing (Schnorr over secp256k1).
     implementation("fr.acinq.secp256k1:secp256k1-kmp-jni-android:0.24.0")
 
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("junit:junit:4.13.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("fr.acinq.secp256k1:secp256k1-kmp-jni-jvm:0.24.0")
 }
