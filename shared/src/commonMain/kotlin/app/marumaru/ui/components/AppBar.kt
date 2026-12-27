@@ -15,6 +15,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.BasicTextField
@@ -182,6 +184,7 @@ fun AppBarTitle(
         title?.let {
             Text(
                 text = it,
+                modifier = Modifier.semantics { heading() },
                 style = if (iosNavigation) MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold) else androidx.compose.material3.LocalTextStyle.current,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

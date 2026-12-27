@@ -109,6 +109,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -589,19 +591,24 @@ private fun QuotedPost(q: Post) {
     }
 }
 
+private fun canForward(p: Post, vm: FeedViewModel?) =
+    p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
+            (p.network in Social.fediverse && vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
+
 /** TalkBack actions on a whole post, so a post's buttons don't each need to be found by swiping. */
 @Composable
 private fun Modifier.postActions(p: Post): Modifier {
     val env = LocalPostEnv.current
     val actions = buildList {
         add(CustomAccessibilityAction(p.network.reactionAction(p.liked)) { env.like(p); true })
+        if (p.network == Network.Lemmy) add(CustomAccessibilityAction(if (p.disliked) uiText.removeDownvote else uiText.downvote) { env.downvote(p); true })
         add(CustomAccessibilityAction(uiText.reply) { env.reply(p); true })
-        if (p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey)) add(CustomAccessibilityAction(p.network.forwardAction(p.reposted)) { env.repost(p); true })
+        if (canForward(p, env.vm)) add(CustomAccessibilityAction(p.network.forwardAction(p.reposted)) { env.repost(p); true })
         env.vm?.takeIf { p.network in PostActions.canBookmark }?.let { vm -> add(CustomAccessibilityAction(if (p.bookmarked) uiText.removeBookmark else uiText.bookmark) { vm.toggleBookmark(p); true }) }
         add(CustomAccessibilityAction(uiText.openProfile) { env.openProfile(p); true })
         if (p.network != Network.Private) add(CustomAccessibilityAction(uiText.share) { env.share(p); true })
     }
-    return semantics { customActions = actions }
+    return semantics(mergeDescendants = true) { isTraversalGroup = true; customActions = actions }
 }
 
 /** A poll: vote by tapping an option (or several, then Vote), results once you've voted or it closed. */
@@ -725,8 +732,7 @@ fun Counts(p: Post) {
         }
         Stat(Ix.Message, p.replies, { uiText.countReplies(it) }, false, uiText.reply) { env.reply(p) }
         // Lemmy and PeerTube posts can be boosted too, from a Mastodon/Misskey/Pixelfed account.
-        val boostable = p.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Bluesky, Network.Misskey) ||
-            (p.network in Social.fediverse && env.vm?.accounts?.any { Social.canActOn(it, p) && it.network in setOf(Network.Mastodon, Network.Friendica, Network.Misskey, Network.Pixelfed) } == true)
+        val boostable = canForward(p, env.vm)
         val quotable = p.network != Network.Private && env.vm != null
         if (boostable || quotable) Box {
             var menu by remember { mutableStateOf(false) }
@@ -757,6 +763,7 @@ private fun Stat(icon: ImageVector, n: Int?, describe: ((Int) -> String)?, activ
             .clickable(role = Role.Button, onClick = onClick)
             .sizeIn(minWidth = target, minHeight = target)
             .semantics(mergeDescendants = true) {
+                if (active) selected = true
                 contentDescription = listOfNotNull(action, n?.let { describe?.invoke(it) }, if (active) uiText.yours else null).joinToString(", ")
             }
             .padding(horizontal = 2.dp, vertical = 6.dp),
@@ -811,7 +818,8 @@ fun MediaImage(
                 !hidden && m.url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> m.url
                 else -> m.thumb ?: m.url
             },
-            contentDescription = if (hidden) null else m.alt,
+            contentDescription = if (hidden) null else m.alt?.takeIf { it.isNotBlank() }
+                ?: uiText.attachmentPosition(if (m.video) uiText.video else uiText.image, localizedInteger(index + 1), localizedInteger(p.media.size.coerceAtLeast(1))),
             contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
             onSuccess = { s ->
                 if (m.aspect == null) s.painter.intrinsicSize.takeIf { it.width > 0 && it.height > 0 }?.let { measuredAspect[m.url] = it.width / it.height }
