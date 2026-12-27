@@ -65,11 +65,53 @@ jobs:
           check_setting CFBundleIdentifier app.id
           check_setting CFBundleShortVersionString app.version
           check_setting CFBundleVersion app.versionCode
+          scheme="$(../config/get.sh app.scheme)"
+          python3 - "$app" "$scheme" <<'PYTHON'
+          import plistlib
+          import sys
+          from pathlib import Path
+          from xml.parsers.expat import ExpatError
+
+          app = Path(sys.argv[1])
+          scheme = sys.argv[2]
+
+          def read_plist(name):
+              try:
+                  data = plistlib.loads((app / name).read_bytes())
+              except (OSError, ValueError, ExpatError) as exc:
+                  sys.exit(f"::error::Cannot read Aloha.app/{name} ({exc})")
+              if not isinstance(data, dict):
+                  sys.exit(f"::error::Expected a dictionary in Aloha.app/{name}")
+              return data
+
+          def entries(item, key):
+              if not isinstance(item, dict) or not isinstance(item.get(key), list):
+                  sys.exit(f"::error::Missing or malformed {key} array in the archived app")
+              return item[key]
+
+          info = read_plist("Info.plist")
+          if not any(scheme in entries(url, "CFBundleURLSchemes") for url in entries(info, "CFBundleURLTypes")):
+              sys.exit("::error::The archived app does not register app.scheme for sign-in callbacks")
+          task = info["CFBundleIdentifier"] + ".inbox"
+          if task not in entries(info, "BGTaskSchedulerPermittedIdentifiers"):
+              sys.exit(f"::error::The archived app does not allow background task {task}")
+          if "fetch" not in entries(info, "UIBackgroundModes"):
+              sys.exit("::error::The archived app is missing the fetch background mode for inbox refresh")
+
+          privacy = read_plist("PrivacyInfo.xcprivacy")
+          category = "NSPrivacyAccessedAPICategoryUserDefaults"
+          if not any(
+              isinstance(api, dict) and api.get("NSPrivacyAccessedAPIType") == category
+              and "CA92.1" in entries(api, "NSPrivacyAccessedAPITypeReasons")
+              for api in entries(privacy, "NSPrivacyAccessedAPITypes")
+          ):
+              sys.exit("::error::The app privacy manifest must declare CA92.1 for UserDefaults")
+          PYTHON
           xcrun lipo "$app/$(read_key CFBundleExecutable)" -verify_arch arm64
           for asset in universal_sentence_encoder.tflite nsfw_mobilenet.tflite classifiers.json; do
             test -s "$app/$asset" || { echo "::error::Missing or empty resource $asset"; exit 1; }
           done
-          echo "Verified unsigned arm64 archive for $(read_key CFBundleShortVersionString) ($(read_key CFBundleVersion)), including bundle ID and bundled models." >> "$GITHUB_STEP_SUMMARY"
+          echo "Verified unsigned arm64 archive for $(read_key CFBundleShortVersionString) ($(read_key CFBundleVersion)) at commit $GITHUB_SHA. Checked identity, sign-in scheme, inbox refresh, UserDefaults privacy reason and bundled models." >> "$GITHUB_STEP_SUMMARY"
       - name: Pack the generated project
         run: |
           tar czf "$RUNNER_TEMP/iphone.tgz" Aloha.xcodeproj Aloha.xcworkspace Pods -C .. shared/build/xcode-frameworks
