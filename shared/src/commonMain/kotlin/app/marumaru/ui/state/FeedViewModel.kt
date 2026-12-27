@@ -2731,6 +2731,13 @@ class FeedViewModel : ViewModel() {
         } else persist()
     }
 
+    internal fun flushReplyDrafts() {
+        if (saveReplies?.isActive != true) return
+        saveReplies?.cancel()
+        saveReplies = null
+        prefs.edit { putString("drafts", json.encodeToString(storedDrafts)) }
+    }
+
     fun saveDraft(d: SavedDraft, typing: Boolean = false) {
         if (d.availableTo(accounts)) storeDrafts(storedDrafts.updated(d), typing)
     }
