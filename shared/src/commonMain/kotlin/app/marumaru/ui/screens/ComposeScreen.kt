@@ -391,6 +391,8 @@ fun ComposeScreen(
             keep()
         }
     }
+    // Home, screen lock or a system sheet can suspend the typing delay.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { keep() }
     DisposableEffect(Unit) { onDispose { uploads.cancel(); keep() } }
     val discard = {
         sent = true

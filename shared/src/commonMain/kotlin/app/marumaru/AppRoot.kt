@@ -136,6 +136,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -268,6 +271,7 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 @Composable
 fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { vm.flushReplyDrafts() }
     LaunchedEffect(vm, lifecycle) {
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             launch { vm.checkCommentsWhileVisible() }
@@ -330,7 +334,13 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         }
         BackHandler(enabled = top == null && tab != Tab.Home) { tab = Tab.Home }
 
-        Box(Modifier.fillMaxSize()) {
+        // Custom bars handle the keyboard and home indicator themselves. Keep their controls
+        // clear of the notch in either landscape orientation, leaving full-screen media edge to edge.
+        val insetSides = iosNavigation && top !is Route.MediaOf && top !is Route.Watch && top !is Route.YouTube
+        val sides = if (insetSides) Modifier
+            .background(if (vm.onboarding) Color.Black else MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier
+        Box(Modifier.fillMaxSize().then(sides)) {
             // While a screen covers the tabs, their videos stop (or you'd hear two at once).
             if (vm.onboarding) OnboardingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null)) {
             Scaffold(
