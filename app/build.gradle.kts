@@ -1,5 +1,12 @@
 import java.util.Properties
 
+buildscript {
+    if (Brand(rootDir).fcm) {
+        repositories { google(); mavenCentral() }
+        dependencies { classpath("com.google.gms:google-services:4.4.4") }
+    }
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -8,6 +15,7 @@ plugins {
 
 /** This app's settings: config/app.properties, and brand/app.properties in a fork. */
 val brand = Brand(rootDir)
+if (brand.fcm) apply(plugin = "com.google.gms.google-services")
 
 // A fork's app icon: brand/icon.png, square, on theme.icon.background.
 val brandIcon = brand.folder.resolve("icon.png").takeIf { it.exists() }?.let { png ->
@@ -61,7 +69,9 @@ android {
     }
 
     // Build types come over main, so a fork's own resources (brand/android/res) replace the app's.
+    sourceSets.getByName("main").kotlin.srcDir(if (brand.fcm) "src/fcm/kotlin" else "src/poll/kotlin")
     buildTypes.configureEach {
+        if (brand.fcm) sourceSets.getByName(name).manifest.srcFile("src/fcm/AndroidManifest.xml")
         val own = sourceSets.getByName(name).res
         brand.folder.resolve("android/res").takeIf { it.exists() }?.let { own.srcDir(it) }
     }
@@ -114,6 +124,7 @@ configurations.all { resolutionStrategy.force("androidx.graphics:graphics-shapes
 if (!file("src/main/jniLibs").exists()) logger.warn("No native libraries: run native/bergamot/build.sh, or this build can't translate or detect languages.")
 
 dependencies {
+    if (brand.fcm) implementation("com.google.firebase:firebase-messaging:26.0.3")
     implementation(platform("androidx.compose:compose-bom-beta:2026.10.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")

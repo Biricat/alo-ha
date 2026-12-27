@@ -24,6 +24,7 @@ import app.marumaru.model.ThemeMode
 import app.marumaru.model.Topics
 import app.marumaru.model.threadsDomains
 import app.marumaru.net.get
+import app.marumaru.ui.state.Background
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.theme.Ix
@@ -305,6 +306,15 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
             if (on) ask() else vm.setNotifications(on)
         },
     )
+    if (Background.push != null && vm.notificationsOn && vm.accounts.any { it.network == Network.Private && it.host == Brand.PRIVATE_SERVER }) {
+        SwitchPreferenceWidget(
+            title = "Faster notifications",
+            subtitle = "Use Firebase to check ${Brand.PRIVATE_NAME} sooner. Google receives a device identifier and delivery times. Message text stays private.",
+            icon = Ix.Notification,
+            checked = vm.pushOn,
+            onCheckedChanged = vm::setPrivatePush,
+        )
+    }
 }
 
 /** Where Alo-ha reads networks you haven't signed in to: a server per network, and Nostr's relays. */

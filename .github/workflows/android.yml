@@ -44,6 +44,15 @@ jobs:
       - name: Build the native libraries from source
         if: steps.native.outputs.cache-hit != 'true'
         run: native/bergamot/build.sh
+      - name: Configure optional private push
+        if: hashFiles('brand/app.properties') != ''
+        env:
+          CLIENT_JSON: ${{ secrets.FCM_ANDROID_CLIENT_JSON }}
+        run: |
+          if [ "$(config/get.sh push.provider)" = fcm ]; then
+            [ -n "$CLIENT_JSON" ] || { echo "::error::Set FCM_ANDROID_CLIENT_JSON for this fork"; exit 1; }
+            printf '%s' "$CLIENT_JSON" > app/google-services.json
+          fi
       - run: ./gradlew :app:assembleDebug
       - name: Check what's in the APKs
         run: |
@@ -55,9 +64,15 @@ jobs:
             dir=$(mktemp -d); unzip -q "$apk" -d "$dir"
             find "$dir/lib" -name 'libmarumaru_*.so' | grep -q libmarumaru_lid.so || { echo "::error::Language detection library missing"; exit 1; }
             case $apk$(config/get.sh feature.translation) in *armeabi*|*false) ;; *) find "$dir/lib" -name libmarumaru_bergamot.so | grep -q . || { echo "::error::Translation library missing"; exit 1; } ;; esac
-            # Classes and addresses of Google's log uploader, and the removed AI providers.
-            if grep -alE 'firebaselogging|CctBackendFactory|CctTransportBackend|datatransport/runtime/backends|api\.openai\.com|api\.anthropic\.com' "$dir"/classes*.dex; then
-              echo "::error::Google's log uploader or an AI provider is in the APK"; exit 1
+            # Keep the log uploader and analytics out of both variants.
+            forbidden='api\.openai\.com|api\.anthropic\.com|firebase/analytics/FirebaseAnalytics|firebaselogging|CctBackendFactory|CctTransportBackend|datatransport/runtime/backends'
+            if [ "$(config/get.sh push.provider)" = fcm ]; then
+              grep -aq 'app/marumaru/InboxMessagingService' "$dir"/classes*.dex || { echo "::error::Missing inbox service"; exit 1; }
+            else
+              forbidden="$forbidden|firebase/messaging/FirebaseMessaging"
+            fi
+            if grep -alE "$forbidden" "$dir"/classes*.dex; then
+              echo "::error::Unexpected Google or AI provider in the APK"; exit 1
             fi
           done
 
@@ -150,3 +165,11 @@ jobs:
           refused "start.theme=blue" "start.theme must be"
           refused "app.contact=hello" "app.contact must be"
           refused "feature.disco=true" "unknown setting feature.disco"
+          refused "push.provider=unknown" "push.provider must be"
+      - name: Compile an opt-in private fork with a dummy Firebase project
+        run: |
+          echo 'push.provider=fcm' >> brand/app.properties
+          cat > app/google-services.json <<'EOF'
+          {"project_info":{"project_id":"test-fork","project_number":"123456789012"},"client":[{"client_info":{"mobilesdk_app_id":"1:123456789012:android:0000000000000000","android_client_info":{"package_name":"org.example.friends"}},"api_key":[{"current_key":"placeholder-for-compilation-only"}]}],"configuration_version":"1"}
+          EOF
+          ./gradlew :app:assembleDebug :core:testAndroidHostTest --tests "app.marumaru.ForkTest" --tests "app.marumaru.PrivatePushTest"

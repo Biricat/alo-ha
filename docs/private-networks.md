@@ -119,3 +119,5 @@ alo-ha://join?network=friends.example&code=ABC123
 
 Typing `https://friends.example/join?code=ABC123` into Alo-ha's "Private network" screen works too: the
 code is filled in for them.
+
+For optional Firebase wake-ups on your own server, see [private push](push.md).

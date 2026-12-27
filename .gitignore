@@ -1,6 +1,8 @@
 .gradle/
 build/
 local.properties
+google-services.json
+GoogleService-Info.plist
 .idea/
 *.iml
 .kotlin/
