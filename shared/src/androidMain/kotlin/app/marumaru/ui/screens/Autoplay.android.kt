@@ -50,6 +50,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -100,14 +101,27 @@ fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, act
     val quality = currentVideoQuality(vm, m.aspect)
     LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(p, m, quality.shortSide) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = "Couldn't play this video. ${it.friendly}" }.getOrNull() }
     val player = remember(m.url, loop) {
-        ExoPlayer.Builder(ctx).build().apply {
-            if (loop) repeatMode = Player.REPEAT_MODE_ONE
+        // Repeat mode can prefetch many copies of a short clip before its first frame.
+        // Keep a short rewind window on this player and only replay at the actual end.
+        val builder = ExoPlayer.Builder(ctx)
+        if (loop) builder.setLoadControl(DefaultLoadControl.Builder().setBackBuffer(5_000, false).build())
+        builder.build().apply {
             volume = if (vm.videoMuted) 0f else 1f
         }
     }
     LaunchedEffect(player, quality, m.aspect) { player.limitQuality(quality, (m.aspect ?: 1f) < 1f) }
     DisposableEffect(player) {
-        val l = object : Player.Listener { override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = "Couldn't play this video (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})." } }
+        val l = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (loop && state == Player.STATE_ENDED && player.duration > 0) {
+                    // Seeking leaves playWhenReady alone, including a pause or lost focus at the boundary.
+                    player.seekTo(0)
+                }
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                failed = "Couldn't play this video (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})."
+            }
+        }
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
