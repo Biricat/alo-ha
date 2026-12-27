@@ -5,6 +5,7 @@ import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Notice
+import app.marumaru.model.NoticeKind
 import app.marumaru.net.json
 import app.marumaru.platform.keyValues
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,32 @@ object InboxCheck {
         }
     }
 
-    /** The notification's title, the same on every platform: who, and what kind. */
-    fun title(a: Account, n: Notice) = (n.who?.name ?: a.network.label) + " · " + n.kind.label.lowercase()
+    data class Preview(val title: String, val text: String)
+
+    /** Both platforms build the preview locally, after inbox filtering. */
+    fun preview(a: Account, n: Notice): Preview {
+        if (PrivatePush.owns(a)) return privatePreview(n)
+        val title = (n.who?.name ?: a.network.label) + " · " + n.kind.label.lowercase()
+        return Preview(title, n.text.ifBlank { a.handle })
+    }
+
+    internal fun privatePreview(n: Notice): Preview {
+        val post = n.post
+        val sender = n.who?.name?.takeIf { it.isNotBlank() }
+            ?: n.who?.handle?.takeIf { it.isNotBlank() }
+            ?: post?.author?.takeIf { it.isNotBlank() && (n.kind == NoticeKind.Reply || n.kind == NoticeKind.Mention) }
+            ?: "Someone"
+        val who = sender.trim().replace(Regex("""\s+"""), " ")
+        // A stored summary can still quote a deleted comment. Only quote the currently visible post.
+        val body = post?.takeUnless { it.nsfw || !it.cw.isNullOrBlank() || it.media.any { m -> m.sensitive } }
+            ?.text?.trim().orEmpty()
+        return when (n.kind) {
+            NoticeKind.Reply -> Preview("$who replied", body.ifBlank { "Open your inbox to view the reply" })
+            NoticeKind.Mention -> Preview("$who mentioned you", body.ifBlank { "Open your inbox to view the mention" })
+            NoticeKind.Reaction -> Preview(who, "Liked your post")
+            NoticeKind.Follow -> Preview(who, "Followed you")
+            NoticeKind.Repost -> Preview(who, "Reposted your post")
+            NoticeKind.Other -> Preview(who, n.text.ifBlank { "New activity in your inbox" })
+        }
+    }
 }

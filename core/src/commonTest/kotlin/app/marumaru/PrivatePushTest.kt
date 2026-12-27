@@ -4,6 +4,8 @@ import app.marumaru.features.InboxCheck
 import app.marumaru.features.PrivatePush
 import app.marumaru.model.Network
 import app.marumaru.model.Notice
+import app.marumaru.model.Person
+import app.marumaru.model.Post
 import app.marumaru.model.NoticeKind
 import app.marumaru.networks.private.NetManifest
 import kotlin.test.Test
@@ -20,6 +22,20 @@ class PrivatePushTest {
         assertNull(PrivatePush.endpoint(host, m.copy(features = listOf("push"))))
         listOf("http://friends.example/v1", "https://friends.example.other.net/v1", "https://friends.example@other.net/v1").forEach {
             assertNull(PrivatePush.endpoint(host, m.copy(api = it)))
+        }
+    }
+
+    @Test fun previewsUseTheSenderAndCurrentMessageWithoutRepeatingTheSummary() {
+        val time = Instant.fromEpochMilliseconds(1000)
+        val who = Person(Network.Private, "1", "Maya", "@maya", null, "friends.example")
+        val post = Post("2", Network.Private, who.name, who.handle, null, time, "See you tomorrow 👋")
+        val n = Notice("3", Network.Private, NoticeKind.Reply, who, "maya commented: old text", time, post)
+        assertEquals(InboxCheck.Preview("Maya replied", post.text), InboxCheck.privatePreview(n))
+        assertEquals(InboxCheck.Preview("Maya mentioned you", post.text), InboxCheck.privatePreview(n.copy(kind = NoticeKind.Mention)))
+        assertEquals(InboxCheck.Preview("Maya", "Liked your post"), InboxCheck.privatePreview(n.copy(kind = NoticeKind.Reaction)))
+        assertEquals(InboxCheck.Preview("@maya", "Followed you"), InboxCheck.privatePreview(n.copy(kind = NoticeKind.Follow, who = who.copy(name = ""))))
+        for (hidden in listOf(null, post.copy(cw = "Sensitive"), post.copy(nsfw = true))) {
+            assertEquals("Open your inbox to view the reply", InboxCheck.privatePreview(n.copy(post = hidden)).text)
         }
     }
 

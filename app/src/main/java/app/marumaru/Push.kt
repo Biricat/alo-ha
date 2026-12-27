@@ -45,20 +45,19 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val ctx = applicationContext
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).putExtra("tab", "inbox"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val generic = PrivatePush.owns(a)
-        val title = if (generic) app.marumaru.config.Brand.NAME else InboxCheck.title(a, n)
-        val text = if (generic) "You have a new notification" else n.text.ifBlank { a.handle }
+        val privateAccount = PrivatePush.owns(a)
+        val (title, text) = InboxCheck.preview(a, n)
         NotificationManagerCompat.from(ctx).notify(
             n.id.hashCode(),
             NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setSubText(a.handle.takeUnless { generic })
+                .setSubText(a.handle.takeUnless { privateAccount })
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .setGroup(if (generic) "private" else a.key)
+                .setGroup(if (privateAccount) "private" else a.key)
                 .build(),
         )
     }

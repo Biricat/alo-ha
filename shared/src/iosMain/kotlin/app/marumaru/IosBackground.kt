@@ -56,10 +56,10 @@ object IosBackground {
     private suspend fun checkInbox(wake: Boolean) {
         InboxCheck.run(wake) { a, n ->
             if (!keyValues("settings").getBoolean("notifications", false) || (wake && !pushEnabled())) return@run
-            if (PrivatePush.owns(a)) {
-                if (AccountStore().load().any { it.token == a.token })
-                    show(n.id.hashCode().toString(), Brand.NAME, "You have a new notification")
-            } else show(n.id, InboxCheck.title(a, n), n.text.ifBlank { a.handle })
+            val privateAccount = PrivatePush.owns(a)
+            if (privateAccount && AccountStore().load().none { it.token == a.token }) return@run
+            val (title, text) = InboxCheck.preview(a, n)
+            show(if (privateAccount) n.id.hashCode().toString() else n.id, title, text)
         }
     }
 

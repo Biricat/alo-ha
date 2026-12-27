@@ -309,7 +309,7 @@ private fun NotificationsSwitch(vm: FeedViewModel) {
     if (Background.push != null && vm.notificationsOn && vm.accounts.any { it.network == Network.Private && it.host == Brand.PRIVATE_SERVER }) {
         SwitchPreferenceWidget(
             title = "Faster notifications",
-            subtitle = "Use Firebase to check your inbox sooner. Google receives a device identifier and delivery times. Message text stays private.",
+            subtitle = "Use Firebase to check your inbox sooner. Google receives a device identifier and delivery times. Your phone adds the sender and message preview.",
             icon = Ix.Notification,
             checked = vm.pushOn,
             onCheckedChanged = vm::setPrivatePush,
