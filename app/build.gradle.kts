@@ -15,6 +15,9 @@ plugins {
 
 /** This app's settings: config/app.properties, and brand/app.properties in a fork. */
 val brand = Brand(rootDir)
+// For you also embeds text, even when the topic filters are disabled.
+val includeTextModel = brand.on("feature.topics") || (brand.on("feature.forYou") && brand.networks.isNotEmpty())
+val includePictureModels = brand.on("feature.pictureChecks")
 if (brand.fcm) apply(plugin = "com.google.gms.google-services")
 
 // A fork's app icon: brand/icon.png, square, on theme.icon.background.
@@ -65,6 +68,8 @@ android {
         jniLibs {
             excludes += "**/libmediapipe_tasks_textgenai_jni.so"
             if (!brand.on("feature.translation")) excludes += "**/libmarumaru_bergamot.so"
+            if (!includeTextModel) excludes += "**/libmediapipe_tasks_jni.so"
+            if (!includePictureModels) excludes += setOf("**/libLiteRt.so", "**/liblitert_jni.so")
         }
     }
 
@@ -88,7 +93,14 @@ android {
     }
 
     // The embedding model is memory-mapped, so it must stay uncompressed in the APK.
-    androidResources { noCompress += "tflite" }
+    androidResources {
+        noCompress += "tflite"
+        if (!includeTextModel) ignoreAssetsPatterns += "universal_sentence_encoder.tflite"
+        if (!brand.on("feature.topics")) ignoreAssetsPatterns += "classifiers.json"
+        if (!includePictureModels) {
+            ignoreAssetsPatterns += listOf("nsfw_mobilenet.tflite", "efficientnet_lite0.tflite", "imagenet_labels.txt")
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
