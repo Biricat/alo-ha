@@ -1,5 +1,6 @@
 package app.marumaru.networks.peertube
 
+import app.marumaru.i18n.uiText
 import app.marumaru.model.Account
 import app.marumaru.model.Media
 import app.marumaru.model.Network
@@ -75,6 +76,7 @@ fun peertubeComment(c: JsonElement, host: String, via: String?): Post {
         url = c["url"].str,
         replies = c["totalReplies"].int,
         threadId = c["videoId"].str,
+        replyRoot = c["threadId"].str?.let { it to "" },
         isReply = true,
         nativeId = c["id"].str.orEmpty(),
         host = host,
@@ -94,3 +96,67 @@ fun peertubeChannel(ch: JsonElement, host: String, via: String?) = Person(
     followers = ch["followersCount"].int,
     via = via,
 )
+
+/** Video lists and comment trees use different resources. Numeric comment IDs belong to a
+ * particular video, even when the ID happens to match an unrelated video. */
+internal fun peertubeReplies(
+    p: Post,
+    cursor: String?,
+    read: (String) -> JsonElement = { get(it) },
+): Pair<List<Pair<Post, Int>>, String?> {
+    val start = cursor?.toIntOrNull() ?: 0
+    val videos = "https://${p.host}/api/v1/videos"
+    if (!p.id.startsWith("tube-c:")) {
+        val page = read("$videos/${p.nativeId}/comment-threads?count=30&start=$start&sort=-createdAt")
+        val rows = page["data"].list
+        val more = start + rows.size
+        val next = more.takeIf { rows.isNotEmpty() && it < (page["total"].int ?: Int.MAX_VALUE) }
+        return rows.filterNot { it["isDeleted"].bool || it["heldForReview"].bool }.map {
+            peertubeComment(it, p.host, p.via).copy(threadId = it["videoId"].str ?: p.nativeId) to 1
+        } to next?.toString()
+    }
+
+    val video = p.threadId?.takeIf { it.isNotBlank() } ?: error(uiText.missingCommentPost)
+    val comment = p.nativeId.toLongOrNull() ?: error(uiText.missingCommentPost)
+    val root = p.replyRoot?.first?.toLongOrNull() ?: comment
+    val base = "$videos/$video"
+    val replies = mutableListOf<Pair<Post, Int>>()
+    val seen = mutableSetOf(p.nativeId)
+
+    fun append(node: JsonElement, depth: Int) {
+        val row = node["comment"] ?: return
+        val id = row["id"].str ?: return
+        if (depth > 32 || !seen.add(id) || row["isDeleted"].bool || row["heldForReview"].bool) return
+        if (row["videoId"].str?.let { it != video } == true || row["threadId"].str?.let { it != root.toString() } == true) return
+        val post = peertubeComment(row, p.host, p.via).copy(threadId = video, replyRoot = root.toString() to "")
+        replies += post to depth
+        node["children"].list.forEach { append(it, depth + 1) }
+    }
+
+    fun find(node: JsonElement, depth: Int): JsonElement? {
+        if (depth > 32) return null
+        val row = node["comment"]
+        if (row["isDeleted"].bool || row["heldForReview"].bool) return null
+        if (row["id"].str == p.nativeId) return node
+        return node["children"].list.firstNotNullOfOrNull { find(it, depth + 1) }
+    }
+
+    if (cursor == null) {
+        val tree = read("$base/comment-threads/$root")
+        if (tree["comment"]["id"].str != root.toString()) error(uiText.missingCommentPost)
+        val focus = find(tree, 0)
+        if (focus != null) {
+            val rows = focus["children"].list
+            rows.forEach { append(it, 1) }
+            val next = rows.size.takeIf { it < (focus["totalChildren"].int ?: 0) }
+            return replies to next?.toString()
+        }
+        if (root == comment) error(uiText.missingCommentPost)
+    }
+    // Recent servers may truncate the tree. Fetch only the focused comment's direct page.
+    val page = read("$base/comments/$comment/replies?start=$start&count=30")
+    val rows = page["data"].list
+    rows.forEach { append(it, 1) }
+    val next = (start + rows.size).takeIf { rows.isNotEmpty() && it < (page["total"].int ?: 0) }
+    return replies to next?.toString()
+}

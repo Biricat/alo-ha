@@ -7,6 +7,7 @@ import app.marumaru.model.Media
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.ui.screens.boundPan
+import app.marumaru.ui.screens.pinchOffset
 import app.marumaru.ui.screens.hidesMedia
 import app.marumaru.ui.screens.mediaRevealKey
 import org.junit.Assert.assertEquals
@@ -38,5 +39,15 @@ class MediaInteractionTest {
         assertEquals(Offset(0f, 400f), boundPan(drag, 2f, phone, 0.125f))
         val small = Offset(7f, -4f)
         assertEquals(small, boundPan(small, 3f, phone, 0.5f))
+    }
+
+    @Test fun pinchKeepsTheTouchedPixelUnderTheFingersUntilAnEdge() {
+        val viewport = IntSize(400, 800)
+        val touch = Offset(300f, 250f)
+        val pan = Offset(10f, 15f)
+        val next = pinchOffset(Offset.Zero, 2f, pan, touch, viewport)
+        assertEquals(Offset(-90f, 165f), next)
+        assertEquals(Offset.Zero, pinchOffset(next, .5f, -pan, touch + pan, viewport))
+        assertEquals(pan, pinchOffset(Offset.Zero, 1f, pan, Offset.Unspecified, viewport))
     }
 }

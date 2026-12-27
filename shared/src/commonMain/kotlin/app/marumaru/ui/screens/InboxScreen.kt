@@ -63,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,7 +118,23 @@ private fun Notice.headline(): String {
 /** Notifications from every signed-in account in one list. */
 @Composable
 fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, onFilter: (Boolean) -> Unit, onAddAccount: () -> Unit) {
-    LaunchedEffect(vm.accounts.size) { if (vm.accounts.isNotEmpty()) vm.refreshInbox() }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val covered = LocalCovered.current
+    LaunchedEffect(vm.accounts.map { it.key }, lifecycle, covered, vm.savingData) {
+        if (!covered && vm.accounts.isNotEmpty()) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                vm.refreshInbox()
+                if (!vm.savingData) {
+                    val cadence = app.marumaru.ui.state.InboxCadence()
+                    while (true) {
+                        val newest = vm.notices.firstOrNull()?.id
+                        kotlinx.coroutines.delay(cadence.next(newest))
+                        vm.refreshInbox()
+                    }
+                }
+            }
+        }
+    }
     // First visit with an account: offer notifications (Android 13+ asks for permission).
     val ask = rememberNotificationPermission { granted ->
         if (granted) vm.setNotifications(true)

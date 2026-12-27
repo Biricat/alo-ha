@@ -58,6 +58,7 @@ import app.marumaru.features.Servers
 import app.marumaru.model.Showcase
 import app.marumaru.features.SignUpResult
 import app.marumaru.features.Social
+import app.marumaru.features.InboxTarget
 import app.marumaru.features.Sources
 import app.marumaru.features.Target
 import app.marumaru.features.Thread
@@ -1437,12 +1438,11 @@ class FeedViewModel : ViewModel() {
     /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
     suspend fun moreReplies(t: Thread): Thread {
         val cursor = t.next ?: return t
-        val (more, next) = withContext(Dispatchers.IO) { runCatching { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) } }
-            .getOrElse { if (it is CancellationException) throw it; message = uiText.couldntLoadMoreRepliesReason(it.friendly); return t.copy(next = null) }
+        val (more, next) = withContext(Dispatchers.IO) { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) }
         val known = t.replies.mapTo(HashSet()) { it.first.id }
         val fresh = more.filter { it.first.id !in known }
         val checked = picturesChecked(quickLabels(fresh.map { it.first })).associateBy { it.id }
-        return t.copy(replies = t.replies + fresh.map { (r, d) -> (checked[r.id] ?: r) to d }, next = next?.takeIf { it != cursor && fresh.isNotEmpty() })
+        return t.copy(replies = t.replies + fresh.map { (r, d) -> (checked[r.id] ?: r) to d }, next = next?.takeIf { it != cursor && (fresh.isNotEmpty() || t.focus.network == Network.PeerTube) })
     }
 
     /** [t]'s posts that had pictures to check, now checked (see [picturesChecked]). */
@@ -1700,6 +1700,29 @@ class FeedViewModel : ViewModel() {
         private set
     var inboxKinds by mutableStateOf(NoticeKind.entries.toSet())
 
+    /** Only fresh, still-visible events can open a conversation. Never guess from a bare post ID. */
+    internal suspend fun openAlert(target: String): String? {
+        val reader = InboxTarget.account(target, accounts) ?: return uiText.alertUnavailable
+        val page = try {
+            withContext(Dispatchers.IO) { Social.notifications(reader, renewed) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            return error.friendly
+        }
+        val current = InboxTarget.account(target, accounts) ?: return uiText.alertUnavailable
+        val notice = InboxTarget.resolve(target, current, page) ?: return uiText.alertUnavailable
+        if (notice.post?.id in deleted || filter.hidesNotice(notice)) return uiText.alertUnavailable
+        val post = notice.post
+        val person = notice.who
+        when {
+            post != null -> push(Route.ThreadOf(post.copy(via = current.key)))
+            notice.kind == NoticeKind.Follow && person != null -> openProfile(person.copy(via = current.key))
+            else -> return uiText.alertUnavailable
+        }
+        return null
+    }
+
     fun refreshInbox() {
         if (inboxLoading || accounts.isEmpty()) return
         viewModelScope.launch {
@@ -1734,9 +1757,10 @@ class FeedViewModel : ViewModel() {
      * place), the rest below, each part newest first. Notifications already shown stay where they are.
      */
     private fun mergeNotices(found: List<Notice>) {
-        Pictures.heardPeople(found.mapNotNull { it.who })
+        val current = found.filter { n -> accounts.any { a -> n.network == a.network && n.id.startsWith(a.key + ":") } }
+        Pictures.heardPeople(current.mapNotNull { it.who })
         val known = notices.mapTo(HashSet()) { it.id }
-        val fresh = found.distinctBy { it.id }.filter { it.id !in known }.sortedByDescending { it.at }
+        val fresh = current.distinctBy { it.id }.filter { it.id !in known }.sortedByDescending { it.at }
         if (fresh.isEmpty()) return
         val top = notices.firstOrNull()?.at
         val (newer, older) = if (top == null) fresh to emptyList() else fresh.partition { it.at > top }
@@ -2417,6 +2441,8 @@ class FeedViewModel : ViewModel() {
     var videoProgress by mutableStateOf(settings.getString("videoProgress", null)?.let { runCatching { json.decodeFromString<Map<String, List<Long>>>(it) }.getOrNull() }.orEmpty())
         private set
 
+    internal val playbackFocus = app.marumaru.ui.screens.PlaybackFocus()
+
     fun videoPosition(url: String): Long = videoProgress[url]?.getOrNull(0) ?: 0L
 
     fun saveVideoPosition(url: String, position: Long, duration: Long) {
@@ -2940,6 +2966,8 @@ class FeedViewModel : ViewModel() {
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
+        notices = notices.filterNot { it.id.startsWith(a.key + ":") }
+        inboxErrors = emptyList()
         forgetFeeds()
         PrivateNet.useAccounts(accounts)
         if (a.network == Network.Private) {

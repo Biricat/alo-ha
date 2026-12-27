@@ -3,6 +3,7 @@
 package app.marumaru
 
 import app.marumaru.features.InboxCheck
+import app.marumaru.features.InboxTarget
 import app.marumaru.features.PrivatePush
 import app.marumaru.platform.keyValues
 import app.marumaru.model.Account
@@ -36,7 +37,7 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         InboxCheck.run(wake) { a, n ->
             if (keyValues("settings").getBoolean("notifications", false) &&
                 (!wake || PrivatePush.enabled()) &&
-                (!PrivatePush.owns(a) || AccountStore().load().any { it.token == a.token })) show(a, n)
+                AccountStore().load().any { it.key == a.key && it.token == a.token }) show(a, n)
         }
         return Result.success()
     }
@@ -44,13 +45,25 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     private fun show(a: Account, n: Notice) {
         val ctx = applicationContext
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).putExtra("tab", "inbox"), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val target = InboxTarget.id(a, n)
+        // Extras alone do not distinguish PendingIntents. A separate action keeps every tap distinct.
+        val intent = Intent(ctx, MainActivity::class.java)
+            .setAction("inbox.$target")
+            .putExtra("tab", "inbox")
+            .putExtra("target", target)
+        val open = PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val redacted = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(app.marumaru.config.Brand.NAME)
+            .build()
         val privateAccount = PrivatePush.owns(a)
         val (title, text) = InboxCheck.preview(a, n)
         NotificationManagerCompat.from(ctx).notify(
-            n.id.hashCode(),
+            target, 0,
             NotificationCompat.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(redacted)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setSubText(a.handle.takeUnless { privateAccount })

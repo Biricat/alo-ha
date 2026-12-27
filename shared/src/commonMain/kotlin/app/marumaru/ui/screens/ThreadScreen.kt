@@ -123,7 +123,7 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
         bottomBar = { ReplyBar(vm, replyTo ?: post, focus, onCleared = if (replyTo != null) ({ replyTo = null }) else null) },
         topBar = {
             AppBar(
-                title = if (post.network == Network.PeerTube) uiText.video else uiText.post,
+                title = if (post.network == Network.PeerTube && !post.isReply) uiText.video else uiText.post,
                 subtitle = post.sourceName,
                 navigateUp = { vm.pop() },
                 actions = {
@@ -179,8 +179,12 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                     comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                     // Near the end, the next page of replies (networks that page them).
                     if (t.next != null) item(key = "more:${t.next}") {
-                        LaunchedEffect(t.next) { val more = vm.moreReplies(t); if (result?.getOrNull()?.next == t.next) result = Result.success(more) }
-                        Loading()
+                        NextReplies(vm, t) { more ->
+                            val current = result?.getOrNull()
+                            if (current?.next == t.next && current != null) {
+                                result = Result.success(current.copy(replies = current.replies + more.replies.drop(t.replies.size), next = more.next))
+                            }
+                        }
                     }
                 }
             }
@@ -542,4 +546,24 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
         onClick = toggle, enabled = !busy, modifier = modifier.heightIn(min = 34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface),
     ) { Text(uiText.follow) }
+}
+
+/** A failed page leaves the earlier comments and cursor in place until an explicit retry. */
+@Composable
+internal fun NextReplies(vm: FeedViewModel, thread: Thread, onPage: (Thread) -> Unit) {
+    var failure by androidx.compose.runtime.saveable.rememberSaveable(thread.focus.id, thread.next) { mutableStateOf<String?>(null) }
+    LaunchedEffect(thread.focus.id, thread.next, failure) {
+        if (failure != null) return@LaunchedEffect
+        val page = try {
+            vm.moreReplies(thread)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            failure = error.friendly
+            return@LaunchedEffect
+        }
+        onPage(page)
+    }
+    val reason = failure
+    if (reason == null) Loading() else RepliesFailed(reason) { failure = null }
 }

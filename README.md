@@ -2,7 +2,7 @@
 
 Alo-ha is a social app for **Android and iOS**. Read and post on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr in one place. Sign in to any of them or browse without an account.
 
-See what’s planned for Alo-ha on the [public roadmap](https://github.com/users/alekoii/projects/1/views/2).
+Compare [features and limits by network](docs/networks.md). See what’s planned for Alo-ha on the [public roadmap](https://github.com/users/alekoii/projects/1/views/2).
 
 | Timeline | Grid | Compact | Shorts |
 | --- | --- | --- | --- |
@@ -64,6 +64,7 @@ Select the **Aloha** target in Xcode. Under **Signing & Capabilities**, choose y
 
 ## Docs
 
+- [Notifications by network](docs/notifications.md) covers inbox events, background checks and privacy.
 - [Private networks](docs/private-networks.md): run your own network and use it from Alo-ha.
 - [Build your own app on Alo-ha](docs/forking.md): your name, icons, colors, networks and features, with updates from here. In public or in private.
 - [Sign and publish the Android app](docs/signing.md): your key, APKs, and the bundle for Google Play.

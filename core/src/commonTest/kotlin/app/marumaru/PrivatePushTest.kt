@@ -45,6 +45,7 @@ class PrivatePushTest {
         val a = notice("a", 1000)
         val b = notice("b", 1000)
         val page = listOf(b, a, old)
+        assertEquals(page, InboxCheck.fresh(page + page, 0, emptySet()))
         assertEquals(emptyList(), InboxCheck.fresh(page, -1, null))
         assertEquals(page, InboxCheck.fresh(page, 0, emptySet()))
         assertEquals(listOf(b), InboxCheck.fresh(page, 1000, setOf("a")))

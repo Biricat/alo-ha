@@ -60,14 +60,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 internal actual fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boolean) {
-    val (player, url, failed) = rememberVideoPlayer(vm, p, m, loop = true)
+    val (player, url, failed) = rememberVideoPlayer(vm, p, m, loop = true, active = !paused)
     var firstFrame by remember(m.url) { mutableStateOf(false) }
     DisposableEffect(player) {
         val l = object : Player.Listener { override fun onRenderedFirstFrame() { firstFrame = true } }
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
-    LaunchedEffect(paused, url) { if (url != null) player.playWhenReady = !paused }
     Box(Modifier.fillMaxSize()) {
         if (url != null) AndroidView(
             factory = { c -> (android.view.LayoutInflater.from(c).inflate(app.marumaru.shared.R.layout.inline_player, null) as PlayerView).apply { this.player = player } },

@@ -92,35 +92,51 @@ internal fun ExoPlayer.limitQuality(quality: VideoQuality, vertical: Boolean) {
 
 /** An ExoPlayer for [m], following the app-wide mute setting, resuming where you left off and remembering where you stop. */
 @Composable
-fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean): Triple<ExoPlayer, String?, String?> {
+fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, active: Boolean = true): Triple<ExoPlayer, String?, String?> {
     val ctx = LocalContext.current
     var url by remember(m.url) { mutableStateOf<String?>(null) }
     // Why it can't play (the address couldn't be found, or the player gave up), instead of a spinner forever.
     var failed by remember(m.url) { mutableStateOf<String?>(null) }
     val quality = currentVideoQuality(vm, m.aspect)
     LaunchedEffect(m.url) { url = runCatching { vm.playableUrl(p, m, quality.shortSide) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; failed = "Couldn't play this video. ${it.friendly}" }.getOrNull() }
-    val player = remember { ExoPlayer.Builder(ctx).build().apply { if (loop) repeatMode = Player.REPEAT_MODE_ONE } }
+    val player = remember(m.url, loop) {
+        ExoPlayer.Builder(ctx).build().apply {
+            if (loop) repeatMode = Player.REPEAT_MODE_ONE
+            volume = if (vm.videoMuted) 0f else 1f
+        }
+    }
     LaunchedEffect(player, quality, m.aspect) { player.limitQuality(quality, (m.aspect ?: 1f) < 1f) }
     DisposableEffect(player) {
         val l = object : Player.Listener { override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = "Couldn't play this video (${error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')})." } }
         player.addListener(l)
         onDispose { player.removeListener(l) }
     }
-    DisposableEffect(Unit) {
-        onDispose {
-            vm.saveVideoPosition(m.url, player.currentPosition, player.duration)
-            player.release()
-        }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LaunchedEffect(player, vm.videoMuted) {
+        player.volume = if (vm.videoMuted) 0f else 1f
+        player.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, !vm.videoMuted)
     }
-    LaunchedEffect(vm.videoMuted) { player.volume = if (vm.videoMuted) 0f else 1f }
-    LaunchedEffect(url) {
+    LaunchedEffect(player, url) {
         url?.let {
             player.setMediaItem(MediaItem.fromUri(it), vm.videoPosition(m.url))
             player.prepare()
-            player.playWhenReady = true
         }
     }
+    controlVideo(vm, player, m.url, active && url != null && failed == null)
     return Triple(player, url, failed)
+}
+
+@Composable
+internal fun controlVideo(vm: FeedViewModel, player: ExoPlayer, url: String, active: Boolean) {
+    playbackSession(vm.playbackFocus, player, active,
+        start = { resume -> player.playWhenReady = resume },
+        stop = {
+            val playing = player.playWhenReady
+            player.pause()
+            vm.saveVideoPosition(url, player.currentPosition, player.duration)
+            playing
+        },
+    )
 }
 
 @Composable
@@ -185,15 +201,14 @@ actual object Pip {
 }
 
 actual class WatchVideo(val player: ExoPlayer, actual val url: String?, actual val failed: String?) {
-    actual fun pause() = player.pause()
     // Compared by value like the Triple it replaces, so effects keyed on it restart only when something changed.
     override fun equals(other: Any?) = other is WatchVideo && other.player === player && other.url == url && other.failed == failed
     override fun hashCode() = (player.hashCode() * 31 + url.hashCode()) * 31 + failed.hashCode()
 }
 
 @Composable
-actual fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media): WatchVideo =
-    rememberVideoPlayer(vm, p, m, loop = false).let { (player, url, failed) -> WatchVideo(player, url, failed) }
+actual fun rememberWatchVideo(vm: FeedViewModel, p: Post, m: Media, active: Boolean): WatchVideo =
+    rememberVideoPlayer(vm, p, m, loop = false, active = active).let { (player, url, failed) -> WatchVideo(player, url, failed) }
 
 @Composable
 actual fun WatchVideoSurface(v: WatchVideo, modifier: Modifier, controls: Boolean) =
