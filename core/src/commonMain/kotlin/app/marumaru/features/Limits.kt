@@ -16,6 +16,10 @@ import kotlinx.serialization.json.buildJsonObject
  */
 object Limits {
     private val known = HashMap<String, Int>()
+    private val attachments = HashMap<String, Int>()
+
+    fun photos(a: Account): Int = if (a.network in asks) synchronized(known) { attachments[a.host] ?: 4 } else 4
+
     private val asks = setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica, Network.Misskey)
 
     /** The most characters [a]'s server takes in a post, or null when there's no limit or it doesn't say. */
@@ -31,12 +35,22 @@ object Limits {
     /** Asks [a]'s server for its limit, once; true if that's news. Leaves the usual one when it can't be read. */
     fun fetch(a: Account): Boolean {
         if (a.network !in asks || synchronized(known) { a.host in known }) return false
+        var mediaLimit: Int? = null
         val n = runCatching {
             if (a.network == Network.Misskey) post("https://${a.host}/api/meta", buildJsonObject { })["maxNoteTextLength"].int
-            else get("https://${a.host}/api/v1/instance").let { it["configuration"]["statuses"]["max_characters"].int ?: it["max_toot_chars"].int }
-        }.getOrNull()?.takeIf { it > 0 } ?: return false
-        synchronized(known) { known[a.host] = n }
-        return true
+            else get("https://${a.host}/api/v1/instance").let {
+                val statuses = it["configuration"]["statuses"]
+                statuses["max_media_attachments"].int?.takeIf { count -> count >= 0 }?.let { count ->
+                    mediaLimit = count.coerceAtMost(4)
+                }
+                statuses["max_characters"].int ?: it["max_toot_chars"].int
+            }
+        }.getOrNull()?.takeIf { it > 0 }
+        synchronized(known) {
+            mediaLimit?.let { attachments[a.host] = it }
+            if (n != null) known[a.host] = n
+        }
+        return n != null || mediaLimit != null
     }
 
     private val link = Regex("""https?://[^\s<>"]*[^\s<>".,!?;:)\]]""")

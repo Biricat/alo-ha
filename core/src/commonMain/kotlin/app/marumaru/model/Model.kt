@@ -98,6 +98,7 @@ data class Post(
     /** What a profile lookup needs on [host]: account id, DID, user id, name@host, channel handle, pubkey. */
     val authorId: String = "",
     val cid: String? = null, // Bluesky record CID, needed to like/repost/reply
+    val visibility: String? = null, // Original network audience for replies and restricted sharing.
     val replyRoot: Pair<String, String>? = null, // Bluesky thread root (uri, cid) when this post is itself a reply
     val liked: Boolean = false,
     val reposted: Boolean = false,
