@@ -10,8 +10,6 @@ object Background {
     /** Installed only by builds that can wake the private inbox. */
     var push: ((Boolean) -> Unit)? = null
     var disconnectPush: (Account) -> Unit = {}
-    /** The 15-minute inbox check, on or off. */
-    var scheduleInbox: (Boolean) -> Unit = {}
-    /** The comment-rules check, scheduled or cancelled from the saved rules. */
-    var scheduleGuard: () -> Unit = {}
+    /** One timed job per app. When both are on, inbox polling also checks comment rules. */
+    var schedule: (inbox: Boolean, guardOnly: Boolean) -> Unit = { _, _ -> }
 }

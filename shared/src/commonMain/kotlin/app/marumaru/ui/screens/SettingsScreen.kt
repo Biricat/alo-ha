@@ -127,6 +127,15 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     uiText.autoplayVideos, AutoplayMode.entries, vm.autoplay, { it.label }, { open = false }, vm::changeAutoplay,
                 )
             }
+            item {
+                SwitchPreferenceWidget(
+                    title = uiText.dataSaver,
+                    subtitle = uiText.dataSaverSummary,
+                    icon = Ix.ArrowDown,
+                    checked = vm.dataSaver,
+                    onCheckedChanged = vm::changeDataSaver,
+                )
+            }
             if (Network.Misskey in publicNetworks) item {
                 SwitchPreferenceWidget(
                     title = uiText.showEmojiReactions,

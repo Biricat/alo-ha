@@ -121,11 +121,15 @@ private object Metered {
         private set
     init {
         val monitor = platform.Network.nw_path_monitor_create()
-        platform.Network.nw_path_monitor_set_update_handler(monitor) { path -> now = platform.Network.nw_path_is_expensive(path) }
+        platform.Network.nw_path_monitor_set_update_handler(monitor) { path ->
+            now = platform.Network.nw_path_is_expensive(path) || platform.Network.nw_path_is_constrained(path)
+        }
         platform.Network.nw_path_monitor_set_queue(monitor, platform.darwin.dispatch_get_main_queue())
         platform.Network.nw_path_monitor_start(monitor)
     }
 }
+
+internal actual fun meteredConnection() = Metered.now
 
 actual fun autoplayAllowed(mode: AutoplayMode): Boolean {
     if (mode == AutoplayMode.Never) return false
@@ -148,7 +152,7 @@ internal actual fun PlayingVideo(vm: FeedViewModel, p: Post, m: Media, modifier:
     Box(modifier) {
         FillingVideo(v, Modifier.matchParentSize())
         // The thumbnail stays on top until the first frame is drawn.
-        if (!v.firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+        if (!v.firstFrame) coil3.compose.AsyncImage(m.preview, null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
         Box(Modifier.matchParentSize().clickable(onClickLabel = "Watch", onClick = onOpen))
         left?.let { s ->
             Text(
@@ -167,7 +171,7 @@ internal actual fun ShortVideo(vm: FeedViewModel, p: Post, m: Media, paused: Boo
     LaunchedEffect(paused, v.url) { if (v.url != null) { if (paused) v.player.pause() else v.player.play() } }
     Box(Modifier.fillMaxSize()) {
         if (v.url != null) FillingVideo(v, Modifier.fillMaxSize())
-        if (!v.firstFrame) coil3.compose.AsyncImage(m.thumb ?: m.url, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        if (!v.firstFrame) coil3.compose.AsyncImage(m.preview, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         v.failed?.let { Text(it, color = Color.White, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.Center).padding(32.dp)) }
     }
 }

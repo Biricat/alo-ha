@@ -22,8 +22,9 @@ fun openUrl(url: String) { links.tryEmit(url) }
 fun MainViewController() = ComposeUIViewController {
     // The background checks, as AlohaApp sets them on Android.
     remember {
-        Background.scheduleInbox = { on -> if (on) IosBackground.schedule() else if (CommentGuard.rules() == null) IosBackground.cancel() }
-        Background.scheduleGuard = { if (CommentGuard.rules() != null) IosBackground.schedule() }
+        Background.schedule = { inbox, guardOnly ->
+            if (inbox || guardOnly) IosBackground.schedule() else IosBackground.cancel()
+        }
     }
     // Pictures come through Ktor on URLSession, as the app's own requests do. Private networks may only serve them to
     // signed-in members.

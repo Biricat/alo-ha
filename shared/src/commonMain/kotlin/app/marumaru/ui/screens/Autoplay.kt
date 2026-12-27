@@ -56,6 +56,9 @@ val LocalAutoplay = compositionLocalOf<AutoplayFocus?> { null }
 /** Whether videos may play on their own right now: the setting, the connection, and the system's "remove animations". */
 expect fun autoplayAllowed(mode: AutoplayMode): Boolean
 
+/** Updated by the OS when the connection changes, including while the feed stays on screen. */
+internal expect fun meteredConnection(): Boolean
+
 internal val Post.mediaRevealKey get() = "media:$id"
 
 /** The poster and the player must agree even when the cover came from an on-device check. */
@@ -75,7 +78,7 @@ fun InlineVideo(p: Post, m: Media, modifier: Modifier) {
     val vm = env.vm
     // Not while another screen is on top, nor while the app is in the background.
     val resumed = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
-    val play = vm != null && focus != null && !LocalCovered.current && resumed && focus.active == key && autoplayAllowed(vm.autoplay)
+    val play = vm != null && focus != null && !LocalCovered.current && resumed && focus.active == key && !vm.savingData && autoplayAllowed(vm.autoplay)
     if (focus != null) DisposableEffect(focus, key) { onDispose { focus.visible.remove(key) } }
     // Clipped: in "zoom" mode the player enlarges its picture to crop it, and unclipped that spills past the thumbnail.
     Box(
