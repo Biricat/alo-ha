@@ -1,0 +1,41 @@
+package app.marumaru.ui.state
+
+import app.marumaru.model.Account
+import app.marumaru.model.Post
+import app.marumaru.net.json
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+/** The same tab can serve different people, including several members of one private server. */
+@Serializable
+internal data class FeedOwner(val keys: List<String>, val preferred: List<String>, val generation: Long) {
+    constructor(accounts: List<Account>, generation: Long) : this(
+        accounts.map { it.key }, accounts.filter { it.preferred }.map { it.key }, generation,
+    )
+}
+
+@Serializable
+internal data class FeedSnapshot(
+    val owner: FeedOwner,
+    val tab: String,
+    val updatedAt: Long,
+    val posts: List<Post>,
+) {
+    companion object {
+        private const val LIMIT = 60
+
+        fun encode(owner: FeedOwner, tab: String, time: Long, posts: List<Post>): String =
+            json.encodeToString(FeedSnapshot(owner, tab, time, posts.asSequence().filterNot { it.picturesPending }.take(LIMIT).toList()))
+
+        // The filename is just an index. Check the full identity, even on a filename collision.
+        // Old bare post lists have no owner and cannot safely be restored.
+        fun decode(owner: FeedOwner, tab: String, text: String): FeedSnapshot? =
+            runCatching { json.decodeFromString<FeedSnapshot>(text) }.getOrNull()?.takeIf {
+                it.tab == tab && it.owner == owner && it.updatedAt > 0 && it.posts.size in 1..LIMIT &&
+                    it.posts.none { post -> post.picturesPending }
+            }
+    }
+}
+
+/** Only the feeds cache is eligible for pruning. */
+internal expect fun pruneFeedFiles(keep: Set<String>)

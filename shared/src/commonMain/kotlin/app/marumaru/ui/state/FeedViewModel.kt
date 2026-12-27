@@ -139,6 +139,8 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.cancelChildren
 
 /** A Home tab: Following, All, or a pinned network feed. */
 data class HomeTab(val key: String, private val customTitle: String, val source: FeedSource? = null) {
@@ -169,6 +171,7 @@ data class FeedState(
     val loaded: Boolean = false,
     val next: Map<String, String> = emptyMap(),
     val loadingMore: Boolean = false,
+    val updatedAt: Long? = null,
     /** Bumped on every refresh, so the list jumps back to the top. */
     val version: Int = 0,
 ) {
@@ -494,6 +497,7 @@ class FeedViewModel : ViewModel() {
 
     // Declared before init: init starts the first refresh, which records its sources here.
     /** The sources behind each tab, kept so the next pages come from the same ones. */
+    private val paging = mutableMapOf<String, kotlinx.coroutines.Job>()
     private val jobsFor = mutableMapOf<String, List<Job>>()
 
 
@@ -647,6 +651,7 @@ class FeedViewModel : ViewModel() {
         if (feed(tab).loading && !force) return
         if (force) refreshInbox() // a pull looks for anything new, notifications too
         refreshing.remove(tab.key)?.cancel()
+        paging.remove(tab.key)?.cancel()
         val src = tab.source
         val jobs: List<Job> = when {
             tab == FollowingTab -> Sources.following(accounts, renewed) + localJobs()
@@ -662,13 +667,14 @@ class FeedViewModel : ViewModel() {
         }
         if (tab == ForYouTab) { refreshing[tab.key] = refreshRanked(jobs); return }
         refreshing[tab.key] = viewModelScope.launch {
-            setFeed(tab) { it.copy(loading = true, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
+            setFeed(tab) { it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
             val version = feed(tab).version
             jobsFor[tab.key] = jobs
             // Sources that answer within a second are sorted together and replace the feed. Later ones go below what's
             // already on screen, sorted among themselves, so nothing you're reading moves.
             val arrived = mutableListOf<Page>()
             var shown = false
+            var shownLate = false
             // Nothing on screen yet: only the first screenful is read before it shows, the rest right after.
             val empty = feed(tab).posts.isEmpty()
             checkUpTo.remove(tab.key)
@@ -679,7 +685,10 @@ class FeedViewModel : ViewModel() {
                         raw.next?.let { n -> setFeed(tab) { s -> s.copy(next = s.next + (label to n)) } }
                         if (empty && !shown) { arrived += raw; return@launch }
                         val page = raw.tagged()
-                        if (shown) appendBelow(tab, version, page.posts) else arrived += page
+                        if (shown) {
+                            if (page.posts.isNotEmpty()) shownLate = true
+                            appendBelow(tab, version, page.posts)
+                        } else arrived += page
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -714,7 +723,13 @@ class FeedViewModel : ViewModel() {
             customFor(tab)?.let { widenCustom(tab, it) }
             running.joinAll()
             // Nothing arrived because everything failed (offline, say): what was there stays.
-            setFeed(tab) { it.copy(posts = if (arrived.isEmpty() && it.errors.isEmpty()) emptyList() else it.posts, loading = false, loaded = true) }
+            setFeed(tab) { state ->
+                val emptyResult = arrived.all { it.posts.isEmpty() } && state.errors.isEmpty() && !shownLate
+                state.copy(
+                    posts = if (emptyResult) emptyList() else state.posts, loading = false, loaded = true,
+                    updatedAt = if (arrived.isNotEmpty() || state.errors.isEmpty()) nowMillis() else state.updatedAt,
+                )
+            }
         }
     }
 
@@ -914,8 +929,9 @@ class FeedViewModel : ViewModel() {
 
     /** Tab key + post id of pictures being checked, so each is checked once per tab. */
     private val pictureQueue = mutableSetOf<String>()
+    private val pictureChecks = kotlinx.coroutines.SupervisorJob(viewModelScope.coroutineContext[kotlinx.coroutines.Job])
 
-    private fun checkPictures(tab: HomeTab, posts: List<Post>) = viewModelScope.launch {
+    private fun checkPictures(tab: HomeTab, posts: List<Post>) = viewModelScope.launch(pictureChecks) {
         // Every group at once, in order (Classify limits how many pictures load together), each landing as it's done:
         // the whole feed is checked in the background, the top first, not when you scroll to it.
         posts.forEach { post -> launch {
@@ -943,7 +959,7 @@ class FeedViewModel : ViewModel() {
     private fun land(tab: HomeTab, done: Post) {
         landing[tab.key]?.let { it[done.id] = done; return }
         landing[tab.key] = mutableMapOf(done.id to done)
-        viewModelScope.launch {
+        viewModelScope.launch(pictureChecks) {
             kotlinx.coroutines.delay(Timing.LAND_MS)
             val all = landing.remove(tab.key).orEmpty()
             setFeed(tab) { s -> s.copy(posts = s.posts.map { p -> all[p.id]?.let { d -> if (p.picturesPending || p.unchecked) d else p.copy(imageLabels = d.imageLabels) } ?: p }) }
@@ -972,7 +988,7 @@ class FeedViewModel : ViewModel() {
         val tab = ForYouTab
         val previous = feed(tab).posts
         learnFromSkipped()
-        setFeed(tab) { it.copy(loading = true, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
+        setFeed(tab) { it.copy(loading = true, loadingMore = false, errors = emptyList(), next = emptyMap(), version = it.version + 1) }
         val version = feed(tab).version
         jobsFor[tab.key] = jobs
         val followingLabels = (Sources.following(accounts.filter { it.network != Network.Private }, renewed) + localJobs()).map { it.first }.toSet()
@@ -1008,12 +1024,16 @@ class FeedViewModel : ViewModel() {
         // If that leaves little, the list is short and loading more pages tops it up.
         saveSeen()
         val pages = arrived.toList()
+        if (pages.isEmpty() && feed(tab).errors.isNotEmpty()) {
+            setFeed(tab) { it.copy(loading = false, loaded = true) }
+            return@launch
+        }
         shown = true
         val pool = (pages.flatMap { it.second.posts } + previous).distinctBy { it.id }.filter { it.id !in seenIds && it.id !in shownForYou }
         pages.filter { it.first in followingLabels }.forEach { (_, p) -> p.posts.forEach { forYouInNetwork += it.id } }
         val ranked = withContext(Dispatchers.Default) { forYou.rank(pool, shownForYou.toSet(), forYouInNetwork) }
         val top = topChecked(ranked)
-        setFeed(tab) { it.copy(posts = ranked.map { p -> top[p.id] ?: p }, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true) }
+        setFeed(tab) { it.copy(posts = ranked.map { p -> top[p.id] ?: p }, next = pages.mapNotNull { (l, p) -> p.next?.let { l to it } }.toMap(), loading = false, loaded = true, updatedAt = nowMillis()) }
         prefetchImages(ranked.take(100))
         widen(tab)
         running.joinAll()
@@ -1027,7 +1047,7 @@ class FeedViewModel : ViewModel() {
         if (state.loading || state.loadingMore || !state.hasMore) return
         val jobs = jobsFor[tab.key].orEmpty().filter { (label, _) -> label in state.next }
         if (jobs.isEmpty()) return
-        viewModelScope.launch {
+        paging[tab.key] = viewModelScope.launch {
             setFeed(tab) { it.copy(loadingMore = true) }
             jobs.map { (label, job) ->
                 launch {
@@ -1062,45 +1082,88 @@ class FeedViewModel : ViewModel() {
     // ---------- saved feeds: Home opens on what you saw last, while the fresh posts load ----------
 
     private val feedDir = joinPath(cacheDir(), "feeds")
-    private fun feedFile(key: String) = joinPath(feedDir, key.hashCode().toUInt().toString() + ".json")
+    private val disk = kotlinx.coroutines.sync.Mutex()
+    internal var feedGeneration by mutableStateOf(prefs.getLong("feedGeneration", 0L))
+        private set
+    private fun owner() = FeedOwner(accounts, feedGeneration)
+    private fun fileName(key: String) = "$feedGeneration-${key.hashCode().toUInt()}.json"
 
-    // Read the first visible tab at launch. Other tabs pay for decoding their saved posts only when opened.
+    // Read only the first visible feed at startup. Never replace a newer result with a slow read.
     private val savedTabs = allTabs.mapTo(mutableSetOf()) { it.key }
-    private val startupAccounts = accounts.map { it.key }
 
     internal fun restoreFeed(tab: HomeTab) {
         if (!savedTabs.remove(tab.key) || !feed(tab).acceptsSavedPosts()) return
-        if (accounts.map { it.key } != startupAccounts) return
+        val reader = owner()
+        val path = joinPath(feedDir, fileName(tab.key))
         viewModelScope.launch {
-            val posts = withContext(Dispatchers.IO) {
-                runCatching { json.decodeFromString<List<Post>>(readFileText(feedFile(tab.key))) }.getOrNull()
-            }
-            // The first network result or an account change may have beaten the disk read.
-            if (posts.isNullOrEmpty() || accounts.map { it.key } != startupAccounts || tab !in allTabs) return@launch
-            if (feed(tab).acceptsSavedPosts()) setFeed(tab) { it.copy(posts = posts) }
+            val saved = withContext(Dispatchers.IO) {
+                val text = disk.withLock { runCatching { readFileText(path) }.getOrNull() }
+                text?.let { FeedSnapshot.decode(reader, tab.key, it) }
+            } ?: return@launch
+            if (reader != owner() || tab !in allTabs || !feed(tab).acceptsSavedPosts()) return@launch
+            setFeed(tab) { it.copy(posts = saved.posts, updatedAt = saved.updatedAt) }
         }
     }
 
-    private fun saveFeed(key: String, posts: List<Post>) = viewModelScope.launch(Dispatchers.IO) {
-        if (key.startsWith("custom-draft:")) return@launch
-        // Only posts whose pictures were checked, so the next start can show all of them at once.
-        runCatching { makeDirs(feedDir); writeFileText(feedFile(key), json.encodeToString(posts.filter { !it.picturesPending }.take(60))) }
+    private fun saveFeed(key: String, posts: List<Post>, time: Long) {
+        if (key.startsWith("custom-draft:")) return
+        val writer = owner()
+        val path = joinPath(feedDir, fileName(key))
+        viewModelScope.launch {
+            disk.withLock {
+                if (writer != owner()) return@withLock
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        makeDirs(feedDir)
+                        writeFileText(path, FeedSnapshot.encode(writer, key, time, posts))
+                    }
+                }
+            }
+        }
     }
 
-    // Here, not in the first init: properties initialise top to bottom, and this needs the ones above.
-    init { restoreFeed(homeTabs.first()) }
+    private fun pruneFeeds() {
+        val keep = allTabs.mapTo(mutableSetOf()) { fileName(it.key) }
+        viewModelScope.launch {
+            disk.withLock { withContext(Dispatchers.IO) { runCatching { pruneFeedFiles(keep) } } }
+        }
+    }
+
+    private fun forgetFeeds() {
+        feedGeneration++
+        prefs.edit { putLong("feedGeneration", feedGeneration) }
+        listOf(refreshing, paging, widening).forEach { jobs ->
+            jobs.values.forEach { it.cancel() }
+            jobs.clear()
+        }
+        cancelPrefetch()
+        jobsFor.clear()
+        savedTabs.clear()
+        pictureChecks.cancelChildren()
+        landing.clear()
+        pictureQueue.clear()
+        checkUpTo.clear()
+        feeds = emptyMap()
+        pruneFeeds()
+    }
+
+    // The first restored feed must be scheduled after its dependencies are initialized.
+    init { restoreFeed(homeTabs.first()); pruneFeeds() }
 
     private fun setFeed(tab: HomeTab, f: (FeedState) -> FeedState) {
         val before = feed(tab)
         val next = f(before)
         feeds = feeds + (tab.key to next)
-        if (before.loading && !next.loading && next.posts.isNotEmpty()) saveFeed(tab.key, next.posts)
+        if (before.loading && !next.loading && next.updatedAt != null && next.updatedAt != before.updatedAt) {
+            saveFeed(tab.key, next.posts, next.updatedAt)
+        }
         val near = if (shouldEaseOff()) next.posts.take(checkUpTo[tab.key] ?: AppConfig.CHECK_AHEAD) else next.posts
         near.filter { it.picturesPending && pictureQueue.add(tab.key + it.id) }.takeIf { it.isNotEmpty() }?.let { checkPictures(tab, it) }
     }
 
     fun setPinned(f: FeedSource, on: Boolean) {
         pinned = pinned.filterNot { Feeds.same(it, f, accounts) }.let { if (on) it + f else it }
+        if (!on) pruneFeeds()
         save()
     }
 
@@ -2658,6 +2721,7 @@ class FeedViewModel : ViewModel() {
     fun setPreferred(a: Account) {
         accounts = accounts.map { if (it.network == a.network) it.copy(preferred = it.key == a.key) else it }
         store.save(accounts)
+        forgetFeeds()
         message = uiText.preferredAccountChanged(a.handle, networkName(a.network, a.host))
     }
 
@@ -2868,6 +2932,7 @@ class FeedViewModel : ViewModel() {
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
+        forgetFeeds()
         PrivateNet.useAccounts(accounts)
         if (a.network == Network.Private) {
             cancelPrefetch()
@@ -2888,6 +2953,7 @@ class FeedViewModel : ViewModel() {
         rememberPostTo(emptySet()) // the next post starts from every network again, this one too
         if (pushOn) accounts.firstOrNull { it.key == a.key && it.token != a.token }?.let { Background.disconnectPush(it) }
         accounts = accounts.filterNot { it.key == a.key } + a
+        forgetFeeds()
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
         // A private network gets its own Home tab with everything posted there; a second account on it doesn't need another.
