@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.platform.iosNavigation
 import androidx.compose.material3.LocalRippleConfiguration
@@ -258,6 +259,8 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 
 @Composable
 fun App(vm: FeedViewModel, openInbox: Boolean = false, onInboxOpened: () -> Unit = {}) {
+    val language = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
+    androidx.compose.runtime.SideEffect { app.marumaru.i18n.useInterfaceLanguage(language) }
     // Every link in the app goes through here: tags, mentions and post links open in Alo-ha, the rest in the browser.
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
     val handler = remember(vm, browser) {
@@ -292,7 +295,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         LaunchedEffect(vm.message) {
             vm.message?.let {
                 val undo = vm.undo?.takeIf { u -> u.first == it }?.second
-                val tapped = snackbar.showSnackbar(it, "Undo".takeIf { undo != null }, duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
+                val tapped = snackbar.showSnackbar(it, uiText.undo.takeIf { undo != null }, duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
                 vm.message = null
                 if (tapped == SnackbarResult.ActionPerformed) undo?.invoke()
             }
@@ -304,10 +307,10 @@ private fun AppContent(vm: FeedViewModel, openInbox: Boolean, onInboxOpened: () 
         vm.needAccount?.let { why ->
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { vm.needAccount = null },
-                title = { Text("Sign in") },
+                title = { Text(uiText.signIn) },
                 text = { Text(why) },
-                confirmButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text("Add account") } },
-                dismissButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null }) { Text("Not now") } },
+                confirmButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null; vm.push(Route.Accounts) }) { Text(uiText.addAccount) } },
+                dismissButton = { app.marumaru.ui.components.TextButton(onClick = { vm.needAccount = null }) { Text(uiText.notNow) } },
             )
         }
         BackHandler(enabled = top == null && tab != Tab.Home) { tab = Tab.Home }
@@ -445,12 +448,12 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
                     Modifier.weight(1f)
                         .semantics {
                             if (!post) selected = active
-                            if (t == news) stateDescription = "New"
+                            if (t == news) stateDescription = uiText.newLabel
                         }
                         .combinedClickable(
                             interactionSource = source, indication = null,
                             role = if (post) Role.Button else Role.Tab,
-                            onClickLabel = if (post) "New post" else "Open ${t.label}",
+                            onClickLabel = if (post) uiText.newPost else uiText.openTab(t.label),
                             onLongClickLabel = t.longPress.takeIf { menu },
                             onClick = { onTap(t) },
                             onLongClick = if (!menu) null else ({
@@ -505,11 +508,11 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onOpenSheet) {
-                        Icon(Ix.Filter, "Filter and display", tint = if (filtered) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
+                        Icon(Ix.Filter, uiText.filterAndDisplay, tint = if (filtered) MaterialTheme.colorScheme.mainText else MaterialTheme.colorScheme.onSurface)
                     }
                     LogoName(refresh.getValue(currentTab.key), Modifier.weight(1f))
                     IconButton(onClick = { vm.push(Route.You) }) {
-                        Portrait(profile, Modifier.size(32.dp).clip(CircleShape), profile?.let { "You, ${it.handle}" } ?: "You")
+                        Portrait(profile, Modifier.size(32.dp).clip(CircleShape), profile?.let { uiText.youHandle(it.handle) } ?: uiText.you)
                     }
                 }
                 PrimaryScrollableTabRow(
@@ -575,24 +578,24 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             val posts = rememberSteady(matching)
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
-                    if (Has.deviceFollows) "Follow people from their profile (no account needed) or sign in, and their posts show up here." else "Sign in, and posts from people you follow show up here.",
-                    actions = listOfNotNull(EmptyScreenAction("Follow someone", Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction("Add account", Ix.Accounts, onAddAccount)),
+                    if (Has.deviceFollows) uiText.emptyFollowingLocal else uiText.emptyFollowing,
+                    actions = listOfNotNull(EmptyScreenAction(uiText.followSomeone, Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction(uiText.addAccount, Ix.Accounts, onAddAccount)),
                 )
                 state.posts.isEmpty() && state.loading && !pulled -> LateLoading() // the first posts usually land within about a second
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
-                        !state.loaded -> "Pull down to load."
-                        tab == ForYouTab -> "You're all caught up. Pull to refresh for more."
-                        else -> "Nothing here yet."
+                        !state.loaded -> uiText.pullDownToLoad
+                        tab == ForYouTab -> uiText.youreAllCaughtUpPullRefresh
+                        else -> uiText.nothingHereYet
                     },
-                    actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { vm.refresh(tab, force = true) }),
+                    actions = listOf(EmptyScreenAction(uiText.retry, Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
                 posts.isEmpty() && (matching.isNotEmpty() || state.loading && !pulled) -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
-                    "Nothing matches your filters.",
-                    actions = listOf(EmptyScreenAction("Filters", Ix.Filter, onOpenSheet)),
+                    uiText.nothingMatchesYourFilters,
+                    actions = listOf(EmptyScreenAction(uiText.filters, Ix.Filter, onOpenSheet)),
                 )
                 else -> PostFeed(
                     vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
@@ -611,7 +614,7 @@ private fun OpenLinkScreen(vm: FeedViewModel, route: Route.OpenLink) {
     LaunchedEffect(route) { error = vm.resolveLink(route) }
     Scaffold(topBar = { AppBar(title = cleanHost(route.url), navigateUp = { vm.pop() }) }) { pad ->
         Box(Modifier.padding(pad)) {
-            error?.let { EmptyScreen(it, actions = listOf(EmptyScreenAction("Open in browser", Ix.Open) { vm.pop(); runCatching { uri.openUri(route.url) } })) } ?: Loading()
+            error?.let { EmptyScreen(it, actions = listOf(EmptyScreenAction(uiText.openInBrowser, Ix.Open) { vm.pop(); runCatching { uri.openUri(route.url) } })) } ?: Loading()
         }
     }
 }

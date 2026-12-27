@@ -1,5 +1,6 @@
 package app.marumaru.net
 
+import app.marumaru.i18n.uiText
 import app.marumaru.config.AppConfig
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
@@ -119,7 +120,7 @@ actual fun relaySocket(url: String, onOpen: (RelaySocket) -> Unit, onMessage: (S
 }
 
 actual fun Throwable.networkProblem(): String? = when (this) {
-    is HttpRequestTimeoutException -> "The server took too long to answer."
-    is DarwinHttpRequestException -> "Couldn't reach the server. Check your connection."
+    is HttpRequestTimeoutException -> uiText.timeout
+    is DarwinHttpRequestException -> uiText.checkConnection
     else -> null
 }

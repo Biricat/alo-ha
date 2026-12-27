@@ -12,6 +12,14 @@ val brandCode = tasks.register<WriteText>("brandCode") {
     into = layout.buildDirectory.dir("generated/brand")
 }
 
+val interfaceStrings = tasks.register<WriteText>("interfaceStrings") {
+    val folder = file("src/commonMain/strings")
+    inputs.dir(folder)
+    val preview = providers.gradleProperty("pseudoLocale").orNull == "true"
+    texts.put("UiStrings.kt", InterfaceStrings.generate(folder, preview))
+    into = layout.buildDirectory.dir("generated/strings")
+}
+
 kotlin {
     android {
         namespace = "app.marumaru.core"
@@ -25,7 +33,10 @@ kotlin {
     sourceSets {
         // What the shared logic needs on every platform. Compose runtime/ui-text resolve to the same androidx
         // artifacts on Android (Markdown builds styled text).
-        commonMain { kotlin.srcDir(brandCode) }
+        commonMain {
+            kotlin.srcDir(brandCode)
+            kotlin.srcDir(interfaceStrings)
+        }
         commonMain.dependencies {
             api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.12.0")
             api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")

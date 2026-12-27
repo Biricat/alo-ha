@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.RefreshBox
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -88,14 +89,27 @@ private val NoticeKind.icon: ImageVector @Composable get() = when (this) {
     NoticeKind.Other -> Ix.Notification
 }
 
+private val NoticeKind.title get() = when (this) {
+    NoticeKind.Mention -> uiText.mentions
+    NoticeKind.Reply -> uiText.replies
+    NoticeKind.Reaction -> uiText.likesAndReactions
+    NoticeKind.Repost -> uiText.reposts
+    NoticeKind.Follow -> uiText.follows
+    NoticeKind.Other -> uiText.other
+}
+
 private fun Notice.headline(): String {
-    val who = who?.name ?: "Someone"
+    val who = who?.name ?: uiText.someone
     return when (kind) {
-        NoticeKind.Mention -> "$who mentioned you"
-        NoticeKind.Reply -> "$who replied"
-        NoticeKind.Reaction -> "$who ${if (network == Network.Lemmy) "upvoted" else "liked"} your post"
-        NoticeKind.Repost -> "$who ${if (network == Network.Mastodon) "boosted" else if (network == Network.Misskey) "renoted" else "reposted"} your post"
-        NoticeKind.Follow -> "$who followed you"
+        NoticeKind.Mention -> uiText.noticeMention(who)
+        NoticeKind.Reply -> uiText.noticeReply(who)
+        NoticeKind.Reaction -> if (network == Network.Lemmy) uiText.noticeUpvoted(who) else uiText.noticeLiked(who)
+        NoticeKind.Repost -> when (network) {
+            Network.Mastodon -> uiText.noticeBoosted(who)
+            Network.Misskey -> uiText.noticeRenoted(who)
+            else -> uiText.noticeReposted(who)
+        }
+        NoticeKind.Follow -> uiText.noticeFollow(who)
         NoticeKind.Other -> who
     }
 }
@@ -126,12 +140,12 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
         modifier = Modifier.padding(bottom),
         topBar = {
             AppBar(
-                title = "Inbox",
+                title = uiText.inbox,
                 actions = {
                     AppBarActions(
                         listOfNotNull(
-                            app.marumaru.ui.components.AppBar.Action("Messages", Ix.Messages, onClick = { vm.push(Route.Messages) }).takeIf { Has.messages },
-                            app.marumaru.ui.components.AppBar.Action("Filter", Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.mainText else null, onClick = { onFilter(true) }),
+                            app.marumaru.ui.components.AppBar.Action(uiText.messages, Ix.Messages, onClick = { vm.push(Route.Messages) }).takeIf { Has.messages },
+                            app.marumaru.ui.components.AppBar.Action(uiText.filter, Ix.Filter, iconTint = if (filtered) MaterialTheme.colorScheme.mainText else null, onClick = { onFilter(true) }),
                         ),
                     )
                 },
@@ -140,11 +154,11 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
             when {
-                vm.accounts.isEmpty() -> EmptyScreen("Sign in to see mentions, replies and follows from your accounts.", actions = listOf(EmptyScreenAction("Add account", Ix.UserAdd, onAddAccount)))
+                vm.accounts.isEmpty() -> EmptyScreen(uiText.signedOutInbox, actions = listOf(EmptyScreenAction(uiText.addAccount, Ix.UserAdd, onAddAccount)))
                 else -> {
                     if (!pulled && vm.inboxLoading && vm.notices.isEmpty()) Loading()
                     if (vm.inboxErrors.isNotEmpty() && vm.notices.isNotEmpty()) {
-                        Text("Couldn't load " + vm.inboxErrors.joinToString("; "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
+                        Text(uiText.couldntLoadSources(vm.inboxErrors.joinToString("; ")), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).secondaryItemAlpha())
                     }
                     // Nothing from people or servers you've blocked or muted.
                     val shown = vm.notices.filter { it.kind in vm.inboxKinds && !vm.filter.hidesNotice(it) }
@@ -152,7 +166,7 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
                         if (vm.notices.isEmpty() && (!vm.inboxLoading || pulled) && vm.inboxErrors.isNotEmpty()) {
                             NothingHere(vm, "", vm.inboxErrors, vm::refreshInbox)
                         } else if (shown.isEmpty() && (!vm.inboxLoading || pulled)) {
-                            EmptyScreen(if (filtered) "Nothing matches the inbox filter." else "No notifications yet.")
+                            EmptyScreen(if (filtered) uiText.nothingMatchesTheInboxFilter else uiText.noNotificationsYet)
                         } else {
                             val list = androidx.compose.foundation.lazy.rememberLazyListState()
                             // Older notifications load as you near the bottom.
@@ -172,11 +186,11 @@ fun InboxScreen(vm: FeedViewModel, bottom: PaddingValues, filterOpen: Boolean, o
     }
 
     if (filterOpen) {
-        TabbedDialog(onDismissRequest = { onFilter(false) }, tabTitles = listOf("Filter")) {
+        TabbedDialog(onDismissRequest = { onFilter(false) }, tabTitles = listOf(uiText.filter)) {
             Column(Modifier.padding(vertical = TabbedDialogPaddings.Vertical).verticalScroll(rememberScrollState())) {
                 NoticeKind.entries.forEach { k ->
                     val on = k in vm.inboxKinds
-                    CheckboxItem(k.label, on) { vm.inboxKinds = if (on) vm.inboxKinds - k else vm.inboxKinds + k }
+                    CheckboxItem(k.title, on) { vm.inboxKinds = if (on) vm.inboxKinds - k else vm.inboxKinds + k }
                 }
             }
         }
@@ -202,7 +216,7 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice, new: Boolean) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(20.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
                     contentAlignment = Alignment.Center,
-                ) { Icon(n.kind.icon, n.kind.label, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+                ) { Icon(n.kind.icon, n.kind.title, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
         },
         headlineContent = { Text(n.headline(), maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = if (new) FontWeight.SemiBold else null) },
@@ -210,7 +224,7 @@ private fun NoticeRow(vm: FeedViewModel, n: Notice, new: Boolean) {
         trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
-                    if (new) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.main, CircleShape).semantics { contentDescription = "New" })
+                    if (new) Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.main, CircleShape).semantics { contentDescription = uiText.newLabel })
                     Text(timeLabel(n.at, TimeStyle.Relative), style = MaterialTheme.typography.labelSmall)
                 }
                 NetworkLogo(n.network, Modifier.size(14.dp))

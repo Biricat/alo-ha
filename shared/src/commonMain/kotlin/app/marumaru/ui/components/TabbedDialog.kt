@@ -2,6 +2,7 @@
 // Modified for Alo-ha: package moved, resource strings inlined, MaterialSymbols swapped for Material icons.
 package app.marumaru.ui.components
 
+import app.marumaru.i18n.uiText
 import androidx.compose.foundation.layout.*
 import app.marumaru.ui.platform.reduceMotion
 import app.marumaru.ui.platform.iosNavigation
@@ -117,7 +118,7 @@ private fun MoreMenu(
         IconButton(onClick = { expanded = true }) {
             Icon(
                 imageVector = Ix.More,
-                contentDescription = "More",
+                contentDescription = uiText.more,
             )
         }
         DropdownMenu(

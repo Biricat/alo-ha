@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.ChoiceChip
 
 import app.marumaru.ui.components.AppField
@@ -87,32 +88,32 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
     var result by remember { mutableStateOf<Result<List<ServerInfo>>?>(null) }
     LaunchedEffect(n, attempt) { result = runCatching { vm.serverDirectory(n) } }
     val label = n.label
-    Scaffold(topBar = { AppBar(title = if (signUp) "Pick a server to join" else "$label servers", subtitle = label, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = if (signUp) uiText.pickAServerToJoin else uiText.labelServers(label), subtitle = label, navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 AppField(
                     query, { query = it }, singleLine = true,
-                    placeholder = { Text("Search, or type any server address") },
+                    placeholder = { Text(uiText.searchOrTypeAnyServerAddress) },
                     leadingIcon = { Icon(Ix.Search, null) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                 )
                 Text(
-                    if (signUp) "Each server has its own rules and moderators, but you can follow and talk to people on any of them. Pick one that suits you; you can move later."
-                    else "Your server is where your account lives. Pick it to sign in, or to browse $label from there." +
-                        if (n == Network.Misskey) " Includes servers running Misskey forks like Sharkey, Iceshrimp and CherryPick." else "",
+                    if (signUp) uiText.chooseServerHint
+                    else uiText.serverSignInHint(label) +
+                        if (n == Network.Misskey) " " + uiText.misskeyForks else "",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp).secondaryItemAlpha(),
                 )
             }
             val typed = cleanHost(query)
             if ('.' in typed) item {
-                ServerRow(ServerInfo(n, typed, typed, "Go to this server")) { vm.push(Route.ServerOf(n, typed)) }
+                ServerRow(ServerInfo(n, typed, typed, uiText.goToThisServer)) { vm.push(Route.ServerOf(n, typed)) }
             }
             val r = result
             when {
                 r == null -> item { Loading() }
-                r.isFailure -> item { EmptyItem("Couldn't load the directory: ${r.exceptionOrNull()?.friendly}", "Retry") { attempt++ } }
+                r.isFailure -> item { EmptyItem(uiText.couldntLoadTheDirectoryReason(r.exceptionOrNull()?.friendly), uiText.retry) { attempt++ } }
                 else -> {
                     val q = query.trim().lowercase()
                     val all = r.getOrThrow()
@@ -124,7 +125,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
                     // Languages the directory lists, most common first.
                     val languages = all.flatMap { s -> s.languages.map { it.substringBefore('-').lowercase() }.distinct() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
                     if (languages.isNotEmpty()) item { LanguageFilter(language, languages) { language = it } }
-                    item { PreferenceGroupHeader((if (signUp) "Open for sign-ups" else "Directory") + " · ${list.size}") }
+                    item { PreferenceGroupHeader((if (signUp) uiText.openForSignUps else uiText.directory) + " · ${list.size}") }
                     items(list, key = { it.domain }) { s -> ServerRow(s) { vm.push(Route.ServerOf(n, s.domain)) } }
                 }
             }
@@ -135,7 +136,7 @@ fun ServersScreen(vm: FeedViewModel, n: Network, signUp: Boolean) {
 @Composable
 private fun ServerRow(s: ServerInfo, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${s.domain}", onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = uiText.openAddress(s.domain), onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         AsyncImage(s.image, null, contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(s.network.tint.copy(alpha = 0.25f)))
@@ -144,8 +145,8 @@ private fun ServerRow(s: ServerInfo, onClick: () -> Unit) {
             if (s.description.isNotBlank()) Text(s.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val facts = listOfNotNull(
                 s.software?.takeIf { it != "Misskey" },
-                s.users?.let { "${compact(it)} people" },
-                when { s.open == false -> "Closed"; s.approval -> "Approval needed"; s.open == true -> "Open"; else -> null },
+                s.users?.let { uiText.countPeople(compact(it)) },
+                when { s.open == false -> uiText.closed; s.approval -> uiText.approvalNeeded; s.open == true -> uiText.openLabel; else -> null },
                 s.languages.take(3).joinToString(", ") { it.uppercase() }.ifBlank { null },
             )
             if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -166,7 +167,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
         when {
             r == null -> Box(Modifier.padding(pad)) { Loading() }
             r.isFailure -> Box(Modifier.padding(pad)) {
-                EmptyScreen("Couldn't reach $host: ${r.exceptionOrNull()?.friendly}", actions = listOf(EmptyScreenAction("Retry", Ix.Refresh) { attempt++ }))
+                EmptyScreen(uiText.couldntReachHostReason(host, r.exceptionOrNull()?.friendly), actions = listOf(EmptyScreenAction(uiText.retry, Ix.Refresh) { attempt++ }))
             }
             else -> {
                 val d = r.getOrThrow()
@@ -176,29 +177,29 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
                         Text(d.info.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Text(
                             listOfNotNull(
-                                d.info.users?.let { "${compact(it)} ${if (n == Network.Mastodon) "active people" else "people"}" },
-                                when { d.info.open == false -> "Sign-ups closed"; d.info.approval -> "Sign-ups need approval"; d.info.open == true -> "Open for sign-ups"; else -> null },
+                                d.info.users?.let { if (n == Network.Mastodon) uiText.activePeople(compact(it)) else uiText.countPeople(compact(it)) },
+                                when { d.info.open == false -> uiText.signUpsClosed; d.info.approval -> uiText.signUpsNeedApproval; d.info.open == true -> uiText.openForSignUps; else -> null },
                                 d.version?.let { "v$it" },
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(onClick = { showSignIn = true }, modifier = Modifier.fillMaxWidth()) { Text("Sign in") }
+                        Button(onClick = { showSignIn = true }, modifier = Modifier.fillMaxWidth()) { Text(uiText.signIn) }
                         if (d.info.open != false) {
                             OutlinedButton(
                                 onClick = { if (Servers.nativeSignUp(n)) vm.push(Route.SignUp(n, host)) else runCatching { uri.openUri(Servers.signUpPage(n, host)) } },
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text(if (Servers.nativeSignUp(n)) "Create account" else "Create account on $host") }
+                            ) { Text(if (Servers.nativeSignUp(n)) uiText.createAccount else uiText.createAccountOnHost(host)) }
                             if (!Servers.nativeSignUp(n)) {
-                                Text("Sign-up opens in your browser because $host checks it there (email, captcha). Come back and sign in once you're done.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                                Text(uiText.browserSignUpHint(host), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                             }
                         }
-                        if (n != Network.Bluesky) OutlinedButton(onClick = { vm.setBrowseHost(n, host); vm.pop() }, modifier = Modifier.fillMaxWidth()) { Text("Browse ${n.label} from here") }
+                        if (n != Network.Bluesky) OutlinedButton(onClick = { vm.setBrowseHost(n, host); vm.pop() }, modifier = Modifier.fillMaxWidth()) { Text(uiText.browseNetworkFromHere(n.label)) }
 
-                        if (d.about.isNotBlank()) Section("About") { RichBlock(d.about, d.aboutFormat, style = MaterialTheme.typography.bodyMedium) }
-                        if (d.rules.isNotEmpty()) Section("Rules") {
+                        if (d.about.isNotBlank()) Section(uiText.about) { RichBlock(d.about, d.aboutFormat, style = MaterialTheme.typography.bodyMedium) }
+                        if (d.rules.isNotEmpty()) Section(uiText.rules) {
                             d.rules.forEachIndexed { i, rule -> Text("${i + 1}. $rule", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) }
                         }
-                        if (d.admin != null || d.contact != null) Section("Run by") {
+                        if (d.admin != null || d.contact != null) Section(uiText.runBy) {
                             listOfNotNull(d.admin, d.contact).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                         }
                     }
@@ -236,34 +237,34 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
     val count = vm.accounts.size
     LaunchedEffect(count) { if (done != null && vm.accounts.any { it.network == n }) vm.pop() }
 
-    Scaffold(topBar = { AppBar(title = "Create account", subtitle = if (n == Network.Nostr) "Nostr" else host, navigateUp = { vm.pop() }) }) { pad ->
+    Scaffold(topBar = { AppBar(title = uiText.createAccount, subtitle = if (n == Network.Nostr) "Nostr" else host, navigateUp = { vm.pop() }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (n == Network.Nostr) {
-                Text("A Nostr account is a key pair made right here on your phone. There's no server and no email. Keep a copy of your private key (Accounts › your key › Back up); without it the account can't be recovered.", style = MaterialTheme.typography.bodyMedium)
-                AppField(user, { user = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                AppField(answer, { answer = it }, label = { Text("About you (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text("Create key") }
+                Text(uiText.nostrAccountHint, style = MaterialTheme.typography.bodyMedium)
+                AppField(user, { user = it }, label = { Text(uiText.name) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                AppField(answer, { answer = it }, label = { Text(uiText.aboutYouOptional) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Button(enabled = user.isNotBlank() && !vm.authBusy, onClick = { done = "nostr"; vm.createNostr(user, answer) }, modifier = Modifier.fillMaxWidth()) { Text(uiText.createKey) }
             } else {
-                NameField(user, { user = it }, "Username")
-                AppField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) "Email" else "Email (optional)") }, singleLine = true,
+                NameField(user, { user = it }, uiText.username)
+                AppField(email, { email = it }, label = { Text(if (details?.emailRequired == true || n == Network.PeerTube) uiText.email else uiText.emailOptional) }, singleLine = true,
                     keyboardOptions = plainKeyboard(KeyboardType.Email, null), modifier = Modifier.fillMaxWidth())
-                PasswordField(password, { password = it }, "Password, at least 8 characters", new = true)
+                PasswordField(password, { password = it }, uiText.passwordAtLeast8Characters, new = true)
                 details?.question?.let { q ->
                     Text(q, style = MaterialTheme.typography.bodyMedium)
-                    AppField(answer, { answer = it }, label = { Text("Your answer") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                    AppField(answer, { answer = it }, label = { Text(uiText.yourAnswer) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 }
                 if (n == Network.PeerTube && details?.info?.approval == true) {
-                    AppField(answer, { answer = it }, label = { Text("Why do you want to join?") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                    AppField(answer, { answer = it }, label = { Text(uiText.whyDoYouWantToJoin) }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 }
                 captcha?.let { c ->
                     val bmp = remember(c) { decodeImage(c.png) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        bmp?.let { Image(it, "Captcha image", Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
-                        IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh, "New captcha") }
+                        bmp?.let { Image(it, uiText.captchaImage, Modifier.height(56.dp).clip(RoundedCornerShape(8.dp))) }
+                        IconButton(onClick = { scope.launch { captcha = runCatching { vm.lemmyCaptcha(host) }.getOrNull() } }) { Icon(Ix.Refresh, uiText.newCaptcha) }
                     }
-                    AppField(captchaAnswer, { captchaAnswer = it }, label = { Text("Letters in the image") }, singleLine = true, keyboardOptions = plainKeyboard(KeyboardType.Ascii, null), modifier = Modifier.fillMaxWidth())
+                    AppField(captchaAnswer, { captchaAnswer = it }, label = { Text(uiText.lettersInTheImage) }, singleLine = true, keyboardOptions = plainKeyboard(KeyboardType.Ascii, null), modifier = Modifier.fillMaxWidth())
                 }
-                if (details?.rules?.isNotEmpty() == true) Text("By joining you agree to $host's rules.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                if (details?.rules?.isNotEmpty() == true) Text(uiText.byJoiningAgreeHostSRules(host), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Button(
                     enabled = user.isNotBlank() && password.length >= 8 && !vm.authBusy && (n != Network.PeerTube || email.isNotBlank()),
                     onClick = {
@@ -275,7 +276,7 @@ fun SignUpScreen(vm: FeedViewModel, n: Network, host: String) {
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Create account") }
+                ) { Text(uiText.createAccount) }
             }
             vm.authMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = if (vm.authFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
         }
@@ -290,11 +291,11 @@ private fun LanguageFilter(picked: String?, languages: List<String>, onPick: (St
         ChoiceChip(
             selected = picked != null,
             onClick = { open = true },
-            label = { Text(picked?.let { Lang.name(it) } ?: "Any language") },
+            label = { Text(picked?.let { Lang.name(it) } ?: uiText.anyLanguage) },
             leadingIcon = { Icon(Ix.Language, null, Modifier.size(18.dp)) },
         )
         app.marumaru.ui.components.Menu(open, { open = false }, Modifier.height(400.dp)) {
-            androidx.compose.material3.DropdownMenuItem(text = { Text("Any language") }, onClick = { onPick(null); open = false })
+            androidx.compose.material3.DropdownMenuItem(text = { Text(uiText.anyLanguage) }, onClick = { onPick(null); open = false })
             languages.forEach { code ->
                 androidx.compose.material3.DropdownMenuItem(text = { Text(Lang.name(code)) }, onClick = { onPick(code); open = false })
             }

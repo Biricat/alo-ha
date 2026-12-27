@@ -1,5 +1,6 @@
 package app.marumaru.features
 
+import app.marumaru.i18n.uiText
 import kotlinx.coroutines.IO
 import app.marumaru.net.toRequestBody
 import app.marumaru.net.toMediaType
@@ -165,14 +166,14 @@ object Social {
     /** [p]'s id as seen from [a]'s server, fetching it through federation if the post lives elsewhere. */
     fun localId(a: Account, p: Post): String {
         if (p.host == a.host || p.network == Network.Bluesky) return p.nativeId
-        val url = p.url ?: error("This post has no link to look up on ${a.host}.")
+        val url = p.url ?: error(uiText.missingPostLink(a.host))
         return when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica ->
                 get("https://${a.host}/api/v2/search?${query("q" to url, "resolve" to "true", "type" to "statuses", "limit" to "1")}", a.token)["statuses"][0]["id"].str
             Network.Misskey -> post("https://${a.host}/api/ap/show", buildJsonObject { put("i", a.token); put("uri", url) })["object"]["id"].str
             Network.Lemmy -> get("https://${a.host}/api/v3/resolve_object?${query("q" to url)}", a.token).let { (it["post"]["post"] ?: it["comment"]["comment"])["id"].str }
             else -> null
-        } ?: error("${a.host} couldn't find this post.")
+        } ?: error(uiText.missingPost(a.host))
     }
 
     // ================= actions =================
@@ -205,7 +206,7 @@ object Social {
             }
             Network.Loops -> Loops.like(a.copy(token = t), p, on)
             Network.PeerTube -> send("$h/api/v1/videos/${p.nativeId}/rate", "PUT", """{"rating":"${if (on) "like" else "none"}"}""".toRequestBody("application/json".toMediaType()), t)
-            Network.Hubzilla -> error("Hubzilla doesn't let apps like posts. Like it from another fediverse account, or on ${a.host}.")
+            Network.Hubzilla -> error(uiText.hubzillaReaction(a.host))
             Network.Private -> PrivateNet.setLiked(a, p, on)
             Network.Nostr -> return@authed kotlinx.coroutines.runBlocking {
                 val key = a.nostrSecret()
@@ -260,7 +261,7 @@ object Social {
                 val r = bskyCreate(a, t, "app.bsky.feed.repost", buildJsonObject { putJsonObject("subject") { put("uri", p.nativeId); put("cid", p.cid) } })
                 p.copy(reposted = true, repostRef = r["uri"].str)
             } else {
-                p.repostRef?.let { bskyDelete(a, t, it) } ?: error("Refresh the feed, then try again.")
+                p.repostRef?.let { bskyDelete(a, t, it) } ?: error(uiText.refreshAndRetry)
                 p.copy(reposted = false, repostRef = null)
             }
             Network.Nostr -> kotlinx.coroutines.runBlocking {
@@ -272,7 +273,7 @@ object Social {
             } else {
                 post("$h/api/notes/unrenote", buildJsonObject { put("i", t); put("noteId", localId(a, p)) })
             }
-            else -> error("${p.sourceName} doesn't have reposts.")
+            else -> error(uiText.repostUnavailable(p.sourceName))
         }
         p.copy(reposted = on)
     }
@@ -282,7 +283,7 @@ object Social {
         when (a.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
                 val id = if (person.host == a.host) person.id else get("$h/api/v2/search?${query("q" to person.handle, "resolve" to "true", "type" to "accounts", "limit" to "1")}", t)["accounts"][0]["id"].str
-                    ?: error("${a.host} couldn't find ${person.handle}.")
+                    ?: error(uiText.personMissing(a.host, person.handle))
                 postForm("$h/api/v1/accounts/$id/${if (on) "follow" else "unfollow"}", token = t)
             }
             Network.Bluesky -> return@authed if (on) {
@@ -295,7 +296,7 @@ object Social {
             Network.Misskey -> {
                 val id = if (person.host == a.host) person.id else person.handle.removePrefix("@").split('@').let { parts ->
                     post("$h/api/users/show", buildJsonObject { put("i", t); put("username", parts[0]); parts.getOrNull(1)?.let { put("host", it) } })["id"].str
-                } ?: error("${a.host} couldn't find ${person.handle}.")
+                } ?: error(uiText.personMissing(a.host, person.handle))
                 post("$h/api/following/${if (on) "create" else "delete"}", buildJsonObject { put("i", t); put("userId", id) })
             }
             Network.Loops -> Loops.follow(a.copy(token = t), person, on)
@@ -308,7 +309,7 @@ object Social {
                 NostrSign.updateList(a.nostrSecret(), 3) { tags -> tags.filterNot { it.getOrNull(0) == "p" && it.getOrNull(1) == person.id } + if (on) listOf(listOf("p", person.id)) else emptyList() }
             }
             Network.Private -> PrivateNet.follow(a, person.id, on)
-            else -> error("You can't follow people on ${networkName(a.network, a.host)} from here.")
+            else -> error(uiText.followUnavailable(networkName(a.network, a.host)))
         }
         person.copy(isFollowing = on)
     }
@@ -335,7 +336,7 @@ object Social {
 
     fun followCommunity(a: Account, name: String, on: Boolean) {
         val id = get("https://${a.host}/api/v3/community?${query("name" to name)}", a.token)["community_view"]["community"]["id"].int
-            ?: error("${a.host} couldn't find $name.")
+            ?: error(uiText.nameMissing(a.host, name))
         post("https://${a.host}/api/v3/community/follow", buildJsonObject { put("community_id", id); put("follow", on) }, a.token)
     }
 
@@ -391,7 +392,7 @@ object Social {
             }
             Network.Lemmy, Network.PeerTube, Network.Nostr, Network.Loops -> moreReplies(p, a, null).let { (down, next) -> Thread(emptyList(), p, down, next) }
             Network.Hubzilla -> Thread(emptyList(), p, emptyList())
-            Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error("Sign in to ${p.host} to see this."), p)
+            Network.Private -> PrivateNet.thread(a?.takeIf { it.network == Network.Private && it.host == p.host } ?: error(uiText.signInToHost(p.host)), p)
         }
     }
 
@@ -503,7 +504,7 @@ object Social {
                 Profile(peertubeChannel(who, ref.host, via), posts, if (posts.isEmpty()) null else "${if (found != null) "channel" else "account"}:${posts.size}")
             }
             Network.Hubzilla -> apProfile(ref, withPosts)
-            Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error("Sign in to ${ref.host} to see this."), ref.id)
+            Network.Private -> PrivateNet.profile(a?.takeIf { it.network == Network.Private && it.host == ref.host } ?: error(uiText.signInToHost(ref.host)), ref.id)
             Network.Nostr -> {
                 val posts = async { if (!withPosts) noPosts else profilePosts(ref, a, renewed, null) }
                 Profile(nostrPerson(ref.id, nostrProfiles(listOf(ref.id))[ref.id]), posts.await().posts, posts.await().next)
@@ -779,34 +780,34 @@ object Social {
 
     // ================= publishing =================
 
-    private fun tooLong(a: Account, d: Draft) = if (Limits.over(a, d.text, d.cw)) "Too long for ${networkName(a.network, a.host)}" else null
+    private fun tooLong(a: Account, d: Draft) = if (Limits.over(a, d.text, d.cw)) uiText.textTooLong(networkName(a.network, a.host)) else null
 
     /** Whether [a] can put photos in a reply: some private networks take them only in posts. */
     fun takesReplyPhotos(a: Account) = a.network != Network.Private || PrivateNet.manifest(a.host)?.has("reply-media") == true
 
     /** Why [a] can't publish [d] as it stands, or null if it can. */
     fun blocker(a: Account, d: Draft): String? = when {
-        a.network == Network.Nostr && a.secret == null -> "Add your Nostr private key in Accounts to post"
-        a.network == Network.Nostr && d.images.isNotEmpty() -> "Photos can't be attached to Nostr notes yet"
+        a.network == Network.Nostr && a.secret == null -> uiText.needsNostrKey
+        a.network == Network.Nostr && d.images.isNotEmpty() -> uiText.nostrNoPhotos
         d.editing != null -> when (a.network) {
-            Network.Bluesky -> "Bluesky posts can't be edited"
-            Network.Nostr, Network.PeerTube, Network.Pixelfed, Network.Loops -> "${networkName(a.network, a.host)} posts can't be edited from here"
-            else -> if (d.text.isBlank()) "Write something first" else tooLong(a, d)
+            Network.Bluesky -> uiText.blueskyEditUnavailable
+            Network.Nostr, Network.PeerTube, Network.Pixelfed, Network.Loops -> uiText.editUnavailable(networkName(a.network, a.host))
+            else -> if (d.text.isBlank()) uiText.writeSomething else tooLong(a, d)
         }
-        d.poll != null && a.network !in setOf(Network.Mastodon, Network.Misskey) -> "${networkName(a.network, a.host)} doesn't support polls"
-        d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> "A poll needs two choices"
-        d.quote != null && !canQuote(a, d.quote) -> "${networkName(a.network, a.host)} can't quote this"
-        d.replyTo != null && d.images.isNotEmpty() && !takesReplyPhotos(a) -> "${networkName(a.network, a.host)} takes photos in posts, not in replies"
-        d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) "Write something first" else tooLong(a, d)
-        a.network == Network.PeerTube && d.video == null -> "PeerTube needs a video"
-        a.network == Network.PeerTube && d.title.isNullOrBlank() -> "PeerTube needs a title"
+        d.poll != null && a.network !in setOf(Network.Mastodon, Network.Misskey) -> uiText.pollUnavailable(networkName(a.network, a.host))
+        d.poll != null && d.poll.options.count { it.isNotBlank() } < 2 -> uiText.pollChoices
+        d.quote != null && !canQuote(a, d.quote) -> uiText.quoteUnavailable(networkName(a.network, a.host))
+        d.replyTo != null && d.images.isNotEmpty() && !takesReplyPhotos(a) -> uiText.replyPhotosUnavailable(networkName(a.network, a.host))
+        d.replyTo != null -> if (d.text.isBlank() && d.images.isEmpty()) uiText.writeSomething else tooLong(a, d)
+        a.network == Network.PeerTube && d.video == null -> uiText.peerTubeVideo
+        a.network == Network.PeerTube && d.title.isNullOrBlank() -> uiText.peerTubeTitle
         a.network == Network.PeerTube -> null
-        a.network == Network.Loops && d.video == null -> "Loops needs a video"
+        a.network == Network.Loops && d.video == null -> uiText.loopsVideo
         a.network == Network.Loops -> tooLong(a, d)
-        a.network == Network.Pixelfed && d.images.isEmpty() -> "Pixelfed needs a photo"
-        a.network == Network.Hubzilla && d.images.size > 1 -> "Hubzilla takes one picture per post from apps"
-        a.network == Network.Lemmy && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> "Lemmy needs a title and community"
-        d.text.isBlank() && d.images.isEmpty() -> "Write something first"
+        a.network == Network.Pixelfed && d.images.isEmpty() -> uiText.pixelfedPhoto
+        a.network == Network.Hubzilla && d.images.size > 1 -> uiText.hubzillaPhotoLimit
+        a.network == Network.Lemmy && (d.title.isNullOrBlank() || d.community.isNullOrBlank()) -> uiText.lemmyTitle
+        d.text.isBlank() && d.images.isEmpty() -> uiText.writeSomething
         else -> tooLong(a, d)
     }
 
@@ -916,14 +917,14 @@ object Social {
                     val postId = if (!isComment) reply else if (parent.host == a.host) parent.threadId
                         else get("$h/api/v3/comment?id=$reply", t)["comment_view"]["comment"]["post_id"].str
                     post("$h/api/v3/comment/create", buildJsonObject {
-                        put("post_id", (postId ?: error("Couldn't find the post this comment belongs to.")).toInt())
+                        put("post_id", (postId ?: error(uiText.missingCommentPost)).toInt())
                         if (isComment) put("parent_id", reply.toInt())
                         put("content", d.text + pics)
                     }, t)
                     null
                 } else {
                     val community = d.community!!.trim().removePrefix("!").removePrefix("c/")
-                    val id = get("$h/api/v3/community?${query("name" to community)}", t)["community_view"]["community"]["id"].int ?: error("Couldn't find $community on ${a.host}.")
+                    val id = get("$h/api/v3/community?${query("name" to community)}", t)["community_view"]["community"]["id"].int ?: error(uiText.missingCommunity(community, a.host))
                     post("$h/api/v3/post/create", buildJsonObject {
                         put("name", d.title!!.trim())
                         put("community_id", id)
@@ -946,7 +947,7 @@ object Social {
                 null
             } else {
                 val v = d.video!!
-                val channel = get("$h/api/v1/users/me", t)["videoChannels"][0]["id"].str ?: error("Create a channel on ${a.host} first.")
+                val channel = get("$h/api/v1/users/me", t)["videoChannels"][0]["id"].str ?: error(uiText.createChannel(a.host))
                 val r = postMultipart(
                     "$h/api/v1/videos/upload",
                     listOfNotNull("channelId" to channel, "name" to d.title!!.trim(), "privacy" to "1", d.text.takeIf { it.isNotBlank() }?.let { "description" to it },
@@ -999,7 +1000,7 @@ object Social {
                 send("$h/api/v3/post", "PUT", buildJsonObject { put("post_id", id.toInt()); d.title?.takeIf { it.isNotBlank() }?.let { put("name", it) }; put("body", d.text) }.toString().toRequestBody("application/json".toMediaType()), t)
             }
             Network.Private -> PrivateNet.edit(a, p, d.text, d.cw?.takeIf { it.isNotBlank() })
-            else -> error("${networkName(a.network, a.host)} posts can't be edited from here")
+            else -> error(uiText.editUnavailable(networkName(a.network, a.host)))
         }
         return p.url
     }
@@ -1007,7 +1008,7 @@ object Social {
     /** Uploads to Lemmy's image host (pict-rs) and returns the image URL. */
     private fun lemmyUpload(a: Account, t: String, bytes: ByteArray): String {
         val r = postMultipart("https://${a.host}/pictrs/image", emptyList(), bytes, "image.jpg", t, fileField = "images[]")
-        val file = r["files"][0]["file"].str ?: error("${a.host} didn't accept the photo.")
+        val file = r["files"][0]["file"].str ?: error(uiText.photoRejected(a.host))
         return "https://${a.host}/pictrs/image/$file"
     }
 }

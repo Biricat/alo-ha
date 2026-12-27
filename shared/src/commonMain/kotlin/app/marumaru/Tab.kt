@@ -1,12 +1,29 @@
 package app.marumaru
 
-import app.marumaru.ui.theme.Ix
 import androidx.compose.ui.graphics.vector.ImageVector
+import app.marumaru.i18n.uiText
+import app.marumaru.ui.theme.Ix
 
-enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector, val longPress: String) {
-    Home("Home", Ix.Home, Ix.HomeBold, "Filter and display"),
-    Discover("Discover", Ix.Search, Ix.SearchBold, "Search"),
-    Compose("Post", Ix.Edit, Ix.Edit, "New post"),
-    Inbox("Inbox", Ix.Notification, Ix.NotificationBold, "Filter notifications"),
-    Settings("Settings", Ix.Setting, Ix.Setting, "Settings"),
+enum class Tab(val icon: ImageVector, val selectedIcon: ImageVector) {
+    Home(Ix.Home, Ix.HomeBold),
+    Discover(Ix.Search, Ix.SearchBold),
+    Compose(Ix.Edit, Ix.Edit),
+    Inbox(Ix.Notification, Ix.NotificationBold),
+    Settings(Ix.Setting, Ix.Setting);
+
+    val label get() = when (this) {
+        Home -> uiText.home
+        Discover -> uiText.discover
+        Compose -> uiText.post
+        Inbox -> uiText.inbox
+        Settings -> uiText.settings
+    }
+
+    val longPress get() = when (this) {
+        Home -> uiText.filterAndDisplay
+        Discover -> uiText.search
+        Compose -> uiText.newPost
+        Inbox -> uiText.filterNotifications
+        Settings -> uiText.settings
+    }
 }

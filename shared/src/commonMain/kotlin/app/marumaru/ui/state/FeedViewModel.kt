@@ -1,5 +1,6 @@
 package app.marumaru.ui.state
 
+import app.marumaru.i18n.uiText
 import app.marumaru.config.Has
 import app.marumaru.config.Brand
 import app.marumaru.platform.interruptible
@@ -138,11 +139,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** A Home tab: Following, All, or a pinned network feed. */
-data class HomeTab(val key: String, val title: String, val source: FeedSource? = null)
+data class HomeTab(val key: String, private val customTitle: String, val source: FeedSource? = null) {
+    val title get() = when (key) {
+        "following" -> uiText.following
+        "foryou" -> uiText.forYou
+        "all" -> uiText.allFeeds
+        else -> customTitle
+    }
+}
 
-val FollowingTab = HomeTab("following", "Following")
-val ForYouTab = HomeTab("foryou", "For you")
-val AllTab = HomeTab("all", "All")
+val FollowingTab = HomeTab("following", "")
+val ForYouTab = HomeTab("foryou", "")
+val AllTab = HomeTab("all", "")
 
 /** Posts understood before an empty feed first shows, and at a time after that. */
 private const val FIRST_BATCH = 12
@@ -277,7 +285,7 @@ class FeedViewModel : ViewModel() {
     }
 
     fun setTabHidden(key: String, hidden: Boolean) {
-        if (hidden && homeTabs.size <= 1) return run { message = "Keep at least one tab on Home." }
+        if (hidden && homeTabs.size <= 1) return run { message = uiText.keepAtLeastOneTabHome }
         hiddenTabs = if (hidden) hiddenTabs + key else hiddenTabs - key
         homePage = 0
         prefs.edit { putStringSet("hiddenTabs", hiddenTabs) }
@@ -342,7 +350,7 @@ class FeedViewModel : ViewModel() {
         val f = feed?.let { if (it.sources.any { o -> o.key == s.key }) it else it.copy(steps = listOf(bring) + it.steps) }
             ?: CustomFeed(kotlin.uuid.Uuid.random().toString(), newName?.ifBlank { null } ?: s.title, listOf(bring))
         saveCustomFeed(f)
-        message = "Added ${s.title} to \"${f.name}\"."
+        message = uiText.addedTitleToName(s.title, f.name)
     }
 
     // ---------- groups ----------
@@ -380,9 +388,9 @@ class FeedViewModel : ViewModel() {
         val r = io { Groups.join(a, s, on) } ?: return null
         if (on) { if (!isPinned(s)) pin(s) } else pinned.firstOrNull { it.network == s.network && it.title == s.title }?.let { setPinned(it, false) }
         message = when (r) {
-            Groups.Joined.Yes -> "Joined ${s.title}. It's on Home now."
-            Groups.Joined.Requested -> "Asked to join ${s.title}. It's on Home now."
-            Groups.Joined.No -> "Left ${s.title}."
+            Groups.Joined.Yes -> uiText.joinedTitleItsOnHomeNow(s.title)
+            Groups.Joined.Requested -> uiText.askedJoinTitleItsHomeNow(s.title)
+            Groups.Joined.No -> uiText.leftTitle(s.title)
         }
         refresh(FollowingTab)
         return r
@@ -393,7 +401,7 @@ class FeedViewModel : ViewModel() {
         val lemmy = s.network == Network.Lemmy
         // Only Lemmy accounts post in a Lemmy community; other accounts can join one but not post a thread in it.
         val from = Groups.joiners(s, accounts).filter { !lemmy || it.network == Network.Lemmy }
-        if (from.isEmpty()) { needAccount = "Post with a ${if (lemmy) "Lemmy" else Groups.joinableFrom(s)} account."; return }
+        if (from.isEmpty()) { needAccount = uiText.postWithANetworkAccount(if (lemmy) "Lemmy" else Groups.joinableFrom(s)); return }
         push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", only = from.map { it.key }.toSet()))
     }
 
@@ -423,25 +431,25 @@ class FeedViewModel : ViewModel() {
     }
 
     suspend fun createCommunity(a: Account, name: String, title: String, description: String, nsfw: Boolean): Showcase? =
-        io { Groups.create(a, name, title, description, nsfw) }?.also { s -> loadModerates(); setPinned(Groups.source(s), true); message = "Started ${s.title}." }
+        io { Groups.create(a, name, title, description, nsfw) }?.also { s -> loadModerates(); setPinned(Groups.source(s), true); message = uiText.startedTitle(s.title) }
 
     /** What a moderator can do to [p] in their community. */
-    fun modRemove(p: Post, removed: Boolean, reason: String = "") = modAct(p, if (removed) "Removed." else "Restored.") { a -> Groups.remove(a, p, removed, reason) }
-    fun modLock(p: Post, on: Boolean) = modAct(p, if (on) "Comments locked." else "Comments unlocked.") { a -> Groups.lock(a, p, on) }
-    fun modFeature(p: Post, on: Boolean) = modAct(p, if (on) "Pinned in the community." else "Unpinned.") { a -> Groups.feature(a, p, on) }
+    fun modRemove(p: Post, removed: Boolean, reason: String = "") = modAct(p, if (removed) uiText.removed else uiText.restored) { a -> Groups.remove(a, p, removed, reason) }
+    fun modLock(p: Post, on: Boolean) = modAct(p, if (on) uiText.commentsLocked else uiText.commentsUnlocked) { a -> Groups.lock(a, p, on) }
+    fun modFeature(p: Post, on: Boolean) = modAct(p, if (on) uiText.pinnedInTheCommunity else uiText.unpinned) { a -> Groups.feature(a, p, on) }
     fun modBan(p: Post, removeData: Boolean, reason: String = "") {
         val m = moderating(p) ?: return
-        modAct(p, "Banned ${p.handle} from ${m.name.substringBefore('@')}.") { a -> Groups.ban(a, m.id, p.handle, true, removeData, reason) }
+        modAct(p, uiText.bannedHandleFromCommunity(p.handle, m.name.substringBefore('@'))) { a -> Groups.ban(a, m.id, p.handle, true, removeData, reason) }
     }
 
     private fun modAct(p: Post, done: String, act: (Account) -> Unit) {
-        val m = moderating(p) ?: return run { message = "You don't moderate this community from any of your accounts." }
-        val a = accounts.firstOrNull { it.key == m.account } ?: return run { needAccount = "The account you moderate this community from isn't signed in any more." }
+        val m = moderating(p) ?: return run { message = uiText.moderatorRequired }
+        val a = accounts.firstOrNull { it.key == m.account } ?: return run { needAccount = uiText.moderatorSignedOut }
         viewModelScope.launch { io { act(a) }?.let { message = done } }
     }
 
     /** Bans [p] from the group you run as [group]: the group blocks them, so it no longer shares what they post. */
-    suspend fun banFromGroup(group: Account, p: Person) = io { Moderation.block(group, p.target(), true, renewed) }?.let { message = "Banned ${p.handle}."; true } ?: false
+    suspend fun banFromGroup(group: Account, p: Person) = io { Moderation.block(group, p.target(), true, renewed) }?.let { message = uiText.bannedHandle(p.handle); true } ?: false
 
     /** Your account that is the group [p] was shared in (a Friendica group you run). */
     fun groupOwner(p: Post) = p.groupUrl?.let { g -> p.community?.let { c -> accounts.firstOrNull { it.handle.removePrefix("@").equals(c, ignoreCase = true) && it.network in setOf(Network.Friendica, Network.Mastodon) } } }
@@ -452,7 +460,7 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch {
             io { Groups.unshare(g, p) } ?: return@launch
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
-            message = "Removed from ${p.community?.substringBefore('@')}."
+            message = uiText.removedFromCommunity(p.community?.substringBefore('@'))
         }
     }
 
@@ -466,8 +474,8 @@ class FeedViewModel : ViewModel() {
         accounts.firstOrNull { it.network == Network.Lemmy }?.let { a -> withContext(Dispatchers.IO) { runCatching { Social.communityFollowed(a, name) }.getOrNull() } }
 
     suspend fun followCommunity(name: String, on: Boolean): Boolean {
-        val a = accounts.firstOrNull { it.network == Network.Lemmy } ?: return run { needAccount = "Add a Lemmy account to follow communities."; false }
-        return io { Social.followCommunity(a, name, on) }?.let { message = if (on) "Following $name." else "Left $name."; refresh(FollowingTab); true } ?: false
+        val a = accounts.firstOrNull { it.network == Network.Lemmy } ?: return run { needAccount = uiText.addLemmyAccountFollowCommunities; false }
+        return io { Social.followCommunity(a, name, on) }?.let { message = if (on) uiText.followingName(name) else uiText.leftName(name); refresh(FollowingTab); true } ?: false
     }
 
     fun deleteCustomFeed(f: CustomFeed) {
@@ -1203,7 +1211,7 @@ class FeedViewModel : ViewModel() {
     private fun act(p0: Post, optimistic: (Post) -> Post, pick: (Post) -> Account? = { Social.accountFor(it, accounts) }, send: (Account, Post) -> Post) {
         val p = shown(p0)
         val a = pick(p) ?: run {
-            needAccount = "Add a ${p.sourceName} account to do that."
+            needAccount = uiText.addNetworkAccountDoThat(p.sourceName)
             return
         }
         val queue = edits.getOrPut(p.id) { PostEdits(p) }
@@ -1225,7 +1233,7 @@ class FeedViewModel : ViewModel() {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            if (e is HttpError && e.code == 401) needAccount = "${actor.handle} is signed out. Sign in again."
+                            if (e is HttpError && e.code == 401) needAccount = uiText.handleSignedOutSignAgain(actor.handle)
                             else message = e.friendly
                             null
                         }
@@ -1247,7 +1255,7 @@ class FeedViewModel : ViewModel() {
         // No account there (or one that can't sign, like a read-only Nostr key), or followed here already: on this device.
         if (a == null || (a.network == Network.Nostr && a.secret == null) || (!on && followsLocally(person))) {
             setLocalFollow(person, on)
-            if (on) message = "Following ${person.handle} on this device."
+            if (on) message = uiText.followingHandleOnThisDevice(person.handle)
             return person.copy(isFollowing = on)
         }
         return try {
@@ -1306,7 +1314,7 @@ class FeedViewModel : ViewModel() {
     suspend fun moreReplies(t: Thread): Thread {
         val cursor = t.next ?: return t
         val (more, next) = withContext(Dispatchers.IO) { runCatching { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) } }
-            .getOrElse { if (it is CancellationException) throw it; message = "Couldn't load more replies: ${it.friendly}"; return t.copy(next = null) }
+            .getOrElse { if (it is CancellationException) throw it; message = uiText.couldntLoadMoreRepliesReason(it.friendly); return t.copy(next = null) }
         val known = t.replies.mapTo(HashSet()) { it.first.id }
         val fresh = more.filter { it.first.id !in known }
         val checked = picturesChecked(quickLabels(fresh.map { it.first })).associateBy { it.id }
@@ -1382,7 +1390,7 @@ class FeedViewModel : ViewModel() {
             cur.next.map { (n, cursor) ->
                 launch(Dispatchers.IO) {
                     val page = runCatching { Social.searchPosts(n, accounts.firstOrNull { it.network == n }, q, renewed, cursor) }
-                        .onFailure { if (it !is CancellationException) withContext(Dispatchers.Main) { message = "Couldn't load more from ${n.label}: ${it.friendly}" } }.getOrNull()
+                        .onFailure { if (it !is CancellationException) withContext(Dispatchers.Main) { message = uiText.couldntLoadMoreFromNetworkReason(n.label, it.friendly) } }.getOrNull()
                     val ready = page?.let { quickLabels(it.posts) }.orEmpty()
                     withContext(Dispatchers.Main) {
                         val next = page?.next?.takeIf { it != cursor }
@@ -1412,7 +1420,7 @@ class FeedViewModel : ViewModel() {
     fun loadDiscover(force: Boolean = false) {
         if (Has.fediverse && (force || fediverseTrends.isEmpty())) viewModelScope.launch {
             fediverseTrends = withContext(Dispatchers.IO) { runCatching { FediBuzz.trendingTags(Lang.device).take(12) }.getOrDefault(emptyList()) }
-                .map { Topic("#$it", "Across the fediverse", null) }
+                .map { Topic("#$it", uiText.acrossTheFediverse, null) }
         }
         publicNetworks.forEach { n ->
             if (!force && discover[n] != null) return@forEach
@@ -1522,7 +1530,7 @@ class FeedViewModel : ViewModel() {
                     throw e
                 } catch (e: Exception) {
                     discoverNext[net] = null
-                    message = "Couldn't load more from ${net.label}: ${e.friendly}"
+                    message = uiText.couldntLoadMoreFromNetworkReason(net.label, e.friendly)
                 } finally {
                     discoverLoading = discoverLoading - net
                 }
@@ -1537,21 +1545,21 @@ class FeedViewModel : ViewModel() {
     suspend fun pin(s: Showcase): Boolean {
         if (s.kind == "group" || (s.network == Network.Lemmy && s.kind == "community" && accounts.none { it.network == Network.Lemmy })) {
             setPinned(Groups.source(s), true)
-            message = "Pinned \"${s.title}\" to Home."
+            message = uiText.pinnedTitleToHome(s.title)
             return true
         }
         val a = accounts.firstOrNull { it.network == s.network && it.host == s.host } ?: accounts.firstOrNull { it.network == s.network }
-            ?: run { needAccount = "Add a ${s.network.label} account to pin this."; return false }
+            ?: run { needAccount = uiText.addNetworkAccountPin(s.network.label); return false }
         val src = try {
             withContext(Dispatchers.IO) { Discover.pinnable(s, a) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            message = "Couldn't pin this: ${e.friendly}"
+            message = uiText.couldntPinThisReason(e.friendly)
             return false
-        } ?: run { message = "Couldn't find this on ${a.host}."; return false }
+        } ?: run { message = uiText.couldntFindThisOnHost(a.host); return false }
         setPinned(src, true)
-        message = "Pinned \"${s.title}\" to Home."
+        message = uiText.pinnedTitleToHome(s.title)
         return true
     }
 
@@ -1660,7 +1668,7 @@ class FeedViewModel : ViewModel() {
                 withContext(Dispatchers.IO) {
                     var last = Social.publish(a, d, renewed)
                     more.forEachIndexed { i, text ->
-                        val parent = last ?: error("Posted part ${i + 1}, but couldn't continue the thread.")
+                        val parent = last ?: error(uiText.postedPartNumberButCouldntContinue(i + 1))
                         last = Social.publish(a, Draft(text, cw = d.cw, replyTo = parent, lang = d.lang), renewed)
                     }
                 }
@@ -1753,7 +1761,7 @@ class FeedViewModel : ViewModel() {
      */
     fun showLess(p: Post) {
         feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { x -> x.id == p.id }) }
-        message = "Got it. You'll see fewer posts like this."
+        message = uiText.gotYoullSeeFewerPostsLike
         viewModelScope.launch {
             // The model learns first, then everything in For you you haven't reached yet is re-ranked with it (posts
             // that mean much the same dropped), so the change shows now, not at the next refresh. What you've
@@ -1776,13 +1784,13 @@ class FeedViewModel : ViewModel() {
     fun dontRecommend(p: Post) {
         tuneForYou { recommendLess(p, true) }
         setFeed(ForYouTab) { it.copy(posts = it.posts.filterNot { x -> personKey(x.network, x.handle) == personKey(p.network, p.handle) }) }
-        sayWithUndo("For you won't recommend ${p.handle}.") { tuneForYou { recommendLess(p, false) } }
+        sayWithUndo(uiText.forYouWontRecommendHandle(p.handle)) { tuneForYou { recommendLess(p, false) } }
     }
 
     fun resetForYou() = viewModelScope.launch {
         forYou.reset()
         forYouSummary = forYou.summary()
-        message = "For you starts fresh."
+        message = uiText.forYouStartsFresh
         refresh(ForYouTab)
     }
 
@@ -1807,7 +1815,7 @@ class FeedViewModel : ViewModel() {
         val target = Links.parse(url) ?: return false
         when (target) {
             // Private networks have no hashtag search.
-            is Links.Target.Tag -> if (Has.publicNetworks) push(Route.Tag(target.tag)) else message = "You can't look up hashtags here."
+            is Links.Target.Tag -> if (Has.publicNetworks) push(Route.Tag(target.tag)) else message = uiText.youCantLookUpHashtagsHere
             is Links.Target.Wiki -> push(Route.Wiki(target.host, target.title))
             // The screen opens at once and looks the link up there, instead of nothing happening until the server answers.
             is Links.Target.User, is Links.Target.PostAt -> push(Route.OpenLink(url))
@@ -1828,7 +1836,7 @@ class FeedViewModel : ViewModel() {
             else -> null
         }
         val i = stack.lastIndexOf(route)
-        if (next == null) return if (i >= 0) listOfNotNull("Couldn't open that here.", why).joinToString(" ") else null
+        if (next == null) return if (i >= 0) listOfNotNull(uiText.couldntOpenThatHere, why).joinToString(" ") else null
         if (i >= 0) stack[i] = next
         return null
     }
@@ -1939,15 +1947,15 @@ class FeedViewModel : ViewModel() {
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        if (e is HttpError && e.code == 401) needAccount = "Signed out. Sign in again."
+        if (e is HttpError && e.code == 401) needAccount = uiText.signedOutSignInAgain
         else message = e.friendly
         null
     }
 
     suspend fun report(x: Target, reason: ReportReason, comment: String, forward: Boolean): Boolean {
         val a = x.post?.let { Social.accountFor(it, accounts) } ?: accountOn(x.network, x.host)
-            ?: run { needAccount = "Add a ${x.network.label} account to report."; return false }
-        return io { Moderation.report(a, x, reason, comment, forward, renewed) }?.let { message = "Reported. Thanks for keeping it safe."; true } ?: false
+            ?: run { needAccount = uiText.addANetworkAccountToReport(x.network.label); return false }
+        return io { Moderation.report(a, x, reason, comment, forward, renewed) }?.let { message = uiText.reportedThanksForKeepingItSafe; true } ?: false
     }
 
     /**
@@ -1963,7 +1971,7 @@ class FeedViewModel : ViewModel() {
         if (mute) {
             var kept = true
             val muting = viewModelScope.launch { if (targets.count { a -> io { Moderation.mute(a, x, true, renewed) } != null } > 0 && kept) syncAccountBlocks() }
-            return sayWithUndo("Muted ${x.handle}.") {
+            return sayWithUndo(uiText.mutedHandle(x.handle)) {
                 kept = false
                 unhide(hiddenKey)
                 viewModelScope.launch {
@@ -1973,10 +1981,14 @@ class FeedViewModel : ViewModel() {
                 }
             }
         }
-        if (targets.isEmpty()) return run { message = "Blocked ${x.handle} on this device." }
+        if (targets.isEmpty()) return run { message = uiText.blockedHandleOnThisDevice(x.handle) }
         viewModelScope.launch {
             val ok = targets.count { a -> io { Moderation.block(a, x, true, renewed) } != null }
-            message = if (ok > 0) "Blocked ${x.handle} here and on $ok account${if (ok > 1) "s" else ""}." else "Blocked ${x.handle} on this device."
+            message = when (ok) {
+                0 -> uiText.blockedHandleOnThisDevice(x.handle)
+                1 -> uiText.blockedHandleOnAccount(x.handle)
+                else -> uiText.blockedHandleOnAccounts(x.handle, ok)
+            }
             if (ok > 0) syncAccountBlocks()
         }
     }
@@ -1999,7 +2011,11 @@ class FeedViewModel : ViewModel() {
         if (targets.isEmpty()) return
         viewModelScope.launch {
             val ok = targets.count { a -> io { Moderation.muteWord(a, w, true, renewed) } != null }
-            message = if (ok > 0) "Muted \"$w\" here and on $ok account${if (ok > 1) "s" else ""}." else "Muted \"$w\" on this device."
+            message = when (ok) {
+                0 -> uiText.mutedWordOnThisDevice(w)
+                1 -> uiText.mutedWordOnAccount(w)
+                else -> uiText.mutedWordOnAccounts(w, ok)
+            }
             if (ok > 0) syncAccountBlocks()
         }
     }
@@ -2024,7 +2040,11 @@ class FeedViewModel : ViewModel() {
         val targets = accounts.filter { Moderation.canBlockServer(it.network) && it.host != d }
         viewModelScope.launch {
             val ok = targets.count { a -> io { Moderation.blockServer(a, d, true, renewed) } != null }
-            message = if (ok > 0) "Blocked $d here and on $ok account${if (ok > 1) "s" else ""}." else "Blocked $d on this device."
+            message = when (ok) {
+                0 -> uiText.blockedDomainOnThisDevice(d)
+                1 -> uiText.blockedDomainOnAccount(d)
+                else -> uiText.blockedDomainOnAccounts(d, ok)
+            }
             if (ok > 0) syncAccountBlocks()
         }
     }
@@ -2040,10 +2060,10 @@ class FeedViewModel : ViewModel() {
         val key = communityKey(name)
         updateFilter(filter.copy(blockedCommunities = filter.blockedCommunities + key))
         val lemmy = accounts.filter { it.network == Network.Lemmy }
-        if (lemmy.isEmpty()) return run { message = "Blocked $key on this device." }
+        if (lemmy.isEmpty()) return run { message = uiText.blockedKeyOnThisDevice(key) }
         viewModelScope.launch {
             val ok = lemmy.count { a -> io { Moderation.blockCommunity(a, key, true, renewed) } != null }
-            message = if (ok > 0) "Blocked $key here and on Lemmy." else "Blocked $key on this device."
+            message = if (ok > 0) uiText.blockedKeyHereAndOnLemmy(key) else uiText.blockedKeyOnThisDevice(key)
             syncAccountBlocks()
         }
     }
@@ -2090,7 +2110,7 @@ class FeedViewModel : ViewModel() {
             val from = langOf(p) ?: runCatching { Lang.detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull()
             if (from == null) {
                 translations = translations - p.id
-                if (!quiet) message = "Couldn't tell which language this is in."
+                if (!quiet) message = uiText.couldntTellWhichLanguage
                 return@launch
             }
             val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
@@ -2104,7 +2124,7 @@ class FeedViewModel : ViewModel() {
             }
             // A failed automatic translation just shows the original.
             translations = if (quiet && r.isFailure) translations - p.id else translations + (p.id to r)
-            if (!quiet) r.exceptionOrNull()?.let { message = "Couldn't translate: ${it.friendly}" }
+            if (!quiet) r.exceptionOrNull()?.let { message = uiText.couldntTranslateReason(it.friendly) }
         }
     }
 
@@ -2213,9 +2233,9 @@ class FeedViewModel : ViewModel() {
                 update = found?.takeIf { Updates.isNewer(it.version, installed) }
                 val new = update
                 // Said once per version on its own; Settings keeps showing it.
-                if (new != null && (asked || new.version != known?.version)) message = "${Brand.NAME} ${new.version} is out. Get it in Settings, under About."
-                else if (asked) message = "You have the latest version."
-            }.onFailure { if (asked) message = "Couldn't check for updates: ${it.friendly}" }
+                if (new != null && (asked || new.version != known?.version)) message = uiText.appVersionOutGetSettingsUnder(Brand.NAME, new.version)
+                else if (asked) message = uiText.youHaveTheLatestVersion
+            }.onFailure { if (asked) message = uiText.couldntCheckForUpdatesReason(it.friendly) }
         }
     }
 
@@ -2273,7 +2293,7 @@ class FeedViewModel : ViewModel() {
             feeds = feeds.mapValues { (_, f) -> f.copy(posts = f.posts.filterNot { it.id == p.id }) }
             deleted = deleted + p.id
             threadChanges++
-            message = "Deleted."
+            message = uiText.deleted
             if (stack.lastOrNull() == Route.ThreadOf(p)) pop()
         }
     }
@@ -2364,7 +2384,7 @@ class FeedViewModel : ViewModel() {
 
     fun setTrusted(p: Post, on: Boolean) = personKey(p.network, p.handle).let { k ->
         updateFilter(filter.copy(trustedPeople = if (on) filter.trustedPeople + k else filter.trustedPeople - k))
-        message = if (on) "${p.handle} is trusted." else "${p.handle} is no longer trusted."
+        message = if (on) uiText.handleIsTrusted(p.handle) else uiText.handleIsNoLongerTrusted(p.handle)
     }
 
     fun setTrustedServer(domain: String, on: Boolean) {
@@ -2483,7 +2503,7 @@ class FeedViewModel : ViewModel() {
         val before = drafts
         val keep = { l: List<SavedDraft> -> drafts = l; prefs.edit { putString("drafts", json.encodeToString(l)) } }
         keep(before - d)
-        if (undoable) sayWithUndo("Draft deleted.") { keep((drafts + d).sortedByDescending { it.savedAt }) }
+        if (undoable) sayWithUndo(uiText.draftDeleted) { keep((drafts + d).sortedByDescending { it.savedAt }) }
     }
 
     /** The accounts your last new post went to; the next one starts with them. Empty until then. */
@@ -2511,7 +2531,7 @@ class FeedViewModel : ViewModel() {
     /** Opens a chat with [person] from your account on their network. */
     fun messagePerson(person: Person) {
         val a = accountOn(person.network, person.host)?.takeIf { Messages.supported(it.network) }
-            ?: return run { needAccount = "Add a ${networkName(person.network, person.host)} account to send messages." }
+            ?: return run { needAccount = uiText.addNetworkAccountSendMessages(networkName(person.network, person.host)) }
         viewModelScope.launch { io { Messages.start(a, person, renewed) }?.let { push(Route.ChatOf(it)) } }
     }
 
@@ -2520,9 +2540,9 @@ class FeedViewModel : ViewModel() {
     suspend fun deleteList(a: Account, l: UserList) = io { Lists.delete(a, l, renewed) } != null
     suspend fun listMembers(a: Account, l: UserList) = withContext(Dispatchers.IO) { Lists.members(a, l, renewed) }.also { m -> Pictures.heardPeople(m.map { it.first }) }
     suspend fun removeFromList(a: Account, l: UserList, ref: String) = io { Lists.remove(a, l, ref, renewed) } != null
-    suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person, renewed) }?.let { message = "Added to ${l.title}."; true } } ?: false
+    suspend fun addToList(person: Person, l: UserList) = accountOn(person.network)?.let { a -> io { Lists.add(a, l, person, renewed) }?.let { message = uiText.addedToTitle(l.title); true } } ?: false
     suspend fun listsFor(person: Person) = accountOn(person.network)?.takeIf { Lists.supported(it.network) }?.let { io { Lists.lists(it, renewed) } }
-        ?: run { needAccount = "Lists need a ${networkName(person.network, person.host)} account."; null }
+        ?: run { needAccount = uiText.listsNeedANetworkAccount(networkName(person.network, person.host)); null }
 
     suspend fun followRequests(a: Account) = withContext(Dispatchers.IO) { AccountTools.followRequests(a, renewed) }.also(Pictures::heardPeople)
     suspend fun answerRequest(a: Account, p: Person, accept: Boolean) = io { AccountTools.answer(a, p, accept, renewed) } != null
@@ -2540,12 +2560,12 @@ class FeedViewModel : ViewModel() {
     suspend fun mutuals(ref: ProfileRef, show: (List<Person>) -> Unit = {}) =
         Connections.mutuals(ref, connectionAccount(ref), renewed) { found -> Pictures.heardPeople(found); withContext(Dispatchers.Main) { show(found) } }
 
-    suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = "Profile saved."; true } ?: false
+    suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = uiText.profileSaved; true } ?: false
 
     fun setPreferred(a: Account) {
         accounts = accounts.map { if (it.network == a.network) it.copy(preferred = it.key == a.key) else it }
         store.save(accounts)
-        message = "${a.handle} now acts for ${networkName(a.network, a.host)} posts from Discover and All."
+        message = uiText.preferredAccountChanged(a.handle, networkName(a.network, a.host))
     }
 
     // ---------- settings ----------
@@ -2561,7 +2581,7 @@ class FeedViewModel : ViewModel() {
         Browse.hosts = browseHosts
         settings.edit { putString("browse", json.encodeToString(browseHosts)) }
         discover = discover - n
-        message = "Browsing ${n.label} from ${cleanHost(host)}."
+        message = uiText.browsingNetworkFromHost(n.label, cleanHost(host))
         refresh(AllTab)
     }
 
@@ -2646,23 +2666,23 @@ class FeedViewModel : ViewModel() {
     suspend fun lemmyCaptcha(host: String) = withContext(Dispatchers.IO) { Servers.lemmyCaptcha(host) }
 
     /** Runs a sign-up; signs in when the server allows it straight away. Returns the message to show, or null on failure. */
-    suspend fun signUp(block: suspend () -> SignUpResult): String? = auth("Creating your account…") { block() }?.let { r ->
+    suspend fun signUp(block: suspend () -> SignUpResult): String? = auth(uiText.creatingYourAccount) { block() }?.let { r ->
         when (r) {
-            is SignUpResult.SignedIn -> { addAccount(r.account); "Welcome! You're signed in as ${r.account.handle}." }
+            is SignUpResult.SignedIn -> { addAccount(r.account); uiText.welcomeYoureSignedInAsHandle(r.account.handle) }
             is SignUpResult.Pending -> { authMessage = r.message; r.message }
         }
     }
 
     fun createNostr(name: String, about: String) = viewModelScope.launch {
-        auth("Creating your key…") { Servers.createNostr(name, about) }?.let(::addAccount)
+        auth(uiText.creatingYourKey) { Servers.createNostr(name, about) }?.let(::addAccount)
     }
 
     /** Adds a private key to a read-only Nostr account so it can post. */
     fun addNostrKey(a: Account, nsec: String): Boolean {
-        val secret = nostrSecretHex(nsec) ?: return run { message = "That isn't a valid nsec."; false }
-        if (NostrSign.pubkey(secret) != a.token) return run { message = "That key belongs to a different account."; false }
+        val secret = nostrSecretHex(nsec) ?: return run { message = uiText.thatIsntAValidNsec; false }
+        if (NostrSign.pubkey(secret) != a.token) return run { message = uiText.thatKeyBelongsDifferentAccount; false }
         replaceAccount(a.copy(secret = secret))
-        message = "Nostr posting is on for ${a.handle}."
+        message = uiText.nostrPostingIsOnForHandle(a.handle)
         return true
     }
 
@@ -2675,20 +2695,20 @@ class FeedViewModel : ViewModel() {
     var authFailed by mutableStateOf(false)
         private set
 
-    suspend fun browserSignInUrl(n: Network, host: String): String? = auth("Opening ${cleanHost(host)}…") {
+    suspend fun browserSignInUrl(n: Network, host: String): String? = auth(uiText.openingHost(cleanHost(host))) {
         val h = cleanHost(host)
         when (n) {
             Network.Misskey -> Sources.misskeyAuthorizeUrl(h, store)
             Network.Loops -> Sources.loopsAuthorizeUrl(h, store)
             else -> Sources.mastodonAuthorizeUrl(n, h, store)
         }
-    }?.also { authMessage = "Finish signing in in your browser." }
+    }?.also { authMessage = uiText.finishSigningInInYourBrowser }
 
     /** Called when the browser redirects back to alo-ha://auth. */
     fun handleRedirect(uri: String) {
         val pending = store.pending ?: return
         viewModelScope.launch {
-            auth("Finishing sign-in…") { Sources.finishRedirect(app.marumaru.platform.parseUrl(uri)!!, pending) }?.let(::addAccount)
+            auth(uiText.finishingSignIn) { Sources.finishRedirect(app.marumaru.platform.parseUrl(uri)!!, pending) }?.let(::addAccount)
             store.pending = null
         }
     }
@@ -2697,7 +2717,7 @@ class FeedViewModel : ViewModel() {
     var needsCode by mutableStateOf(false)
 
     fun signIn(n: Network, host: String, user: String, password: String, code: String? = null) = viewModelScope.launch {
-        auth("Signing in…") {
+        auth(uiText.signingIn) {
             when (n) {
                 Network.Bluesky -> Sources.signInBluesky(user, password)
                 Network.Lemmy -> try {
@@ -2709,17 +2729,17 @@ class FeedViewModel : ViewModel() {
                 Network.PeerTube -> Sources.signInPeerTube(cleanHost(host), user, password)
                 Network.Hubzilla -> Hubzilla.signIn(cleanHost(host), user, password)
                 Network.Nostr -> Sources.addNostr(user)
-                else -> error("${n.label} signs in through the browser.")
+                else -> error(uiText.networkSignsInThroughTheBrowser(n.label))
             }
         }?.let(::addAccount)
     }
 
     /** Looks up a private network by address or invite link. */
-    suspend fun discoverNetwork(input: String): Pair<String, NetManifest>? = auth("Looking up ${PrivateNet.hostOf(input)}…") { PrivateNet.discover(input) }
+    suspend fun discoverNetwork(input: String): Pair<String, NetManifest>? = auth(uiText.lookingUpHost(PrivateNet.hostOf(input))) { PrivateNet.discover(input) }
         ?.also { authMessage = null }
 
     fun joinPrivate(host: String, m: NetManifest, user: String, password: String, signUp: Boolean, invite: String?) = viewModelScope.launch {
-        auth(if (signUp) "Creating your account…" else "Signing in…") { PrivateNet.authenticate(host, m, user, password, signUp, invite) }?.let { a ->
+        auth(if (signUp) uiText.creatingYourAccount else uiText.signingIn) { PrivateNet.authenticate(host, m, user, password, signUp, invite) }?.let { a ->
             addAccount(a)
             pop()
         }
@@ -2727,12 +2747,12 @@ class FeedViewModel : ViewModel() {
 
     /** Asks for a code by email; true once the network has taken the request. */
     suspend fun sendResetCode(host: String, m: NetManifest, user: String): Boolean =
-        (auth("Sending a code…") { PrivateNet.sendCode(host, m, user); true } ?: false)
-            .also { if (it) authMessage = "If there's an account for ${user.trim()}, a code is on its way to its email. It can take a minute." }
+        (auth(uiText.sendingACode) { PrivateNet.sendCode(host, m, user); true } ?: false)
+            .also { if (it) authMessage = uiText.passwordCodeSent(user.trim()) }
 
     /** Sets the new password and signs in with it. */
     suspend fun resetPassword(host: String, m: NetManifest, user: String, code: String, password: String): Boolean =
-        auth("Saving your password…") {
+        auth(uiText.savingYourPassword) {
             PrivateNet.resetPassword(host, m, user, code, password)
             PrivateNet.authenticate(host, m, user, password, signUp = false, invite = null)
         }?.also(::addAccount) != null
@@ -2769,11 +2789,11 @@ class FeedViewModel : ViewModel() {
             tabOrder = listOf(src.key) + allTabs.map { it.key }.filter { it != src.key }
             prefs.edit { putString("tabOrder", tabOrder.joinToString("\n")) }
             homePage = 0
-        }.onFailure { message = "Signed in, but couldn't add its Home tab: ${it.friendly}" }
+        }.onFailure { message = uiText.signedButCouldntAddItsHome(it.friendly) }
         refreshMyPictures()
         store.save(accounts)
         if (pushOn) Background.push?.invoke(true)
-        authMessage = "Signed in as ${a.handle} on ${networkName(a.network, a.host)}."
+        authMessage = uiText.signedInAsHandleOnNetwork(a.handle, networkName(a.network, a.host))
         refresh(FollowingTab)
         refreshInbox()
         if (a.network == Network.Lemmy) loadModerates()
@@ -2792,7 +2812,7 @@ class FeedViewModel : ViewModel() {
             withContext(Dispatchers.IO) { block() }
         } catch (e: Exception) {
             authFailed = true
-            authMessage = if (e is HttpError && e.code == 401) "Wrong username or password." else e.friendly
+            authMessage = if (e is HttpError && e.code == 401) uiText.wrongUsernameOrPassword else e.friendly
             null
         } finally {
             authBusy = false

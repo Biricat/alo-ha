@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.platform.reduceMotion
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.CubicBezierEasing
@@ -193,7 +194,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
             // Back + progress
             Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp)) {
-                    if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft, "Back", tint = Color.White) }
+                    if (step != Ob.Start) IconButton(onClick = back) { Icon(Ix.ArrowLeft, uiText.back, tint = Color.White) }
                 }
                 Row(Modifier.weight(1f).padding(end = 56.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     repeat(3 + after.size) { i ->
@@ -219,7 +220,7 @@ fun OnboardingScreen(vm: FeedViewModel) {
                     val n = after.drop(after.indexOf(s) + 1).firstOrNull { it != Ob.Likes || vm.understandPosts }
                     if (n != null) go(n) else vm.finishOnboarding(hide, more, less, vm.starterFeeds.filter { it.name in feeds })
                 }
-                val action = if (s == after.last()) "Done" else "Next"
+                val action = if (s == after.last()) uiText.done else uiText.next
                 when (s) {
                     Ob.Start -> Start(onSignIn = { go(signIn()) }, onCreate = { go(create()) }, onLook = { go(Ob.Phone) })
                     Ob.SignInPick -> SignInPick(onPrivate = { go(Ob.Private(signUp = false, it)) }) { n -> go(Ob.SignIn(n)) }
@@ -245,10 +246,10 @@ fun OnboardingScreen(vm: FeedViewModel) {
 @Composable
 private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit) = Page(
     actions = {
-        Primary("Sign in", onClick = onSignIn)
-        if (privateCreatable.isNotEmpty() || creatable.isNotEmpty()) Secondary("Create account", onClick = onCreate)
+        Primary(uiText.signIn, onClick = onSignIn)
+        if (privateCreatable.isNotEmpty() || creatable.isNotEmpty()) Secondary(uiText.createAccount, onClick = onCreate)
         // Private networks show nothing until you're in.
-        if (Has.publicNetworks) Quiet("Just look around", onClick = onLook)
+        if (Has.publicNetworks) Quiet(uiText.justLookAround, onClick = onLook)
     },
 ) {
     Spacer(Modifier.height(40.dp))
@@ -267,16 +268,16 @@ private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit
 }
 
 @Composable
-private fun SignInPick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = "Sign in") {
+private fun SignInPick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = uiText.signIn) {
     PrivateRows(privateHosts, null, onPrivate)
     publicNetworks.forEach { n -> NetworkRow(n, n.label) { onPick(n) } }
 }
 
 @Composable
-private fun CreatePick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = "Create account") {
-    PrivateRows(privateCreatable, "Invite link or address", onPrivate)
+private fun CreatePick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) = Page(title = uiText.createAccount) {
+    PrivateRows(privateCreatable, uiText.inviteLinkOrAddress, onPrivate)
     creatable.forEach { n ->
-        val (label, detail) = when (n) { Network.Bluesky -> "Bluesky" to "bsky.app"; Network.Nostr -> "Nostr" to "A key on this phone"; else -> "Fediverse" to "Pick a server" }
+        val (label, detail) = when (n) { Network.Bluesky -> "Bluesky" to "bsky.app"; Network.Nostr -> "Nostr" to uiText.aKeyOnThisPhone; else -> uiText.fediverse to uiText.pickAServer }
         NetworkRow(n, label, detail) { onPick(n) }
     }
 }
@@ -285,7 +286,7 @@ private fun CreatePick(onPrivate: (String) -> Unit, onPick: (Network) -> Unit) =
 @Composable
 private fun PrivateRows(hosts: List<String>, detail: String?, onPick: (String) -> Unit) = hosts.forEach { h ->
     if (h.isNotEmpty()) NetworkRow(Network.Private, PrivateNet.ownName) { onPick(h) }
-    else NetworkRow(Network.Private, if (hosts.size > 1) "Other private network" else "Private network", detail) { onPick(h) }
+    else NetworkRow(Network.Private, if (hosts.size > 1) uiText.otherPrivateNetwork else uiText.privateNetwork, detail) { onPick(h) }
 }
 
 /** One network's sign-in, in place. */
@@ -302,32 +303,32 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
         title = n.label,
         actions = {
             when {
-                browser -> Primary("Continue", enabled = host.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
+                browser -> Primary(uiText.continueLabel, enabled = host.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                     scope.launch { vm.browserSignInUrl(n, host)?.let { runCatching { uri.openUri(it) } } }
                 }
                 n == Network.Bluesky -> {
-                    Primary("Sign in", enabled = user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "bsky.social", user, password) }
-                    Quiet("No account? Create one on bsky.app") { runCatching { uri.openUri("https://bsky.app/") } }
+                    Primary(uiText.signIn, enabled = user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "bsky.social", user, password) }
+                    Quiet(uiText.noAccountCreateOneBskyApp) { runCatching { uri.openUri("https://bsky.app/") } }
                 }
-                n == Network.Nostr -> Primary("Sign in", enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "relays", user, "") }
-                else -> Primary("Sign in", enabled = host.isNotBlank() && user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
+                n == Network.Nostr -> Primary(uiText.signIn, enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "relays", user, "") }
+                else -> Primary(uiText.signIn, enabled = host.isNotBlank() && user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                     vm.signIn(n, host, user, password, code.takeIf { vm.needsCode && it.isNotBlank() })
                 }
             }
         },
     ) {
-        if (n != Network.Bluesky && n != Network.Nostr) Field(host, { host = it }, "Server", KeyboardType.Uri)
+        if (n != Network.Bluesky && n != Network.Nostr) Field(host, { host = it }, uiText.server, KeyboardType.Uri)
         if (!browser) {
             when (n) {
                 Network.Bluesky -> {
-                    Field(user, { user = it }, "Handle or email", KeyboardType.Email)
-                    Field(password, { password = it }, "App password", KeyboardType.Password, secret = true)
+                    Field(user, { user = it }, uiText.handleOrEmail, KeyboardType.Email)
+                    Field(password, { password = it }, uiText.appPassword, KeyboardType.Password, secret = true)
                 }
-                Network.Nostr -> Field(user, { user = it }, "nsec or npub", KeyboardType.Ascii, secret = true)
+                Network.Nostr -> Field(user, { user = it }, uiText.nsecOrNpub, KeyboardType.Ascii, secret = true)
                 else -> {
-                    Field(user, { user = it }, "Username", KeyboardType.Email)
-                    Field(password, { password = it }, "Password", KeyboardType.Password, secret = true)
-                    if (vm.needsCode) Field(code, { code = it }, "Two-factor code", KeyboardType.Number)
+                    Field(user, { user = it }, uiText.username, KeyboardType.Email)
+                    Field(password, { password = it }, uiText.password, KeyboardType.Password, secret = true)
+                    if (vm.needsCode) Field(code, { code = it }, uiText.twoFactorCode, KeyboardType.Number)
                 }
             }
         }
@@ -347,7 +348,7 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
         failed = null
         all = runCatching { vm.serverDirectory(Network.Mastodon) }.onFailure { failed = it.friendly }.getOrNull()?.filter { it.open != false }
     }
-    Page(title = "Pick a server") {
+    Page(title = uiText.pickAServer) {
         Brand.servers[Network.Mastodon.name]?.let { own ->
             Tile(onClick = { onPick(own) }) {
                 Text(own, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -356,19 +357,19 @@ private fun ServerPick(vm: FeedViewModel, onPick: (String) -> Unit) {
         }
         val langs = all.orEmpty().flatMap { it.languages }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }.take(8)
         if (langs.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Any", lang == null) { lang = null }
+            Pill(uiText.any, lang == null) { lang = null }
             langs.forEach { l -> Pill(Lang.name(l), lang == l) { lang = l } }
         }
         val list = all
         failed?.let { why ->
-            Text("Couldn't load the list of servers. $why", color = Muted, fontSize = 14.sp)
-            Tile(onClick = { attempt++ }) { Text("Try again", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
+            Text(uiText.couldntLoadListServersWhy(why), color = Muted, fontSize = 14.sp)
+            Tile(onClick = { attempt++ }) { Text(uiText.tryAgain, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f)) }
         } ?: if (list == null) Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), color = Color.White, strokeWidth = 2.dp) }
         else list.filter { lang == null || lang in it.languages || it.languages.isEmpty() }.take(30).forEach { s ->
             Tile(onClick = { onPick(s.domain) }) {
                 Column(Modifier.weight(1f)) {
                     Text(s.name.ifBlank { s.domain }, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(listOfNotNull(s.domain, s.users?.let { "${compact(it)} people" }, "approval".takeIf { s.approval }).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1)
+                    Text(listOfNotNull(s.domain, s.users?.let { uiText.countPeople(compact(it)) }, uiText.approval.takeIf { s.approval }).joinToString(" · "), color = Muted, fontSize = 13.sp, maxLines = 1)
                 }
                 Icon(Ix.ArrowRight, null, tint = Muted, modifier = Modifier.size(18.dp))
             }
@@ -384,8 +385,8 @@ private fun JoinServer(vm: FeedViewModel, host: String) {
     Page(
         title = host,
         actions = {
-            Primary("Sign up") { runCatching { uri.openUri(Servers.signUpPage(Network.Mastodon, host)) } }
-            Secondary("I've signed up, sign in", enabled = !vm.authBusy) {
+            Primary(uiText.signUp) { runCatching { uri.openUri(Servers.signUpPage(Network.Mastodon, host)) } }
+            Secondary(uiText.iveSignedUpSignIn, enabled = !vm.authBusy) {
                 scope.launch { vm.browserSignInUrl(Network.Mastodon, host)?.let { runCatching { uri.openUri(it) } } }
             }
         },
@@ -421,19 +422,19 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean, host: String, onForg
         Unit
     }
     Page(
-        title = f?.second?.name ?: if (host.isEmpty()) "Private network" else PrivateNet.ownName,
+        title = f?.second?.name ?: if (host.isEmpty()) uiText.privateNetwork else PrivateNet.ownName,
         actions = {
-            if (f == null) Primary(if (host.isEmpty()) "Continue" else "Try again", enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = look)
-            else Primary(if (joining) "Create account" else "Sign in", enabled = ready, busy = vm.authBusy, onClick = go)
-            if (f != null && !joining && f.second.has("reset-password")) Quiet("Forgot password?") { onForgot(f.first, user) }
+            if (f == null) Primary(if (host.isEmpty()) uiText.continueLabel else uiText.tryAgain, enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = look)
+            else Primary(if (joining) uiText.createAccount else uiText.signIn, enabled = ready, busy = vm.authBusy, onClick = go)
+            if (f != null && !joining && f.second.has("reset-password")) Quiet(uiText.forgotPassword) { onForgot(f.first, user) }
         },
     ) {
-        if (f == null) { if (host.isEmpty()) Field(input, { input = it }, "Address or invite link", KeyboardType.Uri, onDone = look) }
+        if (f == null) { if (host.isEmpty()) Field(input, { input = it }, uiText.addressOrInviteLink, KeyboardType.Uri, onDone = look) }
         else {
-            if (signUp && !joining) Text("New accounts on ${f.second.name} are made by whoever runs it. Sign in if you have one.", color = Muted, fontSize = 15.sp)
-            Field(user, { user = it }, if (joining) "Username" else f.second.signInWith, KeyboardType.Email)
-            Field(password, { password = it }, "Password", KeyboardType.Password, secret = true, new = joining, onDone = if (asksInvite) null else go)
-            if (asksInvite) Field(invite, { invite = it }, "Invite code", KeyboardType.Ascii, onDone = go)
+            if (signUp && !joining) Text(uiText.inviteOnlySignIn(f.second.name), color = Muted, fontSize = 15.sp)
+            Field(user, { user = it }, if (joining) uiText.username else f.second.signInWith, KeyboardType.Email)
+            Field(password, { password = it }, uiText.password, KeyboardType.Password, secret = true, new = joining, onDone = if (asksInvite) null else go)
+            if (asksInvite) Field(invite, { invite = it }, uiText.inviteCode, KeyboardType.Ascii, onDone = go)
         }
         Status(vm)
     }
@@ -451,22 +452,22 @@ private fun ResetForm(vm: FeedViewModel, host: String, user0: String) {
     val send = { if (user.isNotBlank() && !vm.authBusy) scope.launch { if (vm.sendResetCode(host, m, user)) sent = true }; Unit }
     val save = { if (code.isNotBlank() && password.isNotBlank() && !vm.authBusy) scope.launch { vm.resetPassword(host, m, user, code, password) }; Unit }
     Page(
-        title = "Reset password",
+        title = uiText.resetPassword,
         actions = {
-            if (!sent) Primary("Send code", enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = send)
+            if (!sent) Primary(uiText.sendCode, enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = send)
             else {
                 // Signing in moves setup on by itself.
-                Primary("Save and sign in", enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = save)
-                Quiet("Send another code", onClick = send)
+                Primary(uiText.saveAndSignIn, enabled = code.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = save)
+                Quiet(uiText.sendAnotherCode, onClick = send)
             }
         },
     ) {
         if (!sent) {
-            Text("${m.name} emails you a code to set a new password with.", color = Muted, fontSize = 15.sp)
+            Text(uiText.passwordCodeHint(m.name), color = Muted, fontSize = 15.sp)
             Field(user, { user = it }, m.signInWith, KeyboardType.Email, onDone = send)
         } else {
-            Field(code, { code = it }, "Code", KeyboardType.Number)
-            Field(password, { password = it }, "New password", KeyboardType.Password, secret = true, new = true, onDone = save)
+            Field(code, { code = it }, uiText.code, KeyboardType.Number)
+            Field(password, { password = it }, uiText.newPassword, KeyboardType.Password, secret = true, new = true, onDone = save)
         }
         Status(vm)
     }
@@ -475,24 +476,24 @@ private fun ResetForm(vm: FeedViewModel, host: String, user0: String) {
 @Composable
 private fun NostrCreate(vm: FeedViewModel) {
     var name by rememberSaveable { mutableStateOf("") }
-    Page(title = "Nostr", actions = { Primary("Create key", enabled = name.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.createNostr(name, "") } }) {
-        Field(name, { name = it }, "Name", KeyboardType.Text)
+    Page(title = "Nostr", actions = { Primary(uiText.createKey, enabled = name.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.createNostr(name, "") } }) {
+        Field(name, { name = it }, uiText.name, KeyboardType.Text)
         Status(vm)
     }
 }
 
 /** What the app does on the phone itself, as switches: each costs some speed, so people choose before their first feed. */
 @Composable
-private fun OnThisPhone(vm: FeedViewModel, next: () -> Unit) = Page(title = "On this phone", actions = { Primary("Next", onClick = next) }) {
+private fun OnThisPhone(vm: FeedViewModel, next: () -> Unit) = Page(title = uiText.onThisPhone, actions = { Primary(uiText.next, onClick = next) }) {
     Text(
-        if (isSlowPhone() && Brand.TOPICS && Brand.PICTURE_CHECKS && Brand.startTopics == null && Brand.startPictureChecks == null) "This phone is on the slower side, so checking pictures and posts is off. Feeds take longer with them on." else "Turn off what you don't need. Feeds load faster with less on.",
+        if (isSlowPhone() && Brand.TOPICS && Brand.PICTURE_CHECKS && Brand.startTopics == null && Brand.startPictureChecks == null) uiText.slowPhoneHint else uiText.feedSpeedHint,
         color = Muted, fontSize = 15.sp,
     )
-    if (Brand.PICTURE_CHECKS) Option("Check pictures for nudity", "Posts with pictures wait until they're checked. Off, only what people mark as sensitive is hidden.", vm.understandImages) { vm.changeUnderstanding(images = it) }
-    if (Brand.TOPICS) Option("Sort posts by topic and tone", "For hiding politics or angry posts" + if (Has.forYou) ", and for a better For you." else ".", vm.understandPosts) { vm.changeUnderstanding(posts = it) }
-    if (Brand.TRANSLATION) Option("Translate posts", "Into your language. Downloads a language the first time it's needed.", vm.autoTranslate) { vm.changeAutoTranslate(it) }
-    Option("Play videos by themselves", "Muted, as you scroll.", vm.autoplay != AutoplayMode.Never) { vm.changeAutoplay(if (it) AutoplayMode.Always else AutoplayMode.Never) }
-    Text("All of this stays on your phone. Change it any time in Settings.", color = Muted, fontSize = 13.sp)
+    if (Brand.PICTURE_CHECKS) Option(uiText.checkPicturesForNudity, uiText.pictureChecksHint, vm.understandImages) { vm.changeUnderstanding(images = it) }
+    if (Brand.TOPICS) Option(uiText.sortPostsByTopicAndTone, if (Has.forYou) uiText.recommendedTopics else uiText.forHidingPoliticsOrAngryPosts, vm.understandPosts) { vm.changeUnderstanding(posts = it) }
+    if (Brand.TRANSLATION) Option(uiText.translatePosts, uiText.languageDownloadHint, vm.autoTranslate) { vm.changeAutoTranslate(it) }
+    Option(uiText.playVideosByThemselves, uiText.mutedAsYouScroll, vm.autoplay != AutoplayMode.Never) { vm.changeAutoplay(if (it) AutoplayMode.Always else AutoplayMode.Never) }
+    Text(uiText.localPreferencesHint, color = Muted, fontSize = 13.sp)
 }
 
 /** One switch with what it does; the whole row takes the tap. */
@@ -516,15 +517,15 @@ private fun Option(title: String, detail: String, on: Boolean, set: (Boolean) ->
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Likes(more: Set<String>, less: Set<String>, setMore: (Set<String>) -> Unit, setLess: (Set<String>) -> Unit, next: () -> Unit) =
-    Page(title = "For you", actions = { Primary("Next", onClick = next) }) {
-        Text("Pick what you like and what you don't.", color = Muted, fontSize = 15.sp)
+    Page(title = uiText.forYou, actions = { Primary(uiText.next, onClick = next) }) {
+        Text(uiText.pickWhatLikeWhatDont, color = Muted, fontSize = 15.sp)
         // Adult content is always hidden at first (Settings can change that), so not offered here.
         val topics = Topics.filterKeys { it != "adult" }
-        Text("More of", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
+        Text(uiText.moreOf, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             topics.forEach { (id, label) -> Pill(label, id in more) { if (id in more) setMore(more - id) else { setMore(more + id); setLess(less - id) } } }
         }
-        Text("Less of", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+        Text(uiText.lessOf, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             topics.forEach { (id, label) -> Pill(label, id in less) { if (id in less) setLess(less - id) else { setLess(less + id); setMore(more - id) } } }
         }
@@ -533,18 +534,18 @@ private fun Likes(more: Set<String>, less: Set<String>, setMore: (Set<String>) -
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Hide(vm: FeedViewModel, hide: Set<String>, set: (Set<String>) -> Unit, action: String, next: () -> Unit) {
-    Page(title = "Hide", actions = { Primary(action, onClick = next) }) {
-        Text("Tap what you don't want to see.", color = Muted, fontSize = 15.sp)
+    Page(title = uiText.hide, actions = { Primary(action, onClick = next) }) {
+        Text(uiText.tapWhatDontWantSee, color = Muted, fontSize = 15.sp)
         val toggle = { id: String -> set(if (id in hide) hide - id else hide + id) }
         val kinds = listOf(
             // Sensitive and adult content are always hidden at first (Settings can change that), so not offered here.
-            "hostile" to "Hostile", "politics" to "Politics", "crypto" to "Crypto", "threads" to "Threads accounts",
+            "hostile" to uiText.hostile, "politics" to uiText.politics, "crypto" to uiText.crypto, "threads" to uiText.threadsAccounts,
         ).filter { if (it.first == "threads") Has.fediverse else vm.understandPosts }
         if (kinds.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             kinds.forEach { (id, label) -> Pill(label, id in hide, big = true) { toggle(id) } }
         }
-        Text("Hide languages", color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
-        if (vm.autoTranslate) Text("Other languages get translated. Turn it off in Settings.", color = Muted, fontSize = 13.sp)
+        Text(uiText.hideLanguages, color = Muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 16.dp))
+        if (vm.autoTranslate) Text(uiText.otherLanguagesGetTranslatedTurnOff, color = Muted, fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             // The most common ones on these networks, minus the phone's own.
             listOf("en", "ja", "es", "de", "fr", "pt", "ko", "zh", "ru", "it", "nl", "pl", "tr", "ar", "id", "hi")
@@ -557,8 +558,8 @@ private fun Hide(vm: FeedViewModel, hide: Set<String>, set: (Set<String>) -> Uni
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Feeds(vm: FeedViewModel, picked: Set<String>, set: (Set<String>) -> Unit, done: () -> Unit) =
-    Page(title = "Feeds", actions = { Primary("Done", onClick = done) }) {
-        Text("Pick feeds for Home.", color = Muted, fontSize = 15.sp)
+    Page(title = uiText.feeds, actions = { Primary(uiText.done, onClick = done) }) {
+        Text(uiText.pickFeedsForHome, color = Muted, fontSize = 15.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             vm.starterFeeds.forEach { f -> Pill(f.name, f.name in picked, big = true) { set(if (f.name in picked) picked - f.name else picked + f.name) } }
         }

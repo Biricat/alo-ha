@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.platform.nowMillis
 import app.marumaru.features.Message
 import app.marumaru.model.Comments
@@ -103,7 +104,7 @@ fun ShortsFeed(
     }
     if (posts.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (loadingMore) Loading() else Text("No vertical videos here.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
+            if (loadingMore) Loading() else Text(uiText.noVerticalVideos, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp))
         }
         return
     }
@@ -140,7 +141,7 @@ private fun ShortPage(vm: FeedViewModel, p: Post, playing: Boolean) {
         MediaImage(p, m, Modifier.fillMaxSize(), opensViewer = false, showBadges = false)
         if (hasPlayer) ShortVideo(vm, p, m, paused)
         if (active) {
-            Box(Modifier.fillMaxSize().clickable(onClickLabel = if (showPlay) "Play" else "Pause") {
+            Box(Modifier.fillMaxSize().clickable(onClickLabel = if (showPlay) uiText.play else uiText.pause) {
                 manual = true
                 paused = !showPlay
             })
@@ -165,7 +166,7 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
     var open by remember(p.id) { mutableStateOf(false) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.clickable(onClickLabel = "View profile") { env.openProfile(p) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.clickable(onClickLabel = uiText.viewProfile) { env.openProfile(p) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Avatar(p, 36)
             Column {
                 Text(p.author, color = Color.White, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -176,7 +177,7 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
         if (words.isNotBlank()) Text(
             words, color = Color.White, style = MaterialTheme.typography.bodyMedium,
             maxLines = if (open) 12 else 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable(onClickLabel = if (open) "Show less" else "Show more") { open = !open },
+            modifier = Modifier.clickable(onClickLabel = if (open) uiText.showLess else uiText.showMore) { open = !open },
         )
     }
 }
@@ -185,18 +186,18 @@ private fun ShortInfo(p: Post, modifier: Modifier) {
 private fun ShortActions(vm: FeedViewModel, p: Post, modifier: Modifier) {
     val env = LocalPostEnv.current
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        ShortAction(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, "Like", if (p.liked) Color(0xFFFF3040) else Color.White) { env.like(p) }
-        ShortAction(Ix.Message, p.replies, "Comments", Color.White) { env.open(p) }
+        ShortAction(if (p.liked) p.network.appreciatedIcon else p.network.appreciateIcon, p.appreciations, p.network.reactionAction(p.liked), if (p.liked) Color(0xFFFF3040) else Color.White) { env.like(p) }
+        ShortAction(Ix.Message, p.replies, uiText.openComments, Color.White) { env.open(p) }
         if (p.network != Network.Private) {
             Box {
                 var menu by remember { mutableStateOf(false) }
-                ShortAction(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, "Boost or quote", if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
+                ShortAction(if (p.reposted) Ix.RepeatBold else Ix.Repeat, p.forwards, uiText.verbOrQuote(p.network.forwardAction(false)), if (p.reposted) Color(0xFF3DDC84) else Color.White) { menu = true }
                 Menu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text(if (p.reposted) "Undo" else "Boost") }, onClick = { menu = false; env.repost(p) })
-                    DropdownMenuItem(text = { Text("Quote") }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
+                    DropdownMenuItem(text = { Text(p.network.forwardAction(p.reposted)) }, onClick = { menu = false; env.repost(p) })
+                    DropdownMenuItem(text = { Text(uiText.quote) }, onClick = { menu = false; vm.push(Route.Compose(null, quote = p)) })
                 }
             }
-            ShortAction(Ix.Send, null, "Share", Color.White) { env.share(p) }
+            ShortAction(Ix.Send, null, uiText.share, Color.White) { env.share(p) }
         }
         MuteButton(vm)
     }

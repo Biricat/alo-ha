@@ -1,5 +1,6 @@
 package app.marumaru.ui.components
 
+import app.marumaru.i18n.uiText
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
@@ -179,7 +180,7 @@ private fun Refreshing(state: PullToRefreshState, refreshing: Boolean, still: Bo
         round = { if (still) 0f else round.value },
         dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
         modifier = modifier.graphicsLayer { alpha = shown(state.distanceFraction) }
-            .then(if (refreshing) Modifier.progressSemantics().semantics { contentDescription = "Refreshing" } else Modifier),
+            .then(if (refreshing) Modifier.progressSemantics().semantics { contentDescription = uiText.refreshing } else Modifier),
     )
 }
 
