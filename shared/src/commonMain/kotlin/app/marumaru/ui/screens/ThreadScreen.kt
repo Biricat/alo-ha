@@ -1,6 +1,10 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
+import app.marumaru.ui.text.isolateHandle
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.text.style.TextDirection
 import app.marumaru.ui.components.ChoiceChip
 
 import androidx.compose.ui.semantics.contentDescription
@@ -326,11 +330,11 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
             ) {
                 Row(Modifier.weight(1f), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     if (onCleared != null) {
-                        Text("Replying to ${target.handle}", style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(uiText.replyingTo(isolateHandle(target.handle)), style = MaterialTheme.typography.labelMedium, color = muted, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         Box(
-                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !sending, onClickLabel = "Reply to the post instead", onClick = onCleared),
+                            Modifier.size(32.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(enabled = !sending, onClickLabel = uiText.replyToRoot, onClick = onCleared),
                             contentAlignment = androidx.compose.ui.Alignment.Center,
-                        ) { androidx.compose.material3.Icon(Ix.Close, "Reply to the post instead", Modifier.size(16.dp), tint = muted) }
+                        ) { androidx.compose.material3.Icon(Ix.Close, uiText.replyToRoot, Modifier.size(16.dp), tint = muted) }
                     }
                 }
                 if (text.isNotEmpty()) LengthCounts(vm, text, null, listOf(account))
@@ -341,11 +345,11 @@ internal fun ReplyBar(vm: FeedViewModel, target: Post, focus: androidx.compose.u
                 androidx.compose.foundation.text.BasicTextField(
                     typed, { typed = it; if (it.text.isEmpty()) vm.replyDrafts.remove(target.id) else vm.replyDrafts[target.id] = it.text },
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 10.dp).focusRequester(focus),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, textDirection = TextDirection.Content),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
                     maxLines = 6,
                     decorationBox = { inner ->
-                        if (text.isEmpty()) Text(if (onCleared != null) "Write a reply" else "Reply to ${target.handle}", style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = muted)
+                        if (text.isEmpty()) Text(if (onCleared != null) uiText.writeReply else uiText.replyToHandle(isolateHandle(target.handle)), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, color = muted)
                         inner()
                     },
                 )
@@ -388,11 +392,11 @@ private fun ReplyAs(vm: FeedViewModel, account: Account, all: List<Account>, onP
     fun face(a: Account, size: Int) = Box {
         Portrait(a, Modifier.size(size.dp).clip(androidx.compose.foundation.shape.CircleShape))
     }
-    if (all.size < 2) return Box(Modifier.padding(start = 6.dp, end = 4.dp).semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" }) { face(account, 32) }
+    if (all.size < 2) return Box(Modifier.padding(start = 6.dp, end = 4.dp).semantics(mergeDescendants = true) { contentDescription = uiText.replyingAs(isolateHandle(account.handle)) }) { face(account, 32) }
     Box {
         Box(
             Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).clickable(onClickLabel = "Reply from another account") { open = true }
-                .semantics(mergeDescendants = true) { contentDescription = "Replying as ${account.handle}" },
+                .semantics(mergeDescendants = true) { contentDescription = uiText.replyingAs(isolateHandle(account.handle)) },
             contentAlignment = androidx.compose.ui.Alignment.Center,
         ) {
             face(account, 32)
@@ -403,7 +407,7 @@ private fun ReplyAs(vm: FeedViewModel, account: Account, all: List<Account>, onP
                 androidx.compose.material3.DropdownMenuItem(
                     text = {
                         androidx.compose.foundation.layout.Column {
-                            Text(a.handle, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(isolateHandle(a.handle), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                             Text(networkName(a.network, a.host), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                         }
                     },
@@ -447,23 +451,26 @@ internal fun threadLines(levels: List<Int>): List<Lines> = levels.indices.map { 
 
 /** Threads-style lines: down from the avatar to its replies, and a curve from the parent's line into this avatar. */
 private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawBehind {
-    val color = androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.45f)
-    val stroke = 2.dp.toPx()
-    val col = { j: Int -> (j * ThreadIndent.value + 32f).dp.toPx() }
-    val top = when (spacing) { Spacing.Compact -> 6.dp; Spacing.Default -> 12.dp; Spacing.Roomy -> 18.dp }.toPx()
-    val centerY = top + 18.dp.toPx()
-    l.through.forEach { j -> drawLine(color, Offset(col(j), 0f), Offset(col(j), size.height), stroke) }
-    if (l.down) drawLine(color, Offset(col(level), top + 40.dp.toPx()), Offset(col(level), size.height), stroke)
-    if (level > 0) {
-        // Down the parent's column, then round into this avatar's left edge.
-        val x = col(level - 1)
-        val end = col(level) - 18.dp.toPx()
-        val r = (end - x).coerceAtMost(centerY)
-        val path = androidx.compose.ui.graphics.Path().apply {
-            moveTo(x, 0f); lineTo(x, centerY - r)
-            quadraticTo(x, centerY, x + r, centerY); lineTo(end - 4.dp.toPx(), centerY)
+    // Mirror the connector canvas only. Avatars and text already use start-relative padding.
+    scale(scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, scaleY = 1f) {
+        val color = androidx.compose.ui.graphics.Color.Gray.copy(alpha = 0.45f)
+        val stroke = 2.dp.toPx()
+        val col = { j: Int -> (j * ThreadIndent.value + 32f).dp.toPx() }
+        val top = when (spacing) { Spacing.Compact -> 6.dp; Spacing.Default -> 12.dp; Spacing.Roomy -> 18.dp }.toPx()
+        val centerY = top + 18.dp.toPx()
+        l.through.forEach { j -> drawLine(color, Offset(col(j), 0f), Offset(col(j), size.height), stroke) }
+        if (l.down) drawLine(color, Offset(col(level), top + 40.dp.toPx()), Offset(col(level), size.height), stroke)
+        if (level > 0) {
+            // Down the parent's column, then round into this avatar's leading edge.
+            val x = col(level - 1)
+            val end = col(level) - 18.dp.toPx()
+            val r = (end - x).coerceAtMost(centerY)
+            val path = androidx.compose.ui.graphics.Path().apply {
+                moveTo(x, 0f); lineTo(x, centerY - r)
+                quadraticTo(x, centerY, x + r, centerY); lineTo(end - 4.dp.toPx(), centerY)
+            }
+            drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
         }
-        drawPath(path, color, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round))
     }
 }
 

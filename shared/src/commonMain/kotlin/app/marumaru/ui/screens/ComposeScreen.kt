@@ -1,6 +1,7 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
+import app.marumaru.ui.text.isolateHandle
 import app.marumaru.platform.localizedInteger
 import app.marumaru.ui.platform.iosNavigation
 import app.marumaru.ui.components.AdaptiveSheet
@@ -464,7 +465,7 @@ fun ComposeScreen(
                         choices.forEach { a ->
                             val on = a.key in selected
                             // A reply comes from one account, so tapping another switches to it.
-                            val tap = if (replyTo != null) uiText.replyAsHandle(a.handle) else if (on) uiText.dontPostToHandle(a.handle) else uiText.alsoPostToHandle(a.handle)
+                            val tap = if (replyTo != null) uiText.replyAsHandle(isolateHandle(a.handle)) else if (on) uiText.dontPostToHandle(a.handle) else uiText.alsoPostToHandle(a.handle)
                             Row(
                                 Modifier.clip(CircleShape)
                                     .border(if (on) 1.dp else 0.5.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
@@ -478,7 +479,7 @@ fun ComposeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 NetworkLogo(a.network, Modifier.size(14.dp), if (on) a.network.tint else MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(a.handle, style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                Text(isolateHandle(a.handle), style = MaterialTheme.typography.labelMedium, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                             }
                         }
                     }

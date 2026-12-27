@@ -436,7 +436,6 @@ fun UpIcon(
     val angle = when {
         navigationIcon != null -> 0f
         iosNavigation -> if (rtl) -90f else 90f
-        rtl -> 180f
         else -> 0f
     }
     Icon(

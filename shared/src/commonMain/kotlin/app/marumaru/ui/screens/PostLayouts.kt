@@ -1,6 +1,8 @@
 package app.marumaru.ui.screens
 
 import app.marumaru.i18n.uiText
+import app.marumaru.ui.text.isolateHandle
+import androidx.compose.ui.unit.LayoutDirection
 import app.marumaru.platform.localizedInteger
 import app.marumaru.config.Has
 import app.marumaru.model.Person
@@ -203,7 +205,11 @@ private fun Network.reactionCount(n: Int, number: String = localizedInteger(n)) 
 private fun Modifier.originStripe(p: Post): Modifier {
     if (LocalPostEnv.current.display.marker != Marker.Stripe) return this
     val c = HomeSoftware.of(p).tint
-    return drawBehind { drawRect(c, size = Size(3.dp.toPx(), size.height)) }
+    return drawBehind {
+        val width = 3.dp.toPx()
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+        drawRect(c, topLeft = androidx.compose.ui.geometry.Offset(x, 0f), size = Size(width, size.height))
+    }
 }
 
 @Composable
@@ -299,11 +305,11 @@ private fun Meta(p: Post, showHandle: Boolean = true) {
                 Text(timeLabel(p.createdAt, env.display.time), color = muted, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
             // The account's handle sits right under the name, e.g. @someone@mastodon.social.
-            if (showHandle) Text(p.handle, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            if (showHandle) Text(isolateHandle(p.handle), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             // Replies say who they answer, so they don't read as new posts.
             if (p.replyingTo != null && p.replyingTo != p.handle) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(Ix.Message, null, Modifier.size(12.dp), tint = muted)
-                Text(uiText.replyingTo(p.replyingTo), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                Text(uiText.replyingTo(isolateHandle(p.replyingTo.orEmpty())), color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
         }
         // Pulled up and right so the dots line up with the name and the post's edge.
