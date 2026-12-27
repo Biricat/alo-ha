@@ -72,6 +72,7 @@ kotlin {
             api("org.jetbrains.compose.ui:ui:1.13.0-beta02")
             // Pictures (AsyncImage) on every platform; each platform plugs in its own network fetcher.
             api("io.coil-kt.coil3:coil-compose:3.6.3")
+            api("io.coil-kt.coil3:coil-network-cache-control:3.6.3")
             // Material icons for the settings components (the last multiplatform release of the icon set).
             api("org.jetbrains.compose.material:material-icons-extended:1.7.3")
             api("org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")

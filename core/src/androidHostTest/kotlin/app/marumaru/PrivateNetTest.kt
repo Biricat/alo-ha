@@ -120,6 +120,24 @@ class PrivateNetTest {
         assertNull(PrivateNet.imageToken(host, https = true))
     }
 
+    @Test fun aQueuedPictureCannotUseAnotherAccountsSession() {
+        val first = account()
+        PrivateNet.useAccounts(listOf(first))
+        val session = requireNotNull(PrivateNet.imageSession(host))
+        assertFalse(session.contains(first.token))
+        PrivateNet.useAccounts(listOf(first))
+        assertEquals(session, PrivateNet.imageSession(host))
+        assertEquals(first.token, PrivateNet.imageToken(host, true, session))
+        PrivateNet.useAccounts(listOf(first, first.copy(handle = "@other", token = "other")))
+        assertNull(PrivateNet.imageToken(host, true, session))
+        assertNull(PrivateNet.imageToken(host, true, null))
+        PrivateNet.useAccounts(emptyList())
+        assertNull(PrivateNet.imageSession(host))
+        PrivateNet.useAccounts(listOf(first))
+        assertNull(PrivateNet.imageToken(host, true, session))
+        PrivateNet.useAccounts(emptyList())
+    }
+
     @Test fun refusedRequestsShowTheServersMessage() {
         val a = account().copy(token = "wrong")
         val e = runCatching { PrivateNet.feed(a, null) }.exceptionOrNull()

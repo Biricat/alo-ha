@@ -3,6 +3,9 @@
 package app.marumaru.ai
 
 import app.marumaru.config.AppConfig
+import coil3.toBitmap
+import coil3.request.SuccessResult
+import org.jetbrains.skia.Image
 import app.marumaru.platform.shouldEaseOff
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -40,11 +43,15 @@ class IosClassifier(private val bridge: ClassifyBridge) : ModelEngine {
         // Through the picture cache: what the feed already loaded isn't downloaded again, and what it loads next is there.
         val loader = coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)
         val bytes = downloads.run(priority) {
-            withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
+            val result = withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
                 loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build())
-            } ?: return@run null
-            // The cache's own file system: its files aren't readable through FileSystem.SYSTEM on iOS.
-            loader.diskCache?.let { c -> c.openSnapshot(url)?.use { s -> c.fileSystem.read(s.data) { readByteArray() } } }
+            } as? SuccessResult ?: return@run null
+            // Use the already decoded thumbnail. Private and no-store responses have no disk file.
+            val image = Image.makeFromBitmap(result.image.toBitmap())
+            try {
+                val encoded = image.encodeToData() ?: return@run null
+                try { encoded.bytes } finally { encoded.close() }
+            } finally { image.close() }
         }?.takeIf { it.isNotEmpty() } ?: return null
         val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
         return models.run(priority) {

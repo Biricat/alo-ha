@@ -9,6 +9,7 @@ import app.marumaru.platform.isSlowPhone
 import app.marumaru.platform.shouldEaseOff
 import kotlinx.coroutines.IO
 import app.marumaru.ui.platform.platformContext
+import app.marumaru.ui.platform.MediaCache
 import app.marumaru.platform.synchronized
 import app.marumaru.platform.Lru
 import app.marumaru.platform.ConcurrentHashMap
@@ -2848,11 +2849,30 @@ class FeedViewModel : ViewModel() {
             PrivateNet.authenticate(host, m, user, password, signUp = false, invite = null)
         }?.also(::addAccount) != null
 
+    fun clearImageCache() {
+        cancelPrefetch()
+        synchronized(prefetched) { prefetched.clear() }
+        viewModelScope.launch {
+            message = try {
+                withContext(Dispatchers.IO) { MediaCache.clear() }
+                uiText.imageCacheCleared
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                uiText.couldntClearImageCache
+            }
+        }
+    }
+
     fun remove(a: Account) {
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
         PrivateNet.useAccounts(accounts)
+        if (a.network == Network.Private) {
+            cancelPrefetch()
+            MediaCache.forgetPrivateImages()
+        }
         pinned = pinned.mapNotNull { p -> if (p.account != a.key) p else if (other != null) p.copy(account = other.key) else null }
         save()
         store.save(accounts)
