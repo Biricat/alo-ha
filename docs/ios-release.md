@@ -4,7 +4,7 @@ Start with a clean checkout of the commit you intend to ship. Use macOS with Xco
 
 ## Check the version and identity
 
-Read `app.id`, `app.version` and `app.versionCode` in `config/app.properties`. A private app can override them in its own `brand/app.properties`. Use a new build number for each upload and coordinate it with Android. The generator writes these values to the Xcode project. Regenerate after changing them.
+Read `app.id`, `app.scheme`, `app.version` and `app.versionCode` in `config/app.properties`. A private app can override them in its own `brand/app.properties`. Use a new build number for each upload and coordinate it with Android. The generator writes these values to the Xcode project. Regenerate after changing them.
 
 A fork with `push.provider=fcm` also needs its own matching `iosApp/GoogleService-Info.plist` before generation. Supply it through the fork's private configuration. On GitHub the workflow uses the secret `FCM_IOS_CLIENT_PLIST`. Keep signing keys, profiles and server credentials outside the checkout.
 
@@ -23,7 +23,15 @@ xcodebuild -workspace Aloha.xcworkspace -scheme Aloha -configuration Release \
 echo "$archive"
 ```
 
-The [iPhone workflow](../.github/workflows/ios.yml) does this on a hosted Mac and checks the archived app's bundle ID, version, build number, arm64 executable, models and classifier data. Check the run summary for the exact commit. Private repositories can start the workflow manually. The downloadable project files are for build inspection. Installing or distributing the app requires a signed build.
+If the Kotlin/Native linker runs out of memory, retry with the [iPhone workflow](../.github/workflows/ios.yml). It sets `org.gradle.jvmargs=-Xmx5632m -Dfile.encoding=UTF-8` and `org.gradle.workers.max=2` in the runner’s Gradle user properties. Private repositories can start the workflow manually.
+
+Check the workflow summary for the exact commit, version and build. For a local archive, inspect `$archive/Products/Applications/Aloha.app` against the same checks.
+
+- Match the bundle ID, version and build number to the settings. Check the arm64 executable, `universal_sentence_encoder.tflite`, `nsfw_mobilenet.tflite` and `classifiers.json`.
+- In `Info.plist`, check that `CFBundleURLTypes` registers `app.scheme` for browser sign-in. Check that `BGTaskSchedulerPermittedIdentifiers` includes `<app.id>.inbox` and `UIBackgroundModes` includes `fetch`.
+- Check that the app’s own `PrivacyInfo.xcprivacy` declares `CA92.1` under `NSPrivacyAccessedAPICategoryUserDefaults`. Alo-ha reads and writes its own preferences. Review [Apple’s required reason API guidance](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api) when adding APIs or dependencies.
+
+The downloadable project files are for build inspection. Installing or distributing the app requires a signed build.
 
 ## Sign and test
 
