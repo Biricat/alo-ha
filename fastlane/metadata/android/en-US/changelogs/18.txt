@@ -1,0 +1,5 @@
+- Read posts as each server responds. Pull to see new posts without losing your place while you read.
+- Retry a photo or a failed page right where you are.
+- Keep browsing while your post sends. Review interrupted posts in the outbox before retrying.
+- Undo removal of a post from a draft thread.
+- Find older mentions and keep searches on the network you selected.
