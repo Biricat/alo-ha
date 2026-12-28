@@ -1,6 +1,6 @@
 # Alo-ha
 
-Alo-ha is a social app for **Android and iOS**. Read and post on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr in one place. Sign in to any of them or browse without an account.
+Alo-ha brings your social networks together in one feed on **Android and iOS**. Browse public posts without an account, or sign in to read and post on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops, Nostr, Friendica and Hubzilla.
 
 [Website](https://aloha.biricat.com/) · [Support](https://aloha.biricat.com/support/) · [Privacy](https://aloha.biricat.com/privacy/) · [Terms](https://aloha.biricat.com/terms/)
 
@@ -31,15 +31,15 @@ Long-press **Home** and choose **Display** to change the layout or how media app
 
 ### Android
 
-Check [Releases](https://github.com/alekoii/alo-ha/releases) for APKs. Most phones use `arm64-v8a`. If there are no published releases yet, you can [build the Android app](#build-for-android).
+Download an APK from [Releases](https://github.com/alekoii/alo-ha/releases) or [build the Android app](#build-for-android). Most phones use `arm64-v8a`. Alo-ha requires Android 8.0 or later. Translation needs a 64-bit device.
 
-Alo-ha looks for a new version once a day and shows it in Settings, under About. To have updates installed for you, add `https://github.com/alekoii/alo-ha` to [Obtainium](https://github.com/ImranR98/Obtainium).
+**Moving from 0.4.0 or earlier?** Version 0.4.1 installs as a separate app. Your accounts, drafts and settings won’t transfer automatically. Before removing the old app, back up any Nostr private keys, copy drafts you want to keep and make sure you can sign in to the new app.
 
-Requires Android 8.0 or later. Translation needs a 64-bit phone.
+Alo-ha checks for updates once a day under Settings → About. You can also track [Alo-ha on GitHub](https://github.com/alekoii/alo-ha) with [Obtainium](https://github.com/ImranR98/Obtainium). If you tracked the old app, add the new installation separately.
 
 ### iPhone
 
-To install Alo-ha on an iPhone running iOS 18.5 or later, [build and sign the app in Xcode](#build-for-ios).
+Check the [Alo-ha website](https://aloha.biricat.com/) for TestFlight availability or [build and sign the app in Xcode](#build-for-ios). Alo-ha requires iOS 18.5 or later. Translation requires iOS 26 or later and both languages installed on your iPhone.
 
 ## Build for Android
 
