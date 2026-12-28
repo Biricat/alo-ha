@@ -273,7 +273,7 @@ fun ComposeScreen(
     val destination = group?.let { it.title.ifBlank { it.name.ifBlank { it.param } } } ?: community.ifBlank { null }
     val invalidGroup = group?.let { !Groups.addressedTo(it, text, community) } == true
     val chooseGroup = {
-        focusManager.clearFocus()
+        // Keep the current editor and selection underneath the search dialog.
         pickingGroup = true
     }
     val leaveGroup = {
@@ -324,12 +324,6 @@ fun ComposeScreen(
     var showDrafts by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val canFocus by rememberUpdatedState(!LocalRouteEntering.current && !LocalCovered.current)
-    LaunchedEffect(Unit) {
-        if (!photos) {
-            androidx.compose.runtime.snapshotFlow { canFocus }.first { it }
-            runCatching { focus.requestFocus() }
-        }
-    }
 
     // Detect the language as you type, so posts are tagged correctly without asking.
     LaunchedEffect(text) {
@@ -611,8 +605,10 @@ fun ComposeScreen(
                 while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
             }
         }
-    val behindPicker = if (pickingAudience != null) Modifier.clearAndSetSemantics {} else Modifier
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker)) {
+    val screenReader = app.marumaru.ui.platform.rememberScreenReaderCheck()
+    val readerSheet = pickingAudience != null && remember(pickingAudience) { screenReader() }
+    val behindPicker = if (pickingAudience != null && !readerSheet) Modifier.clearAndSetSemantics {} else Modifier
+    val header: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).heightIn(min = 56.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -644,7 +640,8 @@ fun ComposeScreen(
             }
         }
         HorizontalDivider(thickness = 0.5.dp)
-
+    }
+    val editor: @Composable () -> Unit = {
         if (choices.isEmpty()) {
             EmptyScreen(
                 when {
@@ -654,10 +651,7 @@ fun ComposeScreen(
                 },
                 actions = listOf(EmptyScreenAction(uiText.addAccount, Ix.UserAdd, onAddAccount)),
             )
-            return@Column
-        }
-
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        } else Column(Modifier.fillMaxWidth()) {
             replyTo?.let { p ->
                 CompositionLocalProvider(LocalPostEnv provides rememberPostEnv(vm, vm.view.display.copy(layout = Layout.Compact), CwMode.Show)) { CompactPost(p) }
                 HorizontalDivider(thickness = 0.5.dp)
@@ -721,6 +715,12 @@ fun ComposeScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(Ix.Danger, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Plain(locked, cw, { cw = it }, uiText.contentWarning, MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    LaunchedEffect(Unit) {
+                        if (!photos) {
+                            androidx.compose.runtime.snapshotFlow { canFocus }.first { it }
+                            runCatching { focus.requestFocus() }
                         }
                     }
                     var typed by rememberTyped(text)
@@ -883,8 +883,9 @@ fun ComposeScreen(
             }
             Spacer(Modifier.height(24.dp))
         }
-
-        // The footer rides on top of the keyboard: who can see it and how long it is, then the tools.
+    }
+    val actions: @Composable () -> Unit = {
+        // Audience, limits and tools stay above the keyboard while a field still fits.
         HorizontalDivider(thickness = 0.5.dp)
         val footer = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 6.dp).heightIn(min = 32.dp)
         val audiencesRow: @Composable (Modifier) -> Unit = { modifier ->
@@ -919,7 +920,7 @@ fun ComposeScreen(
             }
         }
         Row(
-            Modifier.fillMaxWidth().imePadding().windowInsetsPadding(WindowInsets.navigationBars).padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
@@ -938,6 +939,12 @@ fun ComposeScreen(
         }
     }
 
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).then(sendingGuard).then(behindPicker)) {
+        header()
+        val viewport = Modifier.weight(1f).imePadding().windowInsetsPadding(WindowInsets.navigationBars)
+        if (choices.isEmpty()) editor() else FormViewport(viewport, actions, editor)
+    }
+
     audienceTargets.firstOrNull { it.key == pickingAudience }?.let { a ->
         val dismiss = { pickingAudience = null }
         val options: @Composable () -> Unit = {
@@ -946,21 +953,26 @@ fun ComposeScreen(
                 dismiss()
             }
         }
-        // Keep the active field and its selection. A separate dialog takes keyboard focus
-        // away from the editor. The Android sheet already handles its own IME padding.
-        val insets = if (iosNavigation) Modifier.imePadding() else Modifier
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f)).then(insets)) {
-            AdaptiveSheet(
-                isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
-                enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
-            )
+        if (readerSheet) {
+            // A separate accessibility window leaves the trigger in the original tree
+            // so the reader can return to it. Never move input focus to the button.
+            AdaptiveSheet(onDismissRequest = dismiss, content = options)
+        } else {
+            // Keep the editor window and keyboard steady during ordinary touch interaction.
+            val insets = if (iosNavigation) Modifier.imePadding() else Modifier
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = .32f)).then(insets)) {
+                AdaptiveSheet(
+                    isTabletUi = app.marumaru.ui.platform.smallestScreenWidthDp() >= 720,
+                    enableImplicitDismiss = true, onDismissRequest = dismiss, content = options,
+                )
+            }
         }
     }
 
     if (pickingGroup) GroupPicker(
         vm,
         onPick = { enterGroup(it); runCatching { focus.requestFocus() } },
-        onDismiss = { pickingGroup = false; runCatching { focus.requestFocus() } },
+        onDismiss = { pickingGroup = false },
     )
 
     if (leaving && !importing) {

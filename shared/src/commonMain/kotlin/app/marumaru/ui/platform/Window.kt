@@ -13,3 +13,7 @@ expect val sheetDialogProperties: DialogProperties
 /** Whether the on-screen keyboard is showing. */
 @Composable
 expect fun imeVisible(): Boolean
+
+/** Check when opening a sheet so a settings change cannot replace an open window. */
+@Composable
+internal expect fun rememberScreenReaderCheck(): () -> Boolean

@@ -21,3 +21,6 @@ actual val sheetDialogProperties = DialogProperties(
 
 @Composable
 actual fun imeVisible(): Boolean = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+@Composable
+internal actual fun rememberScreenReaderCheck(): () -> Boolean = { platform.UIKit.UIAccessibilityIsVoiceOverRunning() }
