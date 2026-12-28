@@ -15,6 +15,7 @@ class Request private constructor(
     /** Longer than the usual limit (AI replies). */
     val callTimeoutSeconds: Long?,
     internal val reader: ReadJob?,
+    internal val followRedirects: Boolean,
 ) {
     fun header(name: String): String? = headers.lastOrNull { it.first.equals(name, ignoreCase = true) }?.second
 
@@ -25,6 +26,8 @@ class Request private constructor(
         private var body: RequestBody? = null
         private var timeout: Long? = null
         private var reader: ReadJob? = null
+        private var redirects = true
+        fun noRedirects() = apply { redirects = false }
         internal fun reader(job: ReadJob?) = apply { reader = job }
 
         fun url(url: String) = apply { this.url = url }
@@ -34,7 +37,10 @@ class Request private constructor(
         fun delete() = method("DELETE", null)
         fun method(method: String, body: RequestBody?) = apply { this.method = method; this.body = body }
         fun callTimeout(seconds: Long) = apply { timeout = seconds }
-        fun build() = Request(url, method, headers.toList(), body, timeout, reader)
+        // Only public reads may follow a redirect. Bodies can carry a password or session token.
+        fun build() = Request(url, method, headers.toList(), body, timeout, reader,
+            redirects && method == "GET" && body == null &&
+                headers.none { it.first.equals("Authorization", true) || it.first.equals("Cookie", true) })
     }
 }
 
@@ -126,7 +132,9 @@ class ResponseBody(private val text: String) {
     fun string() = text
 }
 
-/** Sends [r] and reads the answer as text: all of it, or at most [maxBytes] (link previews). */
+internal const val DEFAULT_RESPONSE_BYTES = 8L * 1024 * 1024
+
+/** Read a bounded prefix for previews. Without an explicit limit, reject oversized responses. */
 expect fun execute(r: Request, maxBytes: Long? = null): Response
 
 /** A client that keeps cookies between requests (Hubzilla's web pages, signed in once). */

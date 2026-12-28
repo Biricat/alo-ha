@@ -27,9 +27,9 @@ jobs:
       BRAND_FOLDER: none
       ANDROID_SERIAL: emulator-5554
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { ref: main, fetch-depth: 0, persist-credentials: false }
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: { distribution: temurin, java-version: 17 }
       - name: Build two release APKs with the runner's throwaway debug key
         shell: bash
@@ -70,11 +70,12 @@ jobs:
           adb shell id -u | grep -qx 0
           adb shell getprop ro.product.cpu.abi | grep -qx x86_64
           for side in BEFORE AFTER; do
+            pkg=$("$ANDROID_HOME/build-tools/37.0.0/aapt2" dump packagename "$RUNNER_TEMP/$side.apk")
+            [[ "$pkg" =~ ^[a-zA-Z0-9.]+$ ]]
             adb install "$RUNNER_TEMP/$side.apk"
-            adb shell cmd package compile -f -m verify com.aloha.app
-            adb shell '
+            adb shell cmd package compile -f -m verify "$pkg"
+            adb shell "pkg=$pkg"';
               set -e
-              pkg=com.aloha.app
               apk=$(pm path "$pkg")
               apk=${apk#package:}
               test -f "$apk"
@@ -83,7 +84,7 @@ jobs:
                 if [ -d "$dir/$pkg" ]; then du -sk "$dir/$pkg"; fi
               done
             ' | tee "$RUNNER_TEMP/$side.kib"
-            adb uninstall com.aloha.app
+            adb uninstall "$pkg"
           done
       - name: Compare download and disk bytes
         shell: python

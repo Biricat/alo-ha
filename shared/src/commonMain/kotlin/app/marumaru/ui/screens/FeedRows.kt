@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.model.Layout
 import app.marumaru.model.Post
 import app.marumaru.ui.state.InteractionKey
@@ -11,7 +12,8 @@ internal fun feedRows(all: List<Post>, layout: Layout, deleted: Set<String>, ove
     val ids = HashSet<String>()
     return buildList {
         for (post in all) {
-            if (post.id in deleted) continue
+            // Some lists (for example, bookmarks) arrive without the Home feed's filters.
+            if (post.id in deleted || Has.client.hides(post)) continue
             val show = when (layout) {
                 Layout.Video -> post.media.any { it.video }
                 Layout.Shorts -> post.shortVideo() != null

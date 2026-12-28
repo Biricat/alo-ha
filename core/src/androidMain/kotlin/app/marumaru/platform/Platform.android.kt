@@ -6,6 +6,8 @@ import java.time.format.DateTimeFormatter
 import kotlin.time.Instant
 import kotlin.time.toKotlinInstant
 
+internal actual val isIos = false
+
 actual fun parseHttpDate(s: String): Instant? =
     runCatching { ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toKotlinInstant() }.getOrNull()
 

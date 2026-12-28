@@ -5,6 +5,7 @@ import app.marumaru.ui.components.ChoiceChip
 import app.marumaru.ui.components.AppField
 
 import app.marumaru.config.Brand
+import app.marumaru.config.Has
 import app.marumaru.ui.components.RadioMark
 import app.marumaru.features.Links
 import app.marumaru.features.Servers
@@ -84,7 +85,10 @@ fun SmartFiltersScreen(vm: FeedViewModel) {
                 item { PreferenceGroupHeader(uiText.hideEmotions) }
                 item { Chips(Emotions, rules.hiddenEmotions) { vm.updateFilter(f.withRules(key, rules.copy(hiddenEmotions = it))) } }
                 item { PreferenceGroupHeader(uiText.hideTopics) }
-                item { Chips(Topics, rules.hiddenTopics) { vm.updateFilter(f.withRules(key, rules.copy(hiddenTopics = it))) } }
+                item {
+                    val topics = if (Has.client.sensitiveContent) Topics else Topics - "adult"
+                    Chips(topics, rules.hiddenTopics) { vm.updateFilter(f.withRules(key, rules.copy(hiddenTopics = it))) }
+                }
                 item {
                     app.marumaru.ui.components.TextPreferenceWidget(
                         title = "Trusted", subtitle = (vm.filter.trustedPeople.size + vm.filter.trustedServers.size).let { n -> if (n == 0) "People and servers these filters skip" else "$n trusted" },
@@ -184,7 +188,8 @@ fun TrustedScreen(vm: FeedViewModel) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
                 Text(
-                    "Posts and comments from these are shown as they are: no sensitive-content hiding, nudity detection, topic or emotion filters, and your comment rules leave them alone. Trust someone from a post's ⋯ menu.",
+                    if (Has.client.sensitiveContent) "Posts and comments from these are shown as they are: no sensitive-content hiding, nudity detection, topic or emotion filters, and your comment rules leave them alone. Trust someone from a post's ⋯ menu."
+                    else uiText.trustedSensitiveHint,
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha(),
                 )
             }

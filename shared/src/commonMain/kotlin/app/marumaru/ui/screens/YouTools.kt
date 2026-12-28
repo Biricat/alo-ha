@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.ChoiceChip
 
 import app.marumaru.ui.components.AppField
@@ -180,7 +181,7 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
                     val state = rememberLazyListState()
                     LaunchedEffect(msgs.size) { if (msgs.isNotEmpty()) state.scrollToItem(msgs.lastIndex) }
                     LazyColumn(Modifier.fillMaxSize().hideKeyboardOnDrag(), state, contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (msgs.isEmpty()) item { Text("Say hello. Messages on ${c.network.label} " + if (c.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)) "are private posts that mention only the people in the conversation; their server admins can read them." else if (c.network == Network.Nostr) "are encrypted (NIP-04), but who you talk to and when is public." else "can be read by server admins.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha()) }
+                        if (msgs.isEmpty() && c.network != Network.Nostr) item { Text("Say hello. Messages on ${c.network.label} " + if (c.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)) "are private posts that mention only the people in the conversation; their server admins can read them." else "can be read by server admins.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha()) }
                         items(msgs.distinctBy { it.id }, key = { it.id }) { m ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
                                 Column(
@@ -197,6 +198,10 @@ fun ChatScreen(vm: FeedViewModel, c: Conversation) {
                 }
             }
             HorizontalDivider(thickness = 0.5.dp)
+            if (c.network == Network.Nostr) {
+                Text(uiText.nostrMessagePrivacy, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            }
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppField(text, { text = it }, placeholder = { Text("Message") }, shape = RoundedCornerShape(24.dp), maxLines = 5, modifier = Modifier.weight(1f))
                 IconButton(

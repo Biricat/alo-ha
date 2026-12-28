@@ -66,6 +66,19 @@ object Links {
         (p.links.map { it.url } + listOfNotNull(p.card?.url) + Regex("""https?://[^\s<>"')\]]+""").findAll(p.body.ifEmpty { p.text }).map { it.value }.toList())
             .firstOrNull { isPostLink(it) }
 
+    enum class External { Open, Confirm, Block }
+
+    fun external(url: String): External {
+        if (url.length > 8192 || url.any { it.isISOControl() } || url != url.trim()) return External.Block
+        val scheme = url.substringBefore(':', "").lowercase()
+        return when (scheme) {
+            "http", "https" -> if (url.startsWith("$scheme://", true)) External.Open else External.Block
+            "mailto" -> External.Open
+            "", "file", "content", "data", "javascript", "intent", Brand.SCHEME, "marumaru" -> External.Block
+            else -> if (Regex("[a-z][a-z0-9+.-]*").matches(scheme)) External.Confirm else External.Block
+        }
+    }
+
     sealed interface Target {
         data class Tag(val tag: String) : Target
         data class User(val network: Network?, val host: String, val handle: String) : Target
@@ -74,10 +87,19 @@ object Links {
     }
 
     /** What an in-app link points at, or null to let the browser have it. */
+    private val malformedEscape = Regex("%(?![a-fA-F0-9]{2})")
+
     fun parse(url: String): Target? {
+        if (url.length > 8192 || malformedEscape.containsMatchIn(url)) return null
+        return try { parseTarget(url) } catch (_: IllegalArgumentException) { null }
+    }
+
+    private fun parseTarget(url: String): Target? {
         if (url.startsWith("${Brand.SCHEME}://tag/")) return Target.Tag(urlDecode(url.removePrefix("${Brand.SCHEME}://tag/")))
         if (url.startsWith("${Brand.SCHEME}://user/")) {
-            val (net, host, handle) = url.removePrefix("${Brand.SCHEME}://user/").split('/', limit = 3).map { urlDecode(it) }
+            val parts = url.removePrefix("${Brand.SCHEME}://user/").split('/', limit = 3)
+            if (parts.size != 3 || parts.last().isBlank()) return null
+            val (net, host, handle) = parts.map { urlDecode(it) }
             return Target.User(runCatching { Network.valueOf(net) }.getOrNull(), host, handle)
         }
         if (url == "${Brand.SCHEME}://raw") return null
@@ -201,7 +223,7 @@ object Links {
             // Loops only has feeds for its trending tags; any other tag is simply not there.
             "Loops" -> acct(Network.Loops).let { mine -> unlessMissing { Loops.tag(host.ifEmpty { mine?.host ?: Browse.host(Network.Loops) }, t, mine, cursor) } ?: Page(emptyList(), null) }
             "Fediverse" -> FediBuzz.tagPage(t, acct(Network.Mastodon)?.key, cursor)
-            "Nostr" -> Paged.nostr("""{"kinds":[1],"#t":[${jsonList(listOf(t.lowercase()))}],"limit":40}""", acct(Network.Nostr)?.key, false, cursor)
+            "Nostr" -> Paged.nostr("""{"kinds":[1],"#t":${jsonList(listOf(t.lowercase()))},"limit":40}""", acct(Network.Nostr)?.key, false, cursor)
             else -> Page(emptyList(), null)
         }
     }

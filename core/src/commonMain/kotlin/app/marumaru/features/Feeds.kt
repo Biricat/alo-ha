@@ -240,6 +240,7 @@ object Feeds {
 
     /** A playable stream for [m]. PeerTube media point at the watch page, so ask the server for its HLS playlist or MP4. */
     fun playableUrl(p: Post, m: Media, shortSide: Int): String {
+        if (p.network == Network.Private) return PrivateNet.absolute(m.url, p.host) ?: error(uiText.noPlayableStream)
         if (p.network == Network.Loops) return if (m.url == p.url) Loops.stream(p) else m.url
         if (p.network != Network.PeerTube) return m.url
         val v: JsonElement = get("https://${p.host}/api/v1/videos/${p.nativeId}")

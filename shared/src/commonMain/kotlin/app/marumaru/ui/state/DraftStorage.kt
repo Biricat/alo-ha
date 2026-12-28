@@ -2,9 +2,22 @@ package app.marumaru.ui.state
 
 import app.marumaru.net.json
 import app.marumaru.platform.KeyValues
+import app.marumaru.platform.Vault
+import app.marumaru.platform.VaultPurpose
 import kotlinx.serialization.encodeToString
 
 internal expect fun draftStorage(prefs: KeyValues): DraftStorage
+
+/** Both production stores use the same authenticated format. Plain JSON is read once on upgrade. */
+internal class DraftProtection(
+    private val seal: (String) -> String = { Vault.seal(it, VaultPurpose.Drafts) },
+    private val open: (String) -> String = { Vault.open(it, VaultPurpose.Drafts) },
+) {
+    private val prefix = "drafts-v2:"
+    fun encrypted(value: String) = value.startsWith(prefix)
+    fun encode(value: String) = prefix + seal(value)
+    fun decode(value: String) = if (encrypted(value)) open(value.removePrefix(prefix)) else value
+}
 
 /** Never overwrite a draft list that could not be read or decoded. */
 internal class DraftStorage(
@@ -12,6 +25,7 @@ internal class DraftStorage(
     private val write: (String, Boolean) -> Unit,
     private val media: DraftMedia? = null,
     private val grants: DraftGrants? = null,
+    private val protection: DraftProtection? = null,
     flush: suspend () -> Unit = {},
 ) {
     private var ready = false
@@ -26,7 +40,12 @@ internal class DraftStorage(
 
     fun restore(): List<SavedDraft> {
         ready = false
-        val drafts = read()?.let { json.decodeFromString<List<SavedDraft>>(it) }.orEmpty()
+        val raw = read()
+        val drafts = raw?.let { json.decodeFromString<List<SavedDraft>>(protection?.decode(it) ?: it) }.orEmpty()
+        if (raw != null && protection != null && !protection.encrypted(raw)) {
+            // Never remove an old copy until a readable replacement has been written.
+            write(protection.encode(raw), true)
+        }
         val restored = media?.restore(drafts) ?: drafts
         grants?.restore(restored)
         ready = true
@@ -39,7 +58,7 @@ internal class DraftStorage(
         revision++
         media?.preparing(drafts)
         grants?.prepare(drafts)
-        write(value, commit)
+        write(protection?.encode(value) ?: value, commit)
         written = revision
         if (commit) grants?.confirmed()
         media?.committed(drafts)
@@ -61,7 +80,9 @@ internal fun fileDraftStorage(
     legacy: () -> String?,
     removeLegacy: () -> Unit,
     media: DraftMedia? = null,
+    protection: DraftProtection? = null,
 ) = DraftStorage(
+    protection = protection,
     media = media,
     read = { readFile() ?: legacy() },
     write = { value, _ ->

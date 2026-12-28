@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Has
 import app.marumaru.model.Epoch
 import app.marumaru.ai.Classify
 import app.marumaru.features.Browse
@@ -87,7 +88,7 @@ class TrustTest {
     private fun p(handle: String, n: Network = Network.Mastodon, host: String = "x.org", nudity: Boolean = false, topics: Set<String> = emptySet()) =
         Post(handle, n, "a", handle, null, Epoch, "hi", host = host, nudity = nudity, topics = topics)
 
-    @Test fun trustedPeopleAndServersSkipNsfwAndClassification() {
+    @Test fun trustedPeopleAndServersSkipPersonalFiltersWithinClientLimits() {
         val f = FilterSpec(hiddenTopics = setOf("crypto"), trustedPeople = setOf("Mastodon:sam@good.social"), trustedServers = setOf("art.example", "friends.test"))
         val posts = listOf(
             p("@sam@good.social", nudity = true),                // trusted person
@@ -96,7 +97,8 @@ class TrustTest {
             p("@bob@bad.social", nudity = true),                 // hidden: detected nudity
             p("@eve@x.social", topics = setOf("crypto")),        // hidden: topic
         )
-        assertEquals(listOf("@sam@good.social", "@ana@art.example", "@zed"), posts.filtered(f, keepOrder = true).map { it.handle })
+        val expected = if (Has.client.sensitiveContent) listOf("@sam@good.social", "@ana@art.example", "@zed") else listOf("@ana@art.example")
+        assertEquals(expected, posts.filtered(f, keepOrder = true).map { it.handle })
     }
 }
 

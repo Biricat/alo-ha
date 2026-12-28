@@ -1,6 +1,7 @@
 package app.marumaru.networks.private
 
 import app.marumaru.config.Brand
+import app.marumaru.i18n.uiText
 import app.marumaru.platform.synchronized
 import app.marumaru.net.toRequestBody
 import app.marumaru.net.toMediaType
@@ -19,6 +20,8 @@ import app.marumaru.model.NoticeKind
 import app.marumaru.model.Person
 import app.marumaru.model.Post
 import app.marumaru.model.Reaction
+import app.marumaru.model.cleanHost
+import app.marumaru.model.serverAuthority
 import app.marumaru.net.HttpError
 import app.marumaru.net.Page
 import app.marumaru.net.bool
@@ -156,20 +159,32 @@ object PrivateNet {
 
     internal fun readManifest(input: String): Pair<String, NetManifest> {
         val host = hostOf(input)
+        check(host.isNotEmpty()) { uiText.invalidServerAddress }
         if (!canAdd(host)) error("${Brand.NAME} only signs in to $ownName.")
         val m = listOf("alo-ha", "marumaru").firstNotNullOfOrNull { name ->
-            execute(Request.Builder().url("https://$host/.well-known/$name.json").header("User-Agent", AppConfig.USER_AGENT).build()).use {
+            execute(Request.Builder().url("https://$host/.well-known/$name.json").noRedirects().header("User-Agent", AppConfig.USER_AGENT).build()).use {
                 // Some servers answer any address with a web page, so what comes back has to read as a description.
                 if (it.isSuccessful) runCatching { parse(it.body.string(), api = "/$name/v1") }.getOrNull() else null
             }
         } ?: error("$host isn't set up for ${Brand.NAME}.")
+        base(m, host) // Fail before displaying the server's sign-in form.
         return host to m
     }
 
-    fun hostOf(input: String) = input.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').substringBefore('?').lowercase()
+    fun hostOf(input: String): String {
+        val value = input.trim()
+        if (value.startsWith("http://", ignoreCase = true) || value.any { it.isWhitespace() || it.isISOControl() || it in "\\#" }) return ""
+        return cleanHost(value)
+    }
 
     /** Whether people can add the network at [address] in this app: any, or only the app's own ([Brand.PRIVATE_SERVER]). */
-    fun canAdd(address: String) = Brand.PRIVATE_NETWORKS || hostOf(address) == Brand.PRIVATE_SERVER
+    fun canAdd(address: String): Boolean {
+        val host = hostOf(address)
+        return host.isNotEmpty() && (Brand.PRIVATE_NETWORKS || host == Brand.PRIVATE_SERVER)
+    }
+
+    /** The network parameter of a deep link is a bare server, never a URL or invite code. */
+    fun invitedHost(network: String): String? = serverAuthority(network).takeIf(::canAdd)
 
     /** The app's own network's name: what it calls itself, once it has answered. */
     val ownName get() = manifest(Brand.PRIVATE_SERVER)?.name ?: Brand.PRIVATE_NAME
@@ -179,7 +194,23 @@ object PrivateNet {
         Regex("""[?&](?:code|invite)=([^&#\s]+)""").find(input)?.groupValues?.get(1)
             ?: Regex("""/(?:join|invite)/([^/?#\s]+)""").find(input)?.groupValues?.get(1)
 
-    fun base(m: NetManifest, host: String) = m.api.let { if (it.startsWith("/")) "https://$host$it" else it }.trimEnd('/')
+    /** Always rebuild the origin from the account, even when restoring an older saved description. */
+    fun base(m: NetManifest, host: String): String {
+        val server = serverAuthority(host)
+        check(server.isNotEmpty()) { uiText.invalidServerAddress }
+        val api = m.api
+        val problem = "The network must use an HTTPS API on $server."
+        check(api.none { it.isISOControl() || it.isWhitespace() || it in "\\?#" }) { problem }
+        val path = if (api.startsWith('/')) api else {
+            check(api.startsWith("https://", ignoreCase = true)) { problem }
+            val address = api.drop(8)
+            val target = serverAuthority(address.substringBefore('/'))
+            check(authority(target) == authority(server)) { problem }
+            "/" + address.substringAfter('/', "")
+        }
+        check(!path.startsWith("//")) { problem }
+        return "https://$server" + path.trimEnd('/')
+    }
 
     private fun url(a: Account, path: String) = base(of(a), a.host) + path
 
@@ -200,10 +231,10 @@ object PrivateNet {
             text = e["text"].str.orEmpty(),
             cw = e["cw"].str?.ifBlank { null },
             media = e["media"].list.mapNotNull { x ->
-                val u = x["url"].str ?: return@mapNotNull null
+                val u = x["url"].str?.let { absolute(it, host) } ?: return@mapNotNull null
                 // A picture file is a picture, whatever the type says.
                 val picture = Regex("""\.(jpe?g|png|webp|gif|heic|avif)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(u)
-                Media(absolute(u, host), x["thumb"].str?.let { absolute(it, host) }, x["width"].float?.let { w -> x["height"].float?.takeIf { it > 0 }?.let { w / it } },
+                Media(u, x["thumb"].str?.let { absolute(it, host) }, x["width"].float?.let { w -> x["height"].float?.takeIf { it > 0 }?.let { w / it } },
                     video = x["type"].str == "video" && !picture, alt = x["alt"].str)
             },
             replies = e["replies"].int,
@@ -227,7 +258,12 @@ object PrivateNet {
         isFollowing = e["followed"]?.let { it.bool }, via = via,
     )
 
-    private fun absolute(u: String, host: String) = if (u.startsWith("/")) "https://$host$u" else u
+    /** Media may use short-lived HTTPS URLs. Never pass another scheme to the platform's players. */
+    internal fun absolute(u: String, host: String): String? {
+        if (u.startsWith("//") || u.any { it.isWhitespace() || it.isISOControl() || it == '\\' }) return null
+        val url = if (u.startsWith('/')) "https://$host$u" else u
+        return url.takeIf { it.startsWith("https://", ignoreCase = true) && cleanHost(it).isNotEmpty() }
+    }
 
     /** `{items, next}` pages; [path] gets the cursor appended. */
     fun page(a: Account, path: String, cursor: String?, reader: kotlinx.coroutines.Job? = null): Page {
@@ -246,14 +282,29 @@ object PrivateNet {
         val focus = r["post"]?.let { post(a.host, a.key, it) } ?: p
         // Replies come flat, each naming what it answers; depth follows those links.
         val replies = r["replies"].list.map { post(a.host, a.key, it) }
-        val depth = HashMap<String, Int>().apply { put(focus.nativeId, 0) }
-        val ordered = mutableListOf<Pair<Post, Int>>()
-        fun walk(parent: String, d: Int) {
-            replies.filter { it.threadId == parent }.sortedBy { it.createdAt }.forEach { c -> depth[c.nativeId] = d; ordered += c to d; walk(c.nativeId, d + 1) }
+        return Thread(r["ancestors"].list.map { post(a.host, a.key, it) }, focus, orderedReplies(focus.nativeId, replies))
+    }
+
+    /** Visit each reply once, without recursing even on very long or cyclic threads. */
+    internal fun orderedReplies(root: String, replies: List<Post>): List<Pair<Post, Int>> {
+        val children = replies.sortedBy { it.createdAt }.groupBy { it.threadId }
+        val seen = mutableSetOf(root)
+        val result = mutableListOf<Pair<Post, Int>>()
+        val pending = ArrayDeque<Pair<Post, Int>>()
+        fun addChildren(parent: String, depth: Int) {
+            children[parent]?.asReversed()?.forEach { pending.addLast(it to depth) }
         }
-        walk(focus.nativeId, 1)
-        ordered += replies.filter { it.nativeId !in depth }.map { it to 1 }
-        return Thread(r["ancestors"].list.map { post(a.host, a.key, it) }, focus, ordered)
+        addChildren(root, 1)
+        while (pending.isNotEmpty()) {
+            val entry = pending.removeLast()
+            val (reply, depth) = entry
+            if (!seen.add(reply.nativeId)) continue
+            result += entry
+            addChildren(reply.nativeId, depth + 1)
+        }
+        // Missing parents and disconnected cycles still have readable text.
+        replies.forEach { if (seen.add(it.nativeId)) result += it to 1 }
+        return result
     }
 
     fun profile(a: Account, id: String): Profile =

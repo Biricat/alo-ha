@@ -538,6 +538,8 @@ private fun Reactions(p: Post) {
 /** What a post carries besides its own text and media: a quoted post, a linked post shown like one, or a link card. */
 @Composable
 private fun Attachments(p: Post) {
+    // Keep links in the text tappable. Embeds, thumbnails and cards all contact outside servers.
+    if (!p.allowsAutomaticPreviews) return
     val env = LocalPostEnv.current
     p.quoted?.let { return QuotedPost(it) }
     val link = remember(p.id) { Links.firstPostLink(p) }
@@ -623,7 +625,7 @@ private fun embeddedPost(post: Post): Post? {
     val vm = env.vm ?: return post
     val filter = vm.filter
     if (!post.passesContent(filter)) return null
-    if (post.media.isEmpty() || !vm.understandImages || filter.trusts(post)) return post
+    if (post.media.isEmpty() || !vm.understandImages || filter.skipsClassification(post)) return post
     val state = remember(vm, post, filter, vm.understandPosts, vm.savingData) {
         mutableStateOf(vm.preparePictures(post))
     }
@@ -892,6 +894,10 @@ fun MediaImage(
     ) {
         val model = m.feedImage(env.vm?.savingData == true, hidden)
         if (hidden) {
+            if (Has.client.hides(p)) {
+                Text(uiText.hiddenSensitive, Modifier.align(Alignment.Center), style = MaterialTheme.typography.labelLarge)
+                return@Box
+            }
             // Draw only the neutral frame. A translucent cover still exposes detail without platform blur.
             val unchecked = (p.unchecked || p.picturesPending) && !m.sensitive && !p.nsfw && !p.nudity
             Box(
@@ -940,7 +946,7 @@ fun MediaImage(
         if (showBadges && m.video) {
             VideoMarks(m)
             // How far you've watched, as on YouTube.
-            env.vm?.videoProgress?.get(m.url)?.let { (pos, dur) ->
+            env.vm?.videoProgress?.get(p.videoProgressKey(m))?.let { (pos, dur) ->
                 if (pos > 0 && dur > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.35f))) {
                     Box(Modifier.fillMaxHeight().fillMaxWidth((pos.toFloat() / dur).coerceIn(0f, 1f)).background(Color(0xFFFF3040)))
                 }

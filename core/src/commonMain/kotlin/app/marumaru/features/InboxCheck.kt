@@ -58,7 +58,7 @@ internal class CheckSession(
         }
     }
 
-    fun current() = store == null || store.load().any {
+    fun current() = store == null || store.loadOrNull().orEmpty().any {
         it.key == account.key && it.token == account.token && it.refresh == account.refresh
     }
 }
@@ -69,7 +69,7 @@ object InboxCheck {
 
     /** Wait for any in-flight check before clearing its cursor and removing the last delivered alert. */
     suspend fun forget(account: Account, clearAlerts: (Account) -> Unit) = checks.withLock {
-        if (AccountStore().load().any { it.key == account.key }) return@withLock
+        if (AccountStore().loadOrNull()?.any { it.key == account.key } != false) return@withLock
         keyValues("push").edit {
             remove(account.key)
             remove("ids:" + account.key)

@@ -247,9 +247,14 @@ fun OnboardingScreen(vm: FeedViewModel) {
 private fun Start(onSignIn: () -> Unit, onCreate: () -> Unit, onLook: () -> Unit) = Page(
     actions = {
         Primary(uiText.signIn, onClick = onSignIn)
-        if (privateCreatable.isNotEmpty() || creatable.isNotEmpty()) Secondary(uiText.createAccount, onClick = onCreate)
+        if (Has.client.accountCreation && (privateCreatable.isNotEmpty() || creatable.isNotEmpty())) Secondary(uiText.createAccount, onClick = onCreate)
         // Private networks show nothing until you're in.
         if (Has.publicNetworks) Quiet(uiText.justLookAround, onClick = onLook)
+        contactUri()?.let { address ->
+            var support by remember { mutableStateOf(false) }
+            Quiet(uiText.contactSupport) { support = true }
+            if (support) SupportDialog(address) { support = false }
+        }
     },
 ) {
     Spacer(Modifier.height(40.dp))
@@ -295,7 +300,7 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var host by rememberSaveable { mutableStateOf(Browse.host(n).takeIf { n != Network.Bluesky && n != Network.Nostr }.orEmpty()) }
-    var user by rememberSaveable { mutableStateOf("") }
+    var user by remember(n) { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     val browser = n in setOf(Network.Mastodon, Network.Misskey, Network.Pixelfed, Network.Friendica)
@@ -303,12 +308,15 @@ private fun SignInForm(vm: FeedViewModel, n: Network) {
         title = n.label,
         actions = {
             when {
+                n == Network.Misskey && vm.awaitingMisskey(host) -> Primary(uiText.finishApproval, enabled = !vm.authBusy, busy = vm.authBusy) {
+                    vm.finishMisskey(host)
+                }
                 browser -> Primary(uiText.continueLabel, enabled = host.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
                     scope.launch { vm.browserSignInUrl(n, host)?.let { runCatching { uri.openUri(it) } } }
                 }
                 n == Network.Bluesky -> {
                     Primary(uiText.signIn, enabled = user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "bsky.social", user, password) }
-                    Quiet(uiText.createAccountAt("bsky.app")) { runCatching { uri.openUri("https://bsky.app/") } }
+                    if (Has.client.accountCreation) Quiet(uiText.createAccountAt("bsky.app")) { runCatching { uri.openUri("https://bsky.app/") } }
                 }
                 n == Network.Nostr -> Primary(uiText.signIn, enabled = user.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.signIn(n, "relays", user, "") }
                 else -> Primary(uiText.signIn, enabled = host.isNotBlank() && user.isNotBlank() && password.isNotBlank() && !vm.authBusy, busy = vm.authBusy) {
@@ -410,27 +418,34 @@ private fun PrivateForm(vm: FeedViewModel, signUp: Boolean, host: String, onForg
     // The app's own network is looked up by itself; "Try again" only when that didn't work.
     LaunchedEffect(host) { if (host.isNotEmpty() && found == null) found = vm.discoverNetwork(host) }
     val f = found
-    val joining = signUp && f?.second?.signup != "closed"
+    val joining = Has.client.accountCreation && signUp && f?.second?.signup != "closed"
     val asksInvite = joining && f?.second?.signup == "invite"
     val ready = f != null && user.isNotBlank() && password.isNotBlank() && (!asksInvite || invite.isNotBlank()) && !vm.authBusy
     val go = { if (f != null && ready) vm.joinPrivate(f.first, f.second, user, password, joining, invite.takeIf { joining }); Unit }
     val look = {
-        if (input.isNotBlank() && !vm.authBusy) {
-            PrivateNet.inviteIn(input)?.let { invite = it }
-            scope.launch { found = vm.discoverNetwork(input) }
+        val address = input
+        if (PrivateNet.canAdd(address) && !vm.authBusy) {
+            invite = PrivateNet.inviteIn(address).orEmpty()
+            scope.launch {
+                val network = vm.discoverNetwork(address)
+                if (address == input) found = network
+            }
         }
         Unit
     }
     Page(
         title = f?.second?.name ?: if (host.isEmpty()) uiText.privateNetwork else PrivateNet.ownName,
         actions = {
-            if (f == null) Primary(if (host.isEmpty()) uiText.continueLabel else uiText.tryAgain, enabled = input.isNotBlank() && !vm.authBusy, busy = vm.authBusy, onClick = look)
+            if (f == null) Primary(if (host.isEmpty()) uiText.continueLabel else uiText.tryAgain, enabled = PrivateNet.canAdd(input) && !vm.authBusy, busy = vm.authBusy, onClick = look)
             else Primary(if (joining) uiText.createAccount else uiText.signIn, enabled = ready, busy = vm.authBusy, onClick = go)
             if (f != null && !joining && f.second.has("reset-password")) Quiet(uiText.forgotPassword) { onForgot(f.first, user) }
         },
     ) {
-        if (f == null) { if (host.isEmpty()) Field(input, { input = it }, uiText.addressOrInviteLink, KeyboardType.Uri, onDone = look) }
-        else {
+        if (f == null) {
+            if (host.isEmpty()) Field(input, { input = it }, uiText.addressOrInviteLink, KeyboardType.Uri, onDone = look)
+            if (input.isNotBlank()) Text(PrivateNet.hostOf(input).ifEmpty { uiText.invalidServerAddress }, color = Muted, fontSize = 15.sp)
+        } else {
+            Text(f.first, color = Muted, fontSize = 15.sp)
             if (signUp && !joining) Text(uiText.inviteOnlySignIn(f.second.name), color = Muted, fontSize = 15.sp)
             Field(user, { user = it }, if (joining) uiText.username else f.second.signInWith, KeyboardType.Email)
             Field(password, { password = it }, uiText.password, KeyboardType.Password, secret = true, new = joining, onDone = if (asksInvite) null else go)
@@ -477,6 +492,7 @@ private fun ResetForm(vm: FeedViewModel, host: String, user0: String) {
 private fun NostrCreate(vm: FeedViewModel) {
     var name by rememberSaveable { mutableStateOf("") }
     Page(title = "Nostr", actions = { Primary(uiText.createKey, enabled = name.isNotBlank() && !vm.authBusy, busy = vm.authBusy) { vm.createNostr(name, "") } }) {
+        Text(uiText.nostrAccountHint, color = Muted, fontSize = 15.sp)
         Field(name, { name = it }, uiText.name, KeyboardType.Text)
         Status(vm)
     }
@@ -639,7 +655,14 @@ private fun Field(value: String, onChange: (String) -> Unit, label: String, type
         focusedTrailingIconColor = Muted, unfocusedTrailingIconColor = Muted,
     )
     val shape = RoundedCornerShape(16.dp)
-    if (secret) PasswordField(value, onChange, label, new, onDone, shape, colors)
+    if (secret && type == KeyboardType.Ascii) {
+        // Imported keys stay masked. They are not passwords for an autofill provider to remember.
+        AppField(
+            value, onChange, singleLine = true, label = { Text(label) }, shape = shape, colors = colors,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            keyboardOptions = plainKeyboard(KeyboardType.Password, onDone), modifier = Modifier.fillMaxWidth(),
+        )
+    } else if (secret) PasswordField(value, onChange, label, new, onDone, shape, colors)
     else AppField(
         value, onChange, singleLine = true, label = { Text(label) }, shape = shape, colors = colors,
         // [type] Text is a name people see, so it keeps the usual capitals.

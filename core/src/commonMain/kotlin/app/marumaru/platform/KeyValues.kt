@@ -13,7 +13,8 @@ interface KeyValues {
     fun getStringSet(key: String, default: Set<String>?): Set<String>?
     fun contains(key: String): Boolean
 
-    /** Changes saved together; [commit] writes before returning (for values read right after, e.g. by a worker). */
+    /** [commit] checks the Android disk write. On iOS the encrypted account records always use
+     * checked atomic writes, while the OS schedules ordinary NSUserDefaults writes. */
     fun edit(commit: Boolean = false, action: Editor.() -> Unit)
 
     interface Editor {

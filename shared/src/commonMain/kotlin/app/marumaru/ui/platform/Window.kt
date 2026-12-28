@@ -17,3 +17,10 @@ expect fun imeVisible(): Boolean
 /** Check when opening a sheet so a settings change cannot replace an open window. */
 @Composable
 internal expect fun rememberScreenReaderCheck(): () -> Boolean
+
+internal expect val keyDialogProperties: DialogProperties
+
+@Composable
+internal expect fun canShowPrivateKey(): Boolean
+
+internal expect fun copyPrivateKey(text: String)

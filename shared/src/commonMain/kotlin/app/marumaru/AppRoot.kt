@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.features.Links
+
 import app.marumaru.i18n.uiText
 import androidx.lifecycle.repeatOnLifecycle
 import app.marumaru.ui.platform.reduceMotion
@@ -278,6 +280,17 @@ fun AlohaTheme(mode: ThemeMode, content: @Composable () -> Unit) {
 
 @Composable
 fun App(vm: FeedViewModel, openInbox: String? = null, onInboxOpened: () -> Unit = {}) {
+    if (vm.accountsLocked) {
+        AlohaTheme(vm.view.display.theme) {
+            androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize()) {
+                EmptyScreen(
+                    if (vm.retryFailed) uiText.savedAccountsStillLocked else uiText.savedAccountsLocked,
+                    actions = listOf(EmptyScreenAction(uiText.retry, Ix.Refresh, vm::retryAccounts)),
+                )
+            }
+        }
+        return
+    }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { vm.flushReplyDrafts() }
     LaunchedEffect(vm, lifecycle) {
@@ -290,9 +303,31 @@ fun App(vm: FeedViewModel, openInbox: String? = null, onInboxOpened: () -> Unit 
     androidx.compose.runtime.SideEffect { app.marumaru.i18n.useInterfaceLanguage(language) }
     // Every link in the app goes through here: tags, mentions and post links open in Alo-ha, the rest in the browser.
     val browser = androidx.compose.ui.platform.LocalUriHandler.current
+    var external by remember { mutableStateOf<String?>(null) }
     val handler = remember(vm, browser) {
         object : androidx.compose.ui.platform.UriHandler {
-            override fun openUri(uri: String) { if (!vm.openInApp(uri)) browser.openUri(uri) }
+            override fun openUri(uri: String) {
+                if (vm.openInApp(uri)) return
+                when (Links.external(uri)) {
+                    Links.External.Open -> runCatching { browser.openUri(uri) }
+                    Links.External.Confirm -> external = uri
+                    Links.External.Block -> Unit
+                }
+            }
+        }
+    }
+    external?.let { link ->
+        AlohaTheme(vm.view.display.theme) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { external = null },
+                title = { Text(uiText.openAnotherApp) },
+                text = { Text(link, maxLines = 5, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                confirmButton = { app.marumaru.ui.components.TextButton(onClick = {
+                    external = null
+                    runCatching { browser.openUri(link) }
+                }) { Text(uiText.openLabel) } },
+                dismissButton = { app.marumaru.ui.components.TextButton(onClick = { external = null }) { Text(uiText.cancel) } },
+            )
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides handler) { AppContent(vm, openInbox, onInboxOpened) }
@@ -303,6 +338,11 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
     // Setup is always on black.
     SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
+        vm.newNostrAccount?.let { key ->
+            vm.accounts.firstOrNull { it.key == key }?.let { account ->
+                app.marumaru.ui.screens.BackupKeyDialog(vm, account) { vm.newNostrAccount = null }
+            }
+        }
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         val live = rememberFeedUpdates(vm)
         // Keep the header and You on the same profile, independent of posting preferences.
@@ -427,7 +467,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
                     Route.SmartFilters -> SmartFiltersScreen(vm)
                     Route.Appearance -> AppearanceScreen(vm)
                     Route.Trusted -> TrustedScreen(vm)
-                    is Route.AddNetwork -> AddNetworkScreen(vm, top.input)
+                    is Route.AddNetwork -> AddNetworkScreen(vm, top)
                     is Route.ResetPassword -> ResetPasswordScreen(vm, top.host, top.user)
                     Route.BrowseServers -> BrowseServersScreen(vm)
                     Route.CommentRules -> CommentRulesScreen(vm)

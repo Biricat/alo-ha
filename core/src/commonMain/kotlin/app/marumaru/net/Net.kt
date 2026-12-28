@@ -27,7 +27,6 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
-import app.marumaru.platform.ConcurrentLinkedQueue
 
 /** HTTP and relay plumbing shared by every network client. All calls block; run them on Dispatchers.IO. */
 
@@ -61,6 +60,15 @@ fun postMultipart(url: String, fields: List<Pair<String, String>>, file: Request
     token,
 )
 
+internal fun sameHttpsOrigin(first: String, next: String): Boolean {
+    fun authority(url: String): String {
+        if (!url.startsWith("https://", true) || url.any { it <= ' ' || it == '\\' }) return ""
+        return app.marumaru.model.serverAuthority(url.drop(8).substringBefore('/').substringBefore('?').substringBefore('#')).removeSuffix(":443")
+    }
+    val host = authority(first)
+    return host.isNotEmpty() && authority(next) == host
+}
+
 /** GET that also returns the next page's URL from a Link header (Mastodon paginates follower lists this way). */
 fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> {
     val b = Request.Builder().url(url).header("User-Agent", AppConfig.USER_AGENT)
@@ -69,7 +77,7 @@ fun getPaged(url: String, token: String? = null): Pair<JsonElement, String?> {
         val body = it.body.string()
         if (!it.isSuccessful) throw HttpError(it.code, body, "HTTP ${it.code}")
         val next = it.header("Link")?.split(',')?.firstOrNull { l -> "rel=\"next\"" in l }?.substringAfter('<')?.substringBefore('>')
-        json.parseToJsonElement(body) to next
+        json.parseToJsonElement(body) to next?.takeIf { candidate -> sameHttpsOrigin(url, candidate) }
     }
 }
 
@@ -161,11 +169,13 @@ suspend fun nostrQuery(filter: String, relays: List<String> = nostrRelays): List
     try { first.await() } finally { coroutineContext[kotlinx.coroutines.Job]?.cancelChildren() }
 }
 
-/** Every relay's answer to [filter], merged; for reading what you're about to replace. Fails only if no relay answered. */
+/** Read before replacing a record. An empty answer alongside unverified data is unsafe to overwrite. */
 suspend fun nostrQueryAll(filter: String, relays: List<String> = nostrRelays): List<JsonElement> = kotlinx.coroutines.coroutineScope {
     val answers = relays.map { relay -> async { runCatching { nostrQueryOne(relay, filter) } } }.awaitAll()
     answers.firstOrNull { it.isSuccess } ?: throw answers.firstNotNullOfOrNull { it.exceptionOrNull() } ?: IllegalStateException("No relay answered.")
-    answers.flatMap { it.getOrDefault(emptyList()) }
+    val events = answers.flatMap { it.getOrDefault(emptyList()) }
+    if (events.isEmpty() && answers.any { it.exceptionOrNull() is InvalidRelayReply }) throw InvalidRelayReply()
+    events
 }
 
 /**
@@ -177,28 +187,21 @@ fun <T> unlessMissing(block: () -> T): T? = try { block() } catch (e: HttpError)
 }
 
 private suspend fun nostrQueryOne(relay: String, filter: String): List<JsonElement> {
-    val events = ConcurrentLinkedQueue<JsonElement>() // filled on the socket's thread
-    val done = CompletableDeferred<Unit>()
+    val reply = RelayReply(filter)
     val ws = relaySocket(relay,
-        onOpen = { webSocket -> webSocket.send("""["REQ","q",$filter]""") },
-        onMessage = { text ->
-            runCatching { json.parseToJsonElement(text) as JsonArray }.getOrNull()?.let { m ->
-                when (m[0].str) {
-                    "EVENT" -> m.getOrNull(2)?.let { events += it }
-                    "EOSE", "CLOSED" -> done.complete(Unit)
-                }
-            }
-        },
-        onFailure = { t -> done.completeExceptionally(t) },
+        onOpen = { webSocket -> webSocket.send("""["REQ","q",${reply.request}]""") },
+        onMessage = reply::receive,
+        onFailure = { t -> reply.done.completeExceptionally(t) },
     )
     try {
-        withTimeout(AppConfig.RELAY_QUERY_TIMEOUT_MS) { done.await() }
+        withTimeout(AppConfig.RELAY_QUERY_TIMEOUT_MS) { reply.done.await() }
     } catch (e: TimeoutCancellationException) {
-        if (events.isEmpty()) throw e
+        if (reply.events.isEmpty()) throw e
     } finally {
+        reply.done.cancel()
         ws.close()
     }
-    return events.toList()
+    return reply.events.toList()
 }
 
 fun jsonList(values: Collection<String>) = values.joinToString(",", "[", "]") { JsonPrimitive(it).toString() }

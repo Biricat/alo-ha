@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.ui.platform.durationLabel
 import app.marumaru.model.Media
 import app.marumaru.model.Post
@@ -87,7 +88,7 @@ internal val Post.mediaRevealKey: String
 
 /** The poster and the player must agree even when the cover came from an on-device check. */
 internal fun Post.hidesMedia(m: Media, blurSensitive: Boolean, revealed: Set<String>): Boolean =
-    (covered || unchecked || picturesPending || blurSensitive && (m.sensitive || nudity || nsfw)) &&
+    Has.client.hides(this) || (covered || unchecked || picturesPending || blurSensitive && (m.sensitive || nudity || nsfw)) &&
         (revealed.isEmpty() || mediaRevealKey !in revealed)
 
 /**

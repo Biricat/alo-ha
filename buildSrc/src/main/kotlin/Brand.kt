@@ -16,7 +16,11 @@ class Brand(root: File) {
         val own = files.drop(1).map(::read).firstOrNull().orEmpty()
         val unknown = own.keys - base.keys
         check(unknown.isEmpty()) { "brand/app.properties: unknown setting ${unknown.joinToString()}. The settings are listed in config/app.properties." }
-        values = base + own
+        // Each fork supplies its own reporting address and legal documents.
+        val defaults = if (files.size > 1) base + mapOf(
+            "app.contact" to "", "app.website" to "", "app.privacy" to "", "app.terms" to "",
+        ) else base
+        values = defaults + own
     }
 
     fun text(key: String) = values.getValue(key)

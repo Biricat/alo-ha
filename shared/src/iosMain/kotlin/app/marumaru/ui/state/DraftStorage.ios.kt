@@ -49,6 +49,7 @@ internal actual fun draftStorage(prefs: KeyValues): DraftStorage {
     val path = joinPath(filesDir(), "drafts.json")
     return fileDraftStorage(
         readFile = { readIndex(path) },
+        protection = DraftProtection(),
         // The outbox cannot advance past its checkpoint until atomic replacement succeeds.
         replace = { writeFileText(path, it) },
         legacy = { prefs.getString("drafts", null) },

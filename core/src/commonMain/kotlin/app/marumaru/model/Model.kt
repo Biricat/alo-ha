@@ -3,6 +3,7 @@ package app.marumaru.model
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import app.marumaru.config.Brand
+import app.marumaru.config.Has
 import app.marumaru.i18n.uiText
 import kotlin.time.Instant
 import kotlinx.serialization.Serializable
@@ -368,7 +369,10 @@ data class FilterSpec(
     fun hidesShowcase(s: Showcase) = (s.kind == "community" || s.kind == "group") && hidesCommunity(s.name.ifBlank { null })
 
     /** With sensitive content off, [p] is left out: marked sensitive by its author or network, or found so on the device. */
-    fun hidesSensitive(p: Post) = !showSensitive && !trusts(p) && (p.nsfw || p.nudity || p.media.any { it.sensitive })
+    fun hidesSensitive(p: Post) = Has.client.hides(p) || (!showSensitive && !trusts(p) && p.sensitive)
+
+    /** Trust can bypass personal filters, but never mandatory checks for marked or mature material. */
+    fun skipsClassification(p: Post) = Has.client.sensitiveContent && trusts(p)
 
     fun trusts(p: Post) = personKey(p.network, p.handle) in trustedPeople || personKey(p.network, p.handle, p.host) in trustedPeople ||
         (if (p.network == Network.Private) p.host in trustedServers else domainBlocked(p.authorDomain, trustedServers))

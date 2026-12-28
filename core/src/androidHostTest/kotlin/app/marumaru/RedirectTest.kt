@@ -37,6 +37,6 @@ class RedirectTest {
         }
         val misskey = pending.copy(network = Network.Misskey)
         assertFalse(misskey.matchesRedirect(link("state", "current")))
-        assertTrue(misskey.matchesRedirect(link("session", "current")))
+        assertFalse(misskey.matchesRedirect(link("session", "current")))
     }
 }

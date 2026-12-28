@@ -46,17 +46,22 @@ import kotlinx.io.readByteArray
 @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private val engineThreads = kotlinx.coroutines.newFixedThreadPoolContext(4, "http")
 
-private fun client(cookies: Boolean) = HttpClient(Darwin.create {
-    configureSession { setHTTPMaximumConnectionsPerHost(AppConfig.MAX_REQUESTS_PER_SERVER.toLong()) }
+private fun client(cookies: Boolean, redirects: Boolean = false) = HttpClient(Darwin.create {
+    configureSession {
+        URLCache = null
+        setHTTPMaximumConnectionsPerHost(AppConfig.MAX_REQUESTS_PER_SERVER.toLong())
+    }
     dispatcher = engineThreads
 }) {
+    followRedirects = redirects
     install(HttpTimeout) { requestTimeoutMillis = AppConfig.REQUEST_TIMEOUT_SECONDS * 1000 }
-    install(WebSockets)
+    install(WebSockets) { maxFrameSize = RELAY_FRAME_BYTES.toLong() }
     if (cookies) install(HttpCookies)
 }
 
 /** The one HTTP client on iOS: the same limits as OkHttp on Android, and WebSockets for Nostr relays. */
 private val shared = client(cookies = false)
+private val publicReads = client(cookies = false, redirects = true)
 
 private suspend fun HttpClient.send(r: Request, maxBytes: Long?): Response = prepareRequest(r.url) {
     method = HttpMethod.parse(r.method)
@@ -79,7 +84,8 @@ private suspend fun HttpClient.send(r: Request, maxBytes: Long?): Response = pre
     }
 }.execute { res ->
     val channel = res.bodyAsChannel()
-    val body = maxBytes?.let { channel.readBuffer(it.toInt()) } ?: channel.readBuffer()
+    val body = channel.readBuffer((maxBytes ?: (DEFAULT_RESPONSE_BYTES + 1)).toInt())
+    if (maxBytes == null && body.size > DEFAULT_RESPONSE_BYTES) throw ResponseTooLarge()
     val charset = res.charset()
     val text = if (maxBytes != null || charset == null || charset == io.ktor.utils.io.charsets.Charsets.UTF_8) body.readByteArray().decodeToString()
         else charset.newDecoder().decode(body)
@@ -90,7 +96,7 @@ private suspend fun HttpClient.send(r: Request, maxBytes: Long?): Response = pre
 // Blocking like OkHttp's execute(): callers are already on Dispatchers.IO, never the main thread.
 actual fun execute(r: Request, maxBytes: Long?): Response = runBlocking {
     val transfer = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
-    r.whileReading({ transfer.cancel() }) { shared.send(r, maxBytes) }
+    r.whileReading({ transfer.cancel() }) { (if (r.followRedirects) publicReads else shared).send(r, maxBytes) }
 }
 
 actual fun cookieSession(): HttpSession {
@@ -101,18 +107,23 @@ actual fun cookieSession(): HttpSession {
 }
 
 private val sockets = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val relayClient by lazy { shared.config { followRedirects = false } }
 
 actual fun relaySocket(url: String, onOpen: (RelaySocket) -> Unit, onMessage: (String) -> Unit, onFailure: (Throwable) -> Unit): RelaySocket {
-    val outgoing = Channel<String>(Channel.UNLIMITED)
+    require(isSecureRelay(url))
+    val outgoing = Channel<String>(1)
     val job = sockets.launch {
         runCatching {
-            shared.webSocket(url) {
+            relayClient.webSocket(url) {
                 launch { for (t in outgoing) send(Frame.Text(t)) }
                 onOpen(object : RelaySocket {
                     override fun send(text: String) = outgoing.trySend(text).isSuccess
                     override fun close() { outgoing.close() }
                 })
-                for (frame in incoming) (frame as? Frame.Text)?.readText()?.let(onMessage)
+                for (frame in incoming) {
+                    if (frame !is Frame.Text || frame.data.size > RELAY_FRAME_BYTES) throw InvalidRelayReply()
+                    onMessage(frame.readText())
+                }
             }
         }.onFailure { if (it !is kotlinx.coroutines.CancellationException) onFailure(it) }
     }

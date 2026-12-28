@@ -33,9 +33,13 @@ internal fun ActionDialog(
     icon: (@Composable () -> Unit)? = null,
     scrollableContent: Boolean = false,
     form: Boolean = false,
+    secure: Boolean = false,
 ) {
     if (!iosNavigation) {
-        AlertDialog(onDismissRequest, confirmButton, dismissButton = dismissButton, icon = icon, title = title, text = text)
+        AlertDialog(
+            onDismissRequest, confirmButton, dismissButton = dismissButton, icon = icon, title = title, text = text,
+            properties = if (secure) app.marumaru.ui.platform.keyDialogProperties else androidx.compose.ui.window.DialogProperties(),
+        )
         return
     }
     AdaptiveSheet(onDismissRequest) {

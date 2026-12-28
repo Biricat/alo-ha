@@ -78,11 +78,11 @@ internal actual fun VideoPage(vm: FeedViewModel, post: Post, m: Media, playing: 
     }
     LaunchedEffect(url) {
         url?.getOrNull()?.let {
-            player.setMediaItem(MediaItem.fromUri(it), vm.videoPosition(m.url))
+            player.setMediaItem(MediaItem.fromUri(it), vm.videoPosition(post.videoProgressKey(m)))
             player.prepare()
         }
     }
-    controlVideo(vm, player, m.url, playing && url?.isSuccess == true)
+    controlVideo(vm, player, post.videoProgressKey(m), playing && url?.isSuccess == true)
 
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {

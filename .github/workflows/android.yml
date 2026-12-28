@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: { distribution: temurin, java-version: 17, cache: gradle }
       # These expect Alo-ha's settings; in a fork, what holds for any is checked with its own too.
       - run: BRAND_FOLDER=none ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest --continue
@@ -32,12 +32,12 @@ jobs:
       ANDROID_NDK: /usr/local/lib/android/sdk/ndk/30.0.16248370
       CMAKE_POLICY_VERSION_MINIMUM: "3.5" # Marian's bundled libraries predate CMake 4.
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: { distribution: temurin, java-version: 17, cache: gradle }
       - name: Restore the native libraries
         id: native
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: app/src/main/jniLibs
           key: native-r30-${{ hashFiles('native/**') }}
@@ -88,8 +88,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: { distribution: temurin, java-version: 17, cache: gradle }
       - name: Make a pretend fork
         run: |
@@ -151,8 +151,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: { distribution: temurin, java-version: 17, cache: gradle }
       - name: Make a pretend fork
         run: |

@@ -5,6 +5,9 @@ import kotlinx.coroutines.IO
 import app.marumaru.net.RequestBody
 import app.marumaru.net.Request
 import app.marumaru.platform.Url
+import app.marumaru.platform.secureRandom
+import app.marumaru.platform.sha256
+import kotlin.io.encoding.Base64
 import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
 import app.marumaru.model.Network
@@ -49,7 +52,7 @@ import kotlinx.serialization.json.put
 /** Feeds and sign-in. Everything here blocks; callers run it on Dispatchers.IO. */
 object Sources {
 
-    /** A private network may serve its API on a different authority from its invitation and photos. */
+    /** Invalid or outdated private network descriptions must not supply scheduling keys. */
     internal fun feedHost(account: Account): String? = when (account.network) {
         Network.Nostr -> null // relay fan-out
         Network.Private -> {
@@ -217,6 +220,10 @@ object Sources {
 
     // ================= sign-in =================
 
+    private val base64Url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+    internal fun pkceChallenge(verifier: String) = base64Url.encode(sha256(verifier.encodeToByteArray()))
+    internal fun newVerifier() = base64Url.encode(secureRandom(32))
+
     /** Mastodon and Pixelfed: register this app on the server, then send the person to its authorize page. */
     fun mastodonAuthorizeUrl(n: Network, host: String, store: AccountStore): String {
         val app = postForm(
@@ -224,10 +231,12 @@ object Sources {
             "client_name" to Brand.NAME, "redirect_uris" to REDIRECT_URI, "scopes" to "read write follow",
         )
         val state = newState()
-        store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
+        val verifier = newVerifier()
+        store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str, verifier)
         return "https://$host/oauth/authorize?" + query(
             "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code",
             "scope" to "read write follow", "state" to state,
+            "code_challenge" to pkceChallenge(verifier), "code_challenge_method" to "S256",
         )
     }
 
@@ -238,18 +247,18 @@ object Sources {
             put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(REDIRECT_URI)) })
         })
         val state = newState()
-        store.pending = PendingAuth(Network.Loops, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str)
+        val verifier = newVerifier()
+        store.pending = PendingAuth(Network.Loops, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str, verifier)
         return "https://$host/oauth/authorize?" + query(
             "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code", "scope" to Loops.SCOPES, "state" to state,
+            "code_challenge" to pkceChallenge(verifier), "code_challenge_method" to "S256",
         )
     }
 
-    /** Misskey and forks: MiAuth. The session id doubles as the state check. */
-    fun misskeyAuthorizeUrl(host: String, store: AccountStore): String {
-        val session = newState()
-        store.pending = PendingAuth(Network.Misskey, host, session)
+    /** MiAuth sessions are bearer credentials. Never put one in an OS callback. */
+    fun misskeyAuthorizeUrl(host: String, session: String): String {
         return "https://$host/miauth/$session?" + query(
-            "name" to Brand.NAME, "callback" to REDIRECT_URI,
+            "name" to Brand.NAME,
             "permission" to listOf(
                 "read:account", "write:account", "write:notes", "read:notifications", "write:reactions", "read:following", "write:following",
                 "write:drive", "read:blocks", "write:blocks", "read:mutes", "write:mutes", "write:report-abuse", "read:favorites", "write:favorites",
@@ -258,20 +267,23 @@ object Sources {
         )
     }
 
+    fun finishMisskey(host: String, session: String): Account {
+        val r = post("https://$host/api/miauth/$session/check", buildJsonObject {})
+        require(r["ok"].bool) { "$host didn't approve the sign-in." }
+        return Account(Network.Misskey, host, "@${r["user"]["username"].str}@$host",
+            requireNotNull(r["token"].str), extra = r["user"]["id"].str)
+    }
+
     /** Completes a browser sign-in from the redirect back into the app. */
     fun finishRedirect(uri: Url, p: PendingAuth): Account = when (p.network) {
-        Network.Misskey -> {
-            require(uri.queryParameter("session") == p.state) { "That sign-in link doesn't match. Start again." }
-            val r = post("https://${p.host}/api/miauth/${p.state}/check", buildJsonObject {})
-            require(r["ok"].bool) { "${p.host} didn't approve the sign-in." }
-            Account(Network.Misskey, p.host, "@${r["user"]["username"].str}@${p.host}", r["token"].str!!, extra = r["user"]["id"].str)
-        }
+        Network.Misskey -> error("Return to the app to finish signing in.")
         Network.Loops -> {
             uri.queryParameter("error")?.let { error(uri.queryParameter("error_description") ?: "Sign-in was cancelled.") }
             require(uri.queryParameter("state") == p.state) { "That sign-in link doesn't match. Start again." }
             val code = uri.queryParameter("code") ?: error("${p.host} didn't send a sign-in code.")
             val t = postForm(
                 "https://${p.host}/oauth/token",
+                "code_verifier" to requireNotNull(p.codeVerifier),
                 "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
                 "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI,
             )
@@ -286,6 +298,7 @@ object Sources {
             val code = uri.queryParameter("code") ?: error("${p.host} didn't send a sign-in code.")
             val t = postForm(
                 "https://${p.host}/oauth/token",
+                "code_verifier" to requireNotNull(p.codeVerifier),
                 "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
                 "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI, "scope" to "read write follow",
             )
@@ -310,6 +323,7 @@ object Sources {
             else -> null
         }
         val pds = doc["service"].list.firstOrNull { it["id"].str == "#atproto_pds" }["serviceEndpoint"].str ?: "https://bsky.social"
+        require(pds.startsWith("https://") && cleanHost(pds).isNotEmpty()) { "Invalid account server." }
         val s = post("${pds.trimEnd('/')}/xrpc/com.atproto.server.createSession", buildJsonObject { put("identifier", id); put("password", password) })
         return Account(
             Network.Bluesky, cleanHost(pds), "@${s["handle"].str}",

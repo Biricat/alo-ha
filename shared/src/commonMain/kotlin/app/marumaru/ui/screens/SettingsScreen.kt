@@ -137,7 +137,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                 )
             }
             section(uiText.content)
-            item {
+            if (Has.client.sensitiveContent) item {
                 SwitchPreferenceWidget(
                     title = uiText.showSensitiveContent,
                     subtitle = uiText.postsMediaMarkedNSFWSensitive,
@@ -146,7 +146,7 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     onCheckedChanged = { vm.updateFilter(vm.filter.copy(showSensitive = it)) },
                 )
             }
-            item {
+            if (Has.client.sensitiveContent) item {
                 SwitchPreferenceWidget(
                     title = uiText.blurSensitiveMedia,
                     subtitle = uiText.coverItUntilTapped,
@@ -279,15 +279,24 @@ fun SettingsScreen(vm: FeedViewModel, bottom: PaddingValues) {
                     )
                 }
             }
+            contactUri()?.let { address ->
+                item {
+                    var support by remember { mutableStateOf(false) }
+                    TextPreferenceWidget(
+                        title = uiText.contactSupport, subtitle = Brand.CONTACT.removePrefix("https://"),
+                        icon = Ix.Messages, onPreferenceClick = { support = true },
+                    )
+                    if (support) SupportDialog(address) { support = false }
+                }
+            }
             // The app's own pages, each only where its address is set (config/app.properties).
             listOf(
                 Triple(uiText.website, Brand.WEBSITE, Ix.Global),
                 Triple(uiText.sourceCode, Brand.REPO.let { if (it.isEmpty()) "" else "https://github.com/$it" }, Ix.Link),
                 Triple(uiText.reportABug, Brand.ISSUES, Ix.Flag),
-                Triple(uiText.contact, Brand.CONTACT.let { if ('@' in it && "://" !in it) "mailto:$it" else it }, Ix.Messages),
                 Triple(uiText.privacyPolicy, Brand.PRIVACY, Ix.Shield),
                 Triple(uiText.terms, Brand.TERMS, Ix.Note),
-                Triple(uiText.supportApp(Brand.NAME), Brand.SUPPORT, Ix.Heart),
+                Triple(uiText.supportApp(Brand.NAME), if (iosNavigation) "" else Brand.SUPPORT, Ix.Heart),
             ).filter { it.second.isNotEmpty() }.forEach { (title, address, icon) ->
                 item {
                     TextPreferenceWidget(

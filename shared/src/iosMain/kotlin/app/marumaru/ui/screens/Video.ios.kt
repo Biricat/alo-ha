@@ -83,7 +83,7 @@ private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean,
         val item = NSURL.URLWithString(url)?.let { AVPlayerItem(uRL = it) } ?: return@LaunchedEffect run { v.failed = "Couldn't play this video." }
         item.setPreferredPeakBitRate(quality.peakBitrate.toDouble())
         player.replaceCurrentItemWithPlayerItem(item)
-        vm.videoPosition(m.url).takeIf { it > 0 }?.let { player.seekToTime(CMTimeMakeWithSeconds(it / 1000.0, 600)) }
+        vm.videoPosition(p.videoProgressKey(m)).takeIf { it > 0 }?.let { player.seekToTime(CMTimeMakeWithSeconds(it / 1000.0, 600)) }
         v.url = url
         // shortcut: the first frame is taken as drawn 300 ms after starting; observe readyForDisplay if stills flicker.
         kotlinx.coroutines.delay(300)
@@ -105,7 +105,7 @@ private fun rememberAvVideo(vm: FeedViewModel, p: Post, m: Media, loop: Boolean,
         stop = {
             val playing = player.rate > 0f
             player.pause()
-            vm.saveVideoPosition(m.url, v.positionMs, v.durationMs)
+            vm.saveVideoPosition(p.videoProgressKey(m), v.positionMs, v.durationMs)
             playing
         },
     )

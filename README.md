@@ -2,6 +2,8 @@
 
 Alo-ha is a social app for **Android and iOS**. Read and post on Bluesky, Mastodon, Misskey, Pixelfed, Lemmy, PeerTube, Loops and Nostr in one place. Sign in to any of them or browse without an account.
 
+[Website](https://aloha.biricat.com/) · [Support](https://aloha.biricat.com/support/) · [Privacy](https://aloha.biricat.com/privacy/) · [Terms](https://aloha.biricat.com/terms/)
+
 Compare [features and limits by network](docs/networks.md). See what’s planned for Alo-ha on the [public roadmap](https://github.com/users/alekoii/projects/1/views/2).
 
 | Timeline | Grid | Compact | Shorts |

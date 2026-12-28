@@ -7,6 +7,7 @@ import app.marumaru.features.InboxTarget
 import app.marumaru.features.PrivatePush
 import app.marumaru.platform.keyValues
 import app.marumaru.model.Account
+import app.marumaru.model.AccountStorageUnavailable
 import app.marumaru.model.AccountStore
 import app.marumaru.model.Notice
 import android.Manifest
@@ -34,10 +35,15 @@ class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result {
         val wake = inputData.getBoolean("privateWake", false)
         if (!keyValues("settings").getBoolean("notifications", false)) return Result.success()
-        InboxCheck.run(wake) { a, n ->
-            if (keyValues("settings").getBoolean("notifications", false) &&
-                (!wake || PrivatePush.enabled()) &&
-                AccountStore().load().any { it.key == a.key && it.token == a.token }) show(a, n)
+        try {
+            InboxCheck.run(wake) { a, n ->
+                if (keyValues("settings").getBoolean("notifications", false) &&
+                    (!wake || PrivatePush.enabled()) &&
+                    AccountStore().load().any { it.key == a.key && it.token == a.token }) show(a, n)
+            }
+        } catch (_: AccountStorageUnavailable) {
+            // Retry a temporary lock once. The periodic check can pick up a missed wake later.
+            if (runAttemptCount == 0) return Result.retry()
         }
         return Result.success()
     }

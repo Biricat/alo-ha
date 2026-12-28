@@ -31,6 +31,7 @@ internal actual fun draftStorage(prefs: KeyValues): DraftStorage {
     )
     return DraftStorage(
         grants = grants,
+        protection = DraftProtection(),
         read = { prefs.getString("drafts", null) },
         write = { value, commit ->
             val edit = home.edit().putString("drafts", value)

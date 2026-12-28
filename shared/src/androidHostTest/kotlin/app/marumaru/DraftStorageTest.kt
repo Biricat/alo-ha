@@ -2,6 +2,7 @@ package app.marumaru
 
 import app.marumaru.net.json
 import app.marumaru.ui.state.SavedDraft
+import app.marumaru.ui.state.DraftProtection
 import app.marumaru.ui.state.fileDraftStorage
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
@@ -58,5 +59,39 @@ class DraftStorageTest {
         assertTrue(runCatching { store.restore() }.isFailure)
         assertTrue(runCatching { store.save(listOf(original)) }.isFailure)
         assertEquals("{", disk)
+    }
+
+    @Test fun readingLegacyDraftsMigratesOnlyAfterProtectionSucceeds() {
+        var available = false
+        val copies = mutableListOf<String>()
+        val protection = DraftProtection(
+            seal = { check(available); copies += it; copies.lastIndex.toString() },
+            open = { check(available); copies[it.toInt()] },
+        )
+        fun protectedStore() = fileDraftStorage(
+            readFile = { disk },
+            replace = { disk = it },
+            legacy = { preferences },
+            removeLegacy = { preferences = null },
+            protection = protection,
+        )
+        val old = preferences
+        val first = protectedStore()
+        assertTrue(runCatching { first.restore() }.isFailure)
+        assertEquals(old, preferences)
+        assertNull(disk)
+        available = true
+        assertEquals(listOf(original), first.restore())
+        assertNull(preferences)
+        assertEquals("drafts-v2:0", disk)
+        first.save(listOf(pending))
+        assertEquals("drafts-v2:1", disk)
+        available = false
+        val second = protectedStore()
+        assertTrue(runCatching { second.restore() }.isFailure)
+        assertTrue(runCatching { second.save(emptyList()) }.isFailure)
+        assertEquals("drafts-v2:1", disk)
+        available = true
+        assertEquals(listOf(pending), second.restore())
     }
 }

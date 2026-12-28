@@ -10,8 +10,6 @@ import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.net.nostrQueryAll
 import app.marumaru.net.nostrRelays
-import app.marumaru.net.post
-import app.marumaru.net.send
 import app.marumaru.net.str
 import app.marumaru.platform.base64Decode
 import app.marumaru.platform.base64Encode
@@ -22,7 +20,7 @@ import app.marumaru.platform.sha256
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -31,6 +29,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import app.marumaru.net.relaySocket
+import app.marumaru.net.relayFrameSize
 
 /** Nostr keys, event signing (NIP-01), publishing, and NIP-04 direct messages. The private key never leaves the device. */
 object NostrSign {
@@ -52,15 +51,42 @@ object NostrSign {
     fun event(secret: String, kind: Int, content: String, tags: List<List<String>> = emptyList(), createdAt: Long = nowMillis() / 1000): JsonObject {
         val pub = pubkey(secret)
         val tagJson = buildJsonArray { tags.forEach { t -> add(buildJsonArray { t.forEach { add(JsonPrimitive(it)) } }) } }
-        // NIP-01: the id is the sha256 of this exact array, serialised without spaces.
-        val serial = buildJsonArray {
-            add(JsonPrimitive(0)); add(JsonPrimitive(pub)); add(JsonPrimitive(createdAt)); add(JsonPrimitive(kind)); add(tagJson); add(JsonPrimitive(content))
-        }.toString()
-        val id = sha256(serial.encodeToByteArray())
+        val id = eventId(pub, createdAt, kind, tagJson, content)
         val sig = Secp256k1.signSchnorr(id, bytes(secret), secureRandom(32))
         return buildJsonObject {
             put("id", hex(id)); put("pubkey", pub); put("created_at", createdAt); put("kind", kind)
             put("tags", tagJson); put("content", content); put("sig", hex(sig))
+        }
+    }
+
+    // NIP-01 has one exact serialization for both signing and verification.
+    private fun eventId(pub: String, createdAt: Long, kind: Int, tags: JsonArray, content: String): ByteArray {
+        val serial = buildJsonArray {
+            add(JsonPrimitive(0)); add(JsonPrimitive(pub)); add(JsonPrimitive(createdAt)); add(JsonPrimitive(kind)); add(tags); add(JsonPrimitive(content))
+        }.toString()
+        return sha256(serial.encodeToByteArray(throwOnInvalidSequence = true))
+    }
+
+    private fun JsonElement?.text() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+    private fun JsonElement?.number() = (this as? JsonPrimitive)?.takeUnless { it.isString }?.content?.toLongOrNull()
+    private fun JsonElement?.hex(size: Int) = text()?.takeIf { s -> s.length == size && s.all { it in '0'..'9' || it in 'a'..'f' } }
+
+    /** Only trust a relay event if it has a canonical shape, a plausible date and a valid author signature. */
+    internal fun verified(event: JsonObject, now: Long = nowMillis() / 1000): Boolean {
+        val pub = event["pubkey"].hex(64) ?: return false
+        val sig = event["sig"].hex(128) ?: return false
+        val id = event["id"].hex(64) ?: return false
+        val createdAt = event["created_at"].number()?.takeIf { it in 0..now + 600 } ?: return false
+        val kind = event["kind"].number()?.takeIf { it in 0..65535 }?.toInt() ?: return false
+        val content = event["content"].text() ?: return false
+        val tags = event["tags"] as? JsonArray ?: return false
+        if (tags.any { tag -> tag !is JsonArray || tag.isEmpty() || tag.any { it.text() == null } }) return false
+        return try {
+            val hash = eventId(pub, createdAt, kind, tags, content)
+            hash.contentEquals(bytes(id)) && Secp256k1.verifySchnorr(bytes(sig), hash, bytes(pub))
+        } catch (_: Exception) {
+            // Invalid UTF-8 or a malformed public key.
+            false
         }
     }
 
@@ -77,14 +103,16 @@ object NostrSign {
         val ws = relaySocket(relay,
             onOpen = { webSocket -> webSocket.send(buildJsonArray { add(JsonPrimitive("EVENT")); add(event) }.toString()) },
             onMessage = { text ->
-                runCatching { json.parseToJsonElement(text) as JsonArray }.getOrNull()?.let { m ->
-                    if (m[0].str == "OK" && m[1].str == id) done.complete(if (m[2].bool) null else (m[3].str ?: "rejected"))
+                val m = runCatching { relayFrameSize(text); json.parseToJsonElement(text) }.getOrElse {
+                    done.complete("Invalid relay reply")
+                    null
                 }
+                if (m[0].str == "OK" && m[1].str == id) done.complete(if (m[2].bool) null else (m[3].str ?: "rejected"))
             },
             onFailure = { t -> done.complete(t.message ?: "connection failed") },
         )
         return try {
-            withTimeoutOrNull(AppConfig.RELAY_PUBLISH_TIMEOUT_MS) { done.await() } ?: "timed out"
+            withTimeout(AppConfig.RELAY_PUBLISH_TIMEOUT_MS) { done.await() }
         } finally {
             ws.close()
         }

@@ -1,6 +1,4 @@
-# Signed builds (docs/signing.md).
-# Run by hand (Actions > Release > Run workflow): APKs to install and the bundle Google Play takes, to download from the run.
-# A version tag: the same, plus a draft release with the APKs.
+# Run by hand for installable APKs and a Google Play bundle, or push a version tag for a draft release.
 name: Release
 
 on:
@@ -8,50 +6,52 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      name: ${{ steps.version.outputs.name }}
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+      notes: ${{ steps.version.outputs.notes }}
     env:
       ANDROID_NDK: /usr/local/lib/android/sdk/ndk/30.0.16248370
       CMAKE_POLICY_VERSION_MINIMUM: "3.5" # Marian's bundled libraries predate CMake 4.
     steps:
-      - uses: actions/checkout@v7
-      - name: Check the version and the signing key
-        env:
-          # HIROBA_…: what Alo-ha's own are called.
-          KEYSTORE: ${{ secrets.KEYSTORE || secrets.HIROBA_KEYSTORE }}
-          PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.HIROBA_KEYSTORE_PASSWORD }}
-          ALIAS: ${{ secrets.KEY_ALIAS || 'hiroba' }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.HIROBA_KEYSTORE_PASSWORD }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with: { persist-credentials: false }
+      - name: Check version and release notes
+        id: version
+        shell: bash
         run: |
           version=$(config/get.sh app.version)
           code=$(config/get.sh app.versionCode)
-          [ "$GITHUB_REF_TYPE" != tag ] || [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::Tag $GITHUB_REF_NAME doesn't match app.version $version"; exit 1; }
-          # Without the key Gradle signs with a throwaway one, and no one could ever update from that APK.
-          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] || { echo "::error::Signing key missing: set the secrets KEYSTORE and KEYSTORE_PASSWORD (docs/signing.md)"; exit 1; }
-          printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass:env PASSWORD -alias "$ALIAS" > /dev/null || { echo "::error::KEYSTORE, KEYSTORE_PASSWORD and KEY_ALIAS don't go together"; exit 1; }
-          # Properties files read a backslash as an escape.
-          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$RUNNER_TEMP/release.keystore" "${PASSWORD//\\/\\\\}" "${ALIAS//\\/\\\\}" "${KEY_PASSWORD//\\/\\\\}" > keystore.properties
-          echo "VERSION=$version" >> "$GITHUB_ENV"; echo "CODE=$code" >> "$GITHUB_ENV"
-          name=$(config/get.sh app.name); echo "NAME=$name" >> "$GITHUB_ENV"
-          echo "FILE=$(tr "[:upper:] " "[:lower:]-" <<< "$name" | tr -cd "a-z0-9-")" >> "$GITHUB_ENV"
-      - uses: actions/setup-java@v6
+          name=$(config/get.sh app.name)
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ && "$code" =~ ^[1-9][0-9]*$ ]]
+          notes="fastlane/metadata/android/en-US/changelogs/$code.txt"
+          if [[ -d brand ]]; then notes="brand/changelogs/$code.txt"; fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "::error::Tag doesn't match app.version"; exit 1; }
+            [[ -s "$notes" ]] || { echo "::error::Missing changelog $notes"; exit 1; }
+          fi
+          printf 'version=%s\ncode=%s\nname=%s\nnotes=%s\n' "$version" "$code" "$name" "$notes" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with: { distribution: temurin, java-version: 17 }
-      # A release builds these from source; a build by hand can take the ones the Android checks made.
+      # Tagged releases build the native code from source.
       - if: github.ref_type != 'tag'
         id: native
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: app/src/main/jniLibs
           key: native-r30-${{ hashFiles('native/**') }}
       - if: steps.native.outputs.cache-hit != 'true'
         run: native/bergamot/build.sh
-      # The tests expect Alo-ha's settings, not a fork's.
       - run: BRAND_FOLDER=none ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest
       - name: Configure optional private push
         if: hashFiles('brand/app.properties') != ''
@@ -62,35 +62,121 @@ jobs:
             [ -n "$CLIENT_JSON" ] || { echo "::error::Set FCM_ANDROID_CLIENT_JSON for this fork"; exit 1; }
             printf '%s' "$CLIENT_JSON" > app/google-services.json
           fi
-      - run: ./gradlew :app:assembleRelease
-      # Play's bundle can't be made in the same go: it leaves out the split per CPU type.
-      - run: ./gradlew :app:bundleRelease
-      - name: Name the files and check who signed them
+      - name: Build unsigned packages
+        shell: bash
         run: |
-          mkdir out
+          # Only the APK task enables ABI splits, so build the bundle separately.
+          ./gradlew -PunsignedRelease=true :app:assembleRelease
+          ./gradlew -PunsignedRelease=true :app:bundleRelease
+          mkdir unsigned
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            apk="out/${FILE:-app}-$VERSION-$abi.apk"
-            cp "app/build/outputs/apk/release/app-$abi-release.apk" "$apk"
-            certs=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk")
-            echo "$certs"
-            if grep -q "Android Debug" <<< "$certs"; then echo "::error::Signed with the debug key"; exit 1; fi
+            cp "app/build/outputs/apk/release/app-$abi-release-unsigned.apk" "unsigned/$abi.apk"
           done
-          aab="out/${FILE:-app}-$VERSION-google-play.aab"
-          cp app/build/outputs/bundle/release/app-release.aab "$aab"
-          print() { grep -iE 'SHA-?256' | grep -oE '([0-9A-Fa-f]{2}:?){32}' | head -1 | tr -d ':' | tr '[:upper:]' '[:lower:]'; } # both tools word it their own way
-          apk_key=$(print <<< "$certs"); aab_key=$(keytool -printcert -jarfile "$aab" | print || true)
-          [ -n "$aab_key" ] && [ "$aab_key" = "$apk_key" ] || { echo "::error::The bundle and the APKs aren't signed with the same key"; exit 1; }
-          { echo "### $NAME $VERSION ($CODE)"; echo; echo "Signed with the key whose SHA-256 is \`$aab_key\`."; echo; ls -lh out | awk 'NR>1 {print "- `" $9 "` " $5}'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        with: { name: signed, path: out, retention-days: 7, if-no-files-found: error }
+          cp app/build/outputs/bundle/release/app-release.aab unsigned/app.aab
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with: { name: unsigned, path: unsigned, retention-days: 1, if-no-files-found: error, compression-level: 0 }
+
+  # Fresh runner. No checkout, build scripts, native compilation or repository write access.
+  # Store the release secrets in this environment and configure required reviewers in Settings.
+  sign:
+    if: github.event.repository.private != true
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-signing
+    outputs: &signed-artifact
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps: &signing-steps
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: unsigned
+          digest-mismatch: error
+      - name: Sign APKs and Google Play bundle
+        shell: bash
+        env:
+          NAME: ${{ needs.build.outputs.name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          CODE: ${{ needs.build.outputs.code }}
+          KEYSTORE: ${{ secrets.KEYSTORE || secrets.HIROBA_KEYSTORE }}
+          PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || secrets.HIROBA_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.KEY_ALIAS || 'hiroba' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_PASSWORD || secrets.HIROBA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ && "$CODE" =~ ^[1-9][0-9]*$ ]]
+          [[ -n "$KEYSTORE" && -n "$PASSWORD" ]] || { echo "::error::Signing key missing (docs/signing.md)"; exit 1; }
+          key=$(mktemp "$RUNNER_TEMP/key.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          unset KEYSTORE
+          # Derive names from data only. Never source files or use paths supplied by the build.
+          file=$(tr '[:upper:] ' '[:lower:]-' <<< "$NAME" | tr -cd 'a-z0-9-')
+          prefix="out/${file:-app}-$VERSION"
+          mkdir out
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            apk="$prefix-$abi.apk"
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias "$ALIAS" --ks-pass env:PASSWORD \
+              --key-pass env:KEY_PASSWORD --v4-signing-enabled false --out "$apk" "unsigned/$abi.apk"
+          done
+          aab="$prefix-google-play.aab"
+          jarsigner -keystore "$key" -storepass:env PASSWORD -keypass:env KEY_PASSWORD \
+            -signedjar "$aab" unsigned/app.aab "$ALIAS"
+          rm -f "$key"
+          unset PASSWORD KEY_PASSWORD ALIAS
+          jarsigner -verify "$aab"
+          aab_key=$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/{print $2; exit}' | tr -d ':' | tr 'A-F' 'a-f')
+          [[ "$aab_key" =~ ^[0-9a-f]{64}$ ]]
+          for apk in out/*.apk; do
+            certs=$("$tools/apksigner" verify --print-certs "$apk")
+            [[ "$certs" != *"Android Debug"* ]]
+            apk_key=$(awk '/certificate SHA-256 digest:/{print $NF}' <<< "$certs")
+            [[ "$apk_key" == "$aab_key" ]] || { echo "::error::Signing certificates differ"; exit 1; }
+          done
+          { echo "### $NAME $VERSION ($CODE)"; echo; echo "Signing certificate SHA-256 $aab_key"; echo; du -h out/*; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with: { name: signed, path: out, retention-days: 7, if-no-files-found: error, compression-level: 0 }
+
+  # Private apps may have repository secrets and no access to protected environments.
+  sign-private:
+    if: github.event.repository.private == true
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs: *signed-artifact
+    steps: *signing-steps
+
+  draft:
+    needs: [build, sign, sign-private]
+    if: >-
+      !cancelled() && github.ref_type == 'tag' &&
+      (needs.sign.result == 'success' || needs.sign-private.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.sign.outputs.artifact || needs.sign-private.outputs.artifact }}
+          merge-multiple: true
+          path: out
+          digest-mismatch: error
       - name: Make the draft release
-        if: github.ref_type == 'tag'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAME: ${{ needs.build.outputs.name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          NOTES: ${{ needs.build.outputs.notes }}
         run: |
-          notes="brand/changelogs/$CODE.txt" # a fork's own
-          [ -d brand ] || notes="fastlane/metadata/android/en-US/changelogs/$CODE.txt"
-          [ -f "$notes" ] || { echo "::error::Changelog missing: $notes"; exit 1; }
-          gh release create "$GITHUB_REF_NAME" out/*.apk --draft --verify-tag --title "$NAME $VERSION" --notes-file "$notes"
-      - if: always()
-        run: rm -f keystore.properties "$RUNNER_TEMP/release.keystore"
+          [[ "$GITHUB_REF_NAME" == "v$VERSION" ]]
+          [[ "$NOTES" =~ ^(brand/changelogs|fastlane/metadata/android/en-US/changelogs)/[0-9]+\.txt$ ]]
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GH_REPO/contents/$NOTES?ref=$GITHUB_SHA" > notes.txt
+          gh release create "$GITHUB_REF_NAME" out/*.apk --draft --verify-tag --title "$NAME $VERSION" --notes-file notes.txt

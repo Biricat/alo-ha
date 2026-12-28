@@ -63,7 +63,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // CI signs the finished artifacts in a separate job without running project code.
+            signingConfig = if (providers.gradleProperty("unsignedRelease").orNull == "true") null
+                else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

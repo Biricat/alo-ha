@@ -33,11 +33,11 @@ internal data class FeedSnapshot(
     companion object {
         private const val LIMIT = 60
 
-        private fun cacheable(tab: String, p: Post) =
-            !p.picturesPending && (tab != ForYouTab.key || p.publicRecommendation())
+        // A public post may quote or reply to a restricted post. Check the entire displayed tree.
+        private fun cacheable(p: Post) = !p.picturesPending && p.publicRecommendation()
 
         fun encode(owner: FeedOwner, tab: String, time: Long, posts: List<Post>, pictureChecks: Boolean = false): String {
-            val rows = posts.asSequence().filter { cacheable(tab, it) }.take(LIMIT).toList()
+            val rows = posts.asSequence().filter(::cacheable).take(LIMIT).toList()
             return json.encodeToString(FeedSnapshot(owner, tab, time, rows, pictureChecks))
         }
 
@@ -46,17 +46,18 @@ internal data class FeedSnapshot(
         fun decode(owner: FeedOwner, tab: String, text: String): FeedSnapshot? =
             runCatching { json.decodeFromString<FeedSnapshot>(text) }.getOrNull()?.takeIf {
                 it.tab == tab && it.owner == owner && it.updatedAt > 0 && it.posts.size in 1..LIMIT &&
-                    it.posts.all { post -> cacheable(tab, post) }
+                    it.posts.all(::cacheable)
             }
     }
 }
 
-/** Only the feeds cache is eligible for pruning. */
+/** Prune obsolete feed snapshots and discard the legacy translation cache. */
 internal expect fun pruneFeedFiles(keep: Set<String>)
 
 /** A saved local feed remains valid only for the same set of on-device follows. */
 internal fun feedFileName(key: String, generation: Long, profile: String, followRevision: Long): String {
     val scope = if (key == ForYouTab.key) "-$profile" else ""
     val follows = if (followRevision != 0L && deviceFollowTabs.any { it.key == key }) "-f$followRevision" else ""
-    return "$generation-${key.hashCode().toUInt()}$scope$follows.json"
+    // A distinct namespace lets the startup sweep delete snapshots saved before audience checks.
+    return "public-$generation-${key.hashCode().toUInt()}$scope$follows.json"
 }
