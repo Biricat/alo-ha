@@ -50,6 +50,7 @@ import platform.Foundation.timeIntervalSince1970
 import kotlin.time.Instant
 
 internal actual val isIos = true
+internal actual fun handlesVerifiedLink(url: String) = false
 
 private val rfc1123 = NSDateFormatter().apply {
     locale = NSLocale(localeIdentifier = "en_US_POSIX")

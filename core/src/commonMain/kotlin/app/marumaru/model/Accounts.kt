@@ -9,6 +9,8 @@ import app.marumaru.net.get
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.platform.Url
+import app.marumaru.platform.handlesVerifiedLink
+import app.marumaru.platform.isIos
 import app.marumaru.platform.parseUrl
 import app.marumaru.platform.Vault
 import app.marumaru.platform.VaultPurpose
@@ -49,14 +51,27 @@ data class PendingAuth(
     val clientId: String? = null,
     val clientSecret: String? = null,
     val codeVerifier: String? = null,
+    // Keep the registered address through browser handoff, process death and changes in link settings.
+    val redirectUri: String = REDIRECT_URI,
 )
 
 internal fun PendingAuth.matchesRedirect(url: Url): Boolean =
-    network != Network.Misskey && url.host == "auth" && url.queryParameter("state") == state
+    network != Network.Misskey && url.queryParameter("state") == state && when {
+        redirectUri == REDIRECT_URI -> url.host == "auth" && (url.encodedPath.isEmpty() || url.encodedPath == "/")
+        redirectUri == verifiedRedirect -> url.host == Brand.ANDROID_AUTH_HOST && url.encodedPath == "/auth/"
+        else -> false
+    }
 
 const val REDIRECT_URI = "${Brand.SCHEME}://auth"
+private val verifiedRedirect = Brand.ANDROID_AUTH_HOST.takeIf { !isIos && it.isNotEmpty() }?.let { "https://$it/auth/" }
+
+internal fun signInRedirect(verified: (String) -> Boolean = ::handlesVerifiedLink): String =
+    verifiedRedirect?.takeIf(verified) ?: REDIRECT_URI
 
 fun parseAuthRedirect(uri: String): Url? {
+    if ('#' in uri || uri.any { it.isISOControl() }) return null
+    // Check the raw prefix before parsing. Other paths, user info, ports and subdomains are not registered.
+    if (verifiedRedirect != null && uri.startsWith("$verifiedRedirect?")) return parseUrl(uri)
     if (!uri.startsWith(REDIRECT_URI)) return null
     val query = uri.substring(REDIRECT_URI.length).removePrefix("/")
     if (!query.startsWith("?")) return null

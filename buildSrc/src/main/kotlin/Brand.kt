@@ -51,6 +51,11 @@ class Brand(root: File) {
     val networks = list("networks", ALL_NETWORKS)
     val privateServer = server("private.server")
     val fcm = choice("push.provider", "none", "fcm") == "fcm"
+    // Only the public build controls the website's Android association. A fork may set
+    // its own About link without taking on App Links or registering this callback.
+    val androidAuthHost = if (files.size == 1 && privateServer.isEmpty() && !fcm)
+        Regex("""https://([a-z0-9-]+(?:\.[a-z0-9-]+)+)/?""").matchEntire(text("app.website"))?.groupValues?.get(1).orEmpty()
+    else ""
     init {
         check(!fcm || (privateServer.isNotBlank() && on("feature.notifications"))) {
             "push.provider=fcm requires private.server and feature.notifications=true."
@@ -86,6 +91,7 @@ class Brand(root: File) {
             |    const val REPO = ${q(repo)}
             |    const val TAGLINE = ${q(text("app.tagline"))}
             |    const val WEBSITE = ${q(link("app.website"))}
+            |    const val ANDROID_AUTH_HOST = ${q(androidAuthHost)}
             |    const val CONTACT = ${q(contact)}
             |    const val PRIVACY = ${q(page("app.privacy", "blob/main/PRIVACY.md"))}
             |    const val TERMS = ${q(page("app.terms", "blob/main/TERMS.md"))}

@@ -12,7 +12,7 @@ import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
 import app.marumaru.model.Network
 import app.marumaru.model.PendingAuth
-import app.marumaru.model.REDIRECT_URI
+import app.marumaru.model.signInRedirect
 import app.marumaru.model.cleanHost
 import app.marumaru.networks.private.networkName
 import app.marumaru.model.newState
@@ -226,15 +226,16 @@ object Sources {
 
     /** Mastodon and Pixelfed: register this app on the server, then send the person to its authorize page. */
     fun mastodonAuthorizeUrl(n: Network, host: String, store: AccountStore): String {
+        val redirect = signInRedirect()
         val app = postForm(
             "https://$host/api/v1/apps",
-            "client_name" to Brand.NAME, "redirect_uris" to REDIRECT_URI, "scopes" to "read write follow",
+            "client_name" to Brand.NAME, "redirect_uris" to redirect, "scopes" to "read write follow",
         )
         val state = newState()
         val verifier = newVerifier()
-        store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str, verifier)
+        store.pending = PendingAuth(n, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str, verifier, redirect)
         return "https://$host/oauth/authorize?" + query(
-            "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code",
+            "client_id" to app["client_id"].str!!, "redirect_uri" to redirect, "response_type" to "code",
             "scope" to "read write follow", "state" to state,
             "code_challenge" to pkceChallenge(verifier), "code_challenge_method" to "S256",
         )
@@ -242,15 +243,16 @@ object Sources {
 
     /** Loops: Laravel Passport OAuth. Apps register with a JSON list of redirect addresses. */
     fun loopsAuthorizeUrl(host: String, store: AccountStore): String {
+        val redirect = signInRedirect()
         val app = post("https://$host/api/v1/apps", buildJsonObject {
             put("client_name", Brand.NAME)
-            put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(REDIRECT_URI)) })
+            put("redirect_uris", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(redirect)) })
         })
         val state = newState()
         val verifier = newVerifier()
-        store.pending = PendingAuth(Network.Loops, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str, verifier)
+        store.pending = PendingAuth(Network.Loops, host, state, app["client_id"].str ?: error("$host didn't register the app."), app["client_secret"].str, verifier, redirect)
         return "https://$host/oauth/authorize?" + query(
-            "client_id" to app["client_id"].str!!, "redirect_uri" to REDIRECT_URI, "response_type" to "code", "scope" to Loops.SCOPES, "state" to state,
+            "client_id" to app["client_id"].str!!, "redirect_uri" to redirect, "response_type" to "code", "scope" to Loops.SCOPES, "state" to state,
             "code_challenge" to pkceChallenge(verifier), "code_challenge_method" to "S256",
         )
     }
@@ -285,7 +287,7 @@ object Sources {
                 "https://${p.host}/oauth/token",
                 "code_verifier" to requireNotNull(p.codeVerifier),
                 "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
-                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI,
+                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to p.redirectUri,
             )
             val token = t["access_token"].str ?: error("${p.host} didn't issue a token.")
             val me = Loops.me(p.host, token)
@@ -300,7 +302,7 @@ object Sources {
                 "https://${p.host}/oauth/token",
                 "code_verifier" to requireNotNull(p.codeVerifier),
                 "grant_type" to "authorization_code", "code" to code, "client_id" to p.clientId.orEmpty(),
-                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to REDIRECT_URI, "scope" to "read write follow",
+                "client_secret" to p.clientSecret.orEmpty(), "redirect_uri" to p.redirectUri, "scope" to "read write follow",
             )
             val token = t["access_token"].str ?: error("${p.host} didn't issue a token.")
             val me = get("https://${p.host}/api/v1/accounts/verify_credentials", token)

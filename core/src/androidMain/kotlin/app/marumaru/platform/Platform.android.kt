@@ -1,5 +1,11 @@
 package app.marumaru.platform
 
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.verify.domain.DomainVerificationManager
+import android.content.pm.verify.domain.DomainVerificationUserState
+import android.net.Uri
+import android.os.Build
 import java.time.ZonedDateTime
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.time.format.DateTimeFormatter
@@ -7,6 +13,25 @@ import kotlin.time.Instant
 import kotlin.time.toKotlinInstant
 
 internal actual val isIos = false
+
+internal actual fun handlesVerifiedLink(url: String): Boolean {
+    // Earlier versions cannot distinguish verification from a user's manual association.
+    if (Build.VERSION.SDK_INT < 31) return false
+    return try {
+        val context = AppContext.context
+        if ((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) return false
+        val uri = Uri.parse(url)
+        val host = uri.host ?: return false
+        val state = context.getSystemService(DomainVerificationManager::class.java)
+            ?.getDomainVerificationUserState(context.packageName) ?: return false
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        state.isLinkHandlingAllowed &&
+            state.hostToStateMap[host] == DomainVerificationUserState.DOMAIN_STATE_VERIFIED &&
+            intent.resolveActivity(context.packageManager)?.packageName == context.packageName
+    } catch (_: Exception) {
+        false
+    }
+}
 
 actual fun parseHttpDate(s: String): Instant? =
     runCatching { ZonedDateTime.parse(s, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toKotlinInstant() }.getOrNull()

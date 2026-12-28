@@ -60,6 +60,7 @@ android {
 
     buildTypes {
         release {
+            if (brand.androidAuthHost.isNotEmpty()) manifestPlaceholders["authHost"] = brand.androidAuthHost
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -83,6 +84,9 @@ android {
 
     // Build types come over main, so a fork's own resources (brand/android/res) replace the app's.
     sourceSets.getByName("main").kotlin.srcDir(if (brand.fcm) "src/fcm/kotlin" else "src/poll/kotlin")
+    if (brand.androidAuthHost.isNotEmpty()) {
+        sourceSets.getByName("release").manifest.srcFile("src/verified/AndroidManifest.xml")
+    }
     buildTypes.configureEach {
         if (brand.fcm) sourceSets.getByName(name).manifest.srcFile("src/fcm/AndroidManifest.xml")
         val own = sourceSets.getByName(name).res
