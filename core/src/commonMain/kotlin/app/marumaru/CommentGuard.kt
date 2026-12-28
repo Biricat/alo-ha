@@ -2,11 +2,13 @@ package app.marumaru
 
 import app.marumaru.config.Brand
 import app.marumaru.ai.Classify
+import app.marumaru.features.CheckSession
 import app.marumaru.features.PostActions
 import app.marumaru.features.Renewed
 import app.marumaru.features.Social
 import app.marumaru.features.Sources
 import app.marumaru.model.Account
+import app.marumaru.model.AccountStore
 import app.marumaru.model.CommentRules
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Network
@@ -40,54 +42,105 @@ object CommentGuard {
         ?.takeIf { it.on && it.action == RuleAction.Remove }
 
     /** Checks every account's recent replies; returns the ids of the replies it removed. */
-    suspend fun run(accounts: List<Account>, renewed: Renewed): Set<String> {
+    suspend fun run(accounts: List<Account>, renewed: Renewed): Set<String> =
+        withContext(Dispatchers.IO) {
+            // Validating the active session reads encrypted account storage.
+            val store = AccountStore()
+            run(accounts.map { CheckSession(it, store, renewed) })
+        }
+
+    internal suspend fun run(sessions: List<CheckSession>): Set<String> {
         if (rules() == null) return emptySet()
-        return accounts.flatMap { a ->
-            runCatching {
-                when (a.network) {
-                    Network.Bluesky -> check(a, withContext(Dispatchers.IO) { Social.notifications(a, renewed) }, renewed)
-                    Network.PeerTube -> peertube(a, renewed)
-                    else -> emptySet()
+        return sessions.flatMap { session ->
+            val a = session.account
+            session.attempt {
+                when {
+                    a.network != Network.Bluesky && a.network != Network.PeerTube -> emptySet()
+                    !session.current() -> emptySet()
+                    a.network == Network.Bluesky -> {
+                        val notices = withContext(Dispatchers.IO) {
+                            Social.notifications(a, session::renewed, checkActive = session.requestGuard())
+                        }
+                        check(session, notices)
+                    }
+                    else -> peertube(session)
                 }
-            }.getOrDefault(emptySet())
+            }.orEmpty()
         }.toSet()
     }
 
     /** Bluesky replies among [notices] that break the rules, hidden for everyone. */
-    suspend fun check(a: Account, notices: List<Notice>, renewed: Renewed): Set<String> {
-        if (a.network != Network.Bluesky) return emptySet()
+    internal suspend fun check(session: CheckSession, notices: List<Notice>): Set<String> {
+        val a = session.account
+        if (a.network != Network.Bluesky || !session.current()) return emptySet()
         val replies = notices.mapNotNull { n -> n.post?.takeIf { n.kind == NoticeKind.Reply && it.authorId != a.extra && it.replyRoot?.first?.startsWith("at://${a.extra}/") == true } }
-        return enforce(replies) { p ->
+        return enforce(session, replies) { p, guard ->
             val (uri, cid) = p.replyRoot!!
-            PostActions.removeReply(a, p.copy(id = "bsky:$uri", nativeId = uri, cid = cid), p, renewed)
+            PostActions.removeReply(session.account, p.copy(id = "bsky:$uri", nativeId = uri, cid = cid), p, session::renewed, guard)
         }
     }
 
-    private suspend fun peertube(a: Account, renewed: Renewed): Set<String> {
+    private suspend fun peertube(session: CheckSession): Set<String> {
+        val a = session.account
         val me = a.handle.removePrefix("@").lowercase()
+        val guard = session.requestGuard()
         val videos = withContext(Dispatchers.IO) {
-            Sources.authed(a, renewed) { t -> get("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt", t)["data"].list.map { peertubePost(a.host, it, a.key) } }
+            Sources.authed(a, session::renewed, guard) { t ->
+                guard()
+                get("https://${a.host}/api/v1/users/me/videos?count=10&sort=-publishedAt", t)["data"].list.map { peertubePost(a.host, it, a.key) }
+            }
         }
         return videos.flatMap { v ->
-            val comments = withContext(Dispatchers.IO) { Social.thread(v, a, renewed) }.replies.map { it.first }
+            val comments = withContext(Dispatchers.IO) {
+                guard()
+                Social.thread(v, session.account, session::renewed)
+            }.replies.map { it.first }
                 .filter { c -> c.handle.removePrefix("@").lowercase().let { h -> h != me && h != "$me@${a.host}" } } // never your own
-            enforce(comments) { c -> PostActions.removeReply(a, v, c, renewed) }
+            enforce(session, comments) { c, guard -> PostActions.removeReply(session.account, v, c, session::renewed, guard) }
         }.toSet()
     }
 
+    /** A reply opened on screen needs the same session checks as background moderation. */
+    suspend fun removeVisible(
+        a: Account, root: Post, reply: Post, renewed: Renewed, allowed: () -> Boolean,
+    ): Boolean {
+        val session = CheckSession(a, AccountStore(), renewed)
+        return session.attempt {
+            withContext(Dispatchers.IO) {
+                val guard = session.requestGuard()
+                PostActions.removeReply(a, root, reply, session::renewed) {
+                    guard()
+                    check(allowed()) { "Reply no longer matches the active rules" }
+                }
+            }
+        } == true
+    }
+
+    private fun trusted() = keyValues("home").getString("filter", null)
+        ?.let { json.decodeFromString<FilterSpec>(it) } ?: FilterSpec()
+
     /** Labels [replies], removes the rule-breakers not already removed, and remembers them. */
-    private suspend fun enforce(replies: List<Post>, remove: (Post) -> Boolean): Set<String> {
+    private suspend fun enforce(session: CheckSession, replies: List<Post>, remove: (Post, () -> Unit) -> Boolean): Set<String> {
         val rules = rules() ?: return emptySet()
         val p = prefs()
         val done = p.getStringSet("guardRemoved", emptySet())!!
         // Trusted people and servers are never removed.
-        val trust = keyValues("home").getString("filter", null)
-            ?.let { runCatching { json.decodeFromString(FilterSpec.serializer(), it) }.getOrNull() } ?: FilterSpec()
+        val trust = trusted()
         val todo = replies.filter { it.id !in done && !trust.trusts(it) }
         if (todo.isEmpty()) return emptySet()
         val labelled = if (Brand.TOPICS && p.getBoolean("understandPosts", true)) Classify.tag(todo, Brand.PICTURE_CHECKS && p.getBoolean("understandImages", true)) else todo
         val removed = labelled.filter { rules.broken(it) != null }
-            .filter { r -> runCatching { withContext(Dispatchers.IO) { remove(r) } }.getOrDefault(false) }.map { it.id }.toSet()
+            .filter { reply ->
+                session.attempt {
+                    withContext(Dispatchers.IO) {
+                        val guard = session.requestGuard()
+                        remove(reply) {
+                            guard()
+                            check(rules() == rules && !trusted().trusts(reply)) { "Moderation rules changed" }
+                        }
+                    }
+                } == true
+            }.map { it.id }.toSet()
         if (removed.isNotEmpty()) p.edit { putStringSet("guardRemoved", (done + removed).toList().takeLast(3000).toSet()) }
         return removed
     }

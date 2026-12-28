@@ -77,3 +77,9 @@ actual object Vault {
         return aesCbc(false, key, raw.copyOfRange(0, 16), raw.copyOfRange(16, raw.size)).decodeToString()
     }
 }
+
+private val accountLock = platform.Foundation.NSRecursiveLock()
+internal actual fun <T> withAccountLock(block: () -> T): T {
+    accountLock.lock()
+    try { return block() } finally { accountLock.unlock() }
+}

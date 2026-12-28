@@ -14,9 +14,54 @@ import app.marumaru.net.json
 import app.marumaru.platform.keyValues
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** One sequential inbox or guard pass. Later requests use the session that actually renewed. */
+internal class CheckSession(
+    initial: Account,
+    private val store: AccountStore? = null,
+    private val onRenewed: Renewed = {},
+) {
+    var account = initial
+        private set
+
+    /** A host failure is local to this account. Expiration stops the whole background pass. */
+    suspend inline fun <T> attempt(block: () -> T): T? {
+        currentCoroutineContext().ensureActive()
+        val result = try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        currentCoroutineContext().ensureActive()
+        return result
+    }
+
+    fun renewed(next: Account) {
+        account = if (store == null) next
+        else checkNotNull(store.renew(account, next)) { "Account changed during the check" }
+        onRenewed(account)
+    }
+
+    /** A synchronous lookup can return after cancellation. Check again before a follow-up request. */
+    suspend fun requestGuard(): () -> Unit {
+        val context = currentCoroutineContext()
+        return {
+            context.ensureActive()
+            check(current()) { "Account changed during the check" }
+        }
+    }
+
+    fun current() = store == null || store.load().any {
+        it.key == account.key && it.token == account.token && it.refresh == account.refresh
+    }
+}
 
 /** Polls and private wake-ups share a cursor. Multiple events may have the same server timestamp. */
 object InboxCheck {
@@ -73,18 +118,17 @@ object InboxCheck {
         return notices.map { n -> if (n.post == null) n else n.copy(post = labelled.next()) }
     }
 
+    /** Both platform workers use the same account and renewal checks when inbox polling is off. */
+    suspend fun guardOnly() = checks.withLock {
+        val store = AccountStore()
+        CommentGuard.run(store.load().map { CheckSession(it, store) })
+        Unit
+    }
+
     suspend fun run(privateWake: Boolean = false, show: (Account, Notice) -> Unit) = checks.withLock {
         if (privateWake && !PrivatePush.enabled()) return@withLock
         val store = AccountStore()
-        var accounts = store.load()
-        val renewed: Renewed = { updated ->
-            val previous = accounts.firstOrNull { it.key == updated.key }
-            val current = store.load()
-            if (previous != null && current.any { it.key == previous.key && it.token == previous.token }) {
-                store.save(current.map { if (it.key == updated.key) it.copy(token = updated.token, refresh = updated.refresh) else it })
-            }
-            accounts = accounts.map { if (it.key == updated.key) updated else it }
-        }
+        val sessions = store.load().map { CheckSession(it, store) }
         // A private wake never starts public moderation work. On a timed run use the same Bluesky
         // response for both features, including replies older than the notification cursor.
         val moderate = !privateWake && CommentGuard.rules() != null
@@ -92,25 +136,29 @@ object InboxCheck {
         // Blocks and mutes (yours and your accounts') apply to phone notifications too.
         val filter = keyValues("home").getString("filter", null)
             ?.let { runCatching { json.decodeFromString(FilterSpec.serializer(), it) }.getOrNull() } ?: FilterSpec()
-        for (a in accounts) {
+        for (session in sessions) {
+            val a = session.account
             if (privateWake && !PrivatePush.owns(a)) continue
-            val notices = runCatching {
+            if (!session.current()) continue
+            val notices = session.attempt {
                 withContext(Dispatchers.IO) {
-                    Social.notifications(a, renewed)
+                    Social.notifications(a, session::renewed, checkActive = session.requestGuard())
                 }
-            }.getOrNull() ?: continue
+            } ?: continue
             val since = seen.getLong(a.key, -1)
             // The first run only records where we are, so installing doesn't flood the shade.
             val fresh = fresh(notices, since, seen.getStringSet("ids:" + a.key, null))
             val removed = if (moderate && a.network == Network.Bluesky) {
-                runCatching { CommentGuard.check(accounts.first { it.key == a.key }, notices, renewed) }.getOrDefault(emptySet())
+                session.attempt { CommentGuard.check(session, notices) }.orEmpty()
             } else emptySet()
-            val session = accounts.first { it.key == a.key }
-            labelled(fresh, filter).filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5).forEach { show(session, it) }
+            val visible = labelled(fresh, filter).filter { it.post?.id !in removed && !filter.hidesNotice(it) }.take(5)
+            if (!session.current()) continue
+            currentCoroutineContext().ensureActive()
+            visible.forEach { show(session.account, it) }
             record(a, notices, since)
         }
         // PeerTube checks video comments directly. It has no equivalent inbox response to reuse.
-        if (moderate) CommentGuard.run(accounts.filter { it.network == Network.PeerTube }, renewed)
+        if (moderate) CommentGuard.run(sessions.filter { it.account.network == Network.PeerTube })
         Unit
     }
 

@@ -76,7 +76,10 @@ object PostActions {
      * Takes [reply] off your post [root] for everyone, where the network lets the author do that: Bluesky hides it
      * (threadgate `hiddenReplies`), PeerTube deletes comments on your own video. Elsewhere returns false.
      */
-    fun removeReply(a: Account, root: Post, reply: Post, renewed: Renewed): Boolean = Sources.authed(a, renewed) { t ->
+    fun removeReply(
+        a: Account, root: Post, reply: Post, renewed: Renewed, checkActive: () -> Unit,
+    ): Boolean = Sources.authed(a, renewed, checkActive) { t ->
+        checkActive()
         val h = "https://${a.host}"
         when (a.network) {
             Network.Bluesky -> {
@@ -94,6 +97,7 @@ object PostActions {
                         "hiddenReplies" to kotlinx.serialization.json.JsonArray(hidden.map { JsonPrimitive(it) }),
                     ),
                 )
+                checkActive()
                 post("$h/xrpc/com.atproto.repo.putRecord", buildJsonObject {
                     put("repo", a.extra); put("collection", "app.bsky.feed.threadgate"); put("rkey", rkey); put("record", record)
                 }, t)

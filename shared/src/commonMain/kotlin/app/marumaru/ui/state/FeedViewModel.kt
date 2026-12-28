@@ -76,6 +76,7 @@ import app.marumaru.features.target
 import app.marumaru.features.updated
 import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
+import app.marumaru.model.parseAuthRedirect
 import app.marumaru.model.CommentRules
 import app.marumaru.model.Comments
 import app.marumaru.model.FeedSource
@@ -551,8 +552,15 @@ class FeedViewModel : ViewModel() {
 
     fun feed(tab: HomeTab) = feeds[tab.key] ?: FeedState()
 
+    private val renewals = store.renewals()
     var accounts by mutableStateOf(store.load().also { PrivateNet.useAccounts(it) })
         private set
+
+    init {
+        viewModelScope.launch {
+            renewals.collect { accounts = it }
+        }
+    }
 
     /** Optimistic like/repost state, keyed by Post.id, laid over whatever the feeds hold. */
     internal var overrides by mutableStateOf(mapOf<InteractionKey, Post>())
@@ -572,7 +580,7 @@ class FeedViewModel : ViewModel() {
 
     val stack = mutableStateListOf<Route>()
 
-    private val renewed: Renewed = { a -> viewModelScope.launch(Dispatchers.Main) { replaceAccount(a) } }
+    private val renewed: Renewed get() = store.renewalFor(accounts)
 
     // The first init below already loads a feed, so what loading uses has to be declared above it.
     /** While the phone takes it easy ([shouldEaseOff]), how many posts from the top of each tab have their pictures checked. */
@@ -2972,7 +2980,9 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             accounts.filter { it.network == Network.Private }.forEach { a ->
                 runCatching { PrivateNet.discover(a.host).second }.getOrNull()?.let { m ->
-                    withContext(Dispatchers.Main) { replaceAccount(a.copy(extra = json.encodeToString(NetManifest.serializer(), m))) }
+                    withContext(Dispatchers.Main) {
+                        accounts = store.replace(a, a.copy(extra = json.encodeToString(NetManifest.serializer(), m)))
+                    }
                 }
             }
         }
@@ -3010,12 +3020,16 @@ class FeedViewModel : ViewModel() {
 
     /** Only the platform job should wake the app while it is in the background. */
     internal suspend fun checkCommentsWhileVisible() {
-        androidx.compose.runtime.snapshotFlow { pollingPlan().guard }.collectLatest { enabled ->
-            if (!enabled) return@collectLatest
+        androidx.compose.runtime.snapshotFlow {
+            if (!pollingPlan().guard) emptySet() else accounts.filter {
+                it.network == Network.Bluesky || it.network == Network.PeerTube
+            }.map { it.key }.toSet()
+        }.collectLatest { eligible ->
+            if (eligible.isEmpty()) return@collectLatest
             kotlinx.coroutines.delay(Timing.GUARD_FIRST_MS)
             while (true) {
                 try {
-                    CommentGuard.run(accounts, renewed)
+                    CommentGuard.run(accounts.filter { it.key in eligible }) {}
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -3057,7 +3071,13 @@ class FeedViewModel : ViewModel() {
         if (a != null && r.action == RuleAction.Remove) {
             val todo = broken.map { it.first }.filter { it.id !in removedReplies }
             if (todo.isNotEmpty()) viewModelScope.launch {
-                todo.forEach { c -> if (io { PostActions.removeReply(a, root, c, renewed) } != null) removedReplies += c.id }
+                for (reply in todo) {
+                    val active = account(a.key) ?: break
+                    val removed = CommentGuard.removeVisible(active, root, reply, {}) {
+                        commentRules == r && !filter.trusts(reply) && owner(root)?.key == a.key
+                    }
+                    if (removed) removedReplies += reply.id
+                }
                 settings.edit { putStringSet("removedReplies", removedReplies.toList().takeLast(2000).toSet()) }
             }
         }
@@ -3306,8 +3326,7 @@ class FeedViewModel : ViewModel() {
     suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = uiText.profileSaved; true } ?: false
 
     fun setPreferred(a: Account) {
-        accounts = accounts.map { if (it.network == a.network) it.copy(preferred = it.key == a.key) else it }
-        store.save(accounts)
+        accounts = store.prefer(a)
         forgetFeeds()
         message = uiText.preferredAccountChanged(a.handle, networkName(a.network, a.host))
     }
@@ -3427,7 +3446,7 @@ class FeedViewModel : ViewModel() {
     fun addNostrKey(a: Account, nsec: String): Boolean {
         val secret = nostrSecretHex(nsec) ?: return run { message = uiText.thatIsntAValidNsec; false }
         if (NostrSign.pubkey(secret) != a.token) return run { message = uiText.thatKeyBelongsDifferentAccount; false }
-        replaceAccount(a.copy(secret = secret))
+        accounts = store.replace(a, a.copy(secret = secret))
         message = uiText.nostrPostingIsOnForHandle(a.handle)
         return true
     }
@@ -3450,12 +3469,12 @@ class FeedViewModel : ViewModel() {
         }
     }?.also { authMessage = uiText.finishSigningInInYourBrowser }
 
-    /** Called when the browser redirects back to alo-ha://auth. */
     fun handleRedirect(uri: String) {
-        val pending = store.pending ?: return
+        val url = parseAuthRedirect(uri) ?: return
+        val pending = store.takeRedirect(url) ?: return
         viewModelScope.launch {
-            auth(uiText.finishingSignIn) { Sources.finishRedirect(app.marumaru.platform.parseUrl(uri)!!, pending) }?.let(::addAccount)
-            store.pending = null
+            val signedIn = auth(uiText.finishingSignIn) { Sources.finishRedirect(url, pending) }
+            if (signedIn != null && store.pending == null) addAccount(signedIn)
         }
     }
 
@@ -3534,8 +3553,7 @@ class FeedViewModel : ViewModel() {
         }
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
-        accounts = accounts.filterNot { it.key == a.key }
-        store.save(accounts, commit = true)
+        accounts = store.remove(a.key)
         Background.clearAlerts(a)
         viewModelScope.launch(Dispatchers.IO) {
             app.marumaru.features.InboxCheck.forget(a, Background.clearAlerts)
@@ -3573,7 +3591,7 @@ class FeedViewModel : ViewModel() {
         outbox.disconnect(a.key, storedDrafts)
         rememberPostTo(emptySet()) // the next post starts from every network again, this one too
         if (pushOn) accounts.firstOrNull { it.key == a.key && it.token != a.token }?.let { Background.disconnectPush(it) }
-        accounts = accounts.filterNot { it.key == a.key } + a
+        accounts = store.signIn(a)
         forgetFeeds()
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
@@ -3589,7 +3607,6 @@ class FeedViewModel : ViewModel() {
             homePage = 0
         }.onFailure { message = uiText.signedButCouldntAddItsHome(it.friendly) }
         refreshMyPictures()
-        store.save(accounts)
         if (pushOn) Background.push?.invoke(true)
         authMessage = uiText.signedInAsHandleOnNetwork(a.handle, networkName(a.network, a.host))
         refresh(FollowingTab)
@@ -3598,22 +3615,28 @@ class FeedViewModel : ViewModel() {
     }
 
     fun replaceAccount(a: Account) {
-        accounts = accounts.map { if (it.key == a.key) a else it }
-        store.save(accounts)
+        account(a.key)?.let { accounts = store.replace(it, a) }
     }
 
+    // An older browser response can arrive after a newer sign-in has already finished.
+    private var authGeneration = 0L
+
     private suspend fun <T> auth(progress: String, block: suspend () -> T): T? {
+        val generation = ++authGeneration
         authBusy = true
         authFailed = false
         authMessage = progress
         return try {
-            withContext(Dispatchers.IO) { block() }
+            withContext(Dispatchers.IO) { block() }.takeIf { generation == authGeneration }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
+            if (generation != authGeneration) return null
             authFailed = true
             authMessage = if (e is HttpError && e.code == 401) uiText.wrongUsernameOrPassword else e.friendly
             null
         } finally {
-            authBusy = false
+            if (generation == authGeneration) authBusy = false
         }
     }
 

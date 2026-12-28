@@ -12,12 +12,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.marumaru.platform.parseUrl
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.Route
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.Channel
 
 /** Links the app is opened with (SwiftUI's onOpenURL), waiting until the view model is there. */
-private val links = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 4)
+private val links = Channel<String>(Channel.BUFFERED)
 
-fun openUrl(url: String) { links.tryEmit(url) }
+fun openUrl(url: String) { links.trySend(url) }
 
 /** What the iOS app shows: the shared Compose UI in a UIKit view controller, as MainActivity hosts it on Android. */
 fun MainViewController() = ComposeUIViewController {
@@ -47,11 +47,11 @@ fun MainViewController() = ComposeUIViewController {
     }
     val vm = viewModel { FeedViewModel() }
     LaunchedEffect(vm) {
-        links.collect { url ->
-            val u = parseUrl(url) ?: return@collect
+        for (url in links) {
+            val u = parseUrl(url) ?: continue
             // The same links MainActivity handles: browser sign-ins, and invites to a private network.
-            if (url.startsWith("${Brand.SCHEME}://auth")) vm.handleRedirect(url)
-            if ((url.startsWith("${Brand.SCHEME}://join") || url.startsWith("marumaru://join"))) u.queryParameter("network")?.takeIf(PrivateNet::canAdd)?.let { n ->
+            if (u.host == "auth" && url.startsWith("${Brand.SCHEME}://")) vm.handleRedirect(url)
+            if (u.host == "join" && (url.startsWith("${Brand.SCHEME}://") || url.startsWith("marumaru://"))) u.queryParameter("network")?.takeIf(PrivateNet::canAdd)?.let { n ->
                 vm.push(Route.AddNetwork(n + (u.queryParameter("code")?.let { "?code=$it" } ?: "")))
             }
         }

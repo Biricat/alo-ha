@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import app.marumaru.config.Brand
 import app.marumaru.features.PrivatePush
 import app.marumaru.ui.state.Background
+import app.marumaru.ui.state.InboxRefresh
 import app.marumaru.ui.state.pollingPlan
 import app.marumaru.features.InboxCheck
 import app.marumaru.model.AccountStore
@@ -80,24 +81,17 @@ object IosBackground {
 
     fun cancel() = BGTaskScheduler.sharedScheduler.cancelTaskRequestWithIdentifier(TASK)
 
-    /** One run: what's new on every account, and the comment rules; [done] when finished. */
-    fun run(done: () -> Unit) {
-        scope.launch {
-            try {
-                val store = AccountStore()
-                var accounts = store.load()
-                val plan = pollingPlan(
-                    accounts.map { it.network },
-                    Brand.NOTIFICATIONS && keyValues("settings").getBoolean("notifications", false),
-                    CommentGuard.rules() != null,
-                )
-                if (plan.inbox || plan.guardOnly) schedule()
-                if (plan.inbox) runCatching { checkInbox(false) }
-                else if (plan.guardOnly) runCatching {
-                    CommentGuard.run(accounts) { r -> accounts = accounts.map { if (it.key == r.key) r else it }; store.save(accounts) }
-                }
-            } finally { done() }
-        }
+    /** Install the expiration handler before starting a scheduled refresh. */
+    fun makeRefresh(success: () -> Unit, failure: () -> Unit): InboxRefresh = InboxRefresh(scope, success, failure) {
+        val accounts = AccountStore().load()
+        val plan = pollingPlan(
+            accounts.map { it.network },
+            Brand.NOTIFICATIONS && keyValues("settings").getBoolean("notifications", false),
+            CommentGuard.rules() != null,
+        )
+        if (plan.inbox || plan.guardOnly) schedule()
+        if (plan.inbox) checkInbox(false)
+        else if (plan.guardOnly) InboxCheck.guardOnly()
     }
 
     fun clearAlerts(account: app.marumaru.model.Account) {

@@ -41,3 +41,6 @@ actual object Vault {
         return String(c.doFinal(raw, 12, raw.size - 12))
     }
 }
+
+private val accountLock = Any()
+internal actual fun <T> withAccountLock(block: () -> T): T = kotlin.synchronized(accountLock, block)
