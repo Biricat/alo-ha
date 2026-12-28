@@ -96,12 +96,12 @@ actual object Models {
     private val nsfwPool = Pool("nsfw_mobilenet.tflite")
     private val labelPool = Pool("efficientnet_lite0.tflite")
 
-    /** What's in the picture at [url], from Coil's cache when the feed already loaded it. */
-    actual suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture? {
+    /** What's in the picture at [model], from Coil's cache when the feed already loaded it. */
+    actual suspend fun picture(model: Any, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture? {
         if (!Brand.PICTURE_CHECKS) return null
         val bmp = downloads.run(priority) {
             withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
-                val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(url).size(320).allowHardware(false).build())
+                val r = SingletonImageLoader.get(app).execute(ImageRequest.Builder(app).data(model).size(320).allowHardware(false).build())
                 r.image?.toBitmap()
             }
         } ?: return null

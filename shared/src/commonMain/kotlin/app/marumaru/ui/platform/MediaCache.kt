@@ -3,7 +3,7 @@ package app.marumaru.ui.platform
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.platform.cacheDir
 import app.marumaru.platform.joinPath
-import app.marumaru.platform.urlHost
+import app.marumaru.model.AccountImage
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -39,21 +39,35 @@ internal object MediaCache : Interceptor {
 
     override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
         val request = chain.request
-        val url = request.data.toString()
-        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return chain.proceed()
-        val host = urlHost(url)?.lowercase() ?: return chain.proceed()
-        val session = PrivateNet.imageSession(host)
+        val bound = request.data as? AccountImage
+        val url = bound?.url ?: request.data.toString()
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
+            require(bound == null) { "Invalid private image URL" }
+            return chain.proceed()
+        }
+        val authority = url.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#')
+        val host = bound?.host ?: authority
+        val session = if (bound != null) {
+            requireNotNull(bound.session).also {
+                require(PrivateNet.hasImageSession(host, it)) { "Image account changed" }
+            }
+        } else PrivateNet.imageSession(host)
         val builder = request.newBuilder()
+        if (bound != null) builder.data(url)
         if (session == null) {
             // Avoid the previous URL-only entries, which could include signed-in responses.
             builder.diskCacheKey("public-v2:$url")
         } else {
-            builder.memoryCacheKeyExtra(SESSION, session)
-                .diskCachePolicy(CachePolicy.DISABLED)
-                .httpHeaders(request.httpHeaders.newBuilder().set(PrivateNet.IMAGE_SESSION_HEADER, session).build())
+            builder.memoryCacheKeyExtra(SESSION, session).diskCachePolicy(CachePolicy.DISABLED)
+            // External thumbnails stay memory-only. Only the account's own HTTPS origin
+            // can exchange this session for credentials in the platform interceptor.
+            if (url.startsWith("https://", true) && PrivateNet.hasImageSession(authority, session)) {
+                builder.httpHeaders(request.httpHeaders.newBuilder().set(PrivateNet.IMAGE_SESSION_HEADER, session).build())
+            }
         }
         val result = chain.withRequest(builder.build()).proceed()
-        if (session != PrivateNet.imageSession(host)) {
+        val valid = if (session == null) PrivateNet.imageSession(host) == null else PrivateNet.hasImageSession(host, session)
+        if (!valid) {
             (result as? SuccessResult)?.memoryCacheKey?.let { loader.memoryCache?.remove(it) }
             throw CancellationException("Image account changed")
         }
@@ -64,7 +78,11 @@ internal object MediaCache : Interceptor {
 
     fun forgetPrivateImages() {
         val memory = loader.memoryCache ?: return
-        memory.keys.filter { SESSION in it.extras }.forEach { memory.remove(it) }
+        val live = PrivateNet.activeImageSessions()
+        for (key in memory.keys) {
+            val session = key.extras[SESSION] ?: continue
+            if (session !in live) memory.remove(key)
+        }
     }
 
     fun clear() {

@@ -12,6 +12,7 @@ import app.marumaru.ui.screens.hidesMedia
 import app.marumaru.ui.screens.mediaRevealKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,6 +29,36 @@ class MediaInteractionTest {
         assertFalse(post.copy(nudity = true).hidesMedia(video, false, emptySet()))
         assertTrue(post.hidesMedia(video.copy(sensitive = true), true, emptySet()))
         assertFalse(post.hidesMedia(video, true, emptySet()))
+    }
+
+    @Test fun guardedPhotosAndVideoPostersHaveNoModelUntilReveal() {
+        for (m in listOf(Media("full", "small", 1f), video)) {
+            val p = post.copy(media = listOf(m))
+            for (guarded in listOf(p.copy(covered = true), p.copy(unchecked = true), p.copy(picturesPending = true))) {
+                val hidden = guarded.hidesMedia(m, false, emptySet())
+                assertTrue(hidden)
+                assertNull(m.feedImage(false, hidden))
+                assertFalse(guarded.hidesMedia(m, false, setOf(p.mediaRevealKey)))
+            }
+            val nsfw = p.copy(nsfw = true)
+            assertFalse(nsfw.hidesMedia(m, false, emptySet()))
+            assertNull(m.feedImage(false, nsfw.hidesMedia(m, true, emptySet())))
+            val flagged = m.copy(sensitive = true)
+            assertNull(flagged.feedImage(false)) // no reveal information during prefetch
+            assertNull(flagged.feedImage(false, p.hidesMedia(flagged, true, emptySet())))
+            val revealed = p.hidesMedia(flagged, true, setOf(p.mediaRevealKey))
+            assertEquals(m.thumb, flagged.feedImage(false, revealed))
+            assertEquals(m.thumb, flagged.feedImage(true, revealed))
+        }
+    }
+
+    @Test fun revealBelongsToTheAccountAndExactAttachments() {
+        val p = post.copy(covered = true, via = "reader", media = listOf(video.copy(thumb = "signed-preview")))
+        val key = p.mediaRevealKey
+        assertFalse("signed-preview" in key)
+        assertFalse(p.copy(liked = true).hidesMedia(p.media.first(), true, setOf(key)))
+        assertTrue(p.copy(via = "other").hidesMedia(p.media.first(), true, setOf(key)))
+        assertTrue(p.copy(media = listOf(video)).hidesMedia(video, true, setOf(key)))
     }
 
     @Test fun panStopsAtImageEdgesAndCentersLetterboxedAxes() {

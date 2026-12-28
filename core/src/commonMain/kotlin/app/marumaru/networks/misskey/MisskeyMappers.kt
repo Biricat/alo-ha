@@ -51,6 +51,7 @@ fun misskeyPost(outer: JsonElement, host: String, via: String?): Post {
                 sensitive = f["isSensitive"].bool,
                 video = f["type"].str?.startsWith("video") == true,
                 alt = f["comment"].str,
+                blurHash = f["blurhash"].str?.takeIf { it.length in 6..166 },
             )
         },
         publicUri = (n["uri"].str ?: n["id"].str?.let { "https://$host/notes/$it" })?.takeIf {

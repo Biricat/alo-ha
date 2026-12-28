@@ -39,12 +39,12 @@ class IosClassifier(private val bridge: ClassifyBridge) : ModelEngine {
     private val downloads by lazy { Ranked(if (shouldEaseOff()) AppConfig.PICTURE_DOWNLOADS_EASY else AppConfig.PICTURE_DOWNLOADS) }
     private val models = Ranked(2)
 
-    override suspend fun picture(url: String, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture? {
+    override suspend fun picture(model: Any, priority: Int, nudity: Boolean, labels: Boolean): Classify.Picture? {
         // Through the picture cache: what the feed already loaded isn't downloaded again, and what it loads next is there.
         val loader = coil3.SingletonImageLoader.get(coil3.PlatformContext.INSTANCE)
         val bytes = downloads.run(priority) {
             val result = withTimeoutOrNull(AppConfig.PICTURE_TIMEOUT_MS) {
-                loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(url).size(320).build())
+                loader.execute(coil3.request.ImageRequest.Builder(coil3.PlatformContext.INSTANCE).data(model).size(320).build())
             } as? SuccessResult ?: return@run null
             // Use the already decoded thumbnail. Private and no-store responses have no disk file.
             val image = Image.makeFromBitmap(result.image.toBitmap())

@@ -1,5 +1,6 @@
 package app.marumaru.ui.components
 
+import app.marumaru.model.accountImage
 import app.marumaru.ui.state.Pictures
 import app.marumaru.model.authorAddress
 import app.marumaru.model.Post
@@ -32,20 +33,23 @@ import coil3.compose.AsyncImage
 
 /** Someone's profile picture, the only way one is drawn: theirs as last heard ([Pictures]), or [url] until something is. */
 @Composable
-fun Portrait(n: Network, handle: String, host: String, url: String?, modifier: Modifier, description: String? = null) =
-    Picture(Pictures.of(n, handle, host, url), authorAddress(n, handle, host), modifier, description)
+fun Portrait(n: Network, handle: String, host: String, url: String?, modifier: Modifier, description: String? = null, via: String? = null) {
+    val image = Pictures.of(n, handle, host, url)
+    val model = if (n == Network.Private && !image.isNullOrBlank()) accountImage(image, host, via) else image
+    Picture(model, authorAddress(n, handle, host), modifier, description)
+}
 
 @Composable
-fun Portrait(p: Person, modifier: Modifier) = Portrait(p.network, p.handle, p.host, p.avatar, modifier)
+fun Portrait(p: Person, modifier: Modifier) = Portrait(p.network, p.handle, p.host, p.avatar, modifier, via = p.via)
 
 @Composable
-fun Portrait(p: Post, modifier: Modifier, description: String? = null) = Portrait(p.network, p.handle, p.host, p.avatar, modifier, description)
+fun Portrait(p: Post, modifier: Modifier, description: String? = null) = Portrait(p.network, p.handle, p.host, p.avatar, modifier, description, p.via)
 
 /** Yours, or a guest Pal before signing in. */
 @Composable
 fun Portrait(a: Account?, modifier: Modifier, description: String? = null) {
     if (a == null) Picture(null, "guest", modifier, description)
-    else Portrait(a.network, a.handle, a.host, null, modifier, description)
+    else Portrait(a.network, a.handle, a.host, null, modifier, description, a.key)
 }
 
 /** A picture you've just picked for yourself, before it's saved. */

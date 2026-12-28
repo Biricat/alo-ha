@@ -18,6 +18,7 @@ import app.marumaru.net.int
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.net.post
+import app.marumaru.net.ratio
 import app.marumaru.net.str
 import app.marumaru.net.time
 import kotlin.time.Instant
@@ -49,11 +50,14 @@ fun mastodonPost(n: Network, host: String, outer: JsonElement, via: String?): Po
             Media(
                 url = m["url"].str ?: m["remote_url"].str.orEmpty(),
                 thumb = m["preview_url"].str,
-                aspect = m["meta"]["original"]["aspect"].float,
+                aspect = m["meta"]["original"]["aspect"].float?.takeIf { it.isFinite() && it > 0 }
+                    ?: ratio(m["meta"]["original"])?.takeIf { it.isFinite() && it > 0 }
+                    ?: ratio(m["meta"]["small"])?.takeIf { it.isFinite() && it > 0 },
                 sensitive = s["sensitive"].bool,
                 video = m["type"].str in setOf("video", "gifv"),
                 durationSec = m["meta"]["original"]["duration"].float?.toInt(),
                 alt = m["description"].str,
+                blurHash = m["blurhash"].str?.takeIf { it.length in 6..166 },
             )
         },
         publicUri = publicStatusUri(outer),

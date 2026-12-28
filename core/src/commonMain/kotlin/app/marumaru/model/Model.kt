@@ -46,19 +46,24 @@ data class Media(
     val video: Boolean = false,
     val durationSec: Int? = null,
     val alt: String? = null,
+    val blurHash: String? = null,
 ) {
     /** Some servers repeat the movie URL as its own thumbnail. Never pass it to an image loader. */
     val preview: String? get() = thumb?.takeIf {
-        it.isNotBlank() && it != url && (!video || when (it.substringBefore('?').substringAfterLast('.').lowercase()) {
+        // Fragments are never sent to the server and cannot identify a smaller image.
+        val target = it.substringBefore('#')
+        target.isNotBlank() && target != url.substringBefore('#') && (!video || when (target.substringBefore('?').substringAfterLast('.').lowercase()) {
             "mp4", "webm", "m3u8", "mov", "m4v", "mpd" -> false
             else -> true
         })
     }
 
-    fun feedImage(savingData: Boolean, hidden: Boolean = false): String? = when {
-        savingData && hidden -> null
+    /** Speculative callers have no reveal state. The visible row passes its actual cover decision. */
+    fun feedImage(savingData: Boolean, hidden: Boolean = sensitive): String? = when {
+        // Even a cached thumbnail would reveal colors behind a cover.
+        hidden -> null
         video || savingData -> preview
-        !hidden && url.substringBefore('?').endsWith(".gif", ignoreCase = true) -> url
+        url.substringBefore('#').substringBefore('?').endsWith(".gif", ignoreCase = true) -> url
         else -> preview ?: url
     }
 }
