@@ -71,6 +71,7 @@ import app.marumaru.ui.screens.BrowseServersScreen
 import app.marumaru.ui.screens.ChatScreen
 import app.marumaru.ui.screens.CommentRulesScreen
 import app.marumaru.ui.screens.ComposeScreen
+import app.marumaru.ui.screens.OutboxStatus
 import app.marumaru.ui.screens.ConnectionsScreen
 import app.marumaru.ui.screens.CustomFeedEditor
 import app.marumaru.ui.screens.CustomFeedExpansion
@@ -327,13 +328,15 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
         val version = appVersion()
         LaunchedEffect(Unit) { vm.checkForUpdate(version) }
 
-        LaunchedEffect(vm.message) {
+        LaunchedEffect(vm.message, vm.undo) {
+            val pending = vm.undo
             vm.message?.let {
-                val undo = vm.undo?.takeIf { u -> u.first == it }?.second
+                val undo = pending?.takeIf { u -> u.first == it }?.second
                 val tapped = snackbar.showSnackbar(it, uiText.undo.takeIf { undo != null }, duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
                 vm.message = null
                 if (tapped == SnackbarResult.ActionPerformed) undo?.invoke()
             }
+            pending?.let { vm.finishUndo(it.second) }
         }
         // Writing covers the tabs like any other screen, so it closes like one.
         val open: (Tab) -> Unit = { t -> if (t == Tab.Compose) vm.push(Route.Compose(null)) else tab = t }
@@ -406,7 +409,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
                 when (top) {
                     is Route.ThreadOf -> ThreadScreen(vm, top.post)
                     is Route.ProfileOf -> ProfileScreen(vm, top.ref, top.known)
-                    is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, only = top.only, photos = top.photos, draftId = top.draftId,
+                    is Route.Compose -> ComposeScreen(vm, top.replyTo, top.quote, top.editing, onClose = { vm.pop() }, onAddAccount = { vm.push(Route.Accounts) }, startText = top.text, startCommunity = top.community, startGroup = top.group, only = top.only, photos = top.photos, draftId = top.draftId,
                         // Written from the tabs: to the feed, to see it.
                         onPosted = { if (vm.stack.isEmpty()) { tab = Tab.Home; scope.launch { withFrameNanos { }; scrollToTop++ } } })
                     is Route.MediaOf -> MediaViewer(vm, top.post, top.index, top.coverSensitive)
@@ -433,7 +436,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
                     is Route.Wiki -> WikiScreen(vm, top.host, top.title)
                     is Route.OpenLink -> OpenLinkScreen(vm, top)
                     is Route.YouTube -> YoutubeScreen(vm, top.id)
-                    is Route.Watch -> WatchScreen(vm, top.post, top.index)
+                    is Route.Watch -> WatchScreen(vm, top.post, top.index, snackbarVisible = snackbar.currentSnackbarData != null)
                     is Route.EditCustomFeed -> CustomFeedEditor(vm, top.id)
                     Route.Languages -> LanguagesScreen(vm)
                     Route.Relays -> RelaysScreen(vm)
@@ -449,7 +452,11 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
                 }
             }
 
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = 88.dp)) { m ->
+            val statusPosition = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)).padding(bottom = 88.dp)
+            if (!vm.onboarding && top !is Route.Compose && top !is Route.MediaOf && top !is Route.Watch && top !is Route.YouTube) {
+                OutboxStatus(vm, statusPosition, snackbar.currentSnackbarData != null)
+            }
+            SnackbarHost(snackbar, statusPosition) { m ->
                 // Flat: Material's own message has a shadow.
                 Surface(Modifier.padding(12.dp).fillMaxWidth(), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface) {
                     Row(verticalAlignment = Alignment.CenterVertically) {

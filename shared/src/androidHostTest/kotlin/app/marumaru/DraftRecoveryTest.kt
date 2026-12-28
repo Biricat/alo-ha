@@ -7,7 +7,9 @@ import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.net.json
 import app.marumaru.ui.state.DraftPhoto
+import app.marumaru.ui.state.Route
 import app.marumaru.ui.state.SavedDraft
+import app.marumaru.ui.state.draftAudiences
 import app.marumaru.ui.state.updated
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.*
@@ -32,6 +34,30 @@ class DraftRecoveryTest {
         assertTrue(decoded.availableTo(listOf(author)))
         assertFalse(decoded.availableTo(listOf(author.copy(handle = "@lee"))))
         assertFalse(decoded.copy(selected = emptySet(), audiences = emptyMap(), owners = setOf(author.key)).availableTo(emptyList()))
+    }
+
+    @Test fun newPostRouteRetainsTheExactAutosaveAndNeverFallsBackToAnotherDraft() {
+        val route = Route.Compose(null)
+        val current = draft.copy(savedAt = checkNotNull(route.draftId), replyTo = null)
+        val older = current.copy(savedAt = 42, parts = listOf("Not this thread"))
+        val saved = listOf(older).updated(current)
+        assertEquals(current, saved.firstOrNull { it.savedAt == route.draftId })
+        assertNull(saved.filterNot { it == current }.firstOrNull { it.savedAt == route.draftId })
+        assertNull(Route.Compose(target).draftId)
+        assertNull(Route.Compose(null, editing = target).draftId)
+        assertEquals(42L, Route.Compose(null, draftId = 42).draftId)
+    }
+
+    @Test fun temporarilyDeselectedReviewAccountKeepsItsOwnAudienceOnTheSameHost() {
+        val other = author.copy(handle = "@mo")
+        val selected = setOf(other.key)
+        val review = setOf(author.key)
+        val audiences = mapOf(author.key to "circle", other.key to "members", "unrelated" to "public")
+        val saved = draft.copy(selected = selected, review = review, audiences = audiences.draftAudiences(selected, review))
+        val restored = json.decodeFromString<SavedDraft>(json.encodeToString(saved))
+        assertEquals(mapOf(author.key to "circle", other.key to "members"), restored.audiences)
+        assertFalse(restored.availableTo(listOf(other)))
+        assertEquals(mapOf(other.key to "members"), restored.audiences.draftAudiences(selected, emptySet()))
     }
 
     @Test fun discardDoesNotReviveOrMergeIdenticalText() {

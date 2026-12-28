@@ -3,6 +3,7 @@
 package app.marumaru.ui.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import app.marumaru.features.VideoAttachment
 import app.marumaru.features.MediaFit
@@ -11,17 +12,17 @@ import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 import platform.UIKit.UIGraphicsImageRendererFormat
 import app.marumaru.net.RequestBody
+import app.marumaru.ui.state.copyDraftMedia
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import platform.CoreGraphics.CGRectMake
 import platform.CoreGraphics.CGSizeMake
-import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
-import platform.Foundation.dataWithContentsOfFile
 import platform.PhotosUI.PHPickerConfiguration
+import platform.PhotosUI.PHPickerConfigurationSelectionOrdered
 import platform.PhotosUI.PHPickerFilter
 import platform.PhotosUI.PHPickerResult
 import platform.PhotosUI.PHPickerViewController
@@ -30,49 +31,113 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIGraphicsImageRenderer
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
+import platform.UniformTypeIdentifiers.UTType
 import platform.UniformTypeIdentifiers.UTTypeImage
 import platform.UniformTypeIdentifiers.UTTypeMovie
 import platform.darwin.NSObject
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
+import platform.posix.EOF
+import platform.posix.fclose
+import platform.posix.ferror
+import platform.posix.fgetc
+import platform.posix.fopen
+import platform.posix.fread
 
-private class PickerDelegate(var kind: PickKind, var onPicked: (List<PickedFile>) -> Unit) : NSObject(), PHPickerViewControllerDelegateProtocol {
+private fun removeCopy(path: String) {
+    NSFileManager.defaultManager.removeItemAtPath(path, null)
+}
+
+private class PickerDelegate(
+    var kind: PickKind,
+    var importing: ((() -> Unit)?) -> Unit,
+    var onFailure: () -> Unit,
+    var onPicked: (List<PickedFile>) -> Unit,
+) : NSObject(), PHPickerViewControllerDelegateProtocol {
+    var active = true
+    private var pending: PickerImport? = null
+
+    private fun cancel(batch: PickerImport) {
+        if (pending !== batch) return
+        pending = null
+        batch.cancel()
+        importing(null)
+    }
+
+    fun dispose() {
+        active = false
+        pending?.let(::cancel)
+    }
+
     override fun picker(picker: PHPickerViewController, didFinishPicking: List<*>) {
         picker.dismissViewControllerAnimated(true, null)
         val results = didFinishPicking.filterIsInstance<PHPickerResult>()
-        if (results.isEmpty()) return
+        if (!active || results.isEmpty()) return
+        pending?.let(::cancel)
+        val batch = PickerImport(results.size, ::removeCopy) { files ->
+            pending = null
+            importing(null)
+            if (files.isNotEmpty()) onPicked(files)
+            if (files.size != results.size) onFailure()
+        }
+        pending = batch
+        importing { cancel(batch) }
+        val draft = kind != PickKind.Image
         val type = if (kind == PickKind.Video) UTTypeMovie else UTTypeImage
-        val got = arrayOfNulls<PickedFile>(results.size)
-        var left = results.size
         results.forEachIndexed { i, r ->
-            // The picker's file is gone once this block returns: copied to a temporary file first.
-            r.itemProvider.loadFileRepresentationForTypeIdentifier(type.identifier) { url, _ ->
+            // The provider owns the original and removes it when the callback returns.
+            val progress = r.itemProvider.loadFileRepresentationForTypeIdentifier(type.identifier) { url, _ ->
                 val copy = url?.let { u ->
-                    val dest = NSTemporaryDirectory() + kotlin.uuid.Uuid.random().toString() + "." + (u.pathExtension ?: "")
-                    if (NSFileManager.defaultManager.copyItemAtURL(u, NSURL.fileURLWithPath(dest), null)) dest else null
+                    val ext = u.pathExtension?.takeIf { it.matches(Regex("[a-zA-Z0-9]{1,12}")) }
+                    val name = kotlin.uuid.Uuid.random().toString() + (ext?.let { ".$it" } ?: "")
+                    if (draft) copyDraftMedia(u, name) else {
+                        val dest = NSTemporaryDirectory() + name
+                        if (NSFileManager.defaultManager.copyItemAtURL(u, NSURL.fileURLWithPath(dest), null)) dest else null
+                    }
                 }
-                dispatch_async(dispatch_get_main_queue()) {
-                    got[i] = copy?.let(::PickedFile)
-                    if (--left == 0) onPicked(got.filterNotNull())
-                }
+                dispatch_async(dispatch_get_main_queue()) { batch.received(i, copy) }
             }
+            batch.onCancel { progress.cancel() }
         }
     }
 }
 
-private fun readFile(path: String): ByteArray {
-    val d = NSData.dataWithContentsOfFile(path) ?: return ByteArray(0)
-    return ByteArray(d.length.toInt()).also { b -> if (b.isNotEmpty()) b.usePinned { platform.posix.memcpy(it.addressOf(0), d.bytes, d.length) } }
+private fun readVideo(f: PickedFile): ByteArray {
+    // A queued file can change after preflight. Check before allocation, then read directly
+    // into the upload buffer and reject a truncated or longer file.
+    val size = bufferedVideoSize(pickedSize(f)) ?: error(uiText.attachmentUnavailable)
+    val file = fopen(f.ref, "rb") ?: error(uiText.attachmentUnavailable)
+    try {
+        val bytes = ByteArray(size)
+        val read = bytes.usePinned { fread(it.addressOf(0), 1uL, size.toULong(), file) }
+        check(read == size.toULong() && fgetc(file) == EOF && ferror(file) == 0) { uiText.attachmentUnavailable }
+        return bytes
+    } finally {
+        fclose(file)
+    }
 }
 
 @Composable
-actual fun rememberPicker(kind: PickKind, max: Int, onPicked: (List<PickedFile>) -> Unit): () -> Unit {
-    val delegate = remember { PickerDelegate(kind, onPicked) }
+actual fun rememberPicker(
+    kind: PickKind,
+    max: Int,
+    importing: ((() -> Unit)?) -> Unit,
+    onFailure: () -> Unit,
+    onPicked: (List<PickedFile>) -> Unit,
+): () -> Unit {
+    val delegate = remember { PickerDelegate(kind, importing, onFailure, onPicked) }
+    DisposableEffect(delegate) {
+        delegate.active = true
+        onDispose { delegate.dispose() }
+    }
     delegate.kind = kind
+    delegate.importing = importing
+    delegate.onFailure = onFailure
     delegate.onPicked = onPicked
     return {
         val config = PHPickerConfiguration().apply {
             setFilter(if (kind == PickKind.Video) PHPickerFilter.videosFilter else PHPickerFilter.imagesFilter)
+            if (kind == PickKind.Images && max > 1) setSelection(PHPickerConfigurationSelectionOrdered)
             setSelectionLimit(max.toLong())
         }
         val picker = PHPickerViewController(config).apply { setDelegate(delegate) }
@@ -109,9 +174,16 @@ actual fun prepareImage(f: PickedFile, maxBytes: Int): ByteArray {
 actual fun pickedSize(f: PickedFile): Long? =
     (NSFileManager.defaultManager.attributesOfItemAtPath(f.ref, null)?.get(NSFileSize) as? NSNumber)?.longLongValue
 
-// shortcut: the video is read into memory for upload; stream it from the file once the iOS client can.
-actual fun videoAttachment(f: PickedFile): VideoAttachment = VideoAttachment(RequestBody("video/mp4", readFile(f.ref)), fileName(f) ?: "video.mp4")
+actual fun videoAttachment(f: PickedFile): VideoAttachment {
+    val name = fileName(f) ?: "video"
+    val type = videoContentType(name) { UTType.typeWithFilenameExtension(it)?.preferredMIMEType }
+    return VideoAttachment(RequestBody(type, readVideo(f)), name)
+}
 
 actual fun fileName(f: PickedFile): String? = f.ref.substringAfterLast('/').ifBlank { null }
 
-actual fun canReadAttachment(f: PickedFile): Boolean = NSFileManager.defaultManager.isReadableFileAtPath(f.ref)
+actual fun canReadAttachment(f: PickedFile, video: Boolean): Boolean {
+    if (!NSFileManager.defaultManager.isReadableFileAtPath(f.ref)) return false
+    val size = pickedSize(f)
+    return if (video) bufferedVideoSize(size) != null else size != 0L
+}

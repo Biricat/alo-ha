@@ -2,9 +2,11 @@ package app.marumaru
 
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.PhotoUploads
+import app.marumaru.features.Sources
 import app.marumaru.features.UploadStopped
 import app.marumaru.model.Account
 import app.marumaru.model.Network
+import app.marumaru.net.HttpError
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
@@ -45,6 +47,20 @@ class PhotoUploadsTest {
         assertTrue(runCatching { batch.checkActive() }.isFailure)
         batch.restart()
         assertEquals(3, batch.prepare(mira, photos) { error("uploaded twice") }.size)
+    }
+
+    @Test fun signOutDuringAnExpiredRequestStopsRenewalAndReplay() {
+        val batch = PhotoUploads()
+        val author = mira.copy(network = Network.PeerTube, refresh = "fixture")
+        var requests = 0
+        assertThrows(UploadStopped::class.java) {
+            Sources.authed<Unit>(author, { fail("Signed-out account refreshed") }, batch::checkActive) {
+                requests++
+                batch.abandon()
+                throw HttpError(401, "", "Expired")
+            }
+        }
+        assertEquals(1, requests)
     }
 
     @Test fun receiptsNeverCrossSessionsAccountsOrEditedAttachments() {

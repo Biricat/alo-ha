@@ -27,12 +27,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -66,7 +70,7 @@ import app.marumaru.ui.components.secondaryItemAlpha
  * the channel, actions, the description, and the comments underneath, scrolling below the video.
  */
 @Composable
-fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
+fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int, snackbarVisible: Boolean) {
     val post = vm.shown(post0)
     val m = post.media.getOrNull(index)?.takeIf { it.video } ?: post.media.firstOrNull { it.video }
     var thread by remember { mutableStateOf<Result<Thread>?>(null) }
@@ -107,9 +111,12 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
     var opened by remember(post.id) { mutableStateOf(setOf<String>()) }
     val env = rememberPostEnv(vm, display, vm.filter.cw, op = post, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
 
-    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars)) {
-            Box(Modifier.fillMaxWidth().aspectRatio(aspect)) {
+    val playerAndComments: @Composable ColumnScope.() -> Unit = {
+        Box(
+            Modifier.fillMaxWidth().background(Color.Black).windowInsetsPadding(WindowInsets.statusBars),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.aspectRatio(aspect)) {
                 if (video != null) {
                     val url = video.url
                     val failed = video.failed
@@ -195,6 +202,14 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int) {
                 }
             }
         }
-        ReplyBar(vm, replyTo ?: post, focus, onCleared = if (replyTo != null) ({ replyTo = null }) else null)
+    }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        // Reserve the reply controls first. A short window or keyboard can shrink the player,
+        // but a failed send must remain reachable without covering the next reply.
+        Column(Modifier.weight(1f).fillMaxWidth(), content = playerAndComments)
+        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            if (!covered) OutboxStatus(vm, Modifier.align(Alignment.CenterHorizontally), snackbarVisible)
+            ReplyBar(vm, replyTo ?: post, focus, onCleared = if (replyTo != null) ({ replyTo = null }) else null)
+        }
     }
 }

@@ -144,6 +144,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.first
@@ -211,10 +212,17 @@ sealed interface Route {
     /** [known]: what's already known about them (from the post or list you tapped), shown while the profile loads. */
     data class ProfileOf(val ref: ProfileRef, val known: Person? = null) : Route
     /**
-     * [text], [community] and [only] start a post in a group: its mention or community, from accounts that can reach it.
+     * [group] identifies the destination behind [text] or [community]. [only] limits eligible accounts for older drafts.
      * [photos]: opened to add a photo, so the picker comes up right away.
      */
-    data class Compose(val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "", val community: String = "", val only: Set<String>? = null, val photos: Boolean = false, val draftId: Long? = null) : Route
+    data class Compose(
+        val replyTo: Post?, val quote: Post? = null, val editing: Post? = null, val text: String = "",
+        val community: String = "", val only: Set<String>? = null, val photos: Boolean = false,
+        // A new post owns its autosave from the moment the route opens. Recreating the
+        // activity keeps that route, while a later new post starts with a fresh identity.
+        val draftId: Long? = if (replyTo == null && editing == null) nowMillis() else null,
+        val group: Showcase? = null,
+    ) : Route
     data class MediaOf(val post: Post, val index: Int, val coverSensitive: Boolean) : Route
     data class ShowcaseOf(val showcase: Showcase) : Route
     /** Running a group you moderate or own. */
@@ -439,10 +447,10 @@ class FeedViewModel : ViewModel() {
     /** Starts a post in [s]: Lemmy gets the community, others a mention, from the accounts that can reach it. */
     fun postIn(s: Showcase) {
         val lemmy = s.network == Network.Lemmy
-        // Only Lemmy accounts post in a Lemmy community; other accounts can join one but not post a thread in it.
-        val from = Groups.joiners(s, accounts).filter { !lemmy || it.network == Network.Lemmy }
+        val from = Groups.posters(s, accounts)
+        if (!lemmy && Groups.mention(s).isBlank()) { message = uiText.checkPostGroup; return }
         if (from.isEmpty()) { needAccount = uiText.postWithANetworkAccount(if (lemmy) "Lemmy" else Groups.joinableFrom(s)); return }
-        push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", only = from.map { it.key }.toSet()))
+        push(Route.Compose(null, text = Groups.mention(s), community = if (lemmy) s.name.ifBlank { s.param } else "", group = s))
     }
 
     /** Groups you can post in from the new post screen: Lemmy communities, Friendica groups and Hubzilla forums. */
@@ -1634,7 +1642,9 @@ class FeedViewModel : ViewModel() {
     fun replier(p: Post): Account? = repliers(p).let { all -> all.firstOrNull { it.key == replyAs[replyPlace(p)] } ?: all.firstOrNull() }
     fun replyFrom(p: Post, a: Account) { replyAs[replyPlace(p)] = a.key }
 
-    fun replyDraft(post: Post) = drafts.firstOrNull { it.answers(post) }
+    // A failed submission belongs to the outbox until explicitly reviewed or kept.
+    // Never overwrite a newer reply being typed under the same parent.
+    fun replyDraft(post: Post) = drafts.firstOrNull { !it.pendingSend && it.answers(post) }
 
     fun changeReply(post: Post, account: Account, text: String) {
         val draft = replyDraft(post) ?: SavedDraft("", savedAt = nowMillis(), replyTo = post)
@@ -2260,17 +2270,26 @@ class FeedViewModel : ViewModel() {
 
     suspend fun defaultAudience(a: Account) = withContext(Dispatchers.IO) { runCatching { PrivateNet.defaultAudience(a) }.getOrNull() }
 
-    /** Posts [d] to each account, then each of [more] as a reply to the part before it: a thread. */
+    private suspend fun sendPosts(d: Draft, to: List<Account>, more: List<String>) = withContext(Dispatchers.IO) {
+        val sending = coroutineContext.job
+        publishDestinations(d, to, more, onRenewed = { previous, next ->
+            viewModelScope.launch(Dispatchers.Main) {
+                if (!sending.isCancelled) account(previous.key).renewedForPost(previous, next)?.let(::replaceAccount)
+            }
+        }) { account, part, renew -> Social.publish(account, part, renew) }
+    }
+
+    private fun refreshPosted(keys: Set<String>) {
+        refresh(FollowingTab)
+        allTabs.filter { t -> t.source?.let { s -> s.account in keys || viewers(s).any { it.key in keys } } == true }.forEach(::refresh)
+    }
+
+    /** An edit stays in the composer until the server confirms it. */
     internal suspend fun publish(d: Draft, to: List<Account>, more: List<String> = emptyList()): PublishResult {
-        val result = withContext(Dispatchers.IO) {
-            publishDestinations(d, to, more) { account, part -> Social.publish(account, part, renewed) }
-        }
+        val result = sendPosts(d, to, more)
         if (result.failed.size < to.size) {
             if (d.replyTo != null || d.editing != null) threadChanges++
-            // Following, plus any tab fed by an account you posted to (a private network's own tab), so the post shows.
-            refresh(FollowingTab)
-            val keys = to.map { it.key }.toSet()
-            allTabs.filter { t -> t.source?.let { s -> s.account in keys || viewers(s).any { it.key in keys } } == true }.forEach(::refresh)
+            refreshPosted(to.map { it.key }.toSet() - result.failed.keys)
         }
         return result
     }
@@ -2314,6 +2333,7 @@ class FeedViewModel : ViewModel() {
     }
 
     override fun onCleared() {
+        outbox.close()
         cancelPrefetch()
         saveSeen()
         super.onCleared()
@@ -3113,40 +3133,115 @@ class FeedViewModel : ViewModel() {
 
     // ---------- drafts ----------
 
-    private var storedDrafts by mutableStateOf(prefs.getString("drafts", null)?.let {
-        runCatching { json.decodeFromString<List<SavedDraft>>(it) }.getOrNull()
-    }.orEmpty().mapIndexed { index, draft ->
+    private val draftFiles = draftStorage(prefs)
+    private var storedDrafts by mutableStateOf(runCatching { draftFiles.restore() }.getOrElse {
+        message = uiText.couldntReadDrafts
+        emptyList()
+    }.mapIndexed { index, draft ->
         if (draft.savedAt == 0L) draft.copy(savedAt = -1L - index) else draft
     })
-    val drafts get() = storedDrafts.filter { it.availableTo(accounts) }
+    internal val outbox: Outbox = Outbox(
+        viewModelScope, ::account,
+        save = { storeDrafts(storedDrafts.updated(it), checkpoint = it.savedAt) },
+        report = { message = it },
+        flush = draftFiles.flush,
+        delete = { done ->
+            storeDrafts(storedDrafts.filterNot { it.savedAt == done.savedAt }, checkpoint = done.savedAt)
+        },
+        publish = { draft, author, more -> sendPosts(draft, listOf(author), more) },
+        rememberDestinations = ::rememberPostTo,
+        posted = { draft, posted ->
+            if (draft.replyTo != null) threadChanges++
+            refreshPosted(posted)
+            val author = posted.singleOrNull()?.let(::account)
+            message = when {
+                posted.size < draft.owners.size -> uiText.partialPost(posted.size, draft.owners.size)
+                draft.replyTo != null -> uiText.replySent
+                author != null -> uiText.postedToNetwork(networkName(author.network, author.host))
+                else -> uiText.postedToAccounts(posted.size)
+            }
+        },
+    )
+    val drafts get() = storedDrafts.filter { !outbox.sending(it.savedAt) && it.availableTo(accounts) }
 
     private var saveReplies: kotlinx.coroutines.Job? = null
 
-    private fun storeDrafts(next: List<SavedDraft>, typing: Boolean = false) {
-        if (next == storedDrafts) return
-        storedDrafts = next
+    private var draftsDirty = false
+
+    private fun storeDrafts(next: List<SavedDraft>, typing: Boolean = false, checkpoint: Long? = null) {
+        if (next == storedDrafts && !draftsDirty) return
+        if (checkpoint != null && !outbox.sending(checkpoint)) {
+            // Refuse handoff without changing the open composer or its previous autosave.
+            draftFiles.save(next)
+            saveReplies?.cancel()
+            storedDrafts = next
+            draftsDirty = false
+            return
+        }
+        // After handoff the latest outcome must win in memory even if storage fails.
         saveReplies?.cancel()
-        fun persist() = prefs.edit { putString("drafts", json.encodeToString(next)) }
+        storedDrafts = next
+        draftsDirty = true
         if (typing) saveReplies = viewModelScope.launch {
             kotlinx.coroutines.delay(200)
-            persist()
-        } else persist()
+            persistDrafts()
+        } else persistDrafts(checkpoint != null)
+    }
+
+    private fun persistDrafts(checkpoint: Boolean = false) {
+        try {
+            draftFiles.save(storedDrafts)
+            draftsDirty = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (checkpoint) throw e
+            message = uiText.couldntSaveDraft
+        }
     }
 
     internal fun flushReplyDrafts() {
-        if (saveReplies?.isActive != true) return
+        if (!draftsDirty) return
         saveReplies?.cancel()
         saveReplies = null
-        prefs.edit { putString("drafts", json.encodeToString(storedDrafts)) }
+        persistDrafts()
     }
 
     fun saveDraft(d: SavedDraft, typing: Boolean = false) {
-        if (d.availableTo(accounts)) storeDrafts(storedDrafts.updated(d), typing)
+        if (!outbox.sending(d.savedAt) && d.availableTo(accounts)) storeDrafts(storedDrafts.updated(d), typing)
+    }
+
+    internal fun pickedAttachment(ref: String) = draftFiles.picked(ref)
+
+    /** The explicit Save button waits for disk before it closes the composer. */
+    internal suspend fun confirmDraft(d: SavedDraft): Boolean {
+        if (outbox.sending(d.savedAt) || !d.availableTo(accounts)) return false
+        saveDraft(d)
+        if (draftsDirty || d !in storedDrafts) return false
+        return try {
+            draftFiles.flush()
+            !draftsDirty && d in storedDrafts
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            draftsDirty = true
+            false
+        }
     }
 
     fun deleteDraft(d: SavedDraft, undoable: Boolean = false) {
+        if (outbox.sending(d.savedAt)) return
+        if (undoable) draftFiles.preserveUndo(d)
+        outbox.forget(d.savedAt)
         storeDrafts(storedDrafts.filterNot { it.savedAt == d.savedAt })
         if (undoable) sayWithUndo(uiText.draftDeleted) { saveDraft(d) }
+    }
+
+    internal fun finishUndo(action: () -> Unit) {
+        if (undo?.second !== action) return
+        undo = null
+        // A failed autosave can leave a restored photo only in memory. Keep it for retry.
+        if (!draftsDirty) draftFiles.preserveUndo(null)
     }
 
     fun openDraft(d: SavedDraft) {
@@ -3154,7 +3249,7 @@ class FeedViewModel : ViewModel() {
         stack[stack.lastIndex] = Route.Compose(d.replyTo, quote = d.quote, only = d.only, draftId = d.savedAt)
     }
 
-    /** The accounts your last new post went to; the next one starts with them. Empty until then. */
+    /** The accounts you chose for your last ordinary post; the next one starts with them. Empty until then. */
     var postTo by mutableStateOf(prefs.getStringSet("postTo", null)?.toSet().orEmpty())
         private set
 
@@ -3426,9 +3521,17 @@ class FeedViewModel : ViewModel() {
 
     fun remove(a: Account, deleteDrafts: Boolean) {
         if (accounts.none { it.key == a.key }) return
+        outbox.disconnect(a.key, storedDrafts)
         if (deleteDrafts) storeDrafts(storedDrafts.filterNot { it.involves(a.key) })
         saveReplies?.cancel()
-        prefs.edit(commit = true) { putString("drafts", json.encodeToString(storedDrafts)) }
+        try {
+            draftFiles.save(storedDrafts, commit = true)
+            draftsDirty = false
+        } catch (error: Exception) {
+            draftsDirty = true
+            message = uiText.couldntSaveDraft
+            if (deleteDrafts) return
+        }
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
         accounts = accounts.filterNot { it.key == a.key }
@@ -3444,6 +3547,7 @@ class FeedViewModel : ViewModel() {
         translations = emptyMap()
         stack.removeAll { it != Route.Accounts }
         undo = null
+        if (!draftsDirty) draftFiles.preserveUndo(null)
         message = null
         cancelInboxPaging(resetBudget = true)
         inboxPages = inboxPages.remove(a.key)
@@ -3466,6 +3570,7 @@ class FeedViewModel : ViewModel() {
     }
 
     private fun addAccount(a: Account) {
+        outbox.disconnect(a.key, storedDrafts)
         rememberPostTo(emptySet()) // the next post starts from every network again, this one too
         if (pushOn) accounts.firstOrNull { it.key == a.key && it.token != a.token }?.let { Background.disconnectPush(it) }
         accounts = accounts.filterNot { it.key == a.key } + a

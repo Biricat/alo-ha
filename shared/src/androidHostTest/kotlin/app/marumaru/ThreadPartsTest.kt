@@ -12,6 +12,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ThreadPartsTest {
+    @Test fun undoPreviewPreservesSurrogatePairsAndUndoRetainsTheCompleteText() {
+        val prefix = "a".repeat(47)
+        val original = prefix + "🌺 more"
+        val editor = ThreadParts(listOf(original, "b".repeat(46) + "🌺", "c".repeat(46) + "🌺 more"))
+        val (first, second, third) = editor.rows
+        editor.remove(first)
+        editor.remove(second)
+        editor.remove(third)
+        assertEquals(prefix + "…", first.undoPreview)
+        assertEquals("b".repeat(46) + "🌺", second.undoPreview)
+        assertEquals("c".repeat(46) + "🌺…", third.undoPreview)
+        editor.undo(first)
+        assertEquals(listOf(original), editor.texts)
+    }
+
     @Test fun restoreMiddleAndLastIndependentlyWithSelectionAndOrder() {
         val editor = ThreadParts(listOf("Second", "Third", "Fourth"))
         val (second, third, fourth) = editor.rows

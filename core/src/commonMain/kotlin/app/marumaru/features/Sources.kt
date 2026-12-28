@@ -170,8 +170,9 @@ object Sources {
     /**
      * Runs [block] with the account's token. Bluesky and PeerTube tokens expire, so on an expiry
      * error the token is renewed once and [onRefreshed] gets the updated account to persist.
+     * A pending post can lose its author while either request is waiting for a response.
      */
-    fun <T> authed(a: Account, onRefreshed: (Account) -> Unit, block: (String) -> T): T {
+    fun <T> authed(a: Account, onRefreshed: (Account) -> Unit, checkActive: () -> Unit = {}, block: (String) -> T): T {
         val renew: ((Account) -> Account)? = when (a.network) {
             Network.Bluesky -> ::refreshBluesky
             Network.PeerTube -> ::refreshPeerTube
@@ -183,7 +184,9 @@ object Sources {
         } catch (e: HttpError) {
             val expired = e.code == 401 || (e.code == 400 && "Expired" in e.body)
             if (!expired || renew == null || a.refresh == null) throw e
+            checkActive()
             val renewed = renew(a)
+            checkActive()
             onRefreshed(renewed)
             block(renewed.token)
         }

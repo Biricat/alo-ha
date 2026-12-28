@@ -22,7 +22,6 @@ import app.marumaru.ui.components.RadioMark
 import app.marumaru.model.publicNetworks
 import app.marumaru.networks.private.NetAudience
 import app.marumaru.features.PostOptions
-import app.marumaru.features.PhotoUploads
 import androidx.compose.runtime.collectAsState
 import app.marumaru.features.Limits
 import app.marumaru.ui.components.Portrait
@@ -36,6 +35,7 @@ import app.marumaru.features.MediaFit
 import app.marumaru.ui.platform.rememberPicker
 import app.marumaru.ui.platform.PickKind
 import app.marumaru.ui.platform.PickedFile
+import app.marumaru.ui.platform.withinLimit
 import androidx.compose.ui.graphics.vector.ImageVector
 import app.marumaru.features.Draft
 import app.marumaru.features.DraftPoll
@@ -43,6 +43,7 @@ import app.marumaru.platform.nowMillis
 import app.marumaru.ui.platform.canReadAttachment
 import app.marumaru.ui.state.DraftPhoto
 import app.marumaru.ui.state.SavedDraft
+import app.marumaru.ui.state.draftAudiences
 import app.marumaru.features.Groups
 import app.marumaru.features.ImageAttachment
 import app.marumaru.features.Lang
@@ -123,6 +124,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.MutableState
+import app.marumaru.net.json
+import kotlinx.serialization.encodeToString
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -143,6 +148,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -169,10 +175,31 @@ internal fun photoSlots(
     return (capacity - attached).coerceAtLeast(0)
 }
 
+// Keep the group and its editable mention together when Android recreates the screen.
+private val GroupSaver = Saver<MutableState<Showcase?>, String>(
+    save = { json.encodeToString(it.value) },
+    restore = { mutableStateOf(json.decodeFromString<Showcase?>(it)) },
+)
+
 private class PollDraft {
     val options = mutableStateListOf("", "")
     var hours by mutableStateOf(24)
     var multiple by mutableStateOf(false)
+    fun snapshot() = DraftPoll(options.toList(), hours, multiple)
+}
+
+/** Pause or disposal can run after a picker callback but before the next composition. */
+internal fun draftAutosave(
+    startText: String,
+    current: () -> SavedDraft?,
+    save: (SavedDraft) -> Unit,
+    delete: (SavedDraft) -> Unit,
+): () -> Unit = {
+    current()?.let { draft ->
+        val written = draft.text.isNotBlank() && draft.text.trim() != startText.trim()
+        if (written || draft.title.isNotBlank() || draft.cw.isNotBlank() || draft.hasMedia || draft.parts.any { it.isNotBlank() }) save(draft)
+        else delete(draft)
+    }
 }
 
 /**
@@ -188,11 +215,12 @@ fun ComposeScreen(
     editing: Post? = null,
     onClose: () -> Unit,
     onAddAccount: () -> Unit,
-    /** After a new post went out. */
+    /** After an edit was confirmed. */
     onPosted: (() -> Unit)? = null,
     /** A post in a group starts with its mention or community, from only the accounts that can reach it. */
     startText: String = "",
     startCommunity: String = "",
+    startGroup: Showcase? = null,
     only: Set<String>? = null,
     /** Opened to add a photo: the picker comes up right away. */
     photos: Boolean = false,
@@ -201,10 +229,11 @@ fun ComposeScreen(
     val restored = remember {
         if (draftId != null) vm.drafts.firstOrNull { it.savedAt == draftId } else replyTo?.let(vm::replyDraft)
     }
-    val savedAt = rememberSaveable { restored?.savedAt ?: nowMillis() }
+    val savedAt = rememberSaveable { restored?.savedAt ?: draftId ?: nowMillis() }
     val otherDrafts = vm.drafts.filterNot { it.savedAt == savedAt }
     val scope = rememberCoroutineScope()
-    val choices = when {
+    var group by rememberSaveable(saver = GroupSaver) { mutableStateOf(restored?.group ?: startGroup) }
+    val accounts = when {
         editing != null -> listOfNotNull(vm.owner(editing))
         // Any account that can reach the post: its own network's, or another fediverse account through federation.
         replyTo != null -> vm.repliers(replyTo)
@@ -213,6 +242,7 @@ fun ComposeScreen(
         else -> vm.accounts
     }
 
+    val choices = group?.let { Groups.posters(it, accounts) } ?: accounts
     var text by rememberSaveable { mutableStateOf(editing?.text ?: restored?.text ?: startText) }
     var cwOn by rememberSaveable { mutableStateOf(editing?.cw != null || !restored?.cw.isNullOrEmpty()) }
     var cw by rememberSaveable { mutableStateOf((editing?.cw ?: restored?.cw).orEmpty()) }
@@ -220,7 +250,7 @@ fun ComposeScreen(
     var community by rememberSaveable { mutableStateOf(restored?.community ?: startCommunity) }
     // A new post starts with the accounts the last one went to; before that, with one on every server you can post to
     // (two accounts on the same one would post it twice).
-    val everywhere = remember(vm.accounts) {
+    val everywhere = remember(choices) {
         vm.postTo.filter { k -> choices.any { it.key == k } }.toSet().ifEmpty {
             choices.filter { !PostOptions.video(it) && (it.network != Network.Nostr || it.secret != null) }.groupBy { it.network to it.host }.values
                 .map { same -> (same.firstOrNull { it.preferred } ?: same.first()).key }.toSet()
@@ -229,35 +259,39 @@ fun ComposeScreen(
     // A reply goes out from one account; a quote starts with one (the best match).
     val first = {
         if (replyTo != null) setOfNotNull(vm.replier(replyTo)?.key)
-        else if (quote != null || editing != null || only != null) choices.take(1).map { it.key }.toSet() else everywhere
+        else if (quote != null || editing != null || only != null || group != null) choices.take(1).map { it.key }.toSet() else everywhere
     }
-    var selected by rememberSaveable { mutableStateOf(restored?.selected ?: first()) }
+    var selected by rememberSaveable {
+        val saved = restored?.selected
+        mutableStateOf(if (saved != null && group != null) saved.intersect(choices.map { it.key }.toSet()) else saved ?: first())
+    }
     // Opened without an account, then added one from here.
     LaunchedEffect(choices.isEmpty()) { if (selected.isEmpty() && restored == null) selected = first() }
-    // The group it's posted in, picked here: a Lemmy community, or a Friendica group or Hubzilla forum it mentions.
-    var group by remember { mutableStateOf(restored?.group) }
     var pickingGroup by remember { mutableStateOf(false) }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val canChooseGroup = replyTo == null && editing == null && quote == null && vm.postableGroupNetworks.any { it in publicNetworks }
-    val destination = group?.title?.takeIf { it.isNotBlank() } ?: group?.name?.takeIf { it.isNotBlank() } ?: community.ifBlank { null }
+    val destination = group?.let { it.title.ifBlank { it.name.ifBlank { it.param } } } ?: community.ifBlank { null }
+    val invalidGroup = group?.let { !Groups.addressedTo(it, text, community) } == true
     val chooseGroup = {
         focusManager.clearFocus()
         pickingGroup = true
     }
     val leaveGroup = {
-        group?.let { g -> text = text.removePrefix(Groups.mention(g)) }
-        if (group != null || community.isNotBlank()) selected = everywhere
+        group?.let { g ->
+            if (g.kind == "group" && Groups.addressedTo(g, text, community)) text = text.removePrefix(Groups.mention(g).trimEnd()).removePrefix(" ")
+        }
         group = null; community = ""
     }
     val enterGroup: (Showcase) -> Unit = { s ->
         val lemmy = s.network == Network.Lemmy
-        val from = Groups.joiners(s, choices).filter { !lemmy || it.network == Network.Lemmy }
-        if (from.isEmpty()) vm.needAccount = uiText.postWithANetworkAccount(if (lemmy) "Lemmy" else Groups.joinableFrom(s))
+        val from = Groups.posters(s, accounts)
+        if (!lemmy && Groups.mention(s).isBlank()) vm.message = uiText.checkPostGroup
+        else if (from.isEmpty()) vm.needAccount = uiText.postWithANetworkAccount(if (lemmy) "Lemmy" else Groups.joinableFrom(s))
         else {
             leaveGroup()
             group = s
             if (lemmy) community = s.name.ifBlank { s.param } else text = Groups.mention(s) + text
-            selected = from.map { it.key }.toSet()
+            selected = from.map { it.key }.filter { it in selected }.ifEmpty { listOf(from.first().key) }.toSet()
         }
         pickingGroup = false
     }
@@ -269,7 +303,7 @@ fun ComposeScreen(
     // More posts after this one, each replying to the last: a thread.
     val thread = remember(savedAt) { ThreadParts(restored?.parts.orEmpty()) }
     val parts = thread.texts
-    var video by remember { mutableStateOf(restored?.video?.let(::PickedFile)) }
+    var video by remember { mutableStateOf(restored?.video?.let { PickedFile(it) }) }
     var poll by remember {
         mutableStateOf(restored?.poll?.let { old ->
             PollDraft().apply {
@@ -282,11 +316,11 @@ fun ComposeScreen(
     }
     var lang by rememberSaveable { mutableStateOf(restored?.language) } // null = detect
     var detected by remember { mutableStateOf<String?>(null) }
-    val uploads = remember(savedAt) { PhotoUploads() }
+    val uploads = remember(savedAt) { vm.outbox.uploads(savedAt) }
     val uploading by uploads.progress.collectAsState()
     var sending by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
-    var failures by remember { mutableStateOf(mapOf<String, String>()) }
+    var failures by remember(savedAt) { mutableStateOf(vm.outbox.errors(savedAt)) }
     var showDrafts by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val canFocus by rememberUpdatedState(!LocalRouteEntering.current && !LocalCovered.current)
@@ -310,21 +344,8 @@ fun ComposeScreen(
     val canPoll = targets.isNotEmpty() && targets.all(PostOptions::poll) && editing == null
     val photosOk = available > 0 && editing == null && video == null && (poll == null || targets.none { it.network == Network.Mastodon })
     // A selection limit of zero means unlimited on iOS. Keep the launcher registered but disabled.
-    val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1)) { uris ->
-        // Limits may have arrived since launch. Some system pickers also ignore the maximum.
-        val room = slots()
-        if (uris.size > room) vm.message = if (room == 0) uiText.noPhotoSlots else uiText.photosThatFit(room)
-        uris.take(room).forEach { images += PickedImage(it) }
-    }
-    val pickVideo = rememberPicker(PickKind.Video) { it.firstOrNull()?.let { file -> video = file } }
-    var opened by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (photos && !opened) {
-            opened = true
-            if (canVideo) pickVideo() else if (photosOk) pickImages()
-        }
-    }
-
+    var cancelImport by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val importing = cancelImport != null
     LaunchedEffect(selected) { vm.loadLimits(targets) }
     // Selections belong to accounts. Never copy visibility from another destination.
     val audiences = remember {
@@ -344,7 +365,7 @@ fun ComposeScreen(
     val draft = Draft(
         text = text, cw = cw.takeIf { cwOn }, images = images.map { ImageAttachment(ByteArray(0), it.alt) }, title = title, community = community,
         replyTo = replyTo, quote = quote, editing = editing, lang = lang ?: detected,
-        poll = poll?.let { DraftPoll(it.options.toList(), it.hours, it.multiple) },
+        poll = poll?.snapshot(),
         video = video?.let { VideoAttachment(app.marumaru.net.RequestBody.EMPTY, "") },
         audiences = audiences.toMap(),
     )
@@ -369,36 +390,74 @@ fun ComposeScreen(
     // A cross-post uses one prepared copy that fits every selected destination.
     val imageLimit = MediaFit.imageLimit(targets.map { vm.imageLimit(it) })
     var confirmResize by remember { mutableStateOf(false) }
-    val attachmentRefs = images.map { it.file.ref } + listOfNotNull(video?.ref)
+    var videoName by remember(video) { mutableStateOf<String?>(null) }
+    LaunchedEffect(video) {
+        val file = video ?: return@LaunchedEffect
+        videoName = withContext(Dispatchers.IO) { fileName(file) }
+    }
+    val videoRef = video?.ref
+    val attachmentRefs = images.map { it.file.ref } + listOfNotNull(videoRef)
     var unreadable by remember(attachmentRefs) { mutableStateOf<Set<String>?>(if (attachmentRefs.isEmpty()) emptySet() else null) }
     var largestPhoto by remember(attachmentRefs) { mutableStateOf(0L) }
-    LaunchedEffect(attachmentRefs) {
+    LaunchedEffect(attachmentRefs, videoRef) {
         val photoFiles = images.map { it.file }
         largestPhoto = withContext(Dispatchers.IO) { photoFiles.mapNotNull(::pickedSize).maxOrNull() ?: 0L }
-        unreadable = withContext(Dispatchers.IO) { attachmentRefs.filterNot { canReadAttachment(PickedFile(it)) }.toSet() }
+        unreadable = withContext(Dispatchers.IO) {
+            attachmentRefs.filterNot { canReadAttachment(PickedFile(it), video = it == videoRef) }.toSet()
+        }
     }
     val invalidAudience = audienceTargets.any { a ->
         val id = audiences[a.key]
         id == null || PostOptions.audiences(a).none { it.id == id }
     }
-    val ready = !locked && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
-        unreadable?.isEmpty() == true && !invalidAudience
+    val ready = !locked && !importing && targets.isNotEmpty() && blockers.isEmpty() && partIssues.isEmpty() &&
+        unreadable?.isEmpty() == true && !invalidAudience && !invalidGroup
     val hasContent = (text.isNotBlank() && text.trim() != startText.trim()) || title.isNotBlank() || cwOn && cw.isNotBlank()
-    var review by remember { mutableStateOf(restored?.review.orEmpty()) }
+    val review = restored?.review.orEmpty()
     var confirmRetry by remember { mutableStateOf(false) }
-    val snapshot = SavedDraft(
-        text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts,
-        audiences.toMap().filterKeys { it in selected }, selected, only, replyTo, quote, group,
-        images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, draft.poll, lang,
+    fun currentDraft() = SavedDraft(
+        text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, thread.texts,
+        audiences.draftAudiences(selected, review), selected, only, replyTo, quote, group,
+        images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, poll?.snapshot(), lang,
         review = review,
         owners = selected.ifEmpty { restored?.owners?.takeIf { it.isNotEmpty() } ?: choices.map { it.key }.toSet() },
     )
-    val keep by rememberUpdatedState {
-        if (!sent && !sending && editing == null) {
-            if (hasContent || snapshot.hasMedia || parts.any { it.isNotBlank() }) vm.saveDraft(snapshot)
-            else vm.deleteDraft(snapshot)
+    val snapshot = currentDraft()
+    val keep by rememberUpdatedState(draftAutosave(
+        startText,
+        current = { if (!sent && !sending && editing == null) currentDraft() else null },
+        save = { vm.saveDraft(it) },
+        delete = { vm.deleteDraft(it) },
+    ))
+    val importState: ((() -> Unit)?) -> Unit = { cancelImport = it }
+    val pickFailed: () -> Unit = { vm.message = uiText.attachmentUnavailable }
+    val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1), importState, pickFailed) { uris ->
+        // Limits may have arrived since launch. Some system pickers also ignore the maximum.
+        val room = slots()
+        if (uris.size > room) vm.message = if (room == 0) uiText.noPhotoSlots else uiText.photosThatFit(room)
+        val accepted = uris.withinLimit(room)
+        accepted.forEach {
+            vm.pickedAttachment(it.ref)
+            images += PickedImage(it)
+        }
+        // The picker may finish after ON_PAUSE. Persist before the next frame or typing delay.
+        if (accepted.isNotEmpty()) keep()
+    }
+    val pickVideo = rememberPicker(PickKind.Video, importing = importState, onFailure = pickFailed) { files ->
+        files.withinLimit(1).firstOrNull()?.let { file ->
+            vm.pickedAttachment(file.ref)
+            video = file
+            keep()
         }
     }
+    var opened by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (photos && !opened) {
+            opened = true
+            if (canVideo) pickVideo() else if (photosOk) pickImages()
+        }
+    }
+
     // A lifecycle callback alone misses process death. Coalesce keystrokes and flush on close.
     LaunchedEffect(snapshot, sent, sending) {
         if (!sent && !sending && editing == null) {
@@ -408,7 +467,7 @@ fun ComposeScreen(
     }
     // Home, screen lock or a system sheet can suspend the typing delay.
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { keep() }
-    DisposableEffect(Unit) { onDispose { uploads.cancel(); keep() } }
+    DisposableEffect(Unit) { onDispose { if (!sent) uploads.cancel(); keep() } }
     val discard = {
         sent = true
         vm.deleteDraft(snapshot)
@@ -425,68 +484,56 @@ fun ComposeScreen(
     var leaving by remember { mutableStateOf(false) }
     // Not while it's being sent: you'd never know whether it went out.
     val close: () -> Unit = {
-        if (!sending && !sent) {
+        if (!sending && !sent && cancelImport == null) {
             if (unsaved) {
                 focusManager.clearFocus()
                 leaving = true
             } else onClose()
         }
     }
-    BackHandler(enabled = (unsaved || sending) && !LocalCovered.current) { close() }
+    BackHandler(enabled = (unsaved || sending || importing) && !LocalCovered.current) { close() }
 
     val send: () -> Unit = publish@{
-        if (!ready) return@publish
-        thread.forgetRemoved()
+        if (!ready || sending || sent) return@publish
         uploads.restart()
-        sending = true
         focusManager.clearFocus(force = true)
         val photos = images.map { it.file to it.alt }
         val movie = video
+        val prepare: suspend () -> Draft = {
+            withContext(Dispatchers.IO) {
+                draft.copy(
+                    uploads = uploads,
+                    images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file, imageLimit), alt) },
+                    video = movie?.let { videoAttachment(it) },
+                )
+            }
+        }
+        if (editing == null) {
+            // Hand off this exact snapshot. The outgoing screen must never cancel or overwrite it.
+            if (vm.outbox.enqueue(snapshot, targets, uploads, prepare)) {
+                sent = true
+                thread.forgetRemoved()
+                onClose()
+            }
+            return@publish
+        }
+        sending = true
         failures = emptyMap()
         scope.launch {
             val prepared = try {
-                withContext(Dispatchers.IO) {
-                    draft.copy(
-                        uploads = uploads,
-                        images = photos.map { (file, alt) -> ImageAttachment(prepareImage(file, imageLimit), alt) },
-                        video = movie?.let { videoAttachment(it) },
-                    )
-                }
+                prepare()
             } catch (e: Exception) {
                 vm.message = uiText.couldntReadThatFileReason(e.friendly)
                 sending = false
                 return@launch
             }
-            // Save before the first network request so a force-close cannot make retry look safe.
-            val attempting = targets.mapTo(mutableSetOf()) { it.key }
-            if (editing == null) vm.saveDraft(snapshot.copy(review = review + attempting))
+            // Only edits stay on this screen until the server responds.
             val result = vm.publish(prepared, targets, parts)
-            val failed = result.failed
-            review = (review - attempting) + result.review
-            failures = failed
+            failures = result.failed
             sending = false
-            // Some took it: trying again goes only to the ones that didn't.
-            if (failed.isNotEmpty() && failed.size < targets.size) {
-                val done = targets.size - failed.size
-                selected = failed.keys
-                vm.message = uiText.partialPost(done, done + failed.size)
-            }
-            if (failed.isNotEmpty() && editing == null) {
-                vm.saveDraft(snapshot.copy(
-                    selected = failed.keys, owners = failed.keys,
-                    audiences = snapshot.audiences.filterKeys { it in failed }, review = review,
-                ))
-            }
-            if (failed.isEmpty()) {
+            if (result.failed.isEmpty()) {
                 sent = true
-                vm.deleteDraft(snapshot)
-                if (replyTo == null && editing == null && quote == null && only == null && group == null && community.isBlank()) vm.rememberPostTo(targets.map { it.key }.toSet())
-                vm.message = when {
-                    editing != null -> uiText.saved
-                    replyTo != null -> uiText.replySent
-                    targets.size == 1 -> uiText.postedToNetwork(networkName(targets[0].network, targets[0].host))
-                    else -> uiText.postedToAccounts(targets.size)
-                }
+                vm.message = uiText.saved
                 onClose()
                 onPosted?.invoke()
             }
@@ -506,7 +553,7 @@ fun ComposeScreen(
         confirmButton = { TextButton(onClick = { confirmResize = false; send() }) { Text(uiText.useSmallerCopy) } },
         dismissButton = { TextButton(onClick = { confirmResize = false }) { Text(uiText.cancel) } },
     )
-    uploading?.let { file ->
+    uploading?.takeUnless { sent }?.let { file ->
         ActionDialog(
             onDismissRequest = {},
             title = { Text(if (file.stopping) uiText.stoppingUpload else uiText.uploadingPhoto(file.index, file.total, file.handle)) },
@@ -538,7 +585,8 @@ fun ComposeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp),
             modifier = Modifier.padding(horizontal = 4.dp).widthIn(min = 72.dp).heightIn(min = 40.dp),
         ) {
-            if (sending) ActivityIndicator(Modifier.size(16.dp), label = uiText.sending, color = MaterialTheme.colorScheme.surface)
+            if (importing) ActivityIndicator(Modifier.size(16.dp))
+            else if (sending) ActivityIndicator(Modifier.size(16.dp), label = uiText.sending, color = MaterialTheme.colorScheme.surface)
             else if (largeType) Icon(if (editing != null) Ix.Tick else Ix.Send, submitLabel)
             else Text(
                 submitLabel,
@@ -548,7 +596,7 @@ fun ComposeScreen(
     }
     val draftsButton: @Composable () -> Unit = {
         if (replyTo == null && editing == null && otherDrafts.isNotEmpty()) {
-            TextButton(onClick = { focusManager.clearFocus(); showDrafts = true }) {
+            TextButton(enabled = !importing, onClick = { focusManager.clearFocus(); showDrafts = true }) {
                 if (largeType) Icon(Ix.Edit, uiText.draftsCount(otherDrafts.size))
                 else Text(uiText.draftsCount(otherDrafts.size), color = MaterialTheme.colorScheme.onSurface)
             }
@@ -570,10 +618,12 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(if (largeType) 80.dp else 96.dp)) {
-                if (iosNavigation && !largeType) TextButton(onClick = close, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text(uiText.close, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val action = cancelImport ?: close
+                val label = if (importing) uiText.cancel else uiText.close
+                if (iosNavigation && !largeType) TextButton(onClick = action, enabled = !locked, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(label, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                else IconButton(onClick = close, enabled = !locked) { Icon(Ix.Close, uiText.close) }
+                else IconButton(onClick = action, enabled = !locked) { Icon(Ix.Close, label) }
             }
             Text(
                 when {
@@ -630,7 +680,7 @@ fun ComposeScreen(
                                 Modifier.clip(CircleShape)
                                     .border(if (on) 1.dp else 0.5.dp, if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline, CircleShape)
                                     .semantics { this.selected = on }
-                                    .clickable(enabled = choices.size > 1, onClickLabel = tap) {
+                                    .clickable(enabled = choices.size > 1 || !on, onClickLabel = tap) {
                                         if (replyTo != null) { selected = setOf(a.key); vm.replyFrom(replyTo, a) }
                                         else selected = if (on) selected - a.key else selected + a.key
                                     }
@@ -680,7 +730,7 @@ fun ComposeScreen(
                         onValueChange = { typed = it; text = it.text },
                         textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
                         cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = uiText.postText },
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus).editorLabel(uiText.postText, text.isEmpty()),
                         decorationBox = { inner ->
                             Box {
                                 if (text.isEmpty()) Text(
@@ -717,7 +767,7 @@ fun ComposeScreen(
                                     onValueChange = { img.alt = it },
                                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-                                    modifier = Modifier.weight(1f).padding(top = 8.dp).semantics { contentDescription = uiText.descriptionOfPhotoNumber(i + 1) },
+                                    modifier = Modifier.weight(1f).padding(top = 8.dp).editorLabel(uiText.descriptionOfPhotoNumber(i + 1), img.alt.isEmpty()),
                                     decorationBox = { inner ->
                                         Box {
                                             if (img.alt.isEmpty()) Text(
@@ -731,13 +781,13 @@ fun ComposeScreen(
                             }
                         }
                     }
-                    video?.let { uri ->
+                    if (video != null) {
                         Row(
                             Modifier.clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Ix.Video, null, Modifier.size(18.dp))
-                            Text(fileName(uri) ?: uiText.video, Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(videoName ?: uiText.video, Modifier.padding(horizontal = 8.dp).weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             IconButton(onClick = { video = null }) { Icon(Ix.Close, uiText.removeVideo) }
                         }
                     }
@@ -752,7 +802,7 @@ fun ComposeScreen(
 
             if (canThread || thread.rows.isNotEmpty()) {
                 var number = 1
-                thread.rows.forEach { part ->
+                thread.rows.forEachIndexed { index, part ->
                     val position = if (part.removed) 0 else ++number
                     key(part) {
                         Row(
@@ -766,9 +816,11 @@ fun ComposeScreen(
                                     uiText.threadPartRemoved, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f).align(Alignment.CenterVertically).semantics { liveRegion = LiveRegionMode.Polite },
                                 )
+                                // Include removed slots so two identical previews have distinct Undo actions.
+                                val undoLabel = uiText.undoThreadRemoval(localizedInteger(index + 2), part.undoPreview)
                                 TextButton(enabled = !locked, onClick = { thread.undo(part) }) {
                                     Text(uiText.undo, Modifier.clearAndSetSemantics {
-                                        contentDescription = uiText.undoThreadRemoval(content.take(48))
+                                        contentDescription = undoLabel
                                     })
                                 }
                             } else {
@@ -781,7 +833,7 @@ fun ComposeScreen(
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
                                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(part.focus)
                                             .onFocusChanged { part.focused = it.isFocused }
-                                            .semantics { contentDescription = uiText.threadPostNumber(position) },
+                                            .editorLabel(uiText.threadPostNumber(position), content.isEmpty()),
                                         decorationBox = { inner ->
                                             Box {
                                                 if (content.isEmpty()) Text(uiText.sayMore, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -795,11 +847,13 @@ fun ComposeScreen(
                                 }
                                 val removeLabel = uiText.removePostNumber(position)
                                 IconButton(
-                                    modifier = Modifier.semantics { contentDescription = removeLabel },
+                                    modifier = Modifier.onFocusChanged { part.removeFocused = it.isFocused }
+                                        .semantics { contentDescription = removeLabel },
                                     enabled = !locked,
                                     onClick = {
+                                        val moveFocus = part.focused || part.removeFocused
                                         val nearby = thread.remove(part)
-                                        if (part.focused) (nearby?.focus ?: focus).requestFocus()
+                                        if (moveFocus) (nearby?.focus ?: focus).requestFocus()
                                     },
                                 ) { Icon(Ix.Close, null, Modifier.size(18.dp)) }
                             }
@@ -821,6 +875,7 @@ fun ComposeScreen(
             // Requirements only show once you've started, so an empty composer isn't covered in red.
             (listOfNotNull(
                 uiText.chooseAnAccountToPostFrom.takeIf { targets.isEmpty() },
+                uiText.checkPostGroup.takeIf { invalidGroup },
                 uiText.attachmentUnavailable.takeIf { !unreadable.isNullOrEmpty() },
                 uiText.chooseValidAudience.takeIf { invalidAudience && (hasContent || restored != null) },
             ) + blockers.filter { hasContent || media || canVideo || mixedVideo }.map { (a, why) -> "${a.handle}: $why" } + partIssues + failures.map { (k, why) -> "${choices.firstOrNull { it.key == k }?.handle ?: k}: $why" }).forEach {
@@ -868,8 +923,8 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                if (available > 0 || images.isNotEmpty()) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
-                if (canVideo) Tool(Ix.Video, uiText.addVideo, editing == null && images.isEmpty()) {
+                if (available > 0 || images.isNotEmpty()) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk && !importing) { pickImages() }
+                if (canVideo) Tool(Ix.Video, uiText.addVideo, !importing && editing == null && images.isEmpty()) {
                     pickVideo()
                 }
                 if (poll != null || (canPoll && (images.isEmpty() || targets.none { it.network == Network.Mastodon }))) {
@@ -908,19 +963,30 @@ fun ComposeScreen(
         onDismiss = { pickingGroup = false; runCatching { focus.requestFocus() } },
     )
 
-    if (leaving) {
+    if (leaving && !importing) {
+        var saving by remember { mutableStateOf(false) }
         val draftable = editing == null && snapshot.hasContent
         ActionDialog(
-            onDismissRequest = { leaving = false },
+            onDismissRequest = { if (!saving) leaving = false },
             title = { Text(if (editing != null) uiText.discardYourChanges else if (draftable) uiText.saveAsADraft else uiText.discardThisPost) },
             text = if (draftable && attachmentRefs.isNotEmpty()) ({ Text(uiText.attachmentReferences) }) else null,
             confirmButton = {
-                if (draftable) TextButton(onClick = { leaving = false; keep(); vm.message = uiText.savedInDrafts; onClose() }) { Text(uiText.saveDraft) }
+                if (draftable) TextButton(enabled = !saving, onClick = {
+                    saving = true
+                    scope.launch {
+                        val saved = vm.confirmDraft(snapshot)
+                        leaving = false
+                        if (saved) {
+                            vm.message = uiText.savedInDrafts
+                            onClose()
+                        } else vm.message = uiText.couldntSaveDraft
+                    }
+                }) { Text(uiText.saveDraft) }
                 else TextButton(onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                if (draftable) TextButton(onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = { leaving = false }) { Text(uiText.keepWriting) }
+                if (draftable) TextButton(enabled = !saving, onClick = { leaving = false; discard() }) { Text(uiText.discard, color = MaterialTheme.colorScheme.error) }
+                TextButton(enabled = !saving, onClick = { leaving = false }) { Text(uiText.keepWriting) }
             },
         )
     }
@@ -1016,12 +1082,18 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
     }
 }
 
+// On Android, a content description replaces the editable text for character navigation
+// and hides the selection. Keep the label alongside the text once there's something to edit.
+internal fun Modifier.editorLabel(label: String, empty: Boolean) = semantics {
+    if (iosNavigation || empty) contentDescription = label else hintText = label
+}
+
 @Composable
 private fun Plain(locked: Boolean, value: String, onChange: (String) -> Unit, hint: String, style: TextStyle) = BasicTextField(
     value = value, onValueChange = onChange, singleLine = true, readOnly = locked,
     textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
     cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-    modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
+    modifier = Modifier.fillMaxWidth().editorLabel(hint, value.isEmpty()),
     decorationBox = { inner -> Box { if (value.isEmpty()) Text(hint, modifier = Modifier.clearAndSetSemantics {}, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } },
 )
 
