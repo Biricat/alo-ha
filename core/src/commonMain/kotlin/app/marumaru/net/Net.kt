@@ -35,10 +35,12 @@ class HttpError(val code: Int, val body: String, message: String, val retryAfter
 
 val json = Json { ignoreUnknownKeys = true }
 
-fun get(url: String, token: String? = null) = call(Request.Builder().url(url), token)
+fun get(url: String, token: String? = null, maxBytes: Long? = null, reader: kotlinx.coroutines.Job? = null) =
+    call(Request.Builder().url(url).reader(reader), token, maxBytes)
 
-fun post(url: String, body: JsonObject, token: String? = null, headers: Map<String, String> = emptyMap()) =
-    call(Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType())).apply { headers.forEach { (k, v) -> header(k, v) } }, token)
+fun post(url: String, body: JsonObject, token: String? = null, headers: Map<String, String> = emptyMap(),
+    maxBytes: Long? = null, reader: kotlinx.coroutines.Job? = null) =
+    call(Request.Builder().url(url).reader(reader).post(body.toString().toRequestBody("application/json".toMediaType())).apply { headers.forEach { (k, v) -> header(k, v) } }, token, maxBytes)
 
 fun postBytes(url: String, bytes: ByteArray, contentType: String, token: String?) =
     call(Request.Builder().url(url).post(bytes.toRequestBody(contentType.toMediaType())), token)
@@ -75,12 +77,23 @@ fun delete(url: String, token: String?) = call(Request.Builder().url(url).delete
 
 fun send(url: String, method: String, body: RequestBody?, token: String?) = call(Request.Builder().url(url).method(method, body), token)
 
-fun call(b: Request.Builder, token: String?): JsonElement {
+fun call(b: Request.Builder, token: String?, maxBytes: Long? = null): JsonElement {
     // Callers that need their own (Wikipedia's policy) set it first; everyone else gets the default.
     if (b.build().header("User-Agent") == null) b.header("User-Agent", AppConfig.USER_AGENT)
     token?.let { b.header("Authorization", auth(it)) }
-    return execute(b.build()).use {
+    return readJson(maxBytes) { limit -> execute(b.build(), limit) }
+}
+
+internal class ResponseTooLarge : Exception()
+
+/** Read one extra byte so even a valid JSON prefix of a longer response is rejected. */
+internal inline fun readJson(maxBytes: Long?, read: (Long?) -> Response): JsonElement {
+    require(maxBytes == null || maxBytes in 0L until Int.MAX_VALUE.toLong())
+    return read(maxBytes?.plus(1)).use {
         val body = it.body.string()
+        // Each UTF-16 unit takes at most three UTF-8 bytes. Only count bytes near the limit.
+        if (maxBytes != null && body.length * 3L > maxBytes &&
+            (body.length > maxBytes || body.encodeToByteArray().size > maxBytes)) throw ResponseTooLarge()
         if (!it.isSuccessful) {
             val parsed = runCatching { json.parseToJsonElement(body) }.getOrNull()
             val msg = parsed["message"].str ?: parsed["error_description"].str ?: parsed["error"].let { e -> e["message"].str ?: e.str }

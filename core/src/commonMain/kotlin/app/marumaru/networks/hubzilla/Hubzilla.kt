@@ -78,9 +78,9 @@ object Hubzilla {
     fun disconnect(a: Account, abookId: String) { webGet(a, "/connedit/$abookId/drop") }
 
     /** Your network stream, newest first, 30 items a page; [cursor] is how many were already shown. */
-    fun home(a: Account, cursor: String?): Page {
+    fun home(a: Account, cursor: String?, reader: kotlinx.coroutines.Job? = null): Page {
         val start = cursor?.toIntOrNull() ?: 0
-        val items = get("https://${a.host}/api/z/1.0/network/stream?start=$start&records=60", a.token).list
+        val items = get("https://${a.host}/api/z/1.0/network/stream?start=$start&records=60", a.token, reader = reader).list
         return Page(posts(items, a), (start + 60).toString().takeIf { items.isNotEmpty() })
     }
 

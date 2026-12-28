@@ -29,6 +29,7 @@ import app.marumaru.net.get
 import app.marumaru.net.int
 import app.marumaru.net.json
 import app.marumaru.net.list
+import app.marumaru.net.normalizedServer
 import app.marumaru.net.post
 import app.marumaru.net.postMultipart
 import app.marumaru.net.send
@@ -77,6 +78,9 @@ data class NetAudience(val id: String, val label: String)
 object PrivateNet {
     private val manifests = HashMap<String, NetManifest>()
 
+    /** For skipping previews only. A normalized match must never grant access to credentials. */
+    fun privateImageServer(server: String) = imageSessions.keys.any { normalizedServer(it) == server }
+
     // Shared by the cache and the network client. A queued image must never pick up a different
     // account's credentials if someone signs out or changes accounts before the transfer starts.
     const val IMAGE_SESSION_HEADER = "X-Aloha-Image-Session"
@@ -98,6 +102,12 @@ object PrivateNet {
         }
         // Names for headers and labels before any request has been made.
         accounts.filter { it.network == Network.Private && manifest(it.host) == null }.forEach { a -> a.extra?.let { runCatching { remember(a.host, parse(it)) } } }
+    }
+
+    /** Ktor's URLBuilder reports 0 when the HTTPS URL omits its port. */
+    internal fun imageToken(host: String, port: Int, https: Boolean, session: String?): String? {
+        val authority = if (port == 0 || port == 443) host else "$host:$port"
+        return imageToken(authority, https, session)
     }
 
     private val jsonType = "application/json".toMediaType()
@@ -193,13 +203,13 @@ object PrivateNet {
     private fun absolute(u: String, host: String) = if (u.startsWith("/")) "https://$host$u" else u
 
     /** `{items, next}` pages; [path] gets the cursor appended. */
-    fun page(a: Account, path: String, cursor: String?): Page {
-        val r = get(url(a, path + (if ('?' in path) "&" else "?") + "limit=30" + (cursor?.let { "&cursor=" + enc(it) } ?: "")), a.token)
+    fun page(a: Account, path: String, cursor: String?, reader: kotlinx.coroutines.Job? = null): Page {
+        val r = get(url(a, path + (if ('?' in path) "&" else "?") + "limit=30" + (cursor?.let { "&cursor=" + enc(it) } ?: "")), a.token, reader = reader)
         return Page(r["items"].list.map { post(a.host, a.key, it) }, r["next"].str?.takeIf { it.isNotBlank() && it != cursor })
     }
 
     /** Posts by people you follow there (and your own): goes into Following. */
-    fun feed(a: Account, cursor: String?) = page(a, "/feed", cursor)
+    fun feed(a: Account, cursor: String?, reader: kotlinx.coroutines.Job? = null) = page(a, "/feed", cursor, reader)
 
     /** Every post on the network, newest first: the network's own Home tab. */
     fun everything(a: Account, cursor: String?) = page(a, "/posts", cursor)

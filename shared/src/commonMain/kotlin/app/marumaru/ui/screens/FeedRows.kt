@@ -2,9 +2,12 @@ package app.marumaru.ui.screens
 
 import app.marumaru.model.Layout
 import app.marumaru.model.Post
+import app.marumaru.ui.state.InteractionKey
+import app.marumaru.ui.state.interactionKey
+import app.marumaru.ui.state.withInteractions
 
 /** Lazy list keys must be unique even if a pinned post also appears in its own timeline. */
-internal fun feedRows(all: List<Post>, layout: Layout, deleted: Set<String>, overrides: Map<String, Post>): List<Post> {
+internal fun feedRows(all: List<Post>, layout: Layout, deleted: Set<String>, overrides: Map<InteractionKey, Post>): List<Post> {
     val ids = HashSet<String>()
     return buildList {
         for (post in all) {
@@ -15,7 +18,7 @@ internal fun feedRows(all: List<Post>, layout: Layout, deleted: Set<String>, ove
                 Layout.Gallery, Layout.Grid -> post.media.isNotEmpty()
                 else -> true
             }
-            if (show && ids.add(post.id)) add(overrides[post.id] ?: post)
+            if (show && ids.add(post.id)) add(if (overrides.isEmpty()) post else post.withInteractions(overrides[post.interactionKey]))
         }
     }
 }

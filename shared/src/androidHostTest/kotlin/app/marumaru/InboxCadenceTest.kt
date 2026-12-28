@@ -1,10 +1,29 @@
 package app.marumaru
 
 import app.marumaru.ui.state.InboxCadence
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class InboxCadenceTest {
+    @Test fun briefInterruptionsKeepTheOriginalDeadlineEvenAfterBackingOff() {
+        val clock = TestTimeSource()
+        val cadence = InboxCadence(clock)
+        assertEquals(0L, cadence.remaining())
+        cadence.next("first")
+        clock += 5.seconds
+        assertEquals(25_000L, cadence.remaining())
+        clock += 25.seconds
+        assertEquals(0L, cadence.remaining())
+        cadence.next("first")
+        clock += 31.seconds
+        assertEquals(29_000L, cadence.remaining())
+        clock += 90.seconds
+        assertEquals(0L, cadence.remaining())
+        assertEquals(30_000L, cadence.next("new"))
+    }
+
     @Test fun fiveMinuteVisitWithTheSameFourMentionsAndReplies() {
         // One account. Both runs open Inbox at 0 and explicitly pull at 300 seconds.
         val events = listOf(7, 34, 83, 159)

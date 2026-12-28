@@ -12,7 +12,11 @@ import app.marumaru.model.Media
 import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.cleanHost
+import app.marumaru.net.HttpError
+import app.marumaru.net.hostRetryDelay
+import app.marumaru.net.Job
 import app.marumaru.net.Page
+import app.marumaru.net.job
 import app.marumaru.net.Paged
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.enc
@@ -118,6 +122,17 @@ object Feeds {
         return listOf(own) + if (hostOf(f, accounts) == null) emptyList() else accounts.filter { it.network == Network.Private && it.host == own.host && it.key != own.key }
     }
 
+    /** An aggregate cursor is ordered by viewer. Never share it across viewer sets or by display name. */
+    fun pinned(f: FeedSource, accounts: List<Account>, renewed: Renewed): Job? {
+        val readers = viewers(f, accounts)
+        if (readers.isEmpty()) return null
+        val host = readers.map(Sources::feedHost).distinct().singleOrNull()
+        val key = json.encodeToString(listOf(f.key) + readers.map { it.key })
+        return job(f.title, host, "pinned", "pinned:$key") { cursor ->
+            fetchAll(f, readers, renewed, cursor)
+        }
+    }
+
     /**
      * A page of [f] as all of [viewers] see it: every post once, from the first of them that can see it, so what only one
      * may see is there too. The cursor holds each one's place; one that fails is asked again with the next page.
@@ -129,9 +144,13 @@ object Feeds {
             viewers.mapIndexed { i, a -> async { if (from.getOrNull(i) == ENDED) null else runCatching { fetch(f.copy(account = a.key), a, from.getOrNull(i)) }.onFailure { if (it is CancellationException) throw it } } }.awaitAll()
         }
         val got = pages.mapNotNull { it?.getOrNull() }
-        if (got.isEmpty()) pages.firstNotNullOfOrNull { it?.exceptionOrNull() }?.let { throw it }
+        val failures = pages.mapNotNull { it?.exceptionOrNull() }
+        fun limit(error: Throwable) = maxOf(hostRetryDelay(error), if ((error as? HttpError)?.code == 429) 60_000L else 0L)
+        val limited = failures.maxByOrNull(::limit)
+        if (got.isEmpty() && limited != null) throw limited
         val next = pages.mapIndexed { i, p -> if (p == null) ENDED else p.fold({ it.next ?: ENDED }, { from.getOrNull(i) }) }
-        return Page(got.flatMap { it.posts }.distinctBy { it.id }.sortedByDescending { it.createdAt }, if (next.all { it == ENDED }) null else json.encodeToString(next))
+        return Page(got.flatMap { it.posts }.distinctBy { it.id }.sortedByDescending { it.createdAt }, if (next.all { it == ENDED }) null else json.encodeToString(next),
+            retryAfterMs = limited?.let(::limit) ?: 0L)
     }
 
     /** In [fetchAll]'s cursor: that account has no more. */

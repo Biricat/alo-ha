@@ -1,5 +1,8 @@
 package app.marumaru.net
 
+import kotlinx.coroutines.Job as ReadJob
+import kotlinx.coroutines.ensureActive
+
 /**
  * Requests and responses in OkHttp's shape (same names), so the network code reads as it always has; each platform
  * sends them: OkHttp on Android, URLSession (Ktor) on iOS. Everything here blocks; run it on Dispatchers.IO.
@@ -11,6 +14,7 @@ class Request private constructor(
     val body: RequestBody?,
     /** Longer than the usual limit (AI replies). */
     val callTimeoutSeconds: Long?,
+    internal val reader: ReadJob?,
 ) {
     fun header(name: String): String? = headers.lastOrNull { it.first.equals(name, ignoreCase = true) }?.second
 
@@ -20,6 +24,8 @@ class Request private constructor(
         private val headers = mutableListOf<Pair<String, String>>()
         private var body: RequestBody? = null
         private var timeout: Long? = null
+        private var reader: ReadJob? = null
+        internal fun reader(job: ReadJob?) = apply { reader = job }
 
         fun url(url: String) = apply { this.url = url }
         /** Sets [name], replacing any value it had (OkHttp's header()). */
@@ -28,7 +34,27 @@ class Request private constructor(
         fun delete() = method("DELETE", null)
         fun method(method: String, body: RequestBody?) = apply { this.method = method; this.body = body }
         fun callTimeout(seconds: Long) = apply { timeout = seconds }
-        fun build() = Request(url, method, headers.toList(), body, timeout)
+        fun build() = Request(url, method, headers.toList(), body, timeout, reader)
+    }
+}
+
+/**
+ * A synchronous transfer cannot wait for its caller's job to finish before stopping.
+ * A child with no work of its own gets cancellation immediately, even during a blocking
+ * read. Detach it on every exit. Only timeline reads opt in, never writes or token renewal.
+ */
+internal inline fun <T> Request.whileReading(crossinline cancel: () -> Unit, read: () -> T): T {
+    val owner = reader ?: return read()
+    owner.ensureActive()
+    val signal = ReadJob(owner)
+    signal.invokeOnCompletion { cause -> if (cause != null) cancel() }
+    try {
+        owner.ensureActive()
+        return read()
+    } finally {
+        signal.complete()
+        // Map a cancelled socket's IOException back to coroutine cancellation.
+        owner.ensureActive()
     }
 }
 

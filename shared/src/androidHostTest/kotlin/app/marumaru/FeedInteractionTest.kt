@@ -4,16 +4,20 @@ import app.marumaru.features.Social
 import app.marumaru.model.Epoch
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Network
+import app.marumaru.model.Poll
+import app.marumaru.model.PollOption
 import app.marumaru.model.Post
 import app.marumaru.model.Reaction
 import app.marumaru.model.Showcase
 import app.marumaru.ui.screens.searchShowcases
 import app.marumaru.ui.state.PostEdits
+import app.marumaru.ui.state.withInteractions
 import app.marumaru.ui.state.withLemmyVote
 import app.marumaru.ui.state.withLike
 import app.marumaru.ui.state.withRepost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,6 +71,31 @@ class FeedInteractionTest {
         assertEquals(1, second.appreciations)
         assertEquals("B", second.reactions.single { it.mine }.emoji)
         assertEquals(p, Social.withReaction(second, "B", false))
+    }
+
+    @Test fun samePostOnAnotherServerOrAccountDoesNotInheritInteractions() {
+        val row = post.copy(host = "one.example", via = "reader")
+        val edit = row.withLike(true)
+        for (other in listOf(row.copy(host = "two.example"), row.copy(via = "other"), row.copy(via = null),
+            row.copy(network = Network.Mastodon), row.copy(id = "other"))) {
+            assertSame(other, other.withInteractions(edit))
+        }
+        assertSame(row, row.withInteractions(edit.copy(via = null)))
+    }
+
+    @Test fun interactionFieldsSurviveWithoutRestoringAnOldAudienceOrPoll() {
+        val poll = Poll("p", listOf(PollOption("Yes", 0)), false, null)
+        val vote = poll.copy(options = listOf(PollOption("Yes", 1)), voted = setOf(0))
+        val edit = post.copy(poll = vote, bookmarked = true, reposted = true, forwards = 1,
+            repostRef = "r", likeRef = "l", reactions = listOf(Reaction("A", 1, null, true))).withLike(true)
+        val current = post.copy(poll = poll, text = "Updated", locked = true, featured = true, visibility = "private")
+        assertEquals(edit.copy(text = "Updated", locked = true, featured = true, visibility = "private"),
+            current.withInteractions(edit))
+        val replacement = poll.copy(id = "new")
+        assertEquals(replacement, current.copy(poll = replacement).withInteractions(edit).poll)
+        assertEquals(null, post.withInteractions(edit).poll)
+        val down = post.copy(upvotes = 1, downvotes = 2).withLemmyVote(-1)
+        assertEquals(down, post.withInteractions(down))
     }
 
     @Test fun hiddenCommunitiesCannotReappearUnderFeeds() {

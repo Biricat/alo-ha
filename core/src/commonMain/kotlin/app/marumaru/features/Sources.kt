@@ -34,6 +34,7 @@ import app.marumaru.net.post
 import app.marumaru.net.postForm
 import app.marumaru.net.query
 import app.marumaru.net.send
+import app.marumaru.net.normalizedServer
 import app.marumaru.net.str
 import app.marumaru.networks.hubzilla.Hubzilla
 import app.marumaru.networks.loops.Loops
@@ -48,11 +49,28 @@ import kotlinx.serialization.json.put
 /** Feeds and sign-in. Everything here blocks; callers run it on Dispatchers.IO. */
 object Sources {
 
+    /** A private network may serve its API on a different authority from its invitation and photos. */
+    internal fun feedHost(account: Account): String? = when (account.network) {
+        Network.Nostr -> null // relay fan-out
+        Network.Private -> {
+            val base = runCatching { PrivateNet.base(PrivateNet.of(account), account.host) }.getOrNull()
+            base?.takeIf { it.startsWith("https://") }?.removePrefix("https://")
+                ?.substringBefore('/')?.substringBefore('?')?.substringBefore('#')
+                ?.let(::normalizedServer)?.ifEmpty { null }
+        }
+        else -> account.host
+    }
+
     /** Following: each signed-in account's home timeline. */
     fun following(accounts: List<Account>, onRefreshed: (Account) -> Unit): List<Job> =
         accounts.map { a ->
-            job("${networkName(a.network, a.host)} (${a.handle})", a.host.takeUnless { a.network == Network.Nostr || a.network == Network.Private },
-                "following", "following:${a.key}") { cursor -> home(a, onRefreshed, cursor) }
+            job("${networkName(a.network, a.host)} (${a.handle})", feedHost(a),
+                "following", "following:${a.key}",
+                newer = when (a.network) {
+                    Network.Mastodon, Network.Misskey -> { since -> home(a, onRefreshed, null, since) }
+                    else -> null
+                },
+            ) { cursor -> home(a, onRefreshed, cursor) }
         }
 
     /** All: public posts from every network, from your own server where you have one. */
@@ -63,7 +81,7 @@ object Sources {
             Network.Bluesky -> a?.host ?: "public.api.bsky.app"
             else -> a?.host ?: Browse.host(n)
         }
-        job(n.label, host, "public", "public:${n.name}:$host") { cursor ->
+        job(n.label, host, "public", "public:${n.name}:$host:${a?.key}") { cursor ->
             public(n, a, cursor, renewed, server = host)
         }
     }
@@ -116,27 +134,30 @@ object Sources {
         Network.Nostr -> Paged.nostr("""{"kinds":[1],"limit":80}""", null, skipBots = true, cursor)
     }
 
-    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?): Page = when (a.network) {
-        Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor)
-        Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor)
-        Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor)
-        Network.Bluesky -> authed(a, onRefreshed) { t ->
-            // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).
-            Paged.bluesky("https://${a.host}", "app.bsky.feed.getTimeline?limit=30", t, a.key, cursor) { item ->
-                val parent = item["reply"]["parent"]["author"] ?: return@bluesky true
-                val did = parent["did"].str
-                did == a.extra || did == item["post"]["author"]["did"].str || parent["viewer"]["following"] != null
+    private suspend fun home(a: Account, onRefreshed: (Account) -> Unit, cursor: String?, since: String? = null): Page {
+        val reader = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        return when (a.network) {
+            Network.Mastodon, Network.Pixelfed, Network.Friendica -> Paged.mastodon(a.network, a.host, "/api/v1/timelines/home?limit=30", a.token, a.key, cursor, since, reader)
+            Network.Misskey -> Paged.misskey(a.host, "notes/timeline", buildJsonObject { put("i", a.token); put("limit", 30) }, a.key, cursor, since, reader)
+            Network.Lemmy -> Paged.lemmy(a.host, "type_=Subscribed&sort=New", a.token, a.key, cursor, reader)
+            Network.Bluesky -> authed(a, onRefreshed) { t ->
+                // Like Bluesky's own Following feed: a reply shows only when you follow who it answers (or it's to you, or a self-thread).
+                Paged.bluesky("https://${a.host}", "app.bsky.feed.getTimeline?limit=30", t, a.key, cursor, reader) { item ->
+                    val parent = item["reply"]["parent"]["author"] ?: return@bluesky true
+                    val did = parent["did"].str
+                    did == a.extra || did == item["post"]["author"]["did"].str || parent["viewer"]["following"] != null
+                }
             }
-        }
-        Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor) }
-        Network.Loops -> authed(a, onRefreshed) { t -> Loops.following(a.copy(token = t), cursor) }
-        Network.Hubzilla -> Hubzilla.home(a, cursor)
-        Network.Private -> PrivateNet.feed(a, cursor)
-        Network.Nostr -> {
-            val follows = nostrFollows(a.token)
-            if (follows.isEmpty()) error("Couldn't find who this key follows on your relays. Follow someone, or add the relays you use in Settings.")
-            // shortcut: newest 250 follows only, to keep the relay filter small; page through the rest later.
-            Paged.nostr("""{"kinds":[1],"authors":${jsonList(follows.take(250))},"limit":50}""", a.key, skipBots = false, cursor)
+            Network.PeerTube -> authed(a, onRefreshed) { t -> Paged.peertube(a.host, "users/me/subscriptions/videos?sort=-publishedAt", t, a.key, cursor, reader) }
+            Network.Loops -> authed(a, onRefreshed) { t -> Loops.following(a.copy(token = t), cursor, reader) }
+            Network.Hubzilla -> Hubzilla.home(a, cursor, reader)
+            Network.Private -> PrivateNet.feed(a, cursor, reader)
+            Network.Nostr -> {
+                val follows = nostrFollows(a.token)
+                if (follows.isEmpty()) error("Couldn't find who this key follows on your relays. Follow someone, or add the relays you use in Settings.")
+                // shortcut: newest 250 follows only, to keep the relay filter small; page through the rest later.
+                Paged.nostr("""{"kinds":[1],"authors":${jsonList(follows.take(250))},"limit":50}""", a.key, skipBots = false, cursor)
+            }
         }
     }
 

@@ -2,12 +2,14 @@ package app.marumaru
 
 import app.marumaru.model.Epoch
 import app.marumaru.features.CustomFeed
+import app.marumaru.features.CustomFeeds
 import app.marumaru.features.CustomSource
 import app.marumaru.features.FeedStep
 import app.marumaru.features.Servers
 import app.marumaru.model.Network
 import app.marumaru.model.Person
 import app.marumaru.model.Post
+import app.marumaru.model.publicNetworks
 import app.marumaru.net.time
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -42,6 +44,16 @@ class FeedStepTest {
         val r = CustomSource.readings("cat, kitten, kitty")
         assertEquals(CustomSource.Kind.Keyword, r.first().kind)
         assertEquals(listOf("cat", "kitten", "kitty"), r.first().words)
+    }
+
+    @Test fun remoteFriendicaServersAreAskedForKeywordsButNotTags() {
+        val tag = CustomSource(CustomSource.Kind.Tag, "cats", networks = setOf(Network.Friendica))
+        val keyword = tag.copy(kind = CustomSource.Kind.Keyword)
+        val feed = CustomFeed("1", "Cats", listOf(tag, keyword).map { FeedStep(FeedStep.Type.Bring, it) })
+        val enabled = publicNetworks.filter { it == Network.Friendica }
+        assertEquals(enabled, CustomFeeds.perNetwork(tag).flatMap { it.networks })
+        assertTrue(CustomFeeds.everyServerOf(feed, tag).isEmpty())
+        assertEquals(enabled, CustomFeeds.everyServerOf(feed, keyword))
     }
 
     @Test fun aHashtagIsAskedOfEachNetworkOnItsOwn() {

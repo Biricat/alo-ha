@@ -87,14 +87,15 @@ fun RefreshBox(
             request = { released = true; latest() },
         )
     }
-    // Brief feedback for a cache hit. Never make the user wait for a full rotation.
-    LaunchedEffect(released) {
+    // Home already gives feedback during the drag. Let its header settle as soon as posts land.
+    // Standalone indicators still need a brief appearance for a cache hit.
+    LaunchedEffect(released, header) {
         if (released) {
-            delay(260L)
+            if (header == null) delay(260L)
             released = false
         }
     }
-    val busy = isRefreshing || released
+    val busy = isRefreshing || (released && header == null)
     val covered = LocalCovered.current
     SideEffect {
         if (covered) state.cancelDrag()
@@ -187,7 +188,7 @@ private fun Refreshing(state: RefreshDrag, refreshing: Boolean, still: Boolean, 
     }
     RefreshMark(
         pull = { if (still) 1f else state.distanceFraction },
-        round = { if (still) 0f else round.value },
+        round = { state.round(round.value) },
         dark = MaterialTheme.colorScheme.background.luminance() < 0.5f,
         modifier = modifier.graphicsLayer { alpha = shown(state.distanceFraction) }
             .then(if (refreshing) Modifier.progressSemantics().semantics { contentDescription = uiText.refreshing } else Modifier),

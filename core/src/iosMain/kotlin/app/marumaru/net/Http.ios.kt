@@ -88,7 +88,10 @@ private suspend fun HttpClient.send(r: Request, maxBytes: Long?): Response = pre
 }
 
 // Blocking like OkHttp's execute(): callers are already on Dispatchers.IO, never the main thread.
-actual fun execute(r: Request, maxBytes: Long?): Response = runBlocking { shared.send(r, maxBytes) }
+actual fun execute(r: Request, maxBytes: Long?): Response = runBlocking {
+    val transfer = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
+    r.whileReading({ transfer.cancel() }) { shared.send(r, maxBytes) }
+}
 
 actual fun cookieSession(): HttpSession {
     val c = client(cookies = true)

@@ -26,14 +26,17 @@ import app.marumaru.ui.components.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import app.marumaru.ui.components.ActivityIndicator
-import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -146,6 +149,48 @@ internal fun TrackVisiblePosts(
     }
 }
 
+/** A manual reveal goes to the first new row without tearing down the list or its image loaders. */
+@Composable
+internal fun FeedViewport(
+    revealId: Int, onScrolling: ((Boolean) -> Unit)?, scrolling: () -> Boolean, toTop: () -> Unit,
+) {
+    val previous = remember { intArrayOf(revealId) }
+    SideEffect {
+        if (previous[0] != revealId) {
+            previous[0] = revealId
+            toTop()
+        }
+    }
+    if (onScrolling != null) {
+        val moving by rememberUpdatedState(scrolling)
+        LaunchedEffect(onScrolling) {
+            try { snapshotFlow { moving() }.collect(onScrolling) }
+            finally { onScrolling(false) }
+        }
+    }
+}
+
+/** An error in an older page keeps the existing rows and their scroll state on screen. */
+class PageRetry(val message: String, val retry: () -> Unit)
+
+/** At the bottom of a list, shrinking the error row to a spinner moves the post being read. */
+@Composable
+internal fun PageRetryItem(message: String, loading: Boolean, retry: () -> Unit) {
+    var height by remember { mutableStateOf(0.dp) }
+    val density = LocalDensity.current
+    val bounds = if (loading) Modifier.heightIn(min = height)
+    else Modifier.onSizeChanged { height = with(density) { it.height.toDp() } }
+    // Keep the retry node mounted so a second failure doesn't strand accessibility focus.
+    Box(bounds) {
+        EmptyItem(message, uiText.retry, loading, retry)
+    }
+}
+
+internal fun FeedViewModel.pageRetry(tab: app.marumaru.ui.state.HomeTab): PageRetry? =
+    feed(tab).pageFailures.values.takeIf { it.isNotEmpty() }?.let { errors ->
+        PageRetry(errors.distinct().joinToString("\n")) { loadMore(tab, retry = true) }
+    }
+
 /**
  * A list of posts in any layout. [header] scrolls with the list (profile header etc.);
  * the Video layout pages full-screen and has no header.
@@ -162,10 +207,14 @@ fun PostFeed(
     header: (@Composable () -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     loadingMore: Boolean = false,
+    pageRetry: PageRetry? = null,
+    pageInfo: PageInfo? = null,
     forYou: Boolean = false,
     groupCopies: Boolean = false,
     /** Changes on each refresh; the list then scrolls back to the top. */
     resetKey: Int = 0,
+    revealId: Int = 0,
+    onScrolling: ((Boolean) -> Unit)? = null,
     /** Called once for each post that scrolls into view (For you learns from what you scroll past). */
     onSeen: ((Post) -> Unit)? = null,
     /** Called as a post leaves the screen, with how long it was on it. */
@@ -173,9 +222,17 @@ fun PostFeed(
     current: Boolean = true,
 ) {
     val still = app.marumaru.ui.platform.reduceMotion()
-    val loadMore by rememberUpdatedState(onLoadMore)
+    val loadMore by rememberUpdatedState(onLoadMore.takeIf { pageRetry == null })
+    val paging = remember(resetKey, revealId, vm.feedGeneration, display.layout) { PageLookahead() }
+    val headerRows = if (header == null) 0 else 1
     val footer = @Composable {
-        if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
+        if (pageRetry != null) PageRetryItem(pageRetry.message, loadingMore, pageRetry.retry)
+        else if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
+        else if (paging.manual && pageInfo?.hasNext != false && loadMore != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                app.marumaru.ui.components.TextButton(onClick = { loadMore?.invoke() }) { androidx.compose.material3.Text(uiText.loadOlder) }
+            }
+        }
     }
     val env = rememberPostEnv(vm, display, cw, forYou)
     val rows = remember(all, display.layout, vm.deleted, vm.overrides) {
@@ -190,9 +247,16 @@ fun PostFeed(
         val autoplay = remember { AutoplayFocus() }
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides autoplay) {
             when (display.layout) {
-                Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell, current) }
+                Layout.Shorts -> Box(modifier.fillMaxSize()) {
+                    ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, loadMore, onSeen, onDwell,
+                        current, pageInfo, paging, revealId, onScrolling)
+                    if (!loadingMore && (pageRetry != null || paging.manual && pageInfo?.hasNext == true)) {
+                        androidx.compose.material3.Surface(Modifier.align(Alignment.BottomCenter)) { footer() }
+                    }
+                }
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
+                    FeedViewport(revealId, onScrolling, { state.isScrollInProgress }) { state.requestScrollToItem(0) }
                     PreparePreviews(vm, posts, display, current) {
                         if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
                             val rows = info.visibleItemsInfo
@@ -211,12 +275,16 @@ fun PostFeed(
                             if (resetKey > 0 && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) state.requestScrollToItem(0)
                         }
                     }
-                    // Ask for the next page a few rows before the end, so scrolling doesn't hit a wall.
-                    LaunchedEffect(state, posts.size, loadingMore) {
-                        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 12 }
-                            .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
+                    paging.Observe(pageInfo, posts.size, loadingMore, vm.savingData, loadMore) {
+                        val layout = state.layoutInfo
+                        val items = layout.visibleItemsInfo
+                        if (layout.viewportSize.height <= 0 || layout.totalItemsCount != posts.size + headerRows + 1) null
+                        else PageViewport(
+                            ((items.firstOrNull()?.index ?: 0) - headerRows).coerceAtLeast(0),
+                            ((items.lastOrNull()?.index ?: 0) - headerRows).coerceAtMost(posts.lastIndex),
+                            posts.size, 3, state.lastScrolledBackward,
+                        )
                     }
-                    val headerRows = if (header == null) 0 else 1
                     TrackVisiblePosts(current, onSeen, onDwell) {
                         state.layoutInfo.visibleItemsInfo.mapNotNull { posts.visiblePost(it.index, it.key, headerRows) }
                     }
@@ -228,6 +296,7 @@ fun PostFeed(
                 }
                 else -> {
                     val state = rememberLazyListState()
+                    FeedViewport(revealId, onScrolling, { state.isScrollInProgress }) { state.requestScrollToItem(0) }
                     PreparePreviews(vm, posts, display, current) {
                         if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
                             val rows = info.visibleItemsInfo
@@ -246,12 +315,16 @@ fun PostFeed(
                             if (resetKey > 0 && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset < 40) state.requestScrollToItem(0)
                         }
                     }
-                    // Re-checked after every load too: a page that added nothing visible must still lead to the next one.
-                    LaunchedEffect(state, posts.size, loadingMore) {
-                        snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 }
-                            .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
+                    paging.Observe(pageInfo, posts.size, loadingMore, vm.savingData, loadMore) {
+                        val layout = state.layoutInfo
+                        val items = layout.visibleItemsInfo
+                        if (layout.viewportSize.height <= 0 || layout.totalItemsCount != posts.size + headerRows + 1) null
+                        else PageViewport(
+                            ((items.firstOrNull()?.index ?: 0) - headerRows).coerceAtLeast(0),
+                            ((items.lastOrNull()?.index ?: 0) - headerRows).coerceAtMost(posts.lastIndex),
+                            posts.size, 1, state.lastScrolledBackward,
+                        )
                     }
-                    val headerRows = if (header == null) 0 else 1
                     TrackVisiblePosts(current, onSeen, onDwell) {
                         state.layoutInfo.visibleItemsInfo.mapNotNull { posts.visiblePost(it.index, it.key, headerRows) }
                     }
@@ -299,14 +372,24 @@ private fun OriginalPosts(vm: FeedViewModel, sources: List<Post>) {
  * item crashes Compose (infinite height), so lists use this instead.
  */
 @Composable
-fun EmptyItem(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+fun EmptyItem(text: String, action: String? = null, loading: Boolean = false, onAction: (() -> Unit)? = null) {
     androidx.compose.foundation.layout.Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
     ) {
-        androidx.compose.material3.Text(text, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action != null && onAction != null) androidx.compose.material3.OutlinedButton(onClick = onAction) { androidx.compose.material3.Text(action) }
+        androidx.compose.material3.Text(
+            text, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = if (action == null) Modifier else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        if (action != null && onAction != null) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onAction, enabled = !loading,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            ) { androidx.compose.material3.Text(if (loading) uiText.loading else action) }
+        }
     }
 }
 
@@ -328,15 +411,38 @@ fun Loading(modifier: Modifier = Modifier) {
     }
 }
 
+/** Reorder ready, unseen slots once. Keep delayed pictures, hidden IDs and the read prefix in place. */
+internal class TailOrder {
+    private var applied: List<String> = emptyList()
+
+    fun apply(order: MutableList<String>, tail: List<String>) {
+        if (tail == applied) return
+        applied = tail
+        if (tail.isEmpty()) return
+        val movable = tail.toHashSet()
+        // A delayed picture can be below its original position. Never sort across that anchor.
+        val start = order.indexOfLast { it !in movable } + 1
+        if (start >= order.lastIndex) return
+        val slots = order.subList(start, order.size)
+        val present = slots.toHashSet()
+        var index = 0
+        for (id in tail) if (id in present) slots[index++] = id
+    }
+}
+
 /**
  * The posts of [all] that can be shown, in an order that never moves anything already on screen. A post shows as soon
  * as it's ready (no pictures to check, or checked); one that becomes ready after posts below it are showing joins at
  * the end instead of pushing in between, and one that comes before everything shown (a refresh) joins at the top.
  */
 @Composable
-fun rememberSteady(all: List<Post>): List<Post> {
+fun rememberSteady(
+    all: List<Post>, leadIds: Set<String> = emptySet(), settledTail: List<String> = emptyList(),
+): List<Post> {
+    val settled = remember { TailOrder() }
     val order = remember { mutableListOf<String>() }
-    return remember(all) {
+    val pending = remember { mutableSetOf<String>() }
+    return remember(all, leadIds, settledTail) {
         val ready = all.filter { !it.picturesPending }
         val byId = ready.associateBy { it.id }
         val place = all.withIndex().associate { (i, p) -> p.id to i }
@@ -346,7 +452,17 @@ fun rememberSteady(all: List<Post>): List<Post> {
         val fresh = ready.filter { it.id !in known }
         val (above, below) = fresh.partition { (place[it.id] ?: 0) < firstShown && order.isNotEmpty() }
         order.addAll(0, above.map { it.id })
-        order.addAll(below.map { it.id })
+        // Only newly arrived rows can continue the leading response. A delayed photo
+        // still joins at the end, so it cannot move existing text.
+        val end = if (leadIds.isEmpty()) -1 else order.indexOfLast { it in leadIds }
+        if (end >= 0 && below.isNotEmpty()) {
+            val (more, late) = below.partition { it.id in leadIds && it.id !in pending }
+            order.addAll(end + 1, more.map { it.id })
+            order.addAll(late.map { it.id })
+        } else order.addAll(below.map { it.id })
+        pending.clear()
+        if (leadIds.isNotEmpty()) all.forEach { if (it.picturesPending && it.id in leadIds) pending += it.id }
+        settled.apply(order, settledTail)
         order.mapNotNull { byId[it] }
     }
 }

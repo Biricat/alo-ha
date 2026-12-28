@@ -59,6 +59,14 @@ expect fun autoplayAllowed(mode: AutoplayMode): Boolean
 /** Updated by the OS when the connection changes, including while the feed stays on screen. */
 internal expect fun meteredConnection(): Boolean
 internal expect fun onlineConnection(): Boolean
+internal expect fun constrainedConnection(): Boolean
+
+/** System Low Data Mode applies even when the app's metered-only preference is off. */
+internal fun shouldSaveData(dataSaver: Boolean, metered: Boolean, constrained: Boolean) =
+    constrained || (dataSaver && metered)
+
+/** Offline readers can still reveal prepared rows. Only new speculative requests pause. */
+internal fun allowPrefetch(online: Boolean, savingData: Boolean) = online && !savingData
 
 internal val Post.mediaRevealKey get() = "media:$id"
 

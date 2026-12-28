@@ -508,6 +508,18 @@ private fun Removable(text: String, action: String, note: String? = null, networ
 
 // ---------------- custom feed editor ----------------
 
+/** An offscreen first page may finish normally, but only its visible reader can start a directory search. */
+@Composable
+internal fun CustomFeedExpansion(vm: FeedViewModel, tab: HomeTab) {
+    if (tab.source?.account != CustomFeed.CUSTOM || LocalCovered.current || !vm.canPrepareFeed) return
+    val state = vm.feed(tab)
+    if (!state.loaded || state.loading) return
+    androidx.lifecycle.compose.LifecycleResumeEffect(vm, tab.key, state.version) {
+        val stop = vm.widenCustom(tab)
+        onPauseOrDispose { stop() }
+    }
+}
+
 /**
  * A custom feed is a recipe: what it shows (hashtags, words, people, communities, servers, each limited to some
  * networks or servers if you like) and what it never shows. The Preview tab is the real feed, live as you change the
@@ -522,6 +534,7 @@ fun CustomFeedEditor(vm: FeedViewModel, id: String?) {
     // The preview follows the recipe, not the name.
     LaunchedEffect(draft.copy(name = "")) { tab = vm.previewFeed(draft.copy(name = "")) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.endPreview() } }
+    tab?.let { CustomFeedExpansion(vm, it) }
     val state = tab?.let { vm.feed(it) }
     val still = reduceMotion()
     val pager = androidx.compose.foundation.pager.rememberPagerState { 2 }
@@ -761,7 +774,7 @@ private fun Preview(vm: FeedViewModel, draft: CustomFeed, tab: HomeTab?, state: 
         when {
             posts.isEmpty() && (state.loading || !state.loaded) -> Loading()
             posts.isEmpty() -> EmptyScreen("Nothing comes through with this recipe right now.")
-            else -> PostFeed(vm, posts, vm.view.display, vm.filter.cw, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore)
+            else -> PostFeed(vm, posts, vm.view.display, vm.filter.cw, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore, pageRetry = vm.pageRetry(tab))
         }
     }
 }

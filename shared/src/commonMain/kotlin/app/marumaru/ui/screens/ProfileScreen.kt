@@ -30,6 +30,7 @@ import app.marumaru.net.list
 import app.marumaru.networks.loops.Loops
 import app.marumaru.text.compact
 import app.marumaru.ui.state.FeedViewModel
+import app.marumaru.ui.state.appendPage
 import app.marumaru.ui.state.Route
 import app.marumaru.ui.text.PostBody
 import app.marumaru.ui.text.RichName
@@ -88,9 +89,10 @@ fun ProfileScreen(vm: FeedViewModel, ref: ProfileRef, known: Person? = null) {
 /** A profile header and that person's posts. Used for other people and for each of your own accounts. */
 @Composable
 fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = PaddingValues(), known: Person? = null, onLoaded: (Person) -> Unit = {}) {
-    var attempt by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<Result<Profile>?>(null) }
-    LaunchedEffect(ref, attempt) { result = runCatching { vm.profile(ref) }.onSuccess { onLoaded(it.person) } }
+    val generation = vm.feedGeneration
+    var attempt by remember(ref, generation) { mutableIntStateOf(0) }
+    var result by remember(ref, generation) { mutableStateOf<Result<Profile>?>(null) }
+    LaunchedEffect(ref, generation, attempt) { result = runCatching { vm.profile(ref) }.onSuccess { onLoaded(it.person) } }
     // Pictures are checked once the posts are on screen (their media covered until then).
     LaunchedEffect(result) {
         val p = result?.getOrNull() ?: return@LaunchedEffect
@@ -111,29 +113,41 @@ fun ProfileContent(vm: FeedViewModel, ref: ProfileRef, pad: PaddingValues = Padd
             val shorts = ref.network == Network.Loops
             val display = vm.view.display.copy(layout = when (ref.network) { Network.Pixelfed -> Layout.Grid; Network.Loops -> Layout.Shorts; else -> Layout.Adaptive })
             // Older posts load as you near the end, page after page.
-            var loadingMore by remember(ref) { mutableStateOf(false) }
+            var loadingMore by remember(ref, generation) { mutableStateOf(false) }
+            val consumed = remember(ref, generation) { mutableSetOf<String>() }
+            var pageError by remember(ref, generation) { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
+            fun loadPage(retry: Boolean) {
+                val cursor = profile.next ?: return
+                if (loadingMore || !retry && pageError != null) return
+                loadingMore = true
+                scope.launch {
+                    try {
+                        val page = vm.profileMore(ref, profile)
+                        if (generation == vm.feedGeneration) {
+                            val now = result?.getOrNull() ?: return@launch
+                            result = Result.success(now.appendPage(cursor, page, consumed))
+                            consumed += cursor
+                            pageError = null
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (generation == vm.feedGeneration) pageError = e.friendly
+                    } finally {
+                        loadingMore = false
+                    }
+                }
+            }
             androidx.compose.foundation.layout.Column(if (shorts) Modifier.padding(pad) else Modifier) {
             if (shorts) ProfileHeader(vm, profile.person)
             PostFeed(
                 vm, rememberSteady(profile.posts.filtered(vm.filter.copy(networks = Network.entries.toSet(), reposts = true, replies = true, mediaOnly = false, sort = Sort.Latest), keepOrder = true)),
                 display, vm.filter.cw, Modifier.weight(1f), contentPadding = if (shorts) PaddingValues() else pad, header = { ProfileHeader(vm, profile.person) },
                 loadingMore = loadingMore,
-                onLoadMore = {
-                    if (!loadingMore && profile.next != null) {
-                        loadingMore = true
-                        scope.launch {
-                            val page = runCatching { vm.profileMore(ref, profile) }
-                            // Merge into what's on screen now: pictures checked while the page loaded must stay checked.
-                            val now = result?.getOrNull() ?: profile
-                            result = Result.success(page.fold({ pg ->
-                                val known = now.posts.mapTo(HashSet()) { it.id }
-                                now.copy(posts = now.posts + pg.posts.filter { it.id !in known }, next = pg.next?.takeIf { it != profile.next })
-                            }, { now.copy(next = null) }))
-                            loadingMore = false
-                        }
-                    }
-                },
+                onLoadMore = { loadPage(false) },
+                pageRetry = pageError?.let { PageRetry(it) { loadPage(true) } },
+                pageInfo = PageInfo(profile.next != null, round = consumed.size),
             )
             }
         }

@@ -44,8 +44,8 @@ object Loops {
     // ---------- reading ----------
 
     /** One page of [path] (under /api), mapped as videos. */
-    fun page(host: String, path: String, token: String?, via: String?, cursor: String?): Page {
-        val r = get(join("${base(host)}$path", cursor?.let { "cursor=${enc(it)}" }), token)
+    fun page(host: String, path: String, token: String?, via: String?, cursor: String?, reader: kotlinx.coroutines.Job? = null): Page {
+        val r = get(join("${base(host)}$path", cursor?.let { "cursor=${enc(it)}" }), token, reader = reader)
         val list = r["data"].list
         return Page(list.map { post(it, host, via) }, r["meta"]["next_cursor"].str?.takeIf { list.isNotEmpty() })
     }
@@ -56,7 +56,7 @@ object Loops {
         else if (cursor == null) page(host, "/web/feed", null, null, null).copy(next = null)
         else Page(emptyList(), null)
 
-    fun following(a: Account, cursor: String?) = page(a.host, "/v1/feed/following", a.token, a.key, cursor)
+    fun following(a: Account, cursor: String?, reader: kotlinx.coroutines.Job? = null) = page(a.host, "/v1/feed/following", a.token, a.key, cursor, reader)
     fun local(a: Account, cursor: String?) = page(a.host, "/v1/feed/local", a.token, a.key, cursor)
     /**
      * #[tag] on [host]. Loops only has feeds for the tags trending there, found by their exact spelling ("Cat", not

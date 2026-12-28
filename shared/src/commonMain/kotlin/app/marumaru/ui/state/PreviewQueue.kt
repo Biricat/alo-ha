@@ -1,5 +1,6 @@
 package app.marumaru.ui.state
 
+import app.marumaru.net.normalizedServer
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.platform.urlHost
 import app.marumaru.ui.platform.platformContext
@@ -23,16 +24,15 @@ internal data class Preview(val url: String, val width: Int, val height: Int)
 /** A thumbnail may live on a different server than its post. Group by the serving
  * authority and never send speculative requests to a signed-in private host. */
 internal fun previewServer(url: String): String? {
-    if (!url.startsWith("https://", ignoreCase = true)) return null
-    val host = urlHost(url)?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
-    val authority = url.drop(8).substringBefore('/').substringBefore('?').substringBefore('#').lowercase()
-    if ('@' in authority || '\\' in authority) return null
-    val rawPort = authority.substringAfterLast(']').substringAfterLast(':', "")
-    val port = if (rawPort.isEmpty()) 443 else rawPort.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-    val name = host.trimEnd('.')
-    val server = if (port == 443) name else "$name:$port"
-    if (PrivateNet.imageSession(host) != null || PrivateNet.imageSession(name) != null ||
-        PrivateNet.imageSession(authority) != null || PrivateNet.imageSession("$name:$port") != null) return null
+    if (!url.startsWith("https://", ignoreCase = true) || url.any { it == '\\' || it.isWhitespace() || it.isISOControl() }) return null
+    val authority = url.drop(8).substringBefore('/').substringBefore('?').substringBefore('#')
+    val server = normalizedServer(authority).ifEmpty { return null }
+    // Require the platform parser and the raw authority to agree. Skip ambiguous spellings
+    // (including zero-padded ports) instead of widening the set of speculative destinations.
+    val host = urlHost(url)?.lowercase()?.trimEnd('.')?.takeIf { it.isNotEmpty() } ?: return null
+    val port = authority.substringAfterLast(']').substringAfterLast(':', "")
+    val expected = if (port.isEmpty() || port == "443") host else "$host:$port"
+    if (server != expected || PrivateNet.privateImageServer(server)) return null
     return server
 }
 

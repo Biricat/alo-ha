@@ -42,7 +42,8 @@ internal fun PreviewWindow.requests(posts: List<Post>, filter: FilterSpec, small
         val media = post.media.firstOrNull() ?: continue
         val url = media.preview ?: continue
         if (url != media.feedImage(false) || !publicPreview(url) || result.any { it.url == url }) continue
-        val h = (w / (media.aspect ?: 1f).coerceIn(0.5f, 2f)).roundToInt().coerceIn(1, if (small) 960 else 1440)
+        val aspect = media.aspect?.takeIf { it.isFinite() && it > 0 } ?: 1f
+        val h = (w / aspect.coerceIn(0.5f, 2f)).roundToInt().coerceIn(1, if (small) 960 else 1440)
         result += Preview(url, w, h)
         if (result.size == if (small) 2 else 6) break
     }
@@ -57,7 +58,7 @@ internal fun PreparePreviews(
     current: Boolean,
     window: () -> PreviewWindow?,
 ) {
-    if (!current || LocalCovered.current || display.media == MediaMode.Hidden || vm.savingData) return
+    if (!current || LocalCovered.current || display.media == MediaMode.Hidden || !vm.canPrepareFeed) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
     if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return
     val rows by rememberUpdatedState(posts)

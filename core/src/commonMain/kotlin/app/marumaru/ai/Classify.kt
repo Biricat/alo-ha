@@ -8,6 +8,7 @@ import app.marumaru.net.json
 import kotlin.math.exp
 import kotlin.math.sqrt
 import app.marumaru.platform.Lru
+import app.marumaru.platform.sha256
 import app.marumaru.platform.filesDir
 import app.marumaru.platform.joinPath
 import app.marumaru.platform.readFileText
@@ -99,10 +100,25 @@ object Classify {
         /** False when the pictures were only checked for nudity ([check]), not named yet. */
         val named: Boolean = true)
 
-    /**
-     * Labels by post id (+ whether its pictures were checked), kept on disk so no post is ever labelled twice, even
-     * across launches. The most recently used 20,000 are kept.
-     */
+    // An edit can replace the media without changing the post id. Keep URLs and
+    // account identifiers out of new picture-cache keys, including signed previews.
+    internal fun pictureKey(p: Post): String {
+        val identity = buildString {
+            fun field(s: String) { append(s.length).append(':').append(s) }
+            field(p.network.name)
+            field(p.host)
+            field(p.via.orEmpty())
+            field(p.id)
+            for (m in p.media) {
+                field(m.url)
+                field(m.preview.orEmpty())
+                append(if (m.video) 'v' else 'i')
+            }
+        }
+        return "media:" + sha256(identity.encodeToByteArray()).toHexString()
+    }
+
+    /** Text labels and picture verdicts share the same bounded on-device cache. */
     private val results: Lru<String, Saved> by lazy {
         val saved = runCatching { json.decodeFromString<Map<String, Saved>>(readFileText(resultsFile)) }.getOrNull().orEmpty()
         Lru<String, Saved>(AppConfig.LABELS_KEEP).apply { saved.forEach { (k, v) -> set(k, v) } }
@@ -123,8 +139,9 @@ object Classify {
         }
     }
 
-    /** Whether [id]'s pictures were already checked (this run or an earlier one). */
-    fun picturesKnown(id: String) = results.containsKey(id + true)
+    /** A cache hit must carry its verdict, even when text classification is disabled. */
+    fun cachedPictures(p: Post, requireLabels: Boolean): Saved? =
+        results[pictureKey(p)]?.takeIf { !requireLabels || it.named }
 
     /** Starts reading the saved labels from disk now, so the first feed doesn't wait for it. */
     fun warmUp() = saving.launch { results.containsKey("") }
@@ -146,26 +163,32 @@ object Classify {
      */
     suspend fun check(p: Post, priority: Int = 0): Post? = coroutineScope {
         val quoted = p.quoted?.let { q -> check(q, priority) ?: return@coroutineScope null }
-        results[p.id + true]?.let { done -> return@coroutineScope p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = quoted) }
+        val key = pictureKey(p)
+        results[key]?.let { done -> return@coroutineScope p.copy(imageLabels = done.imageLabels, nudity = done.nudity, quoted = quoted) }
         val seen = looked(p).map { u -> async { picture(u, priority, nudity = true, labels = false) } }.awaitAll()
         if (null in seen) return@coroutineScope null
         val out = p.copy(nudity = seen.any { it!!.nudity }, quoted = quoted)
-        results[p.id + true] = Saved(out.topics, out.emotion, emptyList(), out.nudity, named = false)
+        results[key] = Saved(out.topics, out.emotion, emptyList(), out.nudity, named = false)
         saveSoon()
         out
     }
 
     private suspend fun label(p: Post, images: Boolean, priority: Int = 0): Post {
-        val checked = if (images) results[p.id + true]?.takeIf { !it.named } else null
-        // A post whose pictures were checked has its text labels too.
-        (results[p.id + images] ?: if (!images) results[p.id + true] else null)?.takeIf { it.named }
+        val key = if (images) pictureKey(p) else p.id + false
+        val cached = results[key]
+        val checked = cached?.takeIf { images && !it.named }
+        cached?.takeIf { it.named }
             ?.let { done -> return p.copy(topics = done.topics, emotion = done.emotion, imageLabels = done.imageLabels, nudity = done.nudity, quoted = p.quoted?.let { label(it, images, priority) }) }
-        val seen = if (!images) emptyList() else coroutineScope { looked(p).map { u -> async { picture(u, priority, nudity = checked == null, labels = true) } }.awaitAll().filterNotNull() }
+        val urls = if (images) looked(p) else emptyList()
+        val seen = if (urls.isEmpty()) emptyList() else coroutineScope { urls.map { u -> async { picture(u, priority, nudity = checked == null, labels = true) } }.awaitAll().filterNotNull() }
         val labels = seen.flatMap { it.labels }.distinct()
         val l = withContext(Dispatchers.Default) { text(listOfNotNull(p.title, p.cw, p.text).joinToString("\n"), labels) }
         val out = p.copy(topics = l.topics, emotion = l.emotion, imageLabels = labels, nudity = checked?.nudity ?: seen.any { it.nudity }, quoted = p.quoted?.let { label(it, images, priority) })
-        results[p.id + images] = Saved(out.topics, out.emotion, out.imageLabels, out.nudity)
-        saveSoon()
+        // A partially downloaded set is never proof that all its images were checked.
+        if (seen.size == urls.size) {
+            results[key] = Saved(out.topics, out.emotion, out.imageLabels, out.nudity)
+            saveSoon()
+        }
         return out
     }
 

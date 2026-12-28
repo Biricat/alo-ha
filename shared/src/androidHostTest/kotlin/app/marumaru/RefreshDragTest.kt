@@ -79,6 +79,32 @@ class RefreshDragTest {
         }
     }
 
+    @Test fun releasedMarkAdvancesBeforeTheRequestAndResetsOnTheNextPull() = runBlocking {
+        var requests = 0
+        lateinit var drag: RefreshDrag
+        drag = RefreshDrag(100f, this, false, {}) {
+            assertTrue(drag.round(0f) > 0f)
+            requests++
+        }
+        drag.down(100f)
+        assertEquals(0f, drag.round(.4f))
+        drag.onPreFling(Velocity.Zero)
+        assertEquals(1, requests)
+        assertTrue(drag.round(.99f) in 0f..0.05f)
+        drag.setRefreshing(false)
+        drag.up(10f)
+        assertEquals(0f, drag.round(.4f))
+        drag.up(100f)
+        drag.cancelDrag()
+    }
+
+    @Test fun reducedMotionDoesNotAdvanceTheMarkOnRelease() = runBlocking {
+        val drag = RefreshDrag(100f, this, true, {}, {})
+        drag.down(110f)
+        drag.onPreFling(Velocity.Zero)
+        assertEquals(0f, drag.round(.5f))
+    }
+
     @Test fun onlyChangedReactionsGiveFeedback() {
         val cues = mutableListOf<HapticFeedbackType>()
         val feedback = object : HapticFeedback {

@@ -35,6 +35,7 @@ import app.marumaru.model.Media
 import app.marumaru.model.MediaMode
 import app.marumaru.model.Network
 import app.marumaru.model.Post
+import app.marumaru.model.passesContent
 import app.marumaru.model.Spacing
 import app.marumaru.model.TimeStyle
 import app.marumaru.model.cleanHost
@@ -605,9 +606,34 @@ private fun LinkCardView(c: LinkCard) {
     }
 }
 
+/** Quotes, linked posts and reply parents can arrive without ever passing through feed tagging.
+ * Start covered in the same frame as an edit or account change. The outer text needn't wait. */
+@Composable
+private fun embeddedPost(post: Post): Post? {
+    val env = LocalPostEnv.current
+    val vm = env.vm ?: return post
+    val filter = vm.filter
+    if (!post.passesContent(filter)) return null
+    if (post.media.isEmpty() || !vm.understandImages || filter.trusts(post)) return post
+    val state = remember(vm, post, filter, vm.understandPosts, vm.savingData) {
+        mutableStateOf(vm.preparePictures(post))
+    }
+    val current = state.value
+    if (current.picturesPending && env.display.media != MediaMode.Hidden && env.contentOpen(post)) {
+        LaunchedEffect(state) { state.value = vm.checkOne(current) }
+    }
+    return current.takeIf { it.passesContent(filter) }
+}
+
 /** A quoted post inside another: author, a few lines, and its first photo. Tapping opens it. */
 @Composable
-private fun QuotedPost(q: Post) {
+private fun QuotedPost(post: Post) {
+    val q = embeddedPost(post) ?: return
+    CwGate(q) { QuotedCard(q) }
+}
+
+@Composable
+private fun QuotedCard(q: Post) {
     val env = LocalPostEnv.current
     val shape = RoundedCornerShape(12.dp)
     Column(
@@ -623,6 +649,7 @@ private fun QuotedPost(q: Post) {
         }
         q.title?.let { Text(it, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         if (q.text.isNotBlank()) PostBody(q, maxLines = 6, style = MaterialTheme.typography.bodyMedium)
+        if (env.display.media == MediaMode.Hidden) return@Column
         q.media.firstOrNull()?.let { m ->
             MediaImage(q, m, Modifier.fillMaxWidth().aspectRatio((m.aspect ?: 1.6f).coerceIn(1f, 2f)).clip(RoundedCornerShape(8.dp)), opensViewer = false)
         }
@@ -821,13 +848,15 @@ private fun Stat(icon: ImageVector, n: Int?, describe: ((Int) -> String)?, activ
     }
 }
 
+private fun PostEnv.contentOpen(p: Post) = p.cw == null || cwMode == CwMode.Show || "cw:${p.id}" in revealed
+
 /** Shows [content] directly, or behind a content-warning gate when the view collapses CWs. */
 @Composable
 private fun CwGate(p: Post, content: @Composable () -> Unit) {
     val env = LocalPostEnv.current
     val key = "cw:${p.id}"
     if (p.cw == null) return content()
-    val open = env.cwMode == CwMode.Show || key in env.revealed
+    val open = env.contentOpen(p)
     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
         Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(uiText.contentWarningText(p.cw), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
@@ -971,8 +1000,9 @@ fun TimelinePost(p: Post, divider: Boolean = true, lineUp: Boolean = false, line
     val env = LocalPostEnv.current
     // A reply in a feed comes with the post it answers: that first, joined by a thread line (an opened thread shows it anyway).
     if (p.parent != null && env.op == null) {
-        TimelinePost(p.parent!!, divider = false, lineDown = true)
-        TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = true)
+        val parent = embeddedPost(p.parent!!)
+        if (parent != null) TimelinePost(parent, divider = false, lineDown = true)
+        TimelinePost(p.copy(parent = null, replyingTo = null), divider, lineUp = parent != null)
         return
     }
     val line = MaterialTheme.colorScheme.outlineVariant

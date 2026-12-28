@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -24,8 +25,17 @@ internal class RefreshDrag(
     private var distance by mutableFloatStateOf(0f)
     private var returnJob: Job? = null
     private var busy = false
+    private var releasePhase by mutableFloatStateOf(0f)
     private var cued = false
-    private var dragging = false
+    private var dragging by mutableStateOf(false)
+
+    // Advance the mark as soon as the gesture commits, even when ready rows arrive
+    // before the loading animation starts. Keep turning forwards as the spring returns.
+    fun round(progress: Float): Float = when {
+        still || dragging -> 0f
+        releasePhase == 0f -> progress
+        else -> (releasePhase + progress) % 1f
+    }
 
     val distanceFraction: Float get() {
         val pull = distance / threshold
@@ -37,6 +47,7 @@ internal class RefreshDrag(
         if (busy || y == 0f || distance <= 0f && y < 0f) return Offset.Zero
         returnJob?.cancel()
         dragging = true
+        releasePhase = 0f
         val before = distance
         distance = (before + y).coerceAtLeast(0f)
         if (!cued && distance >= threshold) {
@@ -59,6 +70,7 @@ internal class RefreshDrag(
         dragging = false
         cued = false
         busy = refresh
+        if (refresh && !still) releasePhase = 0.02f
         settle(if (refresh) threshold else 0f)
         if (refresh) request()
         return if (consume) Velocity(0f, available.y) else Velocity.Zero
@@ -89,6 +101,7 @@ internal class RefreshDrag(
             animate(distance, target, animationSpec = spring(dampingRatio = 1f, stiffness = 650f)) { value, _ ->
                 distance = value.coerceAtLeast(0f)
             }
+            if (target == 0f) releasePhase = 0f
         }
     }
 }

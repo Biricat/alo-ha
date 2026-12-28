@@ -55,6 +55,7 @@ import app.marumaru.features.Moderation
 import app.marumaru.features.Servers
 import app.marumaru.model.CommentRules
 import app.marumaru.model.FilterSpec
+import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.model.ThemeMode
 import app.marumaru.model.cleanHost
@@ -72,6 +73,7 @@ import app.marumaru.ui.screens.CommentRulesScreen
 import app.marumaru.ui.screens.ComposeScreen
 import app.marumaru.ui.screens.ConnectionsScreen
 import app.marumaru.ui.screens.CustomFeedEditor
+import app.marumaru.ui.screens.CustomFeedExpansion
 import app.marumaru.ui.screens.DiscoverScreen
 import app.marumaru.ui.screens.EditProfileScreen
 import app.marumaru.ui.screens.FeedsScreen
@@ -94,6 +96,8 @@ import app.marumaru.ui.screens.NetworkLogo
 import app.marumaru.ui.screens.NothingHere
 import app.marumaru.ui.screens.OnboardingScreen
 import app.marumaru.ui.screens.PostFeed
+import app.marumaru.ui.screens.PageInfo
+import app.marumaru.ui.screens.pageRetry
 import app.marumaru.ui.screens.ProfileScreen
 import app.marumaru.ui.screens.ReaderScreen
 import app.marumaru.ui.screens.RelaysScreen
@@ -299,6 +303,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
     SystemBars(if (vm.onboarding) ThemeMode.Dark else vm.view.display.theme)
     AlohaTheme(vm.view.display.theme) {
         var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+        val live = rememberFeedUpdates(vm)
         // Keep the header and You on the same profile, independent of posting preferences.
         val profile = vm.accounts.firstOrNull { it.key == vm.profileKey } ?: vm.accounts.firstOrNull()
         var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -387,7 +392,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
             ) { pad ->
                 places.SaveableStateProvider(tab.name) {
                     when (tab) {
-                        Tab.Home -> HomeScreen(vm, profile, pad, scrollToTop, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
+                        Tab.Home -> HomeScreen(vm, profile, pad, scrollToTop, live, onOpenSheet = { sheetOpen = true }, onAddAccount = { vm.push(Route.Accounts) })
                         Tab.Discover -> DiscoverScreen(vm, pad)
                         Tab.Compose -> Unit // opens over the tabs
                         Tab.Inbox -> InboxScreen(vm, pad, inboxFilterOpen, { inboxFilterOpen = it }, onAddAccount = { vm.push(Route.Accounts) })
@@ -554,9 +559,32 @@ fun NavBar(current: Tab, news: Tab? = null, onTap: (Tab) -> Unit, onLongPress: (
     }
 }
 
+/** Keep the three main tabs and at most one selected private network ready. FeedPage still owns
+ * polling, so leaving Home cancels every outstanding check. Never save posts in the activity bundle. */
+@Composable
+private fun rememberFeedUpdates(vm: FeedViewModel): Map<String, FeedUpdates> {
+    val selected by remember(vm) {
+        androidx.compose.runtime.derivedStateOf {
+            vm.homeTabs.getOrNull(vm.homePage)?.takeIf { it.source?.network == Network.Private && it.source.kind == "network" }
+        }
+    }
+    return listOfNotNull(FollowingTab, AllTab, ForYouTab, selected).associate { tab ->
+        val version by remember(vm, tab.key) { androidx.compose.runtime.derivedStateOf { vm.feed(tab).version } }
+        val follows = if (tab == AllTab) null else vm.localFollows
+        val updates = remember(vm, tab.key, vm.feedGeneration, version, vm.profileKey, vm.filter, vm.checkRevision, vm.view.display, vm.browseHosts, follows) {
+            vm.updatesFor(tab)
+        }
+        androidx.compose.runtime.DisposableEffect(updates) { onDispose { updates.retire() } }
+        tab.key to updates
+    }
+}
+
 /** Home: the app bar, then Following / All tabs that swipe sideways. */
 @Composable
-fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scrollToTop: Int, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+private fun HomeScreen(
+    vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scrollToTop: Int,
+    live: Map<String, FeedUpdates>, onOpenSheet: () -> Unit, onAddAccount: () -> Unit,
+) {
     val tabs = vm.homeTabs
     // Remember the open tab across bottom-tab switches, which dispose this screen.
     val still = reduceMotion()
@@ -609,16 +637,17 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
             }
         },
     ) { pad ->
-        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1, key = { tabs.getOrNull(it)?.key ?: it }) { page ->
+        HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), key = { tabs.getOrNull(it)?.key ?: it }) { page ->
             val t = tabs.getOrNull(page) ?: return@HorizontalPager
             val current = page == pager.currentPage && page == pager.settledPage
-            FeedPage(vm, t, scrollToTop, current, refresh.getValue(t.key), onOpenSheet, onAddAccount)
+            val updates = live[t.key] ?: remember(t.key) { FeedUpdates { false } }
+            FeedPage(vm, t, scrollToTop, current, refresh.getValue(t.key), updates, onOpenSheet, onAddAccount)
         }
     }
 }
 
 @Composable
-private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Boolean, refresh: HeaderRefresh, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
+private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Boolean, refresh: HeaderRefresh, updates: FeedUpdates, onOpenSheet: () -> Unit, onAddAccount: () -> Unit) {
     // Up to the top when Home is tapped while this page is showing; not when you only come back to it.
     var scrollToTop by remember { mutableIntStateOf(0) }
     var lastTap by remember { mutableIntStateOf(homeTaps) }
@@ -631,12 +660,18 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             vm.refresh(tab)
         }
     }
-    val updates = remember(tab.key, vm.feedGeneration, state.version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, vm.localFollows) {
-        FeedUpdates()
+    val visible = current && !LocalCovered.current
+    if (visible) CustomFeedExpansion(vm, tab)
+    if (visible && tab == ForYouTab) {
+        // A pull can finish after a thread, another tab or a background transition.
+        androidx.lifecycle.compose.LifecycleResumeEffect(vm) {
+            val visit = Any()
+            vm.visibleForYou = visit
+            onPauseOrDispose { if (vm.visibleForYou === visit) vm.visibleForYou = null }
+        }
     }
-    val active = current && !LocalCovered.current && state.loaded && !state.loading &&
-        (tab == FollowingTab || tab == AllTab || tab == ForYouTab)
-    if (active && !vm.savingData && app.marumaru.ui.screens.onlineConnection()) {
+    val active = visible && state.loaded && !state.loading && updates.isCurrent()
+    if (active && vm.canPrepareFeed) {
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
         LaunchedEffect(updates, lifecycle) {
             lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { vm.prepareUpdates(tab, updates) }
@@ -676,7 +711,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             }
         }
         RefreshBox(
-            isRefreshing = pulled,
+            isRefreshing = pulled && state.loading,
             onRefresh = { if (!reveal()) { pulled = true; vm.refresh(tab, force = true) } },
             modifier = Modifier.fillMaxSize(),
             header = refresh,
@@ -684,13 +719,25 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
             // For you is already ranked; everything else follows the chosen sort.
             // Feeds are stored in display order (see FeedViewModel.inOrder), so new posts never reshuffle them.
             val matching = remember(state.posts, vm.filter) { state.posts.filtered(vm.filter, keepOrder = true) }
-            val posts = rememberSteady(matching)
+            // Late picture checks keep their place. Explicit changes of sort start a new order.
+            val posts = androidx.compose.runtime.key(tab.key, vm.feedGeneration, if (tab == ForYouTab) null else vm.filter.sort) {
+                rememberSteady(matching, state.leadIds, state.settledTail)
+            }
+            val pending = remember(state.posts) { state.posts.any { it.picturesPending } }
             when {
                 tab == FollowingTab && vm.accounts.isEmpty() && vm.localFollows.isEmpty() -> EmptyScreen(
                     if (Has.deviceFollows) uiText.emptyFollowingLocal else uiText.emptyFollowing,
                     actions = listOfNotNull(EmptyScreenAction(uiText.followSomeone, Ix.UserAdd) { vm.push(Route.LocalFollows) }.takeIf { Has.deviceFollows }, EmptyScreenAction(uiText.addAccount, Ix.Accounts, onAddAccount)),
                 )
-                state.posts.isEmpty() && state.loading && !pulled -> LateLoading() // the first posts usually land within about a second
+                // A fast failure is provisional until every source has answered.
+                posts.isEmpty() && state.loading -> { if (!pulled) LateLoading() }
+                posts.isEmpty() && state.pageFailures.isNotEmpty() -> NothingHere(vm, "", state.pageFailures.values.toList()) {
+                    vm.loadMore(tab, retry = true)
+                }
+                posts.isEmpty() && matching.isEmpty() && state.hasMore && !state.loading ->
+                    PostFeed(vm, posts, vm.view.display, vm.filter.cw, resetKey = state.version,
+                        onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
+                        current = current, pageInfo = PageInfo(true, vm.pageLatencyMs(tab), state.completedPages, current))
                 state.posts.isEmpty() && state.errors.isNotEmpty() -> NothingHere(vm, "", state.errors) { vm.refresh(tab, force = true) }
                 state.posts.isEmpty() -> EmptyScreen(
                     when {
@@ -701,18 +748,21 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     actions = listOf(EmptyScreenAction(uiText.retry, Ix.Refresh) { vm.refresh(tab, force = true) }),
                 )
                 // Posts that match but whose pictures are still being checked: in a feed of pictures that can take a while.
-                posts.isEmpty() && (matching.isNotEmpty() || state.loading && !pulled) -> LateLoading()
+                posts.isEmpty() && matching.isNotEmpty() -> LateLoading()
                 posts.isEmpty() -> EmptyScreen(
                     uiText.nothingMatchesYourFilters,
                     actions = listOf(EmptyScreenAction(uiText.filters, Ix.Filter, onOpenSheet)),
                 )
-                else -> androidx.compose.runtime.key(revealId) {
-                    PostFeed(
-                        vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
-                        groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
-                        current = current,
-                    )
-                }
+                else -> PostFeed(
+                    vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop,
+                    onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
+                    groupCopies = true, forYou = tab == ForYouTab,
+                    onSeen = if (tab == ForYouTab) vm::seen else { post -> vm.markSeen(tab, post) },
+                    onDwell = if (tab == ForYouTab) vm::dwelled else null,
+                    resetKey = state.version, revealId = revealId, onScrolling = updates::scrolling,
+                    current = current, pageRetry = vm.pageRetry(tab),
+                    pageInfo = PageInfo(state.hasMore || pending, vm.pageLatencyMs(tab), state.completedPages, current && !state.loading),
+                )
             }
             if (active && available) {
                 Surface(
