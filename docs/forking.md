@@ -25,17 +25,17 @@ Try [Cove, a one-server example](../examples/cove/README.md), before creating a 
 GitHub can't make a fork of a public repository private, now or later, so choose before you add anything of yours. What was
 pushed to a public fork can stay reachable after you delete it.
 
-**Public:** press **Fork** on [Alo-ha's page](https://github.com/alekoii/alo-ha), then
+**Public:** press **Fork** on [Alo-ha's page](https://github.com/Biricat/alo-ha), then
 
 ```
 git clone https://github.com/you/alo-ha.git my-app && cd my-app
-git remote add upstream https://github.com/alekoii/alo-ha.git
+git remote add upstream https://github.com/Biricat/alo-ha.git
 ```
 
 **Private:** make a new, empty, private repository on GitHub, then
 
 ```
-git clone https://github.com/alekoii/alo-ha.git my-app && cd my-app
+git clone https://github.com/Biricat/alo-ha.git my-app && cd my-app
 git remote rename origin upstream
 git remote set-url --push upstream no-pushing-to-alo-ha
 git remote add origin https://github.com/you/my-app.git
@@ -227,3 +227,7 @@ setting that isn't there, a pull request adding it helps every fork.
 - Keep the [license](../LICENSE): Apache 2.0 lets you change and sell the app, in public or in private, and asks you to keep
   its notices.
 - Use your own name and app icon, so people can tell your app from Alo-ha.
+
+## Android updates after a repository rename
+
+For public GitHub releases, set `app.repo` to your own `owner/name`. To keep update checks working through renames, set `app.repoId` to the numeric ID from `gh api repos/OWNER/REPO --jq .id`. The ID is optional and defaults to empty in forks. Leave `app.repo` empty and set `feature.updates=false` to turn off update checks for a private app.

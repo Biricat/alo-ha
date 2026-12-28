@@ -18,7 +18,7 @@ class Brand(root: File) {
         check(unknown.isEmpty()) { "brand/app.properties: unknown setting ${unknown.joinToString()}. The settings are listed in config/app.properties." }
         // Each fork supplies its own reporting address and legal documents.
         val defaults = if (files.size > 1) base + mapOf(
-            "app.contact" to "", "app.website" to "", "app.privacy" to "", "app.terms" to "",
+            "app.repoId" to "", "app.contact" to "", "app.website" to "", "app.privacy" to "", "app.terms" to "",
         ) else base
         values = defaults + own
     }
@@ -45,6 +45,7 @@ class Brand(root: File) {
     val versionCode = match("app.versionCode", Regex("""[1-9]\d*"""), "a whole number").toInt()
     val scheme = match("app.scheme", Regex("""[a-z][a-z0-9+.-]*"""), "lowercase letters, digits, + - or .")
     val repo = match("app.repo", Regex("""([\w.-]+/[\w.-]+)?"""), "owner/name, or empty")
+    val repoId = match("app.repoId", Regex("([1-9][0-9]*)?"), "a positive GitHub repository ID, or empty")
     /** A page of its own, or [file] in the repository on GitHub; empty where there's neither. */
     private fun page(key: String, file: String) = link(key).ifEmpty { if (repo.isEmpty()) "" else "https://github.com/$repo/$file" }
     val contact = match("app.contact", Regex("""(https://\S+|[^\s@/:]+@[^\s@/:]+\.[^\s@/:]+)?"""), "an https:// address or an email, or empty")
@@ -89,6 +90,7 @@ class Brand(root: File) {
             |    const val ID = ${q(id)}
             |    const val SCHEME = ${q(scheme)}
             |    const val REPO = ${q(repo)}
+            |    const val REPO_ID = ${q(repoId)}
             |    const val TAGLINE = ${q(text("app.tagline"))}
             |    const val WEBSITE = ${q(link("app.website"))}
             |    const val ANDROID_AUTH_HOST = ${q(androidAuthHost)}

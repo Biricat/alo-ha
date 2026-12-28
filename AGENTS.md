@@ -64,7 +64,7 @@ gh repo view --json nameWithOwner,isFork,visibility    # if gh is there
 | What you find | What it is | What to do |
 |---|---|---|
 | `brand/app.properties` exists | Someone's own app | The rules below |
-| No `brand/`, and `origin` is `alekoii/alo-ha` | Alo-ha | Part 1 |
+| No `brand/`, and `origin` is `Biricat/alo-ha` | Alo-ha | Part 1 |
 | No `brand/`, and `origin` is another repository | A copy to contribute from, or an app not set up yet | Ask which |
 
 Don't go by "forked from" on GitHub alone: private copies aren't forks to GitHub, but they are apps like any other.
@@ -90,7 +90,7 @@ Don't go by "forked from" on GitHub alone: private copies aren't forks to GitHub
   [docs/signing.md](docs/signing.md); the person enters passwords, not you.
 
 Updates: `git fetch upstream && git merge upstream/main`, then see what's new in `config/app.properties`. No `upstream`? Add
-`https://github.com/alekoii/alo-ha.git`. In a private copy also run
+`https://github.com/Biricat/alo-ha.git`. In a private copy also run
 `git remote set-url --push upstream no-pushing-to-alo-ha`.
 
 ## Setting up a private network

@@ -4,7 +4,7 @@ Alo-ha brings your social networks together in one feed on **Android and iOS**. 
 
 [Website](https://aloha.biricat.com/) · [Support](https://aloha.biricat.com/support/) · [Privacy](https://aloha.biricat.com/privacy/) · [Terms](https://aloha.biricat.com/terms/)
 
-Compare [features and limits by network](docs/networks.md). See what’s planned for Alo-ha on the [public roadmap](https://github.com/users/alekoii/projects/1/views/2).
+Compare [features and limits by network](docs/networks.md). See what’s planned for Alo-ha on the [public roadmap](https://github.com/users/Biricat/projects/1/views/2).
 
 | Timeline | Gallery | Compact | Shorts |
 | --- | --- | --- | --- |
@@ -31,11 +31,13 @@ Long-press **Home** and choose **Display** to change the layout or how media app
 
 ### Android
 
-Download an APK from [Releases](https://github.com/alekoii/alo-ha/releases) or [build the Android app](#build-for-android). Most phones use `arm64-v8a`. Alo-ha requires Android 8.0 or later. Translation needs a 64-bit device.
+Download an APK from [Releases](https://github.com/Biricat/alo-ha/releases) or [build the Android app](#build-for-android). Most phones use `arm64-v8a`. Alo-ha requires Android 8.0 or later. Translation needs a 64-bit device.
 
 **Moving from 0.4.0 or earlier?** Version 0.4.1 installs as a separate app. Your accounts, drafts and settings won’t transfer automatically. Before removing the old app, back up any Nostr private keys, copy drafts you want to keep and make sure you can sign in to the new app.
 
-Alo-ha checks for updates once a day under Settings → About. You can also track [Alo-ha on GitHub](https://github.com/alekoii/alo-ha) with [Obtainium](https://github.com/ImranR98/Obtainium). If you tracked the old app, add the new installation separately.
+**Already on 0.4.1?** Install [0.4.2 or later](https://github.com/Biricat/alo-ha/releases/latest) over your current app once. Version 0.4.1 cannot find updates after the GitHub account rename. No uninstall is needed.
+
+Alo-ha checks for updates once a day under Settings → About. You can also track [Alo-ha on GitHub](https://github.com/Biricat/alo-ha) with [Obtainium](https://github.com/ImranR98/Obtainium). If you tracked the old app, add the new installation separately.
 
 ### iPhone
 
@@ -82,7 +84,7 @@ For a release build, follow the [iPhone archive and device checklist](docs/ios-r
 
 [Translate Alo-ha](docs/translating.md) for Android and iPhone.
 
-Report bugs in [Issues](https://github.com/alekoii/alo-ha/issues). See the [Code of Conduct](CODE_OF_CONDUCT.md).
+Report bugs in [Issues](https://github.com/Biricat/alo-ha/issues). See the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

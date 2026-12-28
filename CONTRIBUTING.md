@@ -1,6 +1,6 @@
 # Contributing to Alo-ha
 
-Pick a small, open item from the [roadmap](https://github.com/users/alekoii/projects/1/views/2). Check the linked issue, its acceptance criteria and any open pull requests. If the scope is unclear, describe one reproducible case before changing shared behavior.
+Pick a small, open item from the [roadmap](https://github.com/users/Biricat/projects/1/views/2). Check the linked issue, its acceptance criteria and any open pull requests. If the scope is unclear, describe one reproducible case before changing shared behavior.
 
 ## Start from a clean checkout
 
@@ -9,7 +9,7 @@ Fork the repository on GitHub. Replace YOUR-LOGIN below with your username. Use 
 ```sh
 git clone https://github.com/YOUR-LOGIN/alo-ha.git
 cd alo-ha
-git remote add upstream https://github.com/alekoii/alo-ha.git
+git remote add upstream https://github.com/Biricat/alo-ha.git
 git switch -c fix/inbox-label
 java -version
 ```
@@ -81,6 +81,6 @@ git diff --check
 ./gradlew :core:testAndroidHostTest :shared:testAndroidHostTest :app:assembleDebug
 ```
 
-Launch the app after changing startup or FeedViewModel. Check both platforms for shared UI changes when available. Push your branch to your fork and open a pull request against `alekoii/alo-ha` main. Include the issue, reproduction steps, what changed, checks run, device and OS versions and anything left untested. Verify Android tests, both sample forks and the iPhone build before merging.
+Launch the app after changing startup or FeedViewModel. Check both platforms for shared UI changes when available. Push your branch to your fork and open a pull request against `Biricat/alo-ha` main. Include the issue, reproduction steps, what changed, checks run, device and OS versions and anything left untested. Verify Android tests, both sample forks and the iPhone build before merging.
 
 For a visual change, include before and after screenshots at the same size. For a gesture, include a short recording of a complete and cancelled interaction. Use fictional names, posts and servers such as `home.example`. Crop out unrelated notifications. Never attach real private posts, tokens, signing material, raw account storage or unreviewed logs.
