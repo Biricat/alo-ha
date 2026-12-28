@@ -6,12 +6,6 @@ object Timing {
     const val PREVIEW_SETTLE_MS = 400L
     /** A page shows what arrived within this window together, so it doesn't fill in one source at a time. */
     const val GATHER_MS = 1_000L
-    /** After the first answer to a feed, how long the others get before it shows. */
-    const val CATCH_UP_MS = 1_200L
-    /** How often a page checks whether its first source has answered. */
-    const val FIRST_ANSWER_POLL_MS = 50L
-    /** Pictures at the top of a page get this long to be checked before the page shows. */
-    const val TOP_PICTURES_MS = 1_500L
     /** Background work waits at most this long for the first screen of posts. */
     const val FIRST_SCREEN_MS = 8_000L
     /** Checked pictures land together this often. */

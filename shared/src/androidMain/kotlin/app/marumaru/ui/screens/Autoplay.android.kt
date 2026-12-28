@@ -57,6 +57,8 @@ import androidx.media3.ui.PlayerView
 
 /** One callback for the process. Assume metered until we hear about the active default network. */
 private object Metered : ConnectivityManager.NetworkCallback() {
+    var online by mutableStateOf(false)
+        private set
     var now by mutableStateOf(true)
         private set
 
@@ -66,12 +68,14 @@ private object Metered : ConnectivityManager.NetworkCallback() {
 
     override fun onAvailable(network: android.net.Network) { now = true }
     override fun onCapabilitiesChanged(network: android.net.Network, capabilities: NetworkCapabilities) {
+        online = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
         now = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
-    override fun onLost(network: android.net.Network) { now = true }
+    override fun onLost(network: android.net.Network) { online = false; now = true }
 }
 
 internal actual fun meteredConnection() = Metered.now
+internal actual fun onlineConnection() = Metered.online
 
 /** Whether videos may play on their own right now: the setting, the connection, and Android's "remove animations". */
 actual fun autoplayAllowed(mode: AutoplayMode): Boolean {

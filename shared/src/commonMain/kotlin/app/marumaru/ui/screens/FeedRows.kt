@@ -26,23 +26,39 @@ internal fun translationWindow(last: Int, size: Int): IntRange {
     return first until minOf(first + 12, size)
 }
 
+/** Exclude headers, footers and stale layout positions while a new page is being measured. */
+internal fun List<Post>.visiblePost(index: Int, key: Any, headerRows: Int = 0): Post? =
+    getOrNull(index - headerRows)?.takeIf { it.id == key }
+
 /** Track only visible rows. Reading time follows the post ID across pagination and reaction updates. */
 internal class VisiblePosts {
     private val entered = mutableMapOf<String, Pair<Post, Long>>()
+    private var pausedAt: Long? = null
+    private var hiddenTime = 0L
+
+    /** Keep the same impression when the reader returns to a row after opening a thread. */
+    fun pause(now: Long) {
+        if (pausedAt == null) pausedAt = now
+    }
 
     fun update(rows: List<Post>, now: Long, seen: ((Post) -> Unit)?, dwell: ((Post, Long) -> Unit)?) {
+        pausedAt?.let {
+            hiddenTime += now - it
+            pausedAt = null
+        }
+        val readingTime = now - hiddenTime
         val iterator = entered.iterator()
         while (iterator.hasNext()) {
             val (id, entry) = iterator.next()
             if (rows.none { it.id == id }) {
                 iterator.remove()
-                dwell?.invoke(entry.first, now - entry.second)
+                dwell?.invoke(entry.first, readingTime - entry.second)
             }
         }
         for (row in rows) {
             val current = entered[row.id]
             if (current == null) {
-                entered[row.id] = row to now
+                entered[row.id] = row to readingTime
                 seen?.invoke(row)
             } else if (row !== current.first) {
                 entered[row.id] = row to current.second

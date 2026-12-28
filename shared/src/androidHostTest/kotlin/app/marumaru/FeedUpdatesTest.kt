@@ -1,0 +1,153 @@
+package app.marumaru
+
+import app.marumaru.model.Network
+import app.marumaru.model.Post
+import app.marumaru.net.job
+import app.marumaru.ui.state.FeedUpdates
+import app.marumaru.ui.state.HostTimings
+import kotlin.time.Instant
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeedUpdatesTest {
+    private var now = 1_000_000L
+    private val timings = HostTimings(clock = { now })
+    private val updates = FeedUpdates()
+
+    // Identical labels deliberately hide the server and account. Selecting jobs must never load them.
+    private fun source(host: String?, operation: String = "public", key: String = "$operation:$host") =
+        job("Mastodon", host, operation, key) { error("Unexpected network request") }
+
+    private fun post(id: String, time: Long = 100) =
+        Post(id, Network.Mastodon, "A", "@a", null, Instant.fromEpochMilliseconds(time), id)
+
+    @Test fun chronologicalBatchRequiresStrictlyNewCheckedUnseenPosts() {
+        val current = listOf(post("older", 30), post("newest", 70), post("last", 20))
+        val fresh = post("fresh")
+        val checking = post("checking", 110).copy(picturesPending = true)
+        updates.offer(
+            listOf(post("newest"), post("stale", 69), post("tie", 70), post("read"), checking, fresh, fresh),
+            current, setOf("read"), ranked = false,
+        )
+        assertEquals(listOf(fresh), updates.pending)
+        val checked = checking.copy(picturesPending = false)
+        updates.offer(listOf(fresh, checked), current, emptySet(), ranked = false)
+        assertEquals(listOf(fresh, checked), updates.pending)
+        // Another source published one row in the meantime. The reader saw the other elsewhere.
+        updates.offer(emptyList(), current + checked, setOf(fresh.id), ranked = false)
+        assertTrue(updates.pending.isEmpty())
+    }
+
+    @Test fun rankedBatchKeepsTheSuppliedOrderAndExcludesPrivatePostsEvenWithAnEmptyFeed() {
+        val older = post("interesting", 10)
+        val newer = post("new", 90)
+        val privatePost = post("members").copy(network = Network.Private)
+        updates.offer(listOf(privatePost), emptyList(), emptySet(), ranked = true)
+        assertTrue(updates.pending.isEmpty())
+        updates.offer(
+            listOf(older, post("read"), privatePost, post("checking").copy(picturesPending = true), newer, older),
+            listOf(post("current", 200)), setOf("read"), ranked = true,
+        )
+        assertEquals(listOf(older, newer), updates.pending)
+    }
+
+    @Test fun emptyTimelineAcceptsItsFirstPageAndStopsPollingAtTheBufferLimit() {
+        val posts = (1..(FeedUpdates.LIMIT + 5)).map { post("post-$it") }
+        val sources = listOf(source("one.example"))
+        updates.offer(posts, emptyList(), emptySet(), ranked = false)
+        assertEquals(posts.take(FeedUpdates.LIMIT), updates.pending)
+        assertTrue(updates.next(sources, timings, now).isEmpty())
+        updates.clear()
+        assertTrue(updates.pending.isEmpty())
+        assertEquals(sources, updates.next(sources, timings, now))
+    }
+
+    @Test fun firstSlotUsesActualServerAndOperationAndValuesFreshResults() {
+        val stale = source("stale.example")
+        val slow = source("slow.example")
+        val fast = source("fast.example")
+        timings.record("stale.example", 10, 0, operation = "public")
+        timings.record("slow.example", 900, 3, operation = "public")
+        timings.record("fast.example", 100, 3, operation = "public")
+        timings.record("slow.example", 2, 8, operation = "following")
+        val picks = updates.next(listOf(stale, slow, fast), timings, now)
+        assertEquals(2, picks.size)
+        assertEquals(fast, picks.first())
+    }
+
+    @Test fun aFastPublicReadCanLeadASlowFollowingReadAndTheOrderCanChange() {
+        val following = source("home.example", "following")
+        val publicFeed = source("public.example")
+        val sources = listOf(following, publicFeed)
+        timings.record("home.example", 800, 2, operation = "following")
+        timings.record("public.example", 50, 2, operation = "public")
+        assertEquals(publicFeed, updates.next(sources, timings, now).first())
+        now += 60_000
+        timings.record("home.example", 50, 2, operation = "following")
+        timings.record("public.example", 800, 2, operation = "public")
+        assertEquals(following, updates.next(sources, timings, now).first())
+    }
+
+    @Test fun uncachedHostsCanBeSampledWithoutAttributingMultiHostSourcesToOneServer() {
+        val uncached = source("new.example")
+        val known = source("known.example")
+        timings.record("known.example", 40, 3, operation = "public")
+        assertNull(timings.estimate("new.example", "public"))
+        val picks = updates.next(listOf(source(null), uncached, known), timings, now)
+        assertEquals(listOf(known, uncached), picks)
+        assertNull(timings.estimate("new.example", "public"))
+    }
+
+    @Test fun cooldownAppliesToTheWholeServerAcrossAccountsAndOperationsButNotOtherPorts() {
+        val one = source("Social.example.", "following", "account:one")
+        val two = source("social.example", "following", "account:two")
+        val publicFeed = source("SOCIAL.example")
+        val alternate = source("social.example:8443")
+        val timelines = listOf(one, two, publicFeed)
+        val first = updates.next(timelines, timings, now).single()
+        now += 44_999
+        assertEquals(listOf(alternate), updates.next(timelines + alternate, timings, now))
+        now++
+        val second = updates.next(timelines + alternate, timings, now).single()
+        now += 45_000
+        val third = updates.next(timelines, timings, now).single()
+        assertEquals(timelines.toSet(), setOf(first, second, third))
+    }
+
+    @Test fun retryAfterBlocksSpeculativeReadsOnThatHostUntilItExpires() {
+        val blocked = source("busy.example", "following")
+        val other = source("other.example")
+        timings.record("busy.example", 200, 0, failed = true, retryAfterMs = 120_000, operation = "public")
+        val sources = listOf(blocked, other)
+        assertEquals(listOf(other), updates.next(sources, timings, now))
+        now += 119_999
+        assertTrue(updates.next(listOf(blocked), timings, now).isEmpty())
+        now++
+        assertEquals(listOf(blocked), updates.next(listOf(blocked), timings, now))
+    }
+
+    @Test fun rotatingSlotEventuallyIncludesEvenTheSlowestOfFiveServers() {
+        val sources = (1..5).map { i ->
+            val host = "host$i.example"
+            timings.record(host, 100L * i, 2, operation = "public")
+            source(host)
+        }
+        val sampled = mutableSetOf<String>()
+        repeat(sources.size * 2) {
+            val picks = updates.next(sources, timings, now)
+            assertEquals(2, picks.size)
+            assertEquals(2, picks.map { it.host }.toSet().size)
+            picks.mapTo(sampled) { it.key }
+            now += 60_000
+        }
+        assertEquals(sources.map { it.key }.toSet(), sampled)
+    }
+
+    @Test fun quietFeedsBackOffAndFreshResultsResetTheDelay() {
+        assertEquals(listOf(60_000L, 120_000L, 240_000L, 240_000L), List(4) { updates.delayAfter(false) })
+        assertEquals(30_000L, updates.delayAfter(true))
+        assertEquals(60_000L, updates.delayAfter(false))
+    }
+}

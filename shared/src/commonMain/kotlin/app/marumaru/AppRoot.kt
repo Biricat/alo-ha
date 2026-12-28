@@ -113,6 +113,8 @@ import app.marumaru.ui.screens.WikiScreen
 import app.marumaru.ui.screens.YouScreen
 import app.marumaru.ui.screens.YoutubeScreen
 import app.marumaru.ui.screens.rememberSteady
+import app.marumaru.ui.state.AllTab
+import app.marumaru.ui.state.FeedUpdates
 import app.marumaru.ui.state.FeedViewModel
 import app.marumaru.ui.state.FollowingTab
 import app.marumaru.ui.state.ForYouTab
@@ -362,7 +364,7 @@ private fun AppContent(vm: FeedViewModel, openInbox: String?, onInboxOpened: () 
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)) else Modifier
         Box(Modifier.fillMaxSize().then(sides)) {
             // While a screen covers the tabs, their videos stop (or you'd hear two at once).
-            if (vm.onboarding) OnboardingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null)) {
+            if (vm.onboarding) OnboardingScreen(vm) else androidx.compose.runtime.CompositionLocalProvider(LocalCovered provides (top != null || sheetOpen || vm.needAccount != null)) {
             Scaffold(
                 // What's covered isn't read out, or offered to a screen reader, under the screen over it.
                 modifier = if (top != null) Modifier.clearAndSetSemantics { } else Modifier,
@@ -609,7 +611,8 @@ fun HomeScreen(vm: FeedViewModel, profile: Account?, bottom: PaddingValues, scro
     ) { pad ->
         HorizontalPager(pager, Modifier.fillMaxSize().padding(pad), beyondViewportPageCount = 1, key = { tabs.getOrNull(it)?.key ?: it }) { page ->
             val t = tabs.getOrNull(page) ?: return@HorizontalPager
-            FeedPage(vm, t, scrollToTop, page == pager.currentPage, refresh.getValue(t.key), onOpenSheet, onAddAccount)
+            val current = page == pager.currentPage && page == pager.settledPage
+            FeedPage(vm, t, scrollToTop, current, refresh.getValue(t.key), onOpenSheet, onAddAccount)
         }
     }
 }
@@ -622,11 +625,33 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
     LaunchedEffect(homeTaps) { if (homeTaps != lastTap) { lastTap = homeTaps; if (current) scrollToTop++ } }
     val state = vm.feed(tab)
     // Pinned feeds load the first time their tab is shown.
-    LaunchedEffect(tab.key, vm.feedGeneration, if (tab == ForYouTab) vm.profileKey else null) {
+    LaunchedEffect(tab.key, vm.feedGeneration, vm.browseHosts, if (tab == ForYouTab) vm.profileKey else null) {
         vm.restoreFeed(tab)
         if (!state.loaded && !state.loading && (tab != FollowingTab || vm.accounts.isNotEmpty() || vm.localFollows.isNotEmpty())) {
             vm.refresh(tab)
         }
+    }
+    val updates = remember(tab.key, vm.feedGeneration, state.version, vm.profileKey, vm.filter, vm.view.display, vm.browseHosts, vm.localFollows) {
+        FeedUpdates()
+    }
+    val active = current && !LocalCovered.current && state.loaded && !state.loading &&
+        (tab == FollowingTab || tab == AllTab || tab == ForYouTab)
+    if (active && !vm.savingData && app.marumaru.ui.screens.onlineConnection()) {
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(updates, lifecycle) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { vm.prepareUpdates(tab, updates) }
+        }
+    }
+    val available by remember(updates) {
+        androidx.compose.runtime.derivedStateOf { vm.readyUpdates(tab, updates).isNotEmpty() }
+    }
+    // A deliberate reveal opens on the new first row, even if the reader was pages down.
+    var revealId by remember(tab.key) { mutableIntStateOf(0) }
+    fun reveal(): Boolean {
+        if (!vm.revealUpdates(tab, updates)) return false
+        scrollToTop = 0
+        revealId++
+        return true
     }
     Column(Modifier.fillMaxSize()) {
         // A thumbnail or classification can update the post list while the request is still running.
@@ -652,7 +677,7 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
         }
         RefreshBox(
             isRefreshing = pulled,
-            onRefresh = { pulled = true; vm.refresh(tab, force = true) },
+            onRefresh = { if (!reveal()) { pulled = true; vm.refresh(tab, force = true) } },
             modifier = Modifier.fillMaxSize(),
             header = refresh,
         ) {
@@ -681,10 +706,29 @@ private fun FeedPage(vm: FeedViewModel, tab: HomeTab, homeTaps: Int, current: Bo
                     uiText.nothingMatchesYourFilters,
                     actions = listOf(EmptyScreenAction(uiText.filters, Ix.Filter, onOpenSheet)),
                 )
-                else -> PostFeed(
-                    vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
-                    groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
-                )
+                else -> androidx.compose.runtime.key(revealId) {
+                    PostFeed(
+                        vm, posts, vm.view.display, vm.filter.cw, scrollToTop = scrollToTop, onLoadMore = { vm.loadMore(tab) }, loadingMore = state.loadingMore,
+                        groupCopies = true, forYou = tab == ForYouTab, onSeen = if (tab == ForYouTab) vm::seen else vm::markSeen, onDwell = if (tab == ForYouTab) vm::dwelled else null, resetKey = state.version,
+                        current = current,
+                    )
+                }
+            }
+            if (active && available) {
+                Surface(
+                    onClick = { reveal() },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    shape = CircleShape, color = MaterialTheme.colorScheme.onSurface,
+                    contentColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    Row(
+                        Modifier.heightIn(min = 44.dp).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Ix.ArrowUp, null, Modifier.size(16.dp))
+                        Text(if (tab == ForYouTab) uiText.morePosts else uiText.newPosts, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
         }
     }

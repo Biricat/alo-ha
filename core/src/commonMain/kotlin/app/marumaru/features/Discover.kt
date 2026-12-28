@@ -149,7 +149,7 @@ object Discover {
     private fun yours(n: Network, a: Account?) = listOfNotNull(a?.host, Browse.host(n)).distinct().filter(::allowed)
 
     /** [n]'s big servers that aren't yours. misskey.io is Japanese: only among them for Japanese. */
-    private fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && it !in own && allowed(it) } }
+    fun big(n: Network, a: Account?) = yours(n, a).toSet().let { own -> wide[n].orEmpty().filter { (it != "misskey.io" || Lang.target.startsWith("ja")) && it !in own && allowed(it) } }
 
     /** Each network's server directory, fetched once per run of the app. */
     private val directories = ConcurrentHashMap<Network, List<String>>()
@@ -169,10 +169,10 @@ object Discover {
     private val trendingSeen = ConcurrentHashMap<String, Pair<Long, List<Post>>>()
 
     /** One page of what's trending on server [host] of [n] (Mastodon, Misskey, Pixelfed); [a]'s token is used when it's [a]'s server. */
-    fun trendingOn(n: Network, host: String, a: Account?): List<Post> {
+    fun trendingOn(n: Network, host: String, a: Account?, onCacheHit: () -> Unit = {}): List<Post> {
         val mine = a?.takeIf { it.host == host }
         val key = "$n|$host|${mine?.key}"
-        trendingSeen[key]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { return it.second }
+        trendingSeen[key]?.takeIf { nowMillis() - it.first < AppConfig.TRENDING_CACHE_MS }?.let { onCacheHit(); return it.second }
         return when (n) {
             Network.Mastodon, Network.Friendica -> get("https://$host/api/v1/trends/statuses?limit=20", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }
             Network.Pixelfed -> get("https://$host/api/pixelfed/v2/discover/posts/trending?range=daily", mine?.token).list.map { mastodonPost(n, host, it, mine?.key) }

@@ -75,7 +75,7 @@ actual fun base64Encode(b: ByteArray): String = Base64.Default.encode(b)
 /** Under 4 GB: iPhone XR, SE and older. */
 actual fun isSlowPhone(): Boolean = NSProcessInfo.processInfo.physicalMemory < 3_700_000_000uL
 
-actual fun shouldEaseOff(): Boolean = isSlowPhone() || NSProcessInfo.processInfo.let {
+actual fun savingPower(): Boolean = NSProcessInfo.processInfo.let {
     it.lowPowerModeEnabled || it.thermalState >= NSProcessInfoThermalState.NSProcessInfoThermalStateSerious
 }
 

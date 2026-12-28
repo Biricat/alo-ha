@@ -141,11 +141,14 @@ private fun FillingVideo(v: AvVideo, modifier: Modifier) = UIKitView(
 /** Whether the current connection costs money (cellular, a hotspot), kept up to date by the system. */
 private object Metered {
     // Wait for the first path before allowing Wi-Fi-only playback. Path updates arrive on the main queue.
+    var online by mutableStateOf(false)
+        private set
     var now by mutableStateOf(true)
         private set
     init {
         val monitor = platform.Network.nw_path_monitor_create()
         platform.Network.nw_path_monitor_set_update_handler(monitor) { path ->
+            online = platform.Network.nw_path_get_status(path) == platform.Network.nw_path_status_satisfied
             now = platform.Network.nw_path_is_expensive(path) || platform.Network.nw_path_is_constrained(path)
         }
         platform.Network.nw_path_monitor_set_queue(monitor, platform.darwin.dispatch_get_main_queue())
@@ -154,6 +157,7 @@ private object Metered {
 }
 
 internal actual fun meteredConnection() = Metered.now
+internal actual fun onlineConnection() = Metered.online
 
 actual fun autoplayAllowed(mode: AutoplayMode): Boolean {
     if (mode == AutoplayMode.Never) return false

@@ -30,7 +30,7 @@ private val slow by lazy {
 
 actual fun isSlowPhone(): Boolean = runCatching { slow }.getOrDefault(false)
 
-actual fun shouldEaseOff(): Boolean = isSlowPhone() || runCatching {
+actual fun savingPower(): Boolean = runCatching {
     val p = AppContext.context.getSystemService(android.os.PowerManager::class.java)
     p.isPowerSaveMode || android.os.Build.VERSION.SDK_INT >= 29 && p.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_SEVERE
 }.getOrDefault(false)

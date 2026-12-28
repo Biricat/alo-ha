@@ -22,7 +22,7 @@ class ForkTest {
     @Test fun thereIsSomewhereToSignIn() = assertTrue(networks.isNotEmpty())
 
     @Test fun onlyTheAppsNetworksAreAsked() {
-        assertEquals(publicNetworks.map { it.label }, Sources.all(emptyList()).map { it.first })
+        assertEquals(publicNetworks.map { it.label }, Sources.all(emptyList()).map { it.label })
         val parts = CustomFeeds.perNetwork(CustomSource(CustomSource.Kind.Tag, "birds")).flatMap { it.networks }
         assertEquals(publicNetworks, parts)
     }

@@ -4,7 +4,10 @@ import androidx.compose.runtime.SideEffect
 import app.marumaru.features.PublicCopies
 import app.marumaru.features.publicCopies
 import app.marumaru.i18n.uiText
-import app.marumaru.platform.nowMillis
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlin.time.TimeSource
 import app.marumaru.ui.platform.rememberShare
 import app.marumaru.model.CwMode
 import app.marumaru.model.DisplaySpec
@@ -114,6 +117,35 @@ fun ScaledText(display: DisplaySpec, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalDensity provides Density(base.density, base.fontScale * display.textSize / 15f), content = content)
 }
 
+/** A laid-out page can be offscreen, underneath a thread or in a suspended app. */
+@Composable
+internal fun TrackVisiblePosts(
+    current: Boolean,
+    onSeen: ((Post) -> Unit)?,
+    onDwell: ((Post, Long) -> Unit)?,
+    rows: () -> List<Post>,
+) {
+    if (onSeen == null && onDwell == null) return
+    val visible = remember { VisiblePosts() }
+    val clock = remember { TimeSource.Monotonic.markNow() }
+    if (!current || LocalCovered.current) return
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestRows by rememberUpdatedState(rows)
+    val seen by rememberUpdatedState(onSeen)
+    val dwell by rememberUpdatedState(onDwell)
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                snapshotFlow { latestRows() }.collect {
+                    visible.update(it, clock.elapsedNow().inWholeMilliseconds, seen, dwell)
+                }
+            } finally {
+                visible.pause(clock.elapsedNow().inWholeMilliseconds)
+            }
+        }
+    }
+}
+
 /**
  * A list of posts in any layout. [header] scrolls with the list (profile header etc.);
  * the Video layout pages full-screen and has no header.
@@ -138,10 +170,9 @@ fun PostFeed(
     onSeen: ((Post) -> Unit)? = null,
     /** Called as a post leaves the screen, with how long it was on it. */
     onDwell: ((Post, Long) -> Unit)? = null,
+    current: Boolean = true,
 ) {
     val still = app.marumaru.ui.platform.reduceMotion()
-    val seen by rememberUpdatedState(onSeen)
-    val dwell by rememberUpdatedState(onDwell)
     val loadMore by rememberUpdatedState(onLoadMore)
     val footer = @Composable {
         if (loadingMore) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { ActivityIndicator(Modifier.size(24.dp)) }
@@ -159,9 +190,16 @@ fun PostFeed(
         val autoplay = remember { AutoplayFocus() }
         CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides autoplay) {
             when (display.layout) {
-                Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell) }
+                Layout.Shorts -> Box(modifier.fillMaxSize()) { ShortsFeed(vm, posts, scrollToTop, resetKey, loadingMore, onLoadMore, onSeen, onDwell, current) }
                 Layout.Grid -> {
                     val state = rememberLazyGridState()
+                    PreparePreviews(vm, posts, display, current) {
+                        if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
+                            val rows = info.visibleItemsInfo
+                            previewWindow(rows.firstOrNull()?.index, rows.lastOrNull()?.index, header != null,
+                                state.lastScrolledBackward, info.viewportSize.width / 3)
+                        }
+                    }
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) { if (still) state.scrollToItem(0) else state.animateScrollToItem(0) } }
                     // Fresh posts that land on top are shown when you were at the top; further down, nothing moves. Asked for before the
                     // list is laid out again: afterwards it has already held on to the post that was first.
@@ -178,6 +216,10 @@ fun PostFeed(
                         snapshotFlow { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 12 }
                             .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
                     }
+                    val headerRows = if (header == null) 0 else 1
+                    TrackVisiblePosts(current, onSeen, onDwell) {
+                        state.layoutInfo.visibleItemsInfo.mapNotNull { posts.visiblePost(it.index, it.key, headerRows) }
+                    }
                     LazyVerticalGrid(GridCells.Fixed(3), modifier.fillMaxSize(), state, contentPadding) {
                         header?.let { h -> item(span = { GridItemSpan(maxLineSpan) }) { h() } }
                         items(posts, key = { it.id }) { Box(Modifier.padding(1.dp)) { GridTile(it) } }
@@ -186,6 +228,13 @@ fun PostFeed(
                 }
                 else -> {
                     val state = rememberLazyListState()
+                    PreparePreviews(vm, posts, display, current) {
+                        if (state.isScrollInProgress) null else state.layoutInfo.let { info ->
+                            val rows = info.visibleItemsInfo
+                            previewWindow(rows.firstOrNull()?.index, rows.lastOrNull()?.index, header != null,
+                                state.lastScrolledBackward, info.viewportSize.width / 1)
+                        }
+                    }
                     LaunchedEffect(scrollToTop) { if (scrollToTop > 0) { if (still) state.scrollToItem(0) else state.animateScrollToItem(0) } }
                     // Fresh posts that land on top are shown when you were at the top; further down, nothing moves. Asked for before the
                     // list is laid out again: afterwards it has already held on to the post that was first.
@@ -203,14 +252,8 @@ fun PostFeed(
                             .distinctUntilChanged().collect { if (it) loadMore?.invoke() }
                     }
                     val headerRows = if (header == null) 0 else 1
-                    if (onSeen != null || onDwell != null) {
-                        // Appending more rows must not restart the timer for a post that is still visible.
-                        val visible = remember(state) { VisiblePosts() }
-                        LaunchedEffect(state, posts, headerRows) {
-                            snapshotFlow { state.layoutInfo.visibleItemsInfo.mapNotNull { row ->
-                                posts.getOrNull(row.index - headerRows)?.takeIf { it.id == row.key }
-                            } }.collect { rows -> visible.update(rows, nowMillis(), seen, dwell) }
-                        }
+                    TrackVisiblePosts(current, onSeen, onDwell) {
+                        state.layoutInfo.visibleItemsInfo.mapNotNull { posts.visiblePost(it.index, it.key, headerRows) }
                     }
                     // Read a fixed window. Copying the entire tail of the feed here gets expensive on long lists.
                     LaunchedEffect(state, posts, headerRows) {

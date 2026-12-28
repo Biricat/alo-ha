@@ -53,7 +53,10 @@ expect fun deviceLanguage(): String
 expect fun isSlowPhone(): Boolean
 
 /** Whether to do only the work that's needed soon: a slow phone, a hot one, or one saving its battery. */
-expect fun shouldEaseOff(): Boolean
+fun shouldEaseOff(): Boolean = isSlowPhone() || savingPower()
+
+/** Low power or thermal pressure, independent of the phone’s memory budget. */
+expect fun savingPower(): Boolean
 
 /** The CPU types this phone runs APKs for, best first; empty where apps don't come as APKs. */
 expect fun deviceAbis(): List<String>
