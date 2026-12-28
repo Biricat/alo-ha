@@ -1,5 +1,6 @@
 package app.marumaru.ui.screens
 
+import app.marumaru.config.Has
 import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.ChoiceChip
 
@@ -184,7 +185,7 @@ fun ServerScreen(vm: FeedViewModel, n: Network, host: String) {
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Button(onClick = { showSignIn = true }, modifier = Modifier.fillMaxWidth()) { Text(uiText.signIn) }
-                        if (d.info.open != false) {
+                        if (Has.client.accountCreation && d.info.open != false) {
                             OutlinedButton(
                                 onClick = { if (Servers.nativeSignUp(n)) vm.push(Route.SignUp(n, host)) else runCatching { uri.openUri(Servers.signUpPage(n, host)) } },
                                 modifier = Modifier.fillMaxWidth(),

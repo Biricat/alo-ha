@@ -8,6 +8,7 @@ import app.marumaru.model.Network
 import app.marumaru.model.Post
 import app.marumaru.networks.private.PrivateNet
 import app.marumaru.ui.screens.allowPrefetch
+import app.marumaru.ui.screens.allowsAutomaticPreviews
 import app.marumaru.ui.screens.previewWindow
 import app.marumaru.ui.screens.requests
 import app.marumaru.ui.screens.shouldSaveData
@@ -88,6 +89,14 @@ class FeedPreviewsTest {
             val malformed = post.copy(media = listOf(post.media.single().copy(aspect = aspect)))
             val preview = window.requests(listOf(photo(0), malformed), filter, false, false).single()
             assertEquals(360, preview.height)
+        }
+    }
+
+    @Test fun linksInPrivatePostsNeverStartAutomaticRequests() {
+        for (target in listOf("https://outside.example/page", "https://youtu.be/abc123", "https://server.test/@a/123")) {
+            val post = photo(1).copy(text = target)
+            assertTrue(post.allowsAutomaticPreviews)
+            assertFalse(post.copy(network = Network.Private).allowsAutomaticPreviews)
         }
     }
 

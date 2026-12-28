@@ -26,6 +26,7 @@ import app.marumaru.model.Network
 import app.marumaru.networks.private.networkName
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.defaultRelays
+import app.marumaru.net.isSecureRelay
 import app.marumaru.net.friendly
 import app.marumaru.net.list
 import app.marumaru.net.post
@@ -183,16 +184,27 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
     var comment by remember { mutableStateOf("") }
     var forward by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val choices = moderationAccounts(vm.accounts, x, ModerationAction.Report)
     var chosen by remember(x) { mutableStateOf(choices.firstOrNull()?.key) }
     val account = choices.firstOrNull { it.key == chosen }
     var failed by remember { mutableStateOf(false) }
+    val contact = manualReportUri(x)
+    var manual by remember(x) { mutableStateOf(false) }
+    val title = if (x.post != null) uiText.reportPost else uiText.reportHandle(x.handle)
+    if (contact != null && (account == null || manual)) {
+        SupportDialog(
+            uri = contact,
+            title = title,
+            hint = if (x.network == Network.Private) uiText.reportToOwnTeam else uiText.reportToSupport(Brand.NAME),
+            onDismiss = { if (manual) manual = false else onDismiss() },
+        )
+        return
+    }
     val remote = account != null && x.domain != account.host && x.network in setOf(Network.Mastodon, Network.Pixelfed, Network.Friendica)
     AlertDialog(
         onDismissRequest = { if (!sending) onDismiss() },
         icon = { Icon(Ix.Flag, null) },
-        title = { Text(if (x.post != null) "Report post" else "Report ${x.handle}") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when {
@@ -209,7 +221,10 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                         }
                         Text(if (account.network == Network.Nostr) uiText.publicNostrReport(account.handle)
                             else uiText.reportDestination(account.handle, account.host), style = MaterialTheme.typography.bodySmall)
-                        if (failed) Text(uiText.moderationUnconfirmed, color = MaterialTheme.colorScheme.error)
+                        if (failed) {
+                            Text(uiText.moderationUnconfirmed, color = MaterialTheme.colorScheme.error)
+                            if (contact != null) TextButton(enabled = !sending, onClick = { manual = true }) { Text(uiText.contactSupport) }
+                        }
                         ReportReason.entries.forEach { r ->
                             Row(
                                 Modifier.fillMaxWidth().selectable(reason == r, role = Role.RadioButton) { reason = r }.padding(vertical = 6.dp),
@@ -243,11 +258,7 @@ fun ReportDialog(vm: FeedViewModel, x: Target, onDismiss: () -> Unit) {
                             sending = false
                         }
                     },
-                ) { Text("Report", color = MaterialTheme.colorScheme.error) }
-            }
-            // The app's own network is run by the people behind the app.
-            else if (x.network == Network.Private && x.host == Brand.PRIVATE_SERVER && Brand.CONTACT.isNotEmpty()) {
-                TextButton(onClick = { runCatching { uri.openUri(Brand.CONTACT.let { if ('@' in it && "://" !in it) "mailto:$it" else it }) }; onDismiss() }) { Text("Contact us") }
+                ) { Text(uiText.report, color = MaterialTheme.colorScheme.error) }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !sending) { Text(uiText.cancel) } },
@@ -446,10 +457,11 @@ private fun LanguageRow(vm: FeedViewModel, code: String) {
 @Composable
 fun RelaysScreen(vm: FeedViewModel) {
     var adding by remember { mutableStateOf("") }
+    val address = adding.trim().let { if ("://" in it) it else "wss://$it" }
     Scaffold(topBar = { AppBar(title = "Nostr relays", navigateUp = { vm.pop() }) }) { pad ->
         LazyColumn(Modifier.fillMaxSize(), contentPadding = pad) {
             item {
-                Text("Notes are read from the first relay that answers and published to all of them.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
+                Text(uiText.nostrRelaysHint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp).secondaryItemAlpha())
             }
             items(vm.relays, key = { it }) { r ->
                 TextPreferenceWidget(
@@ -467,10 +479,9 @@ fun RelaysScreen(vm: FeedViewModel) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     )
                     TextButton(
-                        enabled = adding.startsWith("wss://") || adding.startsWith("ws://") || '.' in adding,
+                        enabled = isSecureRelay(address) && address !in vm.relays,
                         onClick = {
-                            val r = if ("://" in adding) adding.trim() else "wss://${adding.trim()}"
-                            vm.updateRelays(vm.relays + r)
+                            vm.updateRelays(vm.relays + address)
                             adding = ""
                         },
                     ) { Text("Add") }

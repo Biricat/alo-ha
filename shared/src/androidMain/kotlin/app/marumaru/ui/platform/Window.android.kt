@@ -26,3 +26,19 @@ internal actual fun rememberScreenReaderCheck(): () -> Boolean {
         return@remember { accessibility?.isTouchExplorationEnabled == true }
     }
 }
+
+internal actual val keyDialogProperties = DialogProperties(
+    securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+)
+
+@Composable
+internal actual fun canShowPrivateKey() = true
+
+internal actual fun copyPrivateKey(text: String) {
+    val clip = android.content.ClipData.newPlainText("", text)
+    clip.description.extras = android.os.PersistableBundle().apply {
+        putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+    }
+    val context = app.marumaru.platform.AppContext.context
+    checkNotNull(context.getSystemService(android.content.ClipboardManager::class.java)).setPrimaryClip(clip)
+}

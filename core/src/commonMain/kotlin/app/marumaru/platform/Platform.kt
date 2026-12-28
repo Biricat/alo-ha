@@ -4,6 +4,11 @@ import kotlin.time.Instant
 
 /** What differs between Android and iOS, kept to the few calls the shared code makes. */
 
+internal expect val isIos: Boolean
+
+/** True only when the OS verified this site and will open the link in this installation. */
+internal expect fun handlesVerifiedLink(url: String): Boolean
+
 /** Wall-clock milliseconds (System.currentTimeMillis()). */
 fun nowMillis(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 

@@ -1,0 +1,4 @@
+- The new app ID installs separately. Keep your earlier installation until you have backed up your keys and finished any drafts.
+- Check the author and signature of Nostr posts before showing them.
+- Keep saved accounts intact when the phone cannot unlock them.
+- Confirm links that open another app and keep private posts out of link previews.

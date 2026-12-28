@@ -9,13 +9,16 @@ import app.marumaru.net.get
 import app.marumaru.net.json
 import app.marumaru.net.list
 import app.marumaru.platform.Url
+import app.marumaru.platform.handlesVerifiedLink
+import app.marumaru.platform.isIos
 import app.marumaru.platform.parseUrl
 import app.marumaru.platform.Vault
+import app.marumaru.platform.VaultPurpose
 import app.marumaru.platform.withAccountLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -47,14 +50,28 @@ data class PendingAuth(
     val state: String,
     val clientId: String? = null,
     val clientSecret: String? = null,
+    val codeVerifier: String? = null,
+    // Keep the registered address through browser handoff, process death and changes in link settings.
+    val redirectUri: String = REDIRECT_URI,
 )
 
 internal fun PendingAuth.matchesRedirect(url: Url): Boolean =
-    url.host == "auth" && url.queryParameter(if (network == Network.Misskey) "session" else "state") == state
+    network != Network.Misskey && url.queryParameter("state") == state && when {
+        redirectUri == REDIRECT_URI -> url.host == "auth" && (url.encodedPath.isEmpty() || url.encodedPath == "/")
+        redirectUri == verifiedRedirect -> url.host == Brand.ANDROID_AUTH_HOST && url.encodedPath == "/auth/"
+        else -> false
+    }
 
 const val REDIRECT_URI = "${Brand.SCHEME}://auth"
+private val verifiedRedirect = Brand.ANDROID_AUTH_HOST.takeIf { !isIos && it.isNotEmpty() }?.let { "https://$it/auth/" }
+
+internal fun signInRedirect(verified: (String) -> Boolean = ::handlesVerifiedLink): String =
+    verifiedRedirect?.takeIf(verified) ?: REDIRECT_URI
 
 fun parseAuthRedirect(uri: String): Url? {
+    if ('#' in uri || uri.any { it.isISOControl() }) return null
+    // Check the raw prefix before parsing. Other paths, user info, ports and subdomains are not registered.
+    if (verifiedRedirect != null && uri.startsWith("$verifiedRedirect?")) return parseUrl(uri)
     if (!uri.startsWith(REDIRECT_URI)) return null
     val query = uri.substring(REDIRECT_URI.length).removePrefix("/")
     if (!query.startsWith("?")) return null
@@ -62,33 +79,48 @@ fun parseAuthRedirect(uri: String): Url? {
     return parseUrl("https://auth/$query")
 }
 
-/**
- * Tokens and keys live in app-private storage (backup disabled), encrypted with an AES key that never
- * leaves the Android Keystore. Lists saved by older builds in plain text are re-saved encrypted on first load.
- */
+/** Avoid surfacing an exception that could contain part of the decoded JSON or a credential. */
+class AccountStorageUnavailable : IllegalStateException("Saved accounts are unavailable")
+
+private inline fun <T> protectedStorage(block: () -> T): T = try {
+    block()
+} catch (_: Exception) {
+    throw AccountStorageUnavailable()
+}
+
+/** A missing list is empty. An unreadable list must stop every operation that could replace it. */
 class AccountStore internal constructor(
     private val read: () -> List<Account>,
     private val write: (List<Account>, Boolean) -> Unit,
 ) {
     constructor() : this(Companion::readAccounts, Companion::writeAccounts)
 
-    fun load(): List<Account> = withAccountLock(read)
+    fun load(): List<Account> = withAccountLock { protectedStorage(read) }
 
-    fun save(list: List<Account>, commit: Boolean = false) = withAccountLock { write(list, commit) }
+    fun loadOrNull(): List<Account>? = try { load() } catch (_: AccountStorageUnavailable) { null }
+
+    fun save(list: List<Account>, commit: Boolean = true) = withAccountLock {
+        protectedStorage {
+            read()
+            write(list, commit)
+        }
+    }
 
     /** Capture before the first load. A suspended reader needs only the latest state,
      * not credentials retained in a process-wide event or an obsolete response. */
-    fun renewals(): Flow<List<Account>> {
+    fun renewals(onUnavailable: () -> Unit = {}): Flow<List<Account>> {
         val initial = renewalRevision.value
-        return renewalRevision.dropWhile { it == initial }.map { load() }
+        return renewalRevision.dropWhile { it == initial }.mapNotNull {
+            loadOrNull().also { current -> if (current == null) onUnavailable() }
+        }
     }
 
     /** A background rotation can finish before the UI collects its revision. Edit
      * the current list under the same lock instead of saving an earlier snapshot. */
-    private fun edit(commit: Boolean = false, change: (List<Account>) -> List<Account>): List<Account> =
+    private fun edit(change: (List<Account>) -> List<Account>): List<Account> =
         withAccountLock {
-            val current = read()
-            change(current).also { if (it != current) write(it, commit) }
+            val current = protectedStorage(read)
+            change(current).also { if (it != current) protectedStorage { write(it, true) } }
         }
 
     fun prefer(a: Account) = edit { current ->
@@ -97,7 +129,7 @@ class AccountStore internal constructor(
         }
     }
 
-    fun remove(key: String) = edit(commit = true) { current -> current.filterNot { it.key == key } }
+    fun remove(key: String) = edit { current -> current.filterNot { it.key == key } }
 
     fun signIn(a: Account) = edit { current -> current.filterNot { it.key == a.key } + a }
 
@@ -119,7 +151,7 @@ class AccountStore internal constructor(
     /** A foreground save or another worker may have changed the list during the request. */
     internal fun renew(previous: Account, updated: Account): Account? = withAccountLock {
         if (updated.key != previous.key) return@withAccountLock null
-        val accounts = read()
+        val accounts = protectedStorage(read)
         val saved = accounts.firstOrNull { it.key == previous.key } ?: return@withAccountLock null
         // A Bluesky handle can move to a different DID.
         if (previous.network == Network.Bluesky && previous.extra != null &&
@@ -128,21 +160,33 @@ class AccountStore internal constructor(
         if (saved.token == updated.token && saved.refresh == updated.refresh) return@withAccountLock saved
         if (saved.token != previous.token || saved.refresh != previous.refresh) return@withAccountLock null
         val next = saved.copy(token = updated.token, refresh = updated.refresh)
-        write(accounts.map { if (it === saved) next else it }, true)
+        protectedStorage { write(accounts.map { if (it === saved) next else it }, true) }
         renewalRevision.value++
         next
     }
 
     var pending: PendingAuth?
-        get() = prefs.getString("pending", null)?.let { runCatching { json.decodeFromString<PendingAuth>(it) }.getOrNull() }
+        get() = withAccountLock {
+            protectedStorage {
+                prefs.getString("pendingV2", null)?.let {
+                    json.decodeFromString<PendingAuth>(Vault.open(it, VaultPurpose.Pending))
+                }
+            }
+        }
         set(v) = withAccountLock {
-            prefs.edit { if (v == null) remove("pending") else putString("pending", json.encodeToString(v)) }
+            protectedStorage {
+                val sealed = v?.let { Vault.seal(json.encodeToString(it), VaultPurpose.Pending) }
+                prefs.edit(commit = true) {
+                    if (sealed == null) remove("pendingV2") else putString("pendingV2", sealed)
+                    remove("pending")
+                }
+            }
         }
 
     /** Claim one matching callback before launching the exchange. Leave a newer login alone. */
     fun takeRedirect(url: Url): PendingAuth? = withAccountLock {
         val request = pending?.takeIf { it.matchesRedirect(url) } ?: return@withAccountLock null
-        prefs.edit { remove("pending") }
+        pending = null
         request
     }
 
@@ -152,25 +196,65 @@ class AccountStore internal constructor(
         val json = Json { ignoreUnknownKeys = true }
 
         fun readAccounts(): List<Account> {
-            prefs.getString("sealed", null)?.let { sealed ->
-                return runCatching { json.decodeFromString<List<Account>>(Vault.open(sealed)) }.getOrNull().orEmpty()
+            // Invalidate any browser flow from a version that stored its secret as plaintext.
+            if (prefs.contains("pending")) prefs.edit(commit = true) { remove("pending") }
+            if (prefs.contains("sealedV2")) {
+                val sealed = checkNotNull(prefs.getString("sealedV2", null))
+                return json.decodeFromString(Vault.open(sealed, VaultPurpose.Accounts))
             }
-            val legacy = prefs.getString("list", null)?.let { runCatching { json.decodeFromString<List<Account>>(it) }.getOrNull() }.orEmpty()
-            if (legacy.isNotEmpty()) writeAccounts(legacy, false)
-            return legacy
+            val old = when {
+                prefs.contains("sealed") -> Vault.openLegacyAccounts(checkNotNull(prefs.getString("sealed", null)))
+                prefs.contains("list") -> checkNotNull(prefs.getString("list", null))
+                else -> return emptyList()
+            }
+            val accounts = json.decodeFromString<List<Account>>(old)
+            writeAccounts(accounts, true)
+            return accounts
         }
 
-        fun writeAccounts(list: List<Account>, commit: Boolean) = prefs.edit(commit = commit) {
-            putString("sealed", Vault.seal(json.encodeToString(list)))
-            remove("list")
+        fun writeAccounts(list: List<Account>, commit: Boolean) {
+            val sealed = Vault.seal(json.encodeToString(list), VaultPurpose.Accounts)
+            prefs.edit(commit = commit) {
+                putString("sealedV2", sealed)
+                remove("sealed")
+                remove("list")
+            }
         }
     }
 }
 
 fun newState() = kotlin.uuid.Uuid.random().toString()
 
+/** A bare server name and optional port. Keep the displayed name and the request authority identical. */
+internal fun serverAuthority(input: String): String {
+    if (input.isEmpty() || input.length > 259 || input.any { it !in '!'..'~' }) return ""
+    val host = input.lowercase()
+    val name = host.substringBefore(':')
+    if (name.length !in 1..253) return ""
+    val labels = name.split('.')
+    if (labels.any { part -> part.length !in 1..63 || part.first() == '-' || part.last() == '-' ||
+            part.any { it !in 'a'..'z' && it !in '0'..'9' && it != '-' } }) return ""
+    // Reject non-canonical numeric addresses, which URL parsers can interpret differently.
+    if (labels.last().all { it in '0'..'9' } || labels.last().startsWith("0x")) {
+        if (labels.size != 4 || labels.any { it.toIntOrNull() !in 0..255 || it.length > 1 && it.startsWith('0') }) return ""
+    }
+    if (':' in host) {
+        val port = host.substringAfter(':')
+        if (port.startsWith('0') || port.any { it !in '0'..'9' } || port.toIntOrNull() !in 1..65535) return ""
+    }
+    return host
+}
+
 /** Normalises what people type as a server: "https://Mastodon.Social/" -> "mastodon.social". */
-fun cleanHost(input: String) = input.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').lowercase()
+fun cleanHost(input: String): String {
+    val value = input.trim()
+    val address = when {
+        value.startsWith("https://", ignoreCase = true) -> value.drop(8)
+        value.startsWith("http://", ignoreCase = true) -> value.drop(7)
+        else -> value
+    }
+    return serverAuthority(address.substringBefore('/').substringBefore('?'))
+}
 
 private const val BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
 

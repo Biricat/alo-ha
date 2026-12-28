@@ -8,6 +8,7 @@ import app.marumaru.ui.components.plainKeyboard
 import app.marumaru.ui.components.PasswordField
 import app.marumaru.ui.components.NameField
 import app.marumaru.config.Brand
+import app.marumaru.config.Has
 import app.marumaru.model.Network
 import app.marumaru.ui.state.Route
 import app.marumaru.networks.private.NetManifest
@@ -51,18 +52,26 @@ import kotlinx.coroutines.launch
 
 /** Adding a private network: its address (or an invite link), then sign in or sign up. */
 @Composable
-fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
+fun AddNetworkScreen(vm: FeedViewModel, route: Route.AddNetwork) {
     val scope = rememberCoroutineScope()
-    var input by remember { mutableStateOf(input0) }
+    var input by remember { mutableStateOf(route.input) }
     var found by remember { mutableStateOf<Pair<String, NetManifest>?>(null) }
-    var signUp by remember { mutableStateOf(PrivateNet.inviteIn(input0) != null) }
+    var signUp by remember { mutableStateOf(!route.code.isNullOrBlank()) }
     var user by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var invite by remember { mutableStateOf(PrivateNet.inviteIn(input0).orEmpty()) }
+    var invite by remember { mutableStateOf(route.code.orEmpty()) }
     /** The app's own network, which needs no address typed. */
-    val own = Brand.PRIVATE_SERVER.isNotEmpty() && PrivateNet.hostOf(input0) == Brand.PRIVATE_SERVER
-    val look = { if (input.isNotBlank() && !vm.authBusy) scope.launch { found = vm.discoverNetwork(input) }; Unit }
-    LaunchedEffect(Unit) { if (input0.isNotBlank()) look() }
+    val own = Brand.PRIVATE_SERVER.isNotEmpty() && PrivateNet.hostOf(input) == Brand.PRIVATE_SERVER
+    val lookupOwn = !route.fromInvite && route.input.isNotBlank() && route.input == Brand.PRIVATE_SERVER
+    val look = {
+        val address = input
+        if (address.isNotBlank() && !vm.authBusy) scope.launch {
+            val network = vm.discoverNetwork(address)
+            if (address == input) found = network
+        }
+        Unit
+    }
+    LaunchedEffect(route) { if (lookupOwn) look() }
 
     Scaffold(topBar = { AppBar(title = found?.second?.name ?: if (own) PrivateNet.ownName else uiText.privateNetwork, navigateUp = { vm.pop() }) }) { pad ->
         Column(
@@ -70,7 +79,11 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             val f = found
-            if (f == null && own) {
+            if (f == null && route.fromInvite) {
+                Text(route.input, style = MaterialTheme.typography.titleMedium)
+                Text(uiText.checkInviteServer, style = MaterialTheme.typography.bodyMedium)
+                Button(enabled = !vm.authBusy, onClick = look, modifier = Modifier.fillMaxWidth()) { Text(uiText.continueLabel) }
+            } else if (f == null && lookupOwn) {
                 if (!vm.authBusy) Button(onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text(uiText.tryAgain) }
             } else if (f == null) {
                 Text(
@@ -78,11 +91,12 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     style = MaterialTheme.typography.bodyMedium, modifier = Modifier.secondaryItemAlpha(),
                 )
                 AppField(
-                    input, { input = it; PrivateNet.inviteIn(it)?.let { c -> invite = c; signUp = true } }, singleLine = true,
+                    input, { input = it; invite = PrivateNet.inviteIn(it).orEmpty(); signUp = invite.isNotBlank() }, singleLine = true,
                     label = { Text(uiText.addressOrInviteLink) }, placeholder = { Text("friends.example") },
                     keyboardOptions = plainKeyboard(KeyboardType.Uri) { look() }, keyboardActions = whenDone { look() }, modifier = Modifier.fillMaxWidth(),
                 )
-                Button(enabled = input.isNotBlank() && !vm.authBusy, onClick = { look() }, modifier = Modifier.fillMaxWidth()) { Text(uiText.continueLabel) }
+                if (input.isNotBlank()) Text(PrivateNet.hostOf(input).ifEmpty { uiText.invalidServerAddress })
+                Button(enabled = PrivateNet.canAdd(input) && !vm.authBusy, onClick = look, modifier = Modifier.fillMaxWidth()) { Text(uiText.continueLabel) }
             } else {
                 val (host, m) = f
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -92,7 +106,7 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                         Text(host, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                     }
                 }
-                val canSignUp = m.signup != "closed" && (Brand.PRIVATE_SIGN_UP || !own)
+                val canSignUp = Has.client.accountCreation && m.signup != "closed" && (Brand.PRIVATE_SIGN_UP || !own)
                 if (canSignUp) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         listOf(false to uiText.signIn, true to uiText.signUp).forEachIndexed { i, (v, label) ->
@@ -116,7 +130,8 @@ fun AddNetworkScreen(vm: FeedViewModel, input0: String) {
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (joining) uiText.createAccount else uiText.signIn) }
                 if (!joining && m.has("reset-password")) TextButton(onClick = { vm.authMessage = null; vm.push(Route.ResetPassword(host, user)) }) { Text(uiText.forgotPassword) }
-                if (!canSignUp) Text(uiText.inviteOnlyHint(m.name), style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+                if (!canSignUp) Text(if (Has.client.accountCreation) uiText.inviteOnlyHint(m.name) else uiText.existingAccountHint(m.name),
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
                 Text(
                     uiText.privatePostsHint(m.name, Brand.NAME),
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha(),

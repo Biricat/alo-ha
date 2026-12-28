@@ -41,7 +41,7 @@ object IosBackground {
         Background.push = { on ->
             if (on) register() else {
                 unregister()
-                scope.launch { PrivatePush.remove() }
+                scope.launch { runCatching { PrivatePush.remove() } }
             }
         }
         Background.disconnectPush = { account ->
@@ -83,7 +83,8 @@ object IosBackground {
 
     /** Install the expiration handler before starting a scheduled refresh. */
     fun makeRefresh(success: () -> Unit, failure: () -> Unit): InboxRefresh = InboxRefresh(scope, success, failure) {
-        val accounts = AccountStore().load()
+        // Before first unlock the Keychain can be unavailable. Keep the next refresh scheduled.
+        val accounts = AccountStore().loadOrNull() ?: return@InboxRefresh schedule()
         val plan = pollingPlan(
             accounts.map { it.network },
             Brand.NOTIFICATIONS && keyValues("settings").getBoolean("notifications", false),

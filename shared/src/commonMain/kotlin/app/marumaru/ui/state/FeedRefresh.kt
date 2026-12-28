@@ -16,7 +16,7 @@ internal fun Sort.unreadOrder(): Comparator<Post> {
 
 /** An attachment belongs to the post that supplied it, even inside a quote or reply. */
 internal inline fun Post.preparePictures(filter: FilterSpec, enabled: Boolean, cached: (Post) -> Classify.Saved?): Post =
-    if (!enabled || media.isEmpty() || filter.trusts(this)) this
+    if (!enabled || media.isEmpty() || filter.skipsClassification(this)) this
     else preparePictures(cached(this), filter.showSensitive)
 
 /** The classifier also follows quotes. Check each displayed post separately, under its own rules. */

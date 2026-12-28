@@ -3,8 +3,17 @@ package app.marumaru.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import app.marumaru.model.Media
+import app.marumaru.model.Network
 import app.marumaru.model.Post
+import app.marumaru.platform.sha256
 import app.marumaru.ui.state.FeedViewModel
+
+/** A private video's signed link expires and must never become a saved playback key. */
+internal fun Post.videoProgressKey(item: Media): String {
+    if (network != Network.Private) return item.url
+    val identity = "$via\n$id\n${media.indexOf(item)}"
+    return "private:" + sha256(identity.encodeToByteArray()).toHexString()
+}
 
 /** The watch page's player (ExoPlayer on Android, AVPlayer on iOS): its address once found, or why it can't play. */
 expect class WatchVideo {

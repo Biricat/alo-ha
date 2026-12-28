@@ -37,7 +37,9 @@ object Connections {
         val following = kind == Connection.Following
         return when (ref.network) {
             Network.Mastodon, Network.Pixelfed, Network.Friendica -> {
-                val url = cursor ?: "https://${ref.host}/api/v1/accounts/${ref.id}/${if (following) "following" else "followers"}?limit=80"
+                val first = "https://${ref.host}/api/v1/accounts/${ref.id}/${if (following) "following" else "followers"}?limit=80"
+                require(cursor == null || app.marumaru.net.sameHttpsOrigin(first, cursor))
+                val url = cursor ?: first
                 val (list, next) = getPaged(url, a?.token.takeIf { same })
                 list.list.map { mastodonPerson(ref.network, ref.host, it, a?.key.takeIf { same }) } to next
             }

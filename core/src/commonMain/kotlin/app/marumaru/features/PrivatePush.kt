@@ -27,7 +27,7 @@ object PrivatePush {
     fun owns(a: Account) = Brand.FCM && a.network == Network.Private && a.host == Brand.PRIVATE_SERVER
 
     internal fun endpoint(host: String, manifest: NetManifest): String? {
-        val base = PrivateNet.base(manifest, host)
+        val base = runCatching { PrivateNet.base(manifest, host) }.getOrNull() ?: return null
         if (!base.startsWith("https://$host/") || !manifest.has("notifications") || !manifest.has("push")) return null
         return "$base/me/push"
     }

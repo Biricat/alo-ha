@@ -28,7 +28,7 @@ Serve this file at `https://<your-domain>/.well-known/alo-ha.json`:
 | `alo-ha` | Version of this spec. Always `1` for now. |
 | `name` | Shown in Alo-ha. |
 | `icon` | Optional. A URL, or a path on your domain. |
-| `api` | Optional. Where the API below lives. Default: `https://<your-domain>/alo-ha/v1`. |
+| `api` | Optional. Defaults to `https://<your-domain>/alo-ha/v1`. Use a path such as `/api/v1` or an HTTPS URL on the same host and port. |
 | `signup` | `"open"`: anyone can sign up. `"invite"` (default): sign-up needs an invite code. `"closed"`: you create accounts yourself, people only sign in. |
 | `audiences` | Optional. Who a new post can be for, e.g. `[{"id": "following", "label": "People who follow me"}, {"id": "public", "label": "Everyone"}]`. Alo-ha shows the choice in the composer, starting on the `audience` from `GET /me`. |
 | `maxLength` | Optional. The most characters a post can have. Alo-ha counts down to it, and shows only the count without it. |
@@ -106,8 +106,20 @@ how often codes are sent and tried, and let them expire.
 { "id": "n_9", "type": "reply", "who": Person, "text": "optional summary", "post": Post, "created": "2026-11-09T10:05:00Z" }
 ```
 
-Image and avatar URLs may be absolute or paths on your domain. Alo-ha sends the person's token with image
-requests to your domain (and only there), so media can stay behind sign-in.
+Use HTTPS URLs or paths on your domain for images and avatars. Alo-ha sends the person's token with image
+requests to your HTTPS host and port only. Serve discovery and authenticated API requests directly, without
+redirects. If another service runs your API, proxy it through the same origin as the network description.
+
+### Private video
+
+Return a short-lived signed HTTPS URL in each video attachment's `url` field. The Android and iPhone
+players use that URL directly and receive no account token. Only issue links to members allowed to view
+the post. Limit each link to one video, set an expiry that allows time for playback and seeking, and
+issue a fresh link each time you return the post. Support byte-range requests. For streaming playlists,
+protect the segments and encryption keys too. Never put a member's sign-in token in the link.
+
+Keep permanent public access disabled. Avoid logging signed URLs and serve private video with
+`Cache-Control: private, no-store`. A `thumb` can use the same protected image route as a photo.
 
 ## 3. Invite people
 
@@ -117,7 +129,8 @@ Share your address, or a link Alo-ha opens directly:
 alo-ha://join?network=friends.example&code=ABC123
 ```
 
-Typing `https://friends.example/join?code=ABC123` into Alo-ha's "Private network" screen works too: the
-code is filled in for them.
+Use a plain domain name with an optional port for `network`. Alo-ha shows the address and waits for a tap
+before contacting it. People can also paste `https://friends.example/join?code=ABC123` into the
+"Private network" screen. The app fills in the code for them.
 
 For optional Firebase wake-ups on your own server, see [private push](push.md).

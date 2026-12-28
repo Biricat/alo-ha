@@ -1,5 +1,7 @@
 package app.marumaru
 
+import app.marumaru.net.json
+import kotlinx.serialization.encodeToString
 import app.marumaru.model.Account
 import app.marumaru.ui.state.FeedSnapshot
 import app.marumaru.ui.state.FeedOwner
@@ -31,7 +33,7 @@ class FeedRestoreTest {
     private val account = Account(Network.Private, "example.invalid", "@lee", "secret-token")
     private val other = account.copy(handle = "@kai")
     private val owner = FeedOwner(listOf(account), 3L)
-    private val first = Post("1", Network.Private, "Lee", "@lee", null, Epoch, "Members only")
+    private val first = Post("1", Network.Mastodon, "Lee", "@lee", null, Epoch, "Public post")
 
     @Test fun offlineSnapshotIsBoundToTheFeedAndExactReaders() {
         val stored = FeedSnapshot.encode(owner, "following", 123L, listOf(first))
@@ -93,14 +95,17 @@ class FeedRestoreTest {
         assertEquals(rows, snapshot(true).restorePosts(true) { error("Already checked") })
     }
 
-    @Test fun privateAndFollowersOnlyRowsStayOutOfRecommendationsIncludingOlderSnapshots() {
-        val public = first.copy(network = Network.Mastodon, id = "public")
-        val restricted = public.copy(id = "followers", visibility = "private")
-        val pool = listOf(first, restricted, public)
-        val stored = FeedSnapshot.encode(owner, "foryou", 123L, pool)
-        assertEquals(listOf(public), FeedSnapshot.decode(owner, "foryou", stored)?.posts)
-        val previous = FeedSnapshot.encode(owner, "following", 123L, pool)
-        assertEquals(pool, FeedSnapshot.decode(owner, "following", previous)?.posts)
-        assertNull(FeedSnapshot.decode(owner, "foryou", previous.replace("following", "foryou")))
+    @Test fun privateAndFollowersOnlyRowsNeverReachDiskOrReturnFromOldSnapshots() {
+        val member = first.copy(network = Network.Private, text = "Members only")
+        val restricted = first.copy(id = "followers", visibility = "private", text = "Followers only")
+        val pool = listOf(member, restricted, first.copy(quoted = member), first.copy(parent = restricted), first)
+        for (tab in listOf("foryou", "following", "pinned", "all")) {
+            val stored = FeedSnapshot.encode(owner, tab, 123L, pool)
+            assertFalse(stored.contains(member.text))
+            assertFalse(stored.contains(restricted.text))
+            assertEquals(listOf(first), FeedSnapshot.decode(owner, tab, stored)?.posts)
+            val legacy = json.encodeToString(FeedSnapshot(owner, tab, 123L, pool))
+            assertNull(FeedSnapshot.decode(owner, tab, legacy))
+        }
     }
 }

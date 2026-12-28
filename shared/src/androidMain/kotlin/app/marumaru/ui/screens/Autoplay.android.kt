@@ -137,22 +137,22 @@ fun rememberVideoPlayer(vm: FeedViewModel, p: Post, m: Media, loop: Boolean, act
     }
     LaunchedEffect(player, url) {
         url?.let {
-            player.setMediaItem(MediaItem.fromUri(it), vm.videoPosition(m.url))
+            player.setMediaItem(MediaItem.fromUri(it), vm.videoPosition(p.videoProgressKey(m)))
             player.prepare()
         }
     }
-    controlVideo(vm, player, m.url, active && url != null && failed == null)
+    controlVideo(vm, player, p.videoProgressKey(m), active && url != null && failed == null)
     return Triple(player, url, failed)
 }
 
 @Composable
-internal fun controlVideo(vm: FeedViewModel, player: ExoPlayer, url: String, active: Boolean) {
+internal fun controlVideo(vm: FeedViewModel, player: ExoPlayer, progressKey: String, active: Boolean) {
     playbackSession(vm.playbackFocus, player, active,
         start = { resume -> player.playWhenReady = resume },
         stop = {
             val playing = player.playWhenReady
             player.pause()
-            vm.saveVideoPosition(url, player.currentPosition, player.duration)
+            vm.saveVideoPosition(progressKey, player.currentPosition, player.duration)
             playing
         },
     )

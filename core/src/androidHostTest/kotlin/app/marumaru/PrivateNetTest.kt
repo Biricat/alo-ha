@@ -2,11 +2,15 @@ package app.marumaru
 
 import app.marumaru.model.Epoch
 import app.marumaru.features.Social
+import app.marumaru.features.Feeds
+import app.marumaru.model.Media
 import app.marumaru.model.Account
 import app.marumaru.model.Network
 import app.marumaru.model.Post
+import app.marumaru.model.cleanHost
 import app.marumaru.net.get
 import app.marumaru.net.http
+import app.marumaru.net.loopbackClient
 import app.marumaru.net.post
 import app.marumaru.net.time
 import app.marumaru.networks.private.NetManifest
@@ -25,7 +29,7 @@ import org.junit.Test
 class PrivateNetTest {
     private lateinit var server: HttpServer
     private val seen = mutableListOf<String>()
-    private val host = "friends.test"
+    private val host = "127.0.0.1"
     private lateinit var m: NetManifest
 
     private val alice = """{"id":"u1","username":"alice","name":"Alice","avatar":"/a.jpg"}"""
@@ -54,11 +58,20 @@ class PrivateNetTest {
             if (code != 204) ex.responseBody.use { it.write(bytes) } else ex.close()
         }
         server.start()
-        m = PrivateNet.parse("""{"alo-ha":1,"name":"Friends","api":"http://127.0.0.1:${server.address.port}/alo-ha/v1","features":["notifications"]}""")
+        loopbackClient.set(http.newBuilder().addInterceptor { chain ->
+            val request = chain.request()
+            check(request.url.isHttps && request.url.host == host && request.url.port == 443)
+            val local = request.url.newBuilder().scheme("http").port(server.address.port).build()
+            chain.proceed(request.newBuilder().url(local).build())
+        }.build())
+        m = PrivateNet.parse("""{"alo-ha":1,"name":"Friends","api":"/alo-ha/v1","features":["notifications"]}""")
         PrivateNet.remember(host, m)
     }
 
-    @After fun stop() = server.stop(0)
+    @After fun stop() {
+        loopbackClient.remove()
+        server.stop(0)
+    }
 
     private fun account() = PrivateNet.authenticate(host, m, "@alice", "pw", signUp = false, invite = null)
 
@@ -102,6 +115,17 @@ class PrivateNetTest {
         val a = account()
         val t = PrivateNet.thread(a, PrivateNet.feed(a, null).posts.single())
         assertEquals(listOf("r1" to 1, "r2" to 2), t.replies.map { it.first.nativeId to it.second })
+    }
+
+    @Test fun privateVideoUsesAnHttpsLinkWithoutAppendingCredentials() {
+        val video = Media("/clip.mp4?expires=123&signature=fixture", null, null, video = true)
+        val p = Post("p", Network.Private, "A", "@a", null, Epoch, "", host = host, via = "reader")
+        assertEquals("https://$host${video.url}", Feeds.playableUrl(p, video, 720))
+        val cdn = "https://cdn.example/clip.mp4?signature=fixture"
+        assertEquals(cdn, Feeds.playableUrl(p, video.copy(url = cdn), 720))
+        for (bad in listOf("http://$host/v", "//other.test/v", "content://media/1", "file:///clip", "https://name@other.test/v")) {
+            assertTrue(bad, runCatching { Feeds.playableUrl(p, video.copy(url = bad), 720) }.isFailure)
+        }
     }
 
     @Test fun likesSendTheToken() {
@@ -202,7 +226,60 @@ class PrivateNetTest {
         assertEquals("https://$host/alo-ha/v1", PrivateNet.base(PrivateNet.parse(saved), host))
         // Accounts saved before the rename don't say which version or address they use.
         assertEquals("https://$host/marumaru/v1", PrivateNet.base(PrivateNet.parse("""{"name":"F"}"""), host))
-        assertEquals("https://api.test/v2", PrivateNet.base(PrivateNet.parse("""{"name":"F","api":"https://api.test/v2"}"""), host))
+        assertEquals("https://$host/v2", PrivateNet.base(m.copy(api = "https://$host:443/v2/"), host))
+        assertEquals("https://friends.example:8443/v2", PrivateNet.base(m.copy(api = "https://FRIENDS.example:8443/v2"), "friends.example:8443"))
+    }
+
+    @Test fun privateApiMustRemainOnTheNetworksHttpsOrigin() {
+        for (address in listOf(
+            "https://other.test/api", "https://$host.other.test/api", "http://$host/api", "https://$host:8443/api",
+            "https://$host@other.test/api", "https://$host\\other.test/api", "//other.test/api", "/api?query", "/api#fragment"
+        )) {
+            val invalid = m.copy(api = address)
+            assertTrue(address, runCatching { PrivateNet.base(invalid, host) }.isFailure)
+        }
+        val invalid = m.copy(api = "//other.test/api")
+        PrivateNet.remember(host, invalid)
+        assertTrue(runCatching { PrivateNet.authenticate(host, invalid, "alice", "pw", false, null) }.isFailure)
+        assertTrue(runCatching { PrivateNet.resetPassword(host, invalid, "alice", "1234", "pw") }.isFailure)
+        assertTrue(runCatching { PrivateNet.feed(Account(Network.Private, host, "@alice", "t0k"), null) }.isFailure)
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test fun discoveryRejectsChangedOriginsAndDoesNotReplaceTheSavedDescription() {
+        server.createContext("/.well-known/alo-ha.json") { ex ->
+            val body = """{"alo-ha":1,"name":"Other","api":"https://elsewhere.test/v1"}""".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        assertTrue(runCatching { PrivateNet.discover(host) }.isFailure)
+        assertEquals(m, PrivateNet.manifest(host))
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test fun discoveryAndSignInNeverFollowRedirects() {
+        for (endpoint in listOf("/.well-known/alo-ha.json", "/alo-ha/v1/login")) {
+            server.createContext(endpoint) { ex ->
+                ex.responseHeaders.set("Location", "http://127.0.0.1:${server.address.port}/alo-ha/v1/feed")
+                ex.sendResponseHeaders(307, -1)
+                ex.close()
+            }
+        }
+        assertTrue(runCatching { PrivateNet.discover(host) }.isFailure)
+        assertTrue(runCatching { account() }.isFailure)
+        assertTrue(seen.isEmpty())
+    }
+
+    @Test fun visitingRepliesHandlesCyclesDuplicateIdsAndLongChains() {
+        fun reply(id: String, parent: String) = Post(id, Network.Private, "A", "@a", null, Epoch, "", nativeId = id, threadId = parent)
+        val malformed = listOf(
+            reply("root", "root"), reply("a", "root"), reply("b", "a"), reply("a", "b"),
+            reply("a", "a"), reply("c", "c"), reply("d", "missing"), reply("d", "missing"),
+        )
+        assertEquals(listOf("a" to 1, "b" to 2, "c" to 1, "d" to 1),
+            PrivateNet.orderedReplies("root", malformed).map { it.first.nativeId to it.second })
+        val deep = (1..10_000).map { reply(it.toString(), (it - 1).toString()) }
+        assertEquals(10_000, PrivateNet.orderedReplies("0", deep).last().second)
     }
 
     @Test fun invitesAndAddresses() {
@@ -210,6 +287,19 @@ class PrivateNetTest {
         assertEquals("XY", PrivateNet.inviteIn("friends.example/invite/XY"))
         assertNull(PrivateNet.inviteIn("friends.example"))
         assertEquals("friends.example", PrivateNet.hostOf("https://Friends.example/join?code=1"))
+        assertEquals("friends.example:8443", PrivateNet.invitedHost("Friends.example:8443"))
+        assertNull(PrivateNet.invitedHost("friends.example/join"))
+        assertNull(PrivateNet.invitedHost("friends.example?code=1"))
+        for (host in listOf(
+            "friends.example@other.test", "other.test#friends.example", "other.test\\friends.example",
+            "friends.example%40other.test", "friends.example\n.other.test", "friends.example:0", "friends.example:65536",
+            "friends.example:+443", "friends.example:443:443", "127.01", "0x7f000001", "friends..example",
+        )) {
+            assertEquals(host, "", cleanHost(host))
+            assertEquals(host, "", PrivateNet.hostOf(host))
+            assertFalse(host, PrivateNet.canAdd(host))
+            assertNull(host, PrivateNet.invitedHost(host))
+        }
     }
 
     @Test fun privatePostsOnlyReachTheirOwnNetwork() {

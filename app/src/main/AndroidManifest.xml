@@ -8,6 +8,7 @@
     <application
         android:name=".AlohaApp"
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:fullBackupContent="false"
         android:label="${appName}"
         android:icon="${appIcon}"

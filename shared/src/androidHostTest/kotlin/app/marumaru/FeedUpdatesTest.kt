@@ -47,8 +47,8 @@ class FeedUpdatesTest {
             PrivateNet.remember(host, NetManifest(name = "Friends", api = api))
             return Account(Network.Private, host, "@lee", "fixture")
         }
-        val first = reader("one.invalid", "https://API.invalid.:08443/posts/v1")
-        val second = reader("two.invalid", "https://api.invalid:9443/posts/v1")
+        val first = reader("api.invalid:8443", "https://API.invalid:8443/posts/v1")
+        val second = reader("api.invalid:9443", "https://api.invalid:9443/posts/v1")
         val third = reader("three.invalid:443", "/posts/v1")
         val other = first.copy(handle = "@ari")
         val accounts = listOf(first, second, third, other)
@@ -69,7 +69,7 @@ class FeedUpdatesTest {
     }
 
     @Test fun unidentifiablePrivateEndpointsCannotSupplySchedulingKeys() {
-        val accounts = listOf("http://example.invalid", "https://name@host.invalid/api", "https://api.invalid:65536/v1").mapIndexed { i, api ->
+        val accounts = listOf("http://example.invalid", "https://name@host.invalid/api", "https://api.invalid:65536/v1", "https://other.invalid/api").mapIndexed { i, api ->
             val host = "invalid-api-$i.invalid"
             PrivateNet.remember(host, NetManifest(name = "Friends", api = api))
             Account(Network.Private, host, "@lee", "fixture")
@@ -95,7 +95,7 @@ class FeedUpdatesTest {
     }
 
     @Test fun aPartialPrivatePageKeepsUsableRowsAndDefersBothManualAndAutomaticReads() = runBlocking {
-        val a = Account(Network.Private, "private-host.invalid", "@lee", "first")
+        val a = Account(Network.Private, "api.invalid:9443", "@lee", "first")
         val b = a.copy(handle = "@ari", token = "second")
         PrivateNet.remember(a.host, NetManifest(name = "Friends", api = "https://api.invalid:9443/v1"))
         val feed = Feeds.available(a) {}.single()

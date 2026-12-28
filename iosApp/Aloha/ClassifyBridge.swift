@@ -43,7 +43,7 @@ final class ClassifyBridgeImpl: NSObject, ClassifyBridge {
         return (try? String(contentsOfFile: path, encoding: .utf8)) ?? ""
     }
 
-    private let queue = DispatchQueue(label: "com.aloha.app.classify", qos: .utility, attributes: .concurrent)
+    private let queue = DispatchQueue(label: "com.biricat.aloha.classify", qos: .utility, attributes: .concurrent)
 
     func look(jpeg: Data, nudity: Bool, labels: Bool, done: @escaping (KotlinBoolean, [String], KotlinBoolean) -> Void) {
         let no = KotlinBoolean(value: false), yes = KotlinBoolean(value: true)

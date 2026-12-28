@@ -32,7 +32,7 @@ To run, open the repository in Android Studio, select **app** and a phone runnin
 adb devices
 abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')
 adb install -r "app/build/outputs/apk/debug/app-$abi-debug.apk"
-adb shell am start -n com.aloha.app/app.marumaru.MainActivity
+adb shell am start -n com.biricat.aloha/app.marumaru.MainActivity
 ```
 
 Use a test device or a separate user profile. If an existing installation has a different signature, avoid uninstalling it and losing its data. A fresh launch should offer sign-in and browsing. No account is needed to check this screen.

@@ -51,8 +51,8 @@ fun MainViewController() = ComposeUIViewController {
             val u = parseUrl(url) ?: continue
             // The same links MainActivity handles: browser sign-ins, and invites to a private network.
             if (u.host == "auth" && url.startsWith("${Brand.SCHEME}://")) vm.handleRedirect(url)
-            if (u.host == "join" && (url.startsWith("${Brand.SCHEME}://") || url.startsWith("marumaru://"))) u.queryParameter("network")?.takeIf(PrivateNet::canAdd)?.let { n ->
-                vm.push(Route.AddNetwork(n + (u.queryParameter("code")?.let { "?code=$it" } ?: "")))
+            if (u.host == "join" && (url.startsWith("${Brand.SCHEME}://") || url.startsWith("marumaru://"))) u.queryParameter("network")?.let(PrivateNet::invitedHost)?.let { n ->
+                vm.push(Route.AddNetwork(n, fromInvite = true, code = u.queryParameter("code")))
             }
         }
     }

@@ -31,11 +31,17 @@ private fun Request.toOkHttp(): okhttp3.Request = okhttp3.Request.Builder().url(
 }.build()
 
 private fun OkHttpClient.send(r: Request, maxBytes: Long?): Response {
-    val client = r.callTimeoutSeconds?.let { newBuilder().callTimeout(it, TimeUnit.SECONDS).build() } ?: this
+    val client = if (r.callTimeoutSeconds == null && r.followRedirects) this else newBuilder().apply {
+        followRedirects(r.followRedirects)
+        r.callTimeoutSeconds?.let { callTimeout(it, TimeUnit.SECONDS) }
+    }.build()
     val call = client.newCall(r.toOkHttp())
     return r.whileReading(call::cancel) {
         call.execute().use { res ->
-            val text = if (maxBytes == null) res.body.string() else {
+            val text = if (maxBytes == null) {
+                if (res.body.source().request(DEFAULT_RESPONSE_BYTES + 1)) throw ResponseTooLarge()
+                res.body.string()
+            } else {
                 val src = res.body.source()
                 src.request(maxBytes)
                 val bytes = src.buffer.snapshot().toByteArray().let { if (it.size > maxBytes) it.copyOf(maxBytes.toInt()) else it }
@@ -47,13 +53,27 @@ private fun OkHttpClient.send(r: Request, maxBytes: Long?): Response {
     }
 }
 
-actual fun execute(r: Request, maxBytes: Long?): Response = http.send(r, maxBytes)
+/** Host tests can route their fixed loopback origin to an in-process server on an ephemeral port. */
+internal val loopbackClient = ThreadLocal<OkHttpClient>()
+
+actual fun execute(r: Request, maxBytes: Long?): Response {
+    val local = if (r.url.startsWith("https://127.0.0.1/")) loopbackClient.get() else null
+    return (local ?: http).send(r, maxBytes)
+}
 
 actual fun cookieSession(): HttpSession {
     val jar = object : CookieJar {
         val kept = mutableListOf<Cookie>()
-        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(kept) { kept.removeAll { k -> cookies.any { it.name == k.name } }; kept += cookies; Unit }
-        override fun loadForRequest(url: HttpUrl) = synchronized(kept) { kept.toList() }
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = synchronized(kept) {
+            for (cookie in cookies) {
+                kept.removeAll { it.name == cookie.name && it.domain == cookie.domain && it.path == cookie.path }
+                if (cookie.expiresAt > System.currentTimeMillis()) kept += cookie
+            }
+        }
+        override fun loadForRequest(url: HttpUrl) = synchronized(kept) {
+            kept.removeAll { it.expiresAt <= System.currentTimeMillis() }
+            kept.filter { it.matches(url) }.sortedByDescending { it.path.length }
+        }
     }
     val client = http.newBuilder().cookieJar(jar).build()
     return object : HttpSession {
@@ -66,12 +86,24 @@ private fun WebSocket.relay() = object : RelaySocket {
     override fun close() { this@relay.close(1000, null) }
 }
 
-actual fun relaySocket(url: String, onOpen: (RelaySocket) -> Unit, onMessage: (String) -> Unit, onFailure: (Throwable) -> Unit): RelaySocket =
-    http.newWebSocket(okhttp3.Request.Builder().url(url).build(), object : WebSocketListener() {
+private val relayClient by lazy { http.newBuilder().followRedirects(false).build() }
+
+actual fun relaySocket(url: String, onOpen: (RelaySocket) -> Unit, onMessage: (String) -> Unit, onFailure: (Throwable) -> Unit): RelaySocket {
+    require(isSecureRelay(url))
+    return relayClient.newWebSocket(okhttp3.Request.Builder().url(url).build(), object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) = onOpen(webSocket.relay())
-        override fun onMessage(webSocket: WebSocket, text: String) = onMessage(text)
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            // OkHttp delivers a complete message. Reject oversized input before parsing any JSON.
+            if (text.length > RELAY_FRAME_BYTES) reject(webSocket) else onMessage(text)
+        }
+        override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) = reject(webSocket)
+        private fun reject(webSocket: WebSocket) {
+            onFailure(InvalidRelayReply())
+            webSocket.cancel()
+        }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: okhttp3.Response?) = onFailure(t)
     }).relay()
+}
 
 actual fun Throwable.networkProblem(): String? = when (this) {
     is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException -> uiText.checkConnection

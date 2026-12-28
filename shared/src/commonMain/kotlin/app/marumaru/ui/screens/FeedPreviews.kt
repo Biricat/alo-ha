@@ -23,6 +23,9 @@ import kotlin.math.roundToInt
 
 internal data class PreviewWindow(val next: Int, val step: Int, val count: Int, val width: Int)
 
+/** Shared by the feed's speculative loads and the visible row's automatic link cards and embeds. */
+internal val Post.allowsAutomaticPreviews get() = network != Network.Private
+
 /** Visible indices include the optional header and the loading footer. */
 internal fun previewWindow(first: Int?, last: Int?, header: Boolean, reverse: Boolean, width: Int): PreviewWindow? {
     if (first == null || last == null || width <= 0) return null
@@ -36,7 +39,7 @@ internal fun PreviewWindow.requests(posts: List<Post>, filter: FilterSpec, small
     val w = width.coerceAtMost(if (thumbnail) 240 else if (small) 720 else 1080)
     for (i in 0 until count) {
         val post = posts.getOrNull(next + i * step) ?: break
-        if (post.network == Network.Private || post.sensitive || post.picturesPending || post.unchecked ||
+        if (!post.allowsAutomaticPreviews || post.sensitive || post.picturesPending || post.unchecked ||
             post.covered || post.cw != null || !post.passesContent(filter)) continue
         // Only the first visible photo or poster. No originals, animations, quoted media or other embeds.
         val media = post.media.firstOrNull() ?: continue

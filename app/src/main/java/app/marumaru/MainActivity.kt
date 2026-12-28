@@ -71,9 +71,12 @@ class MainActivity : ComponentActivity() {
 
     private fun handleAuthRedirect(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.scheme == Brand.SCHEME && uri.host == "auth") vm.handleRedirect(uri.toString())
-        if ((uri.scheme == Brand.SCHEME || uri.scheme == "marumaru") && uri.host == "join") uri.getQueryParameter("network")?.takeIf(PrivateNet::canAdd)?.let { n ->
-            vm.push(Route.AddNetwork(n + (uri.getQueryParameter("code")?.let { "?code=$it" } ?: "")))
+        if ((uri.scheme == Brand.SCHEME && uri.host == "auth") ||
+            (uri.scheme == "https" && Brand.ANDROID_AUTH_HOST.isNotEmpty() && uri.host == Brand.ANDROID_AUTH_HOST)) {
+            vm.handleRedirect(uri.toString())
+        }
+        if ((uri.scheme == Brand.SCHEME || uri.scheme == "marumaru") && uri.host == "join") uri.getQueryParameter("network")?.let(PrivateNet::invitedHost)?.let { n ->
+            vm.push(Route.AddNetwork(n, fromInvite = true, code = uri.getQueryParameter("code")))
         }
     }
 }

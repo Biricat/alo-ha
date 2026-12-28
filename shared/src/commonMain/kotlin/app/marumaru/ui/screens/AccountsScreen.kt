@@ -111,7 +111,11 @@ fun AccountsScreen(vm: FeedViewModel) {
             if (vm.accounts.isEmpty()) {
                 item {
                     Text(
-                        if (Has.publicNetworks) uiText.emptyAccounts else uiText.noAccountsYetSignSeeWhat,
+                        when {
+                            !Has.publicNetworks -> uiText.noAccountsYetSignSeeWhat
+                            !Has.client.accountCreation -> uiText.signInExistingAccounts
+                            else -> uiText.emptyAccounts
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).secondaryItemAlpha(),
                     )
@@ -144,7 +148,7 @@ fun AccountsScreen(vm: FeedViewModel) {
             if (Brand.PRIVATE_SERVER.isNotEmpty()) item {
                 ListItem(
                     headlineContent = { Text(PrivateNet.ownName) },
-                    supportingContent = { Text(if (Brand.PRIVATE_SIGN_UP) uiText.signInOrCreateAnAccount else Brand.PRIVATE_SERVER) },
+                    supportingContent = { Text(if (Has.client.accountCreation && Brand.PRIVATE_SIGN_UP) uiText.signInOrCreateAnAccount else Brand.PRIVATE_SERVER) },
                     leadingContent = { NetworkMark(Network.Private) },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable(onClickLabel = uiText.signInTo(PrivateNet.ownName)) { vm.authMessage = null; vm.push(Route.AddNetwork(Brand.PRIVATE_SERVER)) }.padding(horizontal = 8.dp),
@@ -171,8 +175,8 @@ fun AccountsScreen(vm: FeedViewModel) {
                     modifier = Modifier.clickable(onClickLabel = uiText.addAPrivateNetwork) { vm.authMessage = null; vm.push(Route.AddNetwork()) }.padding(horizontal = 8.dp),
                 )
             }
-            if (Has.publicNetworks) item { HeadingItem(uiText.joinANetwork) }
-            items(publicNetworks) { n ->
+            if (Has.client.accountCreation && Has.publicNetworks) item { HeadingItem(uiText.joinANetwork) }
+            if (Has.client.accountCreation) items(publicNetworks) { n ->
                 ListItem(
                     headlineContent = { Text(uiText.newAccountOn(n.label)) },
                     supportingContent = { Text(if (n == Network.Nostr) uiText.makeAKeyOnThisPhone else if (n == Network.Bluesky) uiText.signUpAtBskyApp else uiText.chooseAServerToJoin) },
@@ -198,41 +202,52 @@ fun AccountsScreen(vm: FeedViewModel) {
         var nsec by remember { mutableStateOf("") }
         ActionDialog(
             onDismissRequest = { keyFor = null },
+            secure = true,
             form = true,
             icon = { Icon(Ix.Key, null) },
             title = { Text(uiText.addYourPrivateKey) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(uiText.importNostrKeyHint(Brand.NAME, a.handle))
-                    AppField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    AppField(nsec, { nsec = it }, label = { Text("nsec1…") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = { TextButton(enabled = nsec.isNotBlank(), onClick = { if (vm.addNostrKey(a, nsec)) keyFor = null }) { Text(uiText.addKey) } },
             dismissButton = { TextButton(onClick = { keyFor = null }) { Text(uiText.cancel) } },
         )
     }
-    backup?.let { a ->
-        var reveal by remember { mutableStateOf(false) }
-        val nsec = remember(a) { a.secret?.let { bech32("nsec", it) } }
-        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-        ActionDialog(
-            onDismissRequest = { backup = null },
-            icon = { Icon(Ix.Lock, null) },
-            title = { Text(uiText.backUpYourKey) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(uiText.privateKeyWarning)
-                    Text(if (reveal) nsec.orEmpty() else "nsec1••••••••••••••••", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                    Text(uiText.publicKey(bech32("npub", a.token)), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
-                }
-            },
-            confirmButton = {
-                if (!reveal) TextButton(onClick = { reveal = true }) { Text(uiText.show) }
-                else TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(nsec.orEmpty())); vm.message = uiText.copiedPasteItSomewhereSafe }) { Text(uiText.copy) }
-            },
-            dismissButton = { TextButton(onClick = { backup = null }) { Text(uiText.done) } },
-        )
-    }
+    backup?.let { a -> BackupKeyDialog(vm, a) { backup = null } }
+}
+
+@Composable
+internal fun BackupKeyDialog(vm: FeedViewModel, account: Account, dismiss: () -> Unit) {
+    val secret = account.secret ?: return
+    val allowed = app.marumaru.ui.platform.canShowPrivateKey()
+    var reveal by remember(account, allowed) { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_PAUSE) { reveal = false }
+    ActionDialog(
+        onDismissRequest = dismiss,
+        secure = true,
+        icon = { Icon(Ix.Lock, null) },
+        title = { Text(uiText.backUpYourKey) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(uiText.privateKeyWarning)
+                Text(if (reveal) bech32("nsec", secret) else "nsec1••••••••••••••••", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                if (!allowed) Text(uiText.stopRecordingToReveal, style = MaterialTheme.typography.bodySmall)
+                Text(uiText.publicKey(bech32("npub", account.token)), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.secondaryItemAlpha())
+            }
+        },
+        confirmButton = {
+            if (!reveal) TextButton(enabled = allowed, onClick = { reveal = true }) { Text(uiText.show) }
+            else TextButton(onClick = {
+                app.marumaru.ui.platform.copyPrivateKey(bech32("nsec", secret))
+                reveal = false
+                vm.message = uiText.copiedPasteItSomewhereSafe
+            }) { Text(uiText.copy) }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text(uiText.done) } },
+    )
 }
 
 @Composable
@@ -285,7 +300,7 @@ private fun AccountMenu(vm: FeedViewModel, a: Account, several: Boolean, open: B
 fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () -> Unit) {
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var user by rememberSaveable { mutableStateOf("") }
+    var user by remember(n) { mutableStateOf("") }
     var password by remember { mutableStateOf("") } // deliberately not saved to instance state
     var code by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { vm.needsCode = false }
@@ -302,13 +317,16 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
         else -> user.isNotBlank() && password.isNotBlank() && (!vm.needsCode || code.isNotBlank())
     }
 
+    val awaitingApproval = n == Network.Misskey && vm.awaitingMisskey(host)
     val go = {
         if (!ready || vm.authBusy) Unit
+        else if (awaitingApproval) vm.finishMisskey(host)
         else if (browser) { scope.launch { vm.browserSignInUrl(n, host)?.let { runCatching { uri.openUri(it) } } }; Unit }
         else { vm.signIn(n, host, user, password, code.ifBlank { null }); Unit }
     }
 
     ActionDialog(
+        secure = n == Network.Nostr,
         onDismissRequest = onDismiss,
         form = !browser,
         icon = { NetworkMark(n, 32) },
@@ -318,7 +336,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                 when {
                     browser -> Hint(uiText.browserSignInHint(host, Brand.NAME))
                     n == Network.Nostr -> {
-                        AppField(user, { user = it }, label = { Text(uiText.nsecNpubOrPublicKey) }, singleLine = true, visualTransformation = if (user.startsWith("nsec")) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None, modifier = Modifier.fillMaxWidth())
+                        AppField(user, { user = it }, label = { Text(uiText.nsecNpubOrPublicKey) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
                         Hint(uiText.nostrKeyHint)
                     }
                     else -> {
@@ -338,7 +356,7 @@ fun AddAccountDialog(vm: FeedViewModel, n: Network, host: String, onDismiss: () 
                 enabled = ready && !vm.authBusy,
                 onClick = go,
             ) {
-                if (browser) {
+                if (awaitingApproval) Text(uiText.finishApproval) else if (browser) {
                     Icon(Ix.Open, null, Modifier.size(18.dp).padding(end = 4.dp))
                     Text(uiText.continueInBrowser)
                 } else {

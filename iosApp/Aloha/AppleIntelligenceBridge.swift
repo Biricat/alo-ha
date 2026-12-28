@@ -10,7 +10,7 @@ import Shared
 final class AppleIntelligenceBridge: NSObject, AppleIntelligence {
     func translationLanguages(done: @escaping ([String]) -> Void) {
         #if canImport(Translation)
-        if #available(iOS 18.0, *) {
+        if #available(iOS 26.0, *) {
             Task { done(Array(Set(await LanguageAvailability().supportedLanguages.compactMap { $0.languageCode?.identifier }))) }
             return
         }

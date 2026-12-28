@@ -10,6 +10,9 @@ import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
 import app.marumaru.model.Network
 import app.marumaru.model.Post
+import app.marumaru.model.PendingAuth
+import app.marumaru.platform.Vault
+import app.marumaru.platform.VaultPurpose
 import app.marumaru.model.publicNetworks
 import app.marumaru.net.json
 import app.marumaru.platform.keyValues
@@ -60,7 +63,7 @@ class OfflineJourneyTest {
             put("updatedAt", System.currentTimeMillis())
             put("posts", json.encodeToJsonElement(listOf(post)))
         }
-        File(cache, "$generation-${tab.hashCode().toUInt()}.json").writeText(snapshot.toString())
+        File(cache, "public-$generation-${tab.hashCode().toUInt()}.json").writeText(snapshot.toString())
         AccountStore().save(listOf(account))
         keyValues("home").edit { putLong("feedGeneration", generation) }
         keyValues("settings").edit {
@@ -83,6 +86,33 @@ class OfflineJourneyTest {
         } finally {
             runner.runOnMainSync { activity.finish() }
         }
+    }
+
+    @Test fun savedSessionsAreAuthenticatedAndUnreadableAccountsSurviveSignIn() {
+        check(app.packageName == "${Brand.ID}.journey")
+        val prefs = keyValues("accounts")
+        val store = AccountStore()
+        val account = Account(Network.Mastodon, "home.invalid", "@kai", "offline")
+        store.save(listOf(account), commit = true)
+        val original = checkNotNull(prefs.getString("sealedV2", null))
+        val flow = PendingAuth(Network.Mastodon, account.host, "journey-state", "journey-client", "offline-sign-in")
+        try {
+            store.pending = flow
+            assertEquals(flow, AccountStore().pending)
+            assertFalse(prefs.contains("pending"))
+            val pending = checkNotNull(prefs.getString("pendingV2", null))
+            assertFalse(pending.contains("offline-sign-in"))
+            assertTrue(runCatching { Vault.open(pending, VaultPurpose.Accounts) }.isFailure)
+            val damaged = (if (original.first() == 'A') "B" else "A") + original.drop(1)
+            prefs.edit(commit = true) { putString("sealedV2", damaged) }
+            assertNull(store.loadOrNull())
+            assertTrue(runCatching { store.signIn(account.copy(handle = "@new")) }.isFailure)
+            assertEquals(damaged, prefs.getString("sealedV2", null))
+        } finally {
+            prefs.edit(commit = true) { putString("sealedV2", original) }
+            store.pending = null
+        }
+        assertEquals(listOf(account), AccountStore().load())
     }
 
     @Test fun nativeLibrariesLoadWhenPackaged() {

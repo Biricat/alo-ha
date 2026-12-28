@@ -14,6 +14,10 @@ The table tracks the current client code. Live server behavior is unverified unl
 | PeerTube | Videos, account sign-in | Text comments, nested discussions and retry | Rate video. Gaps in comment likes and reposts | Video and title required, server needs a channel | Block channel owner, report, block server |
 | Loops | Videos, browser sign-in. Server requires sign-in for search | Text comments | Like video or comment. Gap in reposts | Video picker for a Loops-only destination. Video required for a new post | Block on same server, report |
 | Nostr | Public notes, public key for reading, signing key for writing | Text | Reaction, repost. Gap in undoing a repost | Text and threads. Gap in photo uploads | Mute list, public report event. Relays decide what to accept |
+| Friendica | Public timeline if allowed by server, browser sign-in | Text and photos | Favorite, boost | Text and photos | Mute, block, report, block server where the server supports Mastodon’s API |
+| Hubzilla | Public forums, channel name and password for your stream | Text and up to one photo | Gaps in reactions and reposts | Text and up to one photo | Use your hub’s website for account blocks and reports |
+
+Friendica uses the server’s Mastodon-compatible API. Some servers may disable individual features. Hubzilla has no [inbox in Alo-ha](notifications.md), so check your hub’s website for notifications.
 
 ## How to check a row
 
@@ -47,4 +51,4 @@ Open a test post’s menu. Apply each listed mute or block separately, refresh t
 
 ## Other configurations
 
-Friendica and Hubzilla are also available in [build settings](../config/app.properties). Test them separately. Friendica shares some Mastodon routes, and Hubzilla uses a separate adapter. For a private server, use its advertised [capabilities](private-networks.md) and test within that network only.
+The public app includes all ten networks above. Forks can choose a subset in [build settings](../config/app.properties). For a private server, use its advertised [capabilities](private-networks.md) and test within that network only.

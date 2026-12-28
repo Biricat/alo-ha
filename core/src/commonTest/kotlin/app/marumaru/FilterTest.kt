@@ -1,5 +1,6 @@
 package app.marumaru
 
+import app.marumaru.config.Has
 import app.marumaru.model.CwMode
 import app.marumaru.model.FilterSpec
 import app.marumaru.model.Media
@@ -40,7 +41,8 @@ class FilterTest {
         val nsfw = post("x", Network.Lemmy, 1).copy(nsfw = true)
         val blurred = post("y", Network.Misskey, 2).copy(media = listOf(Media("u", null, null, sensitive = true)))
         assertEquals(emptyList<String>(), listOf(nsfw, blurred).filtered(FilterSpec()).map { it.id })
-        assertEquals(listOf("x", "y"), listOf(nsfw, blurred).filtered(FilterSpec(showSensitive = true)).map { it.id })
+        val expected = if (Has.client.sensitiveContent) listOf("x", "y") else emptyList()
+        assertEquals(expected, listOf(nsfw, blurred).filtered(FilterSpec(showSensitive = true)).map { it.id })
     }
 
     @Test fun mutedWordsIgnoreCase() = assertEquals(listOf("b", "c", "a"), ids(FilterSpec(muted = listOf("crypto"))))

@@ -76,6 +76,7 @@ import app.marumaru.features.target
 import app.marumaru.features.updated
 import app.marumaru.model.Account
 import app.marumaru.model.AccountStore
+import app.marumaru.model.AccountStorageUnavailable
 import app.marumaru.model.parseAuthRedirect
 import app.marumaru.model.CommentRules
 import app.marumaru.model.Comments
@@ -112,6 +113,7 @@ import app.marumaru.net.Page
 import app.marumaru.net.Pixelfed
 import app.marumaru.net.Web
 import app.marumaru.net.defaultRelays
+import app.marumaru.net.isSecureRelay
 import app.marumaru.net.delete
 import app.marumaru.net.friendly
 import app.marumaru.net.get
@@ -236,7 +238,7 @@ sealed interface Route {
     data object SmartFilters : Route
     data object Appearance : Route
     data object Trusted : Route
-    data class AddNetwork(val input: String = "") : Route
+    data class AddNetwork(val input: String = "", val fromInvite: Boolean = false, val code: String? = null) : Route
     data class ResetPassword(val host: String, val user: String) : Route
     data object BrowseServers : Route
     data object CommentRules : Route
@@ -552,8 +554,14 @@ class FeedViewModel : ViewModel() {
 
     fun feed(tab: HomeTab) = feeds[tab.key] ?: FeedState()
 
-    private val renewals = store.renewals()
-    var accounts by mutableStateOf(store.load().also { PrivateNet.useAccounts(it) })
+    var accountsLocked by mutableStateOf(false)
+        private set
+    var retryFailed by mutableStateOf(false)
+        private set
+
+    private val renewals = store.renewals { accountsLocked = true }
+    var accounts by mutableStateOf((store.loadOrNull() ?: emptyList<Account>().also { accountsLocked = true })
+        .also { PrivateNet.useAccounts(it) })
         private set
 
     init {
@@ -617,7 +625,8 @@ class FeedViewModel : ViewModel() {
         forYouFollowing = emptySet()
     }
 
-    var relays by mutableStateOf(settings.getString("relays", null)?.split('\n')?.filter { it.isNotBlank() } ?: defaultRelays)
+    // Never silently replace a person's old ws-only choices with public relays.
+    var relays by mutableStateOf(settings.getString("relays", null)?.split('\n')?.filter(::isSecureRelay)?.distinct() ?: defaultRelays)
         private set
     var browseHosts by mutableStateOf(settings.getString("browse", null)?.let { runCatching { json.decodeFromString<Map<Network, String>>(it) }.getOrNull() }.orEmpty())
         private set
@@ -732,8 +741,6 @@ class FeedViewModel : ViewModel() {
         Lang.keepIn()
         nostrRelays = relays
         Browse.hosts = browseHosts
-        if (notificationsOn && pushOn) Background.push?.invoke(true)
-        rememberMyPictures()
     }
 
     private fun invalidateFeed(tab: HomeTab) {
@@ -1310,7 +1317,7 @@ class FeedViewModel : ViewModel() {
         val tagged = withContext(Dispatchers.Default) { Lang.tag(posts) }
         if (tagged.isEmpty()) return this
         val f = filter
-        val done = if (!understandPosts) emptyMap() else runCatching { Classify.tag(tagged.filterNot(f::trusts), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
+        val done = if (!understandPosts) emptyMap() else runCatching { Classify.tag(tagged.filterNot(f::skipsClassification), images = false) }.getOrNull()?.associateBy { it.id }.orEmpty()
         if (translate) pretranslate(tagged)
         return copy(posts = withPicturesPending(tagged.map { done[it.id] ?: it }))
     }
@@ -1618,6 +1625,11 @@ class FeedViewModel : ViewModel() {
     // ---------- navigation ----------
 
     fun push(r: Route) {
+        if (!Has.client.accountCreation && (r is Route.SignUp || r is Route.Servers && r.signUp)) return
+        if (r is Route.MediaOf && Has.client.hides(r.post) || r is Route.Watch && Has.client.hides(r.post)) {
+            message = uiText.hiddenSensitive
+            return
+        }
         when (r) {
             is Route.ThreadOf -> learn(r.post, ForYou.Action.Open)
             is Route.Compose -> { r.replyTo?.let { learn(it, ForYou.Action.Reply) }; r.quote?.let { learn(it, ForYou.Action.Quote) } }
@@ -2758,20 +2770,23 @@ class FeedViewModel : ViewModel() {
 
     private suspend fun translateNow(p: Post) {
         val key = "${p.id}|${Lang.target}"
-        savedTranslations[key]?.let { translations = translations + (p.id to Result.success(it)); return }
+        val cacheable = p.publicRecommendation()
+        if (cacheable) savedTranslations[key]?.let { translations = translations + (p.id to Result.success(it)); return }
         val from = langOf(p) ?: return
         val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
         val text = runCatching { Lang.translate(source, from) }.getOrNull() ?: return
         // Nothing changed: it was already in the target language, so it shows as written.
         if (text.trim().equals(source.trim(), ignoreCase = true)) { originals += p.id; detectedLangs[p.id] = Lang.target; return }
         translations = translations + (p.id to Result.success(text))
-        savedTranslations[key] = text
-        saveTranslationsSoon()
+        if (cacheable) {
+            savedTranslations[key] = text
+            saveTranslationsSoon()
+        }
     }
 
     /** Translations by post id and target language, kept on disk so nothing is translated twice; the newest 10,000. */
     private val savedTranslations = Lru<String, String>(10_000)
-    private val translationsFile get() = joinPath(filesDir(), "translations.json")
+    private val translationsFile get() = joinPath(filesDir(), "public-translations.json")
     private var translationsSaveQueued = false
 
     private fun saveTranslationsSoon() {
@@ -2904,7 +2919,7 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    /** Where you got to in each video (by URL), with its length, kept between launches (newest 300). */
+    /** Progress by public URL or opaque private key, kept between launches (newest 300). */
     var videoProgress by mutableStateOf(settings.getString("videoProgress", null)?.let { runCatching { json.decodeFromString<Map<String, List<Long>>>(it) }.getOrNull() }.orEmpty())
         private set
 
@@ -2934,8 +2949,8 @@ class FeedViewModel : ViewModel() {
     // How the checks start: as the app's settings say, else off on a slow phone. Setup shows both as switches. Only for a
     // first run: nobody's choice, or filter, changes under them.
     init {
-        if (accounts.isEmpty() && !settings.getBoolean("onboarded", false) && !settings.contains("understandPosts")) {
-            settings.edit(commit = true) { putBoolean("understandPosts", Brand.startTopics ?: !isSlowPhone()); putBoolean("understandImages", Brand.startPictureChecks ?: !isSlowPhone()) }
+        if (!accountsLocked && accounts.isEmpty() && !settings.getBoolean("onboarded", false) && !settings.contains("understandPosts")) {
+            settings.edit { putBoolean("understandPosts", Brand.startTopics ?: !isSlowPhone()); putBoolean("understandImages", Brand.startPictureChecks ?: !isSlowPhone()) }
         }
     }
 
@@ -2971,17 +2986,21 @@ class FeedViewModel : ViewModel() {
     }
 
     fun updateCommentRules(r: CommentRules) {
-        commentRules = r
-        settings.edit(commit = true) { putString("commentRules", json.encodeToString(r)) }
+        try {
+            settings.edit(commit = true) { putString("commentRules", json.encodeToString(r)) }
+            commentRules = r
+        } catch (_: Exception) {
+            message = uiText.couldntSaveCommentRules
+        }
     }
 
     // Private networks can add features after you sign in; re-read each one's description at startup.
-    init {
+    private fun refreshManifests() {
         viewModelScope.launch(Dispatchers.IO) {
             accounts.filter { it.network == Network.Private }.forEach { a ->
                 runCatching { PrivateNet.discover(a.host).second }.getOrNull()?.let { m ->
                     withContext(Dispatchers.Main) {
-                        accounts = store.replace(a, a.copy(extra = json.encodeToString(NetManifest.serializer(), m)))
+                        changeAccounts { store.replace(a, a.copy(extra = json.encodeToString(NetManifest.serializer(), m))) }
                     }
                 }
             }
@@ -2994,8 +3013,8 @@ class FeedViewModel : ViewModel() {
 
     init {
         viewModelScope.launch {
-            androidx.compose.runtime.snapshotFlow { pollingPlan() }.collect { plan ->
-                Background.schedule(plan.inbox, plan.guardOnly)
+            androidx.compose.runtime.snapshotFlow { if (accountsLocked) null else pollingPlan() }.collect { plan ->
+                if (plan != null) Background.schedule(plan.inbox, plan.guardOnly)
             }
         }
     }
@@ -3154,12 +3173,13 @@ class FeedViewModel : ViewModel() {
     // ---------- drafts ----------
 
     private val draftFiles = draftStorage(prefs)
-    private var storedDrafts by mutableStateOf(runCatching { draftFiles.restore() }.getOrElse {
+    private fun readDrafts() = runCatching { draftFiles.restore() }.getOrElse {
         message = uiText.couldntReadDrafts
         emptyList()
     }.mapIndexed { index, draft ->
         if (draft.savedAt == 0L) draft.copy(savedAt = -1L - index) else draft
-    })
+    }
+    private var storedDrafts by mutableStateOf(if (accountsLocked) emptyList() else readDrafts())
     internal val outbox: Outbox = Outbox(
         viewModelScope, ::account,
         save = { storeDrafts(storedDrafts.updated(it), checkpoint = it.savedAt) },
@@ -3326,7 +3346,7 @@ class FeedViewModel : ViewModel() {
     suspend fun updateProfile(a: Account, name: String, bio: String) = io { AccountTools.updateProfile(a, name, bio, renewed) }?.let { message = uiText.profileSaved; true } ?: false
 
     fun setPreferred(a: Account) {
-        accounts = store.prefer(a)
+        if (!changeAccounts { store.prefer(a) }) return
         forgetFeeds()
         message = uiText.preferredAccountChanged(a.handle, networkName(a.network, a.host))
     }
@@ -3334,7 +3354,7 @@ class FeedViewModel : ViewModel() {
     // ---------- settings ----------
 
     fun updateRelays(list: List<String>) {
-        relays = list.map { it.trim() }.filter { it.startsWith("wss://") || it.startsWith("ws://") }.distinct().ifEmpty { defaultRelays }
+        relays = list.map { it.trim() }.filter(::isSecureRelay).distinct()
         nostrRelays = relays
         settings.edit { putString("relays", relays.joinToString("\n")) }
     }
@@ -3433,20 +3453,23 @@ class FeedViewModel : ViewModel() {
     /** Runs a sign-up; signs in when the server allows it straight away. Returns the message to show, or null on failure. */
     suspend fun signUp(block: suspend () -> SignUpResult): String? = auth(uiText.creatingYourAccount) { block() }?.let { r ->
         when (r) {
-            is SignUpResult.SignedIn -> { addAccount(r.account); uiText.welcomeYoureSignedInAsHandle(r.account.handle) }
+            is SignUpResult.SignedIn -> if (addAccount(r.account)) uiText.welcomeYoureSignedInAsHandle(r.account.handle) else null
             is SignUpResult.Pending -> { authMessage = r.message; r.message }
         }
     }
 
+    internal var newNostrAccount by mutableStateOf<String?>(null)
+
     fun createNostr(name: String, about: String) = viewModelScope.launch {
-        auth(uiText.creatingYourKey) { Servers.createNostr(name, about) }?.let(::addAccount)
+        val created = auth(uiText.creatingYourKey) { Servers.createNostr(name, about) } ?: return@launch
+        if (addAccount(created)) newNostrAccount = created.key
     }
 
     /** Adds a private key to a read-only Nostr account so it can post. */
     fun addNostrKey(a: Account, nsec: String): Boolean {
         val secret = nostrSecretHex(nsec) ?: return run { message = uiText.thatIsntAValidNsec; false }
         if (NostrSign.pubkey(secret) != a.token) return run { message = uiText.thatKeyBelongsDifferentAccount; false }
-        accounts = store.replace(a, a.copy(secret = secret))
+        if (!changeAccounts { store.replace(a, a.copy(secret = secret)) }) return false
         message = uiText.nostrPostingIsOnForHandle(a.handle)
         return true
     }
@@ -3460,21 +3483,46 @@ class FeedViewModel : ViewModel() {
     var authFailed by mutableStateOf(false)
         private set
 
-    suspend fun browserSignInUrl(n: Network, host: String): String? = auth(uiText.openingHost(cleanHost(host))) {
-        val h = cleanHost(host)
-        when (n) {
-            Network.Misskey -> Sources.misskeyAuthorizeUrl(h, store)
-            Network.Loops -> Sources.loopsAuthorizeUrl(h, store)
-            else -> Sources.mastodonAuthorizeUrl(n, h, store)
+    private var miAuth by mutableStateOf<Pair<String, String>?>(null)
+    fun awaitingMisskey(host: String) = miAuth?.first == cleanHost(host)
+    fun finishMisskey(host: String) {
+        val (server, session) = miAuth?.takeIf { it.first == cleanHost(host) } ?: return
+        miAuth = null
+        viewModelScope.launch {
+            auth(uiText.finishingSignIn) { Sources.finishMisskey(server, session) }?.let(::addAccount)
         }
-    }?.also { authMessage = uiText.finishSigningInInYourBrowser }
+    }
+
+    suspend fun browserSignInUrl(n: Network, host: String): String? {
+        miAuth = null
+        val session = if (n == Network.Misskey) app.marumaru.model.newState() else null
+        return auth(uiText.openingHost(cleanHost(host))) {
+            val h = cleanHost(host).ifEmpty { error(uiText.invalidServerAddress) }
+            when (n) {
+                Network.Misskey -> { store.pending = null; Sources.misskeyAuthorizeUrl(h, requireNotNull(session)) }
+                Network.Loops -> Sources.loopsAuthorizeUrl(h, store)
+                else -> Sources.mastodonAuthorizeUrl(n, h, store)
+            }
+        }?.also {
+            if (session != null) miAuth = cleanHost(host) to session
+            authMessage = if (session != null) uiText.returnAfterApproval else uiText.finishSigningInInYourBrowser
+        }
+    }
 
     fun handleRedirect(uri: String) {
         val url = parseAuthRedirect(uri) ?: return
-        val pending = store.takeRedirect(url) ?: return
+        if (accountsLocked) return
+        val pending = try { store.takeRedirect(url) } catch (_: AccountStorageUnavailable) {
+            message = uiText.retryBrowserSignIn
+            return
+        } ?: return
         viewModelScope.launch {
             val signedIn = auth(uiText.finishingSignIn) { Sources.finishRedirect(url, pending) }
-            if (signedIn != null && store.pending == null) addAccount(signedIn)
+            if (signedIn != null) try {
+                if (store.pending == null) addAccount(signedIn)
+            } catch (_: AccountStorageUnavailable) {
+                message = uiText.retryBrowserSignIn
+            }
         }
     }
 
@@ -3483,16 +3531,17 @@ class FeedViewModel : ViewModel() {
 
     fun signIn(n: Network, host: String, user: String, password: String, code: String? = null) = viewModelScope.launch {
         auth(uiText.signingIn) {
+            fun server() = cleanHost(host).ifEmpty { error(uiText.invalidServerAddress) }
             when (n) {
                 Network.Bluesky -> Sources.signInBluesky(user, password)
                 Network.Lemmy -> try {
-                    Sources.signInLemmy(cleanHost(host), user, password, code).also { needsCode = false }
+                    Sources.signInLemmy(server(), user, password, code).also { needsCode = false }
                 } catch (e: Sources.NeedsCode) {
                     needsCode = true
                     throw e
                 }
-                Network.PeerTube -> Sources.signInPeerTube(cleanHost(host), user, password)
-                Network.Hubzilla -> Hubzilla.signIn(cleanHost(host), user, password)
+                Network.PeerTube -> Sources.signInPeerTube(server(), user, password)
+                Network.Hubzilla -> Hubzilla.signIn(server(), user, password)
                 Network.Nostr -> Sources.addNostr(user)
                 else -> error(uiText.networkSignsInThroughTheBrowser(n.label))
             }
@@ -3504,9 +3553,9 @@ class FeedViewModel : ViewModel() {
         ?.also { authMessage = null }
 
     fun joinPrivate(host: String, m: NetManifest, user: String, password: String, signUp: Boolean, invite: String?) = viewModelScope.launch {
+        if (signUp && !Has.client.accountCreation) return@launch
         auth(if (signUp) uiText.creatingYourAccount else uiText.signingIn) { PrivateNet.authenticate(host, m, user, password, signUp, invite) }?.let { a ->
-            addAccount(a)
-            pop()
+            if (addAccount(a)) pop()
         }
     }
 
@@ -3520,7 +3569,7 @@ class FeedViewModel : ViewModel() {
         auth(uiText.savingYourPassword) {
             PrivateNet.resetPassword(host, m, user, code, password)
             PrivateNet.authenticate(host, m, user, password, signUp = false, invite = null)
-        }?.also(::addAccount) != null
+        }?.let(::addAccount) == true
 
     fun clearImageCache() {
         cancelPrefetch()
@@ -3553,7 +3602,7 @@ class FeedViewModel : ViewModel() {
         }
         // Its private network's tab stays while another of your accounts is there.
         val other = accounts.firstOrNull { a.network == Network.Private && it.network == a.network && it.host == a.host && it.key != a.key }
-        accounts = store.remove(a.key)
+        if (!changeAccounts { store.remove(a.key) }) return
         Background.clearAlerts(a)
         viewModelScope.launch(Dispatchers.IO) {
             app.marumaru.features.InboxCheck.forget(a, Background.clearAlerts)
@@ -3587,11 +3636,24 @@ class FeedViewModel : ViewModel() {
         forgetDiscover(a.network)
     }
 
-    private fun addAccount(a: Account) {
+    private inline fun changeAccounts(change: () -> List<Account>): Boolean {
+        if (accountsLocked) return false
+        try {
+            accounts = change()
+        } catch (_: AccountStorageUnavailable) {
+            accountsLocked = true
+            authMessage = null
+            return false
+        }
+        return true
+    }
+
+    private fun addAccount(a: Account): Boolean {
+        val previous = accounts.firstOrNull { it.key == a.key && it.token != a.token }
+        if (!changeAccounts { store.signIn(a) }) return false
         outbox.disconnect(a.key, storedDrafts)
         rememberPostTo(emptySet()) // the next post starts from every network again, this one too
-        if (pushOn) accounts.firstOrNull { it.key == a.key && it.token != a.token }?.let { Background.disconnectPush(it) }
-        accounts = store.signIn(a)
+        if (pushOn && previous != null) Background.disconnectPush(previous)
         forgetFeeds()
         PrivateNet.useAccounts(accounts)
         forgetDiscover(a.network)
@@ -3612,10 +3674,11 @@ class FeedViewModel : ViewModel() {
         refresh(FollowingTab)
         refreshInbox()
         if (a.network == Network.Lemmy) loadModerates()
+        return true
     }
 
     fun replaceAccount(a: Account) {
-        account(a.key)?.let { accounts = store.replace(it, a) }
+        account(a.key)?.let { changeAccounts { store.replace(it, a) } }
     }
 
     // An older browser response can arrive after a newer sign-in has already finished.
@@ -3640,8 +3703,34 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    // Start feed work only after the image queues, filters and disk cache are ready.
+    private var sessionStarted = false
+
+    fun retryAccounts() {
+        if (!accountsLocked) return
+        val restored = store.loadOrNull() ?: run { retryFailed = true; return }
+        accounts = restored
+        PrivateNet.useAccounts(restored)
+        accountsLocked = false
+        retryFailed = false
+        if (sessionStarted) return
+        onboarding = !settings.getBoolean("onboarded", false) && restored.isEmpty()
+        pinned = Feeds.onePerNetwork(pinned, restored)
+        selectProfile(settings.getString("profileKey", null))
+        storedDrafts = readDrafts()
+        savedTabs.addAll(allTabs.map { it.key })
+        startSession()
+    }
+
+    // Start feed work only after the image queues, filters, disk cache and account list are ready.
     init {
+        if (!accountsLocked) startSession()
+    }
+
+    private fun startSession() {
+        sessionStarted = true
+        if (notificationsOn && pushOn) Background.push?.invoke(true)
+        rememberMyPictures()
+        refreshManifests()
         restoreFeed(homeTabs.first())
         pruneFeeds()
         if (!savingData) {

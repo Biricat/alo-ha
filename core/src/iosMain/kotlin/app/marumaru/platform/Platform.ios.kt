@@ -49,6 +49,9 @@ import platform.Foundation.NSNumberFormatter
 import platform.Foundation.timeIntervalSince1970
 import kotlin.time.Instant
 
+internal actual val isIos = true
+internal actual fun handlesVerifiedLink(url: String) = false
+
 private val rfc1123 = NSDateFormatter().apply {
     locale = NSLocale(localeIdentifier = "en_US_POSIX")
     dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
@@ -140,7 +143,7 @@ actual fun scriptCounts(text: String): Map<String, Int> {
 }
 
 actual fun secureRandom(n: Int): ByteArray = ByteArray(n).also { b ->
-    b.usePinned { SecRandomCopyBytes(kSecRandomDefault, n.toULong(), it.addressOf(0)) }
+    if (n > 0) b.usePinned { check(SecRandomCopyBytes(kSecRandomDefault, n.toULong(), it.addressOf(0)) == 0) }
 }
 
 actual fun sha256(b: ByteArray): ByteArray {

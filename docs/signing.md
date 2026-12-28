@@ -29,7 +29,11 @@ Forgot the alias? `keytool -list -keystore my-key.jks` shows it.
 
 ## 2. Build on GitHub
 
-Nothing to install. Give your repository the four as secrets, once: **Settings > Secrets and variables > Actions**, or with
+Public repositories use an `android-signing` environment with a required reviewer. Configure it under **Settings > Environments**, then add the signing secrets there using `gh secret set --env android-signing`. After confirming an approved build uses the environment secrets, remove duplicate signing secrets from repository scope. Keep the original signing key and its backups.
+
+The build job tests the code and produces unsigned packages. A separate runner downloads that run's artifacts, signs them and verifies their certificates without checking out the project. Review the commit before approving a signing job.
+
+Private apps can use repository secrets in **Settings > Secrets and variables > Actions**, or with
 the [GitHub CLI](https://cli.github.com), which asks for each value so it isn't kept in your terminal's history:
 
 ```
