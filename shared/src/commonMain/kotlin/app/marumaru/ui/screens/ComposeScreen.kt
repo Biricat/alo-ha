@@ -116,6 +116,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,6 +135,9 @@ import androidx.compose.ui.semantics.paneTitle
 import app.marumaru.ui.components.menuTrigger
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -155,6 +159,14 @@ import kotlinx.coroutines.withContext
 
 private class PickedImage(val file: PickedFile) {
     var alt by mutableStateOf("")
+}
+
+internal fun photoSlots(
+    targets: List<Account>, replying: Boolean, attached: Int,
+    limit: (Account, Boolean) -> Int = PostOptions::photos,
+): Int {
+    val capacity = targets.minOfOrNull { limit(it, replying) } ?: 4
+    return (capacity - attached).coerceAtLeast(0)
 }
 
 private class PollDraft {
@@ -255,8 +267,8 @@ fun ComposeScreen(
         }
     }
     // More posts after this one, each replying to the last: a thread.
-    val parts = remember { mutableStateListOf<String>().apply { addAll(restored?.parts.orEmpty()) } }
-    val partFocus = remember { FocusRequester() }
+    val thread = remember(savedAt) { ThreadParts(restored?.parts.orEmpty()) }
+    val parts = thread.texts
     var video by remember { mutableStateOf(restored?.video?.let(::PickedFile)) }
     var poll by remember {
         mutableStateOf(restored?.poll?.let { old ->
@@ -292,12 +304,16 @@ fun ComposeScreen(
     }
 
     val targets = choices.filter { it.key in selected }
-    val photoLimit = targets.minOfOrNull { vm.photoLimit(it, replyTo != null) } ?: 4
+    fun slots() = photoSlots(targets, replyTo != null, images.size, vm::photoLimit)
+    val available = slots()
     val canVideo = targets.isNotEmpty() && targets.all(PostOptions::video) && replyTo == null && editing == null
     val canPoll = targets.isNotEmpty() && targets.all(PostOptions::poll) && editing == null
-    val pickImages = rememberPicker(PickKind.Images, 4) { uris ->
-        val room = 4 - images.size
-        if (uris.size > room) vm.message = uiText.tooManyPhotos
+    val photosOk = available > 0 && editing == null && video == null && (poll == null || targets.none { it.network == Network.Mastodon })
+    // A selection limit of zero means unlimited on iOS. Keep the launcher registered but disabled.
+    val pickImages = rememberPicker(PickKind.Images, available.coerceAtLeast(1)) { uris ->
+        // Limits may have arrived since launch. Some system pickers also ignore the maximum.
+        val room = slots()
+        if (uris.size > room) vm.message = if (room == 0) uiText.noPhotoSlots else uiText.photosThatFit(room)
         uris.take(room).forEach { images += PickedImage(it) }
     }
     val pickVideo = rememberPicker(PickKind.Video) { it.firstOrNull()?.let { file -> video = file } }
@@ -305,7 +321,7 @@ fun ComposeScreen(
     LaunchedEffect(Unit) {
         if (photos && !opened) {
             opened = true
-            if (canVideo) pickVideo() else if (photoLimit > 0) pickImages()
+            if (canVideo) pickVideo() else if (photosOk) pickImages()
         }
     }
 
@@ -340,10 +356,9 @@ fun ComposeScreen(
         }
     }
     val canThread = editing == null && targets.isNotEmpty() && targets.all { it.network in Social.threadable }
-    val threadParts = parts.toList()
-    val partIssues = targets.filter { threadParts.isNotEmpty() && it.network !in Social.threadable }.map {
+    val partIssues = targets.filter { parts.isNotEmpty() && it.network !in Social.threadable }.map {
         uiText.threadNotSupported(networkName(it.network, it.host))
-    } + threadParts.mapIndexedNotNull { i, t ->
+    } + parts.mapIndexedNotNull { i, t ->
         when {
             t.isBlank() -> uiText.partNumberIsEmpty(i + 2)
             targets.any { a -> vm.limit(a)?.let { Limits.length(t, a.network) > it } == true } -> uiText.partNumberIsTooLong(i + 2)
@@ -372,7 +387,7 @@ fun ComposeScreen(
     var review by remember { mutableStateOf(restored?.review.orEmpty()) }
     var confirmRetry by remember { mutableStateOf(false) }
     val snapshot = SavedDraft(
-        text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts.toList(),
+        text, cw.takeIf { cwOn }.orEmpty(), title, community, savedAt, parts,
         audiences.toMap().filterKeys { it in selected }, selected, only, replyTo, quote, group,
         images.map { DraftPhoto(it.file.ref, it.alt) }, video?.ref, draft.poll, lang,
         review = review,
@@ -421,6 +436,7 @@ fun ComposeScreen(
 
     val send: () -> Unit = publish@{
         if (!ready) return@publish
+        thread.forgetRemoved()
         uploads.restart()
         sending = true
         focusManager.clearFocus(force = true)
@@ -444,7 +460,7 @@ fun ComposeScreen(
             // Save before the first network request so a force-close cannot make retry look safe.
             val attempting = targets.mapTo(mutableSetOf()) { it.key }
             if (editing == null) vm.saveDraft(snapshot.copy(review = review + attempting))
-            val result = vm.publish(prepared, targets, threadParts)
+            val result = vm.publish(prepared, targets, parts)
             val failed = result.failed
             review = (review - attempting) + result.review
             failures = failed
@@ -734,37 +750,65 @@ fun ComposeScreen(
                 }
             }
 
-            if (canThread || parts.isNotEmpty()) {
-                parts.forEachIndexed { i, part ->
-                    Row(
-                        Modifier.threadLine(threadLine, up = true, down = true).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        AccountStack(vm, targets)
-                        Column(Modifier.weight(1f)) {
-                        BasicTextField(
-                            readOnly = locked,
-                            value = part,
-                            onValueChange = { parts[i] = it },
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).let { if (i == parts.lastIndex) it.focusRequester(partFocus) else it }
-                                .semantics { contentDescription = uiText.threadPostNumber(i + 2) },
-                            decorationBox = { inner ->
-                                Box {
-                                    if (part.isEmpty()) Text(uiText.sayMore, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    inner()
+            if (canThread || thread.rows.isNotEmpty()) {
+                var number = 1
+                thread.rows.forEach { part ->
+                    val position = if (part.removed) 0 else ++number
+                    key(part) {
+                        Row(
+                            Modifier.threadLine(threadLine, up = true, down = true).padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AccountStack(vm, targets)
+                            val content = part.value.text
+                            if (part.removed) {
+                                Text(
+                                    uiText.threadPartRemoved, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f).align(Alignment.CenterVertically).semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                                TextButton(enabled = !locked, onClick = { thread.undo(part) }) {
+                                    Text(uiText.undo, Modifier.clearAndSetSemantics {
+                                        contentDescription = uiText.undoThreadRemoval(content.take(48))
+                                    })
                                 }
-                            },
-                        )
-                        if (part.isNotEmpty()) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { LengthCounts(vm, part, null, targets) }
+                            } else {
+                                Column(Modifier.weight(1f)) {
+                                    BasicTextField(
+                                        readOnly = locked,
+                                        value = part.value,
+                                        onValueChange = { part.value = it },
+                                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface, lineHeight = 22.sp),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.mainText),
+                                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(part.focus)
+                                            .onFocusChanged { part.focused = it.isFocused }
+                                            .semantics { contentDescription = uiText.threadPostNumber(position) },
+                                        decorationBox = { inner ->
+                                            Box {
+                                                if (content.isEmpty()) Text(uiText.sayMore, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                inner()
+                                            }
+                                        },
+                                    )
+                                    if (content.isNotEmpty()) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        LengthCounts(vm, content, null, targets)
+                                    }
+                                }
+                                val removeLabel = uiText.removePostNumber(position)
+                                IconButton(
+                                    modifier = Modifier.semantics { contentDescription = removeLabel },
+                                    enabled = !locked,
+                                    onClick = {
+                                        val nearby = thread.remove(part)
+                                        if (part.focused) (nearby?.focus ?: focus).requestFocus()
+                                    },
+                                ) { Icon(Ix.Close, null, Modifier.size(18.dp)) }
+                            }
                         }
-                        IconButton(onClick = { parts.removeAt(i) }) { Icon(Ix.Close, uiText.removePostNumber(i + 2), Modifier.size(18.dp)) }
                     }
                 }
-                LaunchedEffect(parts.size) { if (parts.isNotEmpty()) runCatching { partFocus.requestFocus() } }
+                LaunchedEffect(thread.focusNext) { thread.focusNext?.focus?.requestFocus() }
                 if (canThread) Row(
-                    Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = uiText.addAnotherPostToThisThread) { parts.add("") }
+                    Modifier.fillMaxWidth().threadLine(threadLine, up = true).clickable(onClickLabel = uiText.addAnotherPostToThisThread) { thread.append() }
                         .padding(start = 25.dp, top = 4.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(21.dp),
@@ -824,8 +868,7 @@ fun ComposeScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                val photosOk = editing == null && video == null && images.size < photoLimit && (poll == null || targets.none { it.network == Network.Mastodon })
-                if (photoLimit > 0) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
+                if (available > 0 || images.isNotEmpty()) Tool(Ix.GalleryAdd, uiText.addPhotos, photosOk) { pickImages() }
                 if (canVideo) Tool(Ix.Video, uiText.addVideo, editing == null && images.isEmpty()) {
                     pickVideo()
                 }
@@ -919,18 +962,16 @@ fun ComposeScreen(
 @Composable
 private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss: () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }
-    val mine = remember { vm.postableGroupNetworks.flatMap { vm.myGroups(it) } }
-    var found by remember { mutableStateOf<List<Showcase>?>(null) }
-    LaunchedEffect(q) {
-        found = null
-        if (q.isBlank()) return@LaunchedEffect
-        delay(400)
-        val term = q.trim().removePrefix("!").removePrefix("c/").removePrefix("@")
-        val results = vm.searchGroups(term)
-        // A community typed in full (name@server) can be posted to even when search doesn't know it yet.
-        val typed = term.takeIf { Regex("""[\w.-]+@[\w.-]+\.\w+""").matches(it) && results.none { r -> r.name.equals(it, true) } }
-            ?.let { Showcase(Network.Lemmy, "community", it, it.substringAfter('@'), it, "c/$it", null, it) }
-        found = (listOfNotNull(typed) + results).filterNot(vm.filter::hidesShowcase)
+    val networks = vm.postableGroupNetworks.filter { it in publicNetworks }
+    val mine = networks.flatMap { vm.myGroups(it) }.filterNot(vm.filter::hidesShowcase).distinctBy(::groupKey)
+    val search = remember(q, networks, vm.feedGeneration) { GroupSearch(q, networks) }
+    search.pending.forEach { network ->
+        key(network) {
+            LaunchedEffect(search) {
+                delay(400)
+                search.load(network, vm::searchGroups)
+            }
+        }
     }
     AdaptiveSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth()) {
@@ -943,16 +984,32 @@ private fun GroupPicker(vm: FeedViewModel, onPick: (Showcase) -> Unit, onDismiss
                 leadingIcon = { Icon(Ix.Search, null, Modifier.size(20.dp)) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            val list = if (q.isBlank()) mine else found
-            when {
-                list == null -> Loading(Modifier.fillMaxWidth().padding(24.dp))
-                list.isEmpty() -> Text(
-                    if (q.isBlank()) uiText.enterAGroupNameOrAddress else uiText.noGroupsFound,
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(24.dp),
-                )
-                else -> androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth()) {
-                    items(list.size, key = { "${list[it].network}:${list[it].param}" }) { i -> ShowcaseRow(list[i]) { onPick(list[i]) } }
+            val list = if (search.term.isBlank()) mine else search.results(vm.filter)
+            // Hold the sheet still as results arrive so a tap always reaches the intended row.
+            key(search) {
+                LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
+                    items(list, key = ::groupKey) { group -> ShowcaseRow(group) { onPick(group) } }
+                    search.failed.forEach { network ->
+                        item(key = "failed:$network") {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(uiText.groupSearchFailed(network.label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                TextButton(onClick = { search.retry(network) }) {
+                                    Text(uiText.retry, Modifier.clearAndSetSemantics { contentDescription = uiText.retryGroupSearch(network.label) })
+                                }
+                            }
+                        }
+                    }
+                    if (search.pending.isNotEmpty()) item { Loading(Modifier.fillMaxWidth().padding(24.dp)) }
+                    else if (list.isEmpty() && search.failed.isEmpty()) item {
+                        Text(
+                            if (search.term.isBlank()) uiText.enterAGroupNameOrAddress else uiText.noGroupsFound,
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    }
                 }
             }
         }

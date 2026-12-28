@@ -425,11 +425,10 @@ class FeedViewModel : ViewModel() {
     /** Groups you can post in from the new post screen: Lemmy communities, Friendica groups and Hubzilla forums. */
     val postableGroupNetworks = listOf(Network.Lemmy, Network.Friendica, Network.Hubzilla)
 
-    /** Groups matching [q] on every network that has them, biggest Lemmy ones first; a network that fails is left out. */
-    suspend fun searchGroups(q: String): List<Showcase> = kotlinx.coroutines.coroutineScope {
-        postableGroupNetworks.map { n ->
-            async(Dispatchers.IO) { runCatching { Discover.searchFeeds(n, q, accounts.firstOrNull { it.network == n }, renewed) }.getOrDefault(emptyList()) }
-        }.flatMap { it.await() }
+    /** One provider per request so the sheet can present early matches and retry a failed provider alone. */
+    suspend fun searchGroups(n: Network, q: String): List<Showcase> {
+        val account = accounts.firstOrNull { it.network == n }
+        return interruptible(Dispatchers.IO) { Discover.searchFeeds(n, q, account, renewed) }
     }
 
     /** Your groups on [n]: the ones on Home (joined or pinned), then the communities you moderate. */
