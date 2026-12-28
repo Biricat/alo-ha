@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   compare:
-    if: github.repository == 'alekoii/alo-ha' && github.event.repository.visibility == 'public'
+    if: github.repository_id == '1512631883' && github.event.repository.visibility == 'public'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:

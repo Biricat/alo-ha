@@ -1,6 +1,6 @@
 # Reporting a security issue
 
-Please [send a private vulnerability report](https://github.com/alekoii/alo-ha/security/advisories/new) or email **hello@biricat.com**. Keep sensitive details out of public issues and pull requests.
+Please [send a private vulnerability report](https://github.com/Biricat/alo-ha/security/advisories/new) or email **hello@biricat.com**. Keep sensitive details out of public issues and pull requests.
 
 Include the app version, operating system, affected network software, and what you observed. Use a test account and remove personal information, private posts, keys, tokens and passwords from any examples or logs.
 

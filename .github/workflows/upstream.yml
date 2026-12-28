@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   look:
-    if: github.repository != 'alekoii/alo-ha'
+    if: github.repository_id != '1512631883'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -23,7 +23,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch -q https://github.com/alekoii/alo-ha.git main
+          git fetch -q https://github.com/Biricat/alo-ha.git main
           new=$(git rev-list --count --no-merges HEAD..FETCH_HEAD)
           open=$(gh issue list --state open --search "in:title \"Alo-ha has updates\"" --json number --jq '.[0].number // empty')
           if [ "$new" = 0 ]; then

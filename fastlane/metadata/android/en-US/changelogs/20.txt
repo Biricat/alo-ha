@@ -1,0 +1,3 @@
+- Restore Android update checks after the GitHub account rename.
+- Open the current app repository and support pages from Settings.
+- On 0.4.1, download this APK once and install it over your existing app. Keep the old app installed during the update.
