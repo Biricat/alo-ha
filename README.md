@@ -6,18 +6,18 @@ Alo-ha brings your social networks together in one feed on **Android and iOS**. 
 
 Compare [features and limits by network](docs/networks.md). See what’s planned for Alo-ha on the [public roadmap](https://github.com/users/alekoii/projects/1/views/2).
 
-| Timeline | Grid | Compact | Shorts |
+| Timeline | Gallery | Compact | Shorts |
 | --- | --- | --- | --- |
-| ![Timeline shows posts with inline media and replies](docs/screenshots/ios/timeline.png) | ![Grid shows three photos per row](docs/screenshots/ios/grid.png) | ![Compact fits more posts on screen](docs/screenshots/ios/compact.png) | ![Shorts shows one vertical video at a time](docs/screenshots/ios/shorts.png) |
+| ![Timeline shows posts with inline media and replies](docs/screenshots/ios/timeline.png) | ![Gallery puts photos first](docs/screenshots/ios/gallery.png) | ![Compact fits more posts on screen](docs/screenshots/ios/compact.png) | ![Shorts shows one vertical video at a time](docs/screenshots/ios/shorts.png) |
 
 Long-press **Home** and choose **Display** to change the layout or how media appears in your feed.
 
 <details>
-<summary>See Gallery, Cards, Video and display options</summary>
+<summary>See Grid, Cards, Video and display options</summary>
 
-| Gallery | Cards | Video | Display |
+| Grid | Cards | Video | Display |
 | --- | --- | --- | --- |
-| ![Gallery puts photos first](docs/screenshots/ios/gallery.png) | ![Each card pairs a short post preview with its thumbnail](docs/screenshots/ios/cards.png) | ![Video shows wide previews from video posts](docs/screenshots/ios/video.png) | ![Display settings for layout and media](docs/screenshots/ios/display.png) |
+| ![Grid shows three photos per row](docs/screenshots/ios/grid.png) | ![Each card pairs a short post preview with its thumbnail](docs/screenshots/ios/cards.png) | ![Video shows wide previews from video posts](docs/screenshots/ios/video.png) | ![Display settings for layout and media](docs/screenshots/ios/display.png) |
 
 | Thumbnails | Hidden | Dark | Black |
 | --- | --- | --- | --- |
