@@ -356,7 +356,7 @@ private fun PostMenu(p: Post, modifier: Modifier = Modifier) {
                 when {
                     vm.translations.containsKey(p.id) -> item(uiText.showOriginal, Ix.Translate) { vm.showOriginal(p) }()
                     // Offered whenever the language isn't yours; unknown languages are detected when you tap it.
-                    vm.langOf(p).let { it == null || Lang.canTranslate(it) } && Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" ")) ->
+                    vm.langOf(p).let { it == null || Lang.canTranslate(it) } && Lang.hasWords(p) ->
                         item(vm.langOf(p)?.let { uiText.translateFromLanguage(Lang.name(it)) } ?: uiText.translate, Ix.Translate) { vm.translate(p) }()
                 }
                 // Offered wherever the network has them: without an account that can, tapping says which one to add.

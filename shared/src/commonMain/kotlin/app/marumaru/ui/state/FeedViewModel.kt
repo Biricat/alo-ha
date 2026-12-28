@@ -2685,8 +2685,8 @@ class FeedViewModel : ViewModel() {
         private set
 
     /** Languages detected on the device for posts that didn't come through a Home feed (threads, profiles, search, Discover). */
-    var detectedLangs by mutableStateOf(mapOf<String, String?>())
-        private set
+    // A visible row can start and finish a check. Avoid copying every earlier row on both writes.
+    private val detectedLangs = androidx.compose.runtime.mutableStateMapOf<String, String?>()
 
     fun langOf(p: Post) = detectedLangs[p.id] ?: p.lang
 
@@ -2696,11 +2696,11 @@ class FeedViewModel : ViewModel() {
     /** Checks [p]'s language from its text once, the first time it's shown (networks often report the wrong one). */
     fun ensureLang(p: Post) {
         if (detectedLangs.containsKey(p.id)) return
-        detectedLangs = detectedLangs + (p.id to null)
+        detectedLangs[p.id] = null
         viewModelScope.launch(Dispatchers.Default) {
-            val code = runCatching { Lang.detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull()
+            val code = runCatching { Lang.detectPost(p) }.getOrNull()
             withContext(Dispatchers.Main) {
-                detectedLangs = detectedLangs + (p.id to code)
+                detectedLangs[p.id] = code
                 checkedLangs += p.id
                 autoTranslate(p)
             }
@@ -2711,7 +2711,7 @@ class FeedViewModel : ViewModel() {
         originals -= p.id
         translations = translations + (p.id to null)
         viewModelScope.launch {
-            val from = langOf(p) ?: runCatching { Lang.detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull()
+            val from = langOf(p) ?: withContext(Dispatchers.Default) { runCatching { Lang.detectPost(p) }.getOrNull() }
             if (from == null) {
                 translations = translations - p.id
                 if (!quiet) message = uiText.couldntTellWhichLanguage
@@ -2723,7 +2723,7 @@ class FeedViewModel : ViewModel() {
             if (r.getOrNull()?.trim()?.equals(source.trim(), ignoreCase = true) == true) {
                 originals += p.id
                 translations = translations - p.id
-                detectedLangs = detectedLangs + (p.id to Lang.target)
+                detectedLangs[p.id] = Lang.target
                 return@launch
             }
             // A failed automatic translation just shows the original.
@@ -2736,7 +2736,7 @@ class FeedViewModel : ViewModel() {
     private fun wantsTranslation(p: Post): Boolean {
         val lang = langOf(p)
         return autoTranslate && p.id !in originals && Lang.canTranslate(lang) && lang?.substringBefore('-') !in noAutoTranslate &&
-            Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" "))
+            Lang.hasWords(p)
     }
 
     /**
@@ -2763,7 +2763,7 @@ class FeedViewModel : ViewModel() {
         val source = listOfNotNull(p.title, p.text).joinToString("\n\n")
         val text = runCatching { Lang.translate(source, from) }.getOrNull() ?: return
         // Nothing changed: it was already in the target language, so it shows as written.
-        if (text.trim().equals(source.trim(), ignoreCase = true)) { originals += p.id; detectedLangs = detectedLangs + (p.id to Lang.target); return }
+        if (text.trim().equals(source.trim(), ignoreCase = true)) { originals += p.id; detectedLangs[p.id] = Lang.target; return }
         translations = translations + (p.id to Result.success(text))
         savedTranslations[key] = text
         saveTranslationsSoon()
@@ -2878,7 +2878,7 @@ class FeedViewModel : ViewModel() {
         val lang = langOf(p)
         if (p.id !in checkedLangs) return
         if (autoTranslate && p.id !in originals && !translations.containsKey(p.id) && Lang.canTranslate(lang) &&
-            lang?.substringBefore('-') !in noAutoTranslate && Lang.hasWords(listOfNotNull(p.title, p.text).joinToString(" "))
+            lang?.substringBefore('-') !in noAutoTranslate && Lang.hasWords(p)
         ) translate(p, quiet = true)
     }
 

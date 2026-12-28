@@ -31,7 +31,10 @@ object Lang {
     suspend fun detect(text: String): String? {
         // Judge only the words: hashtags, mentions, links and emoji skew the guess, and SHOUTING confuses it.
         val words = wordsOf(text)
-        if (words.count { it.isLetter() } < 3) return null
+        return if (words.count { it.isLetter() } >= 3) identify(words) else null
+    }
+
+    private fun identify(words: String): String? {
         val t = (if (words.count { it.isUpperCase() } > words.count { it.isLowerCase() }) words.lowercase() else words).take(500)
         val guess = OnDevice.detectLanguage(t)?.takeIf { it.second >= DETECT_MIN }?.first
         return guess ?: byScript(t)
@@ -69,10 +72,21 @@ object Lang {
         // All at once, not one after another, and each post only once per run of the app.
         posts.map { p ->
             async {
-                // Worked out here, off the main thread, so the screen only reads the answer (Kotlin/Native's regex is slow).
-                hasWords(listOfNotNull(p.title, p.text).joinToString(" "))
-                val seen = if (detected.containsKey(p.id)) detected[p.id]?.ifEmpty { null }
-                    else runCatching { detect(listOfNotNull(p.title, p.text).joinToString("\n")) }.getOrNull().also { detected[p.id] = it.orEmpty(); saveSoon() }
+                // Warm the same text check the row uses. Disk answers are keyed by ID
+                // only, so they must not suppress a fresh check of potentially edited text.
+                val saved = detected[p.id]
+                val seen = if (saved != null) {
+                    hasWords(p)
+                    saved.ifEmpty { null }
+                } else {
+                    try {
+                        detectPost(p).also { detected[p.id] = it.orEmpty(); saveSoon() }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null // Retry when the row appears.
+                    }
+                }
                 when {
                     seen == null -> p
                     p.lang == null || base(p.lang) != base(seen) -> p.copy(lang = seen)
@@ -83,7 +97,7 @@ object Lang {
     }
 
     /**
-     * Post id -> detected language ("" for none), so no post is detected twice. Kept on disk ([keepIn]) across
+     * Post id -> detected language ("" for none) for feed tagging. Kept on disk ([keepIn]) across
      * launches; the most recently used 20,000.
      */
     private val detected = Lru<String, String>(AppConfig.LANGUAGES_KEEP)
@@ -177,9 +191,10 @@ object Lang {
     /** The translatable words of [text], without tags, mentions, links or emoji. */
     fun wordsOf(text: String) = segments(text).filter { it.second }.joinToString(" ") { it.first.trim() }.trim()
 
-    /** True when there's something to translate beyond tags and emoji. */
-    fun hasWords(text: String) = worded[text] ?: (wordsOf(text).count { it.isLetter() } >= 2).also { worded[text] = it }
-    private val worded = Lru<String, Boolean>(AppConfig.WORDS_KEEP)
+    private val checks = PostLanguages(AppConfig.WORDS_KEEP, ::wordsOf, ::identify)
+
+    fun hasWords(post: Post) = checks.hasWords(post)
+    fun detectPost(post: Post) = checks.detect(post)
 
     /** [text] split into (part, translate?) pieces, in order; joining the parts gives the text back. */
     fun segments(text: String): List<Pair<String, Boolean>> {
