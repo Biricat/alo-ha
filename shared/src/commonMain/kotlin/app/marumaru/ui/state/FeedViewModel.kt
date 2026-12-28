@@ -1830,14 +1830,14 @@ class FeedViewModel : ViewModel() {
         Classify.cachedPictures(it, needsImageLabels(it))
     }
 
-    /** [t] with its next page of replies added, pictures already checked; unchanged if there are none. */
-    suspend fun moreReplies(t: Thread): Thread {
-        val cursor = t.next ?: return t
-        val (more, next) = withContext(Dispatchers.IO) { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor) }
+    /** Keep overlapping parents as anchors, but only check new replies' pictures. */
+    internal suspend fun moreReplies(t: Thread): ReplyPage {
+        val cursor = requireNotNull(t.next)
+        val (more, next) = withContext(Dispatchers.IO) { Social.moreReplies(t.focus, Social.accountFor(t.focus, accounts), cursor, t.replies) }
         val known = t.replies.mapTo(HashSet()) { it.first.id }
-        val fresh = more.filter { it.first.id !in known }
-        val checked = picturesChecked(quickLabels(fresh.map { it.first })).associateBy { it.id }
-        return t.copy(replies = t.replies + fresh.map { (r, d) -> (checked[r.id] ?: r) to d }, next = next?.takeIf { it != cursor && (fresh.isNotEmpty() || t.focus.network == Network.PeerTube) })
+        val fresh = more.mapNotNull { (post, _) -> post.takeIf { known.add(it.id) } }
+        val checked = picturesChecked(quickLabels(fresh)).associateBy { it.id }
+        return ReplyPage(t.focus, cursor, more.map { (r, d) -> (checked[r.id] ?: r) to d }, next)
     }
 
     /** [t]'s posts that had pictures to check, now checked (see [picturesChecked]). */

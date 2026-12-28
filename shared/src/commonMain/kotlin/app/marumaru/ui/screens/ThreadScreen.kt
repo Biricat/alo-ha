@@ -8,7 +8,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.text.style.TextDirection
 import app.marumaru.ui.components.ChoiceChip
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import app.marumaru.ui.components.hideKeyboardOnDrag
@@ -22,7 +27,6 @@ import app.marumaru.features.ProfileRef
 import app.marumaru.features.Social
 import app.marumaru.features.Thread
 import app.marumaru.features.target
-import app.marumaru.features.updated
 import app.marumaru.model.Comments
 import app.marumaru.model.Layout
 import app.marumaru.model.MediaMode
@@ -77,7 +81,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -100,19 +104,7 @@ private val ThreadIndent = 36.dp
 @Composable
 fun ThreadScreen(vm: FeedViewModel, post: Post) {
     val uri = LocalUriHandler.current
-    var attempt by remember { mutableIntStateOf(0) }
-    var result by remember { mutableStateOf<Result<Thread>?>(null) }
-    // Comments show as soon as they arrive; their language, topics and emotion, then their pictures, land on them after.
-    LaunchedEffect(post.id, attempt, vm.threadChanges) {
-        val got = runCatching { vm.thread(post) }
-        // Loading again after a reply or a deletion: what's on screen stays if that fails.
-        if (got.isSuccess || result?.isSuccess != true) result = got
-        val t = result?.getOrNull() ?: return@LaunchedEffect
-        val labels = vm.labelled(t)
-        result = result?.map { it.updated(labels) }
-        val checked = result?.getOrNull()?.let { vm.picturesChecked(it) }.orEmpty()
-        if (checked.isNotEmpty()) result = result?.map { it.updated(checked) }
-    }
+    val paging = rememberConversation(vm, post)
 
     // Threads always read as a timeline, in the reader's chosen text size and density.
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
@@ -138,10 +130,17 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
             )
         },
     ) { pad ->
-        val r = result
+        val r = paging.result
         // The post you tapped shows at once; what it answers lands above it and the replies below.
         val t = r?.getOrNull() ?: Thread(emptyList(), post, emptyList())
         val choice = rememberCommentChoice(vm, t)
+        val all = remember(t.replies, t.ancestors, t.focus.id, vm.replySort) {
+            val excluded = t.ancestors.mapTo(HashSet()) { it.id }
+            excluded += t.focus.id
+            sortReplies(t.replies.filter { excluded.add(it.first.id) }, vm.replySort)
+        }
+        val layout = rememberCommentLayout(vm, all, choice, opened)
+        val shown = layout.shown
         val env = rememberPostEnv(vm, display, vm.filter.cw, op = t.focus, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
         ScaledText(display) {
             CompositionLocalProvider(LocalPostEnv provides env, LocalAutoplay provides remember { AutoplayFocus() }) {
@@ -162,16 +161,12 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             }
                         }
                     }
-                    // Each reply says who it answers: the nearest reply above it one level up.
-                    // Hidden replies (filtered, or pictures still being checked) go with their replies: see pickComments.
-                    val all = sortReplies(t.replies.distinctBy { it.first.id }.filter { it.first.id != t.focus.id && t.ancestors.none { a -> a.id == it.first.id } }, vm.replySort)
-                    val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                     if (r == null) item(key = "loading") { Loading() }
                     // The post stays; only what's missing says so.
-                    r?.exceptionOrNull()?.let { e -> item(key = "failed") { RepliesFailed(e.friendly) { result = null; attempt++ } } }
+                    r?.exceptionOrNull()?.let { e -> item(key = "failed") { RepliesFailed(e.friendly) { paging.retry() } } }
                     if (t.replies.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                     if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
-                    if (r?.isSuccess == true && t.replies.isEmpty()) {
+                    if (r?.isSuccess == true && t.next == null && t.replies.isEmpty()) {
                         item {
                             Text(
                                 uiText.noReplies,
@@ -180,15 +175,10 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
                             )
                         }
                     }
-                    comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
+                    comments(vm, layout, display.spacing) { opened = opened + it }
                     // Near the end, the next page of replies (networks that page them).
-                    if (t.next != null) item(key = "more:${t.next}") {
-                        NextReplies(vm, t) { more ->
-                            val current = result?.getOrNull()
-                            if (current?.next == t.next && current != null) {
-                                result = Result.success(current.copy(replies = current.replies + more.replies.drop(t.replies.size), next = more.next))
-                            }
-                        }
+                    if (t.next != null) item(key = "next-replies") {
+                        NextReplies(paging, t, layout.rows.size)
                     }
                 }
             }
@@ -196,24 +186,72 @@ fun ThreadScreen(vm: FeedViewModel, post: Post) {
     }
 }
 
-/**
- * Replies as every thread shows them: each says who it answers, lines join them to what they answer, and replies
- * three deep fold under "Show replies" until [onOpen] opens them. [sorted] is (reply, depth from 1) in order.
- */
-internal fun androidx.compose.foundation.lazy.LazyListScope.comments(
-    vm: FeedViewModel, sorted: List<Pair<Post, Int>>, opened: Set<String>, spacing: Spacing, onOpen: (String) -> Unit,
-) {
-    val answered = sorted.mapIndexed { i, (p, d) ->
-        val parent = if (d <= 1) null else sorted.subList(0, i).lastOrNull { it.second == d - 1 }?.first
-        p.copy(replyingTo = parent?.handle) to d
+internal class CommentLayout(val shown: Comments, val rows: List<CommentRow>, val lines: List<Lines>)
+
+/** Expanding a fold changes the rows, but not filtering or who each comment replies to.
+ * Reactions are still read by individual visible items, outside this calculation. */
+@Composable
+internal fun rememberCommentLayout(
+    vm: FeedViewModel, all: List<Pair<Post, Int>>, choice: CommentChoice, opened: Set<String>,
+): CommentLayout {
+    val shown = remember(all, vm.filter, choice.ruled, choice.showRuled, choice.picked) {
+        pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
     }
-    val rows = commentRows(answered.map { it.first to (it.second - 1).coerceIn(0, 3) }, opened)
-    val lines = threadLines(rows.map { it.level })
-    items(rows.size, key = { rows[it].key }) { i ->
+    val filtered = choice.picked.isNotEmpty()
+    val answered = remember(all, shown, filtered) { displayedReplies(all, shown, filtered) }
+    return remember(shown, answered, opened) {
+        val rows = commentRows(answered, opened)
+        CommentLayout(shown, rows, threadLines(rows.map { it.level }))
+    }
+}
+
+/** A chip flattens matching replies. Resolve their handles before flattening, and keep only allowed rows. */
+internal fun displayedReplies(all: List<Pair<Post, Int>>, shown: Comments, filtered: Boolean): List<Pair<Post, Int>> {
+    if (!filtered) return answeredReplies(shown.list)
+    val visible = shown.list.mapTo(hashSetOf()) { it.first.id }
+    return answeredReplies(all).mapNotNull { (post, _) -> if (post.id in visible) post to 0 else null }
+}
+
+/** Depth is one-based. The nearest earlier reply one level up supplies the handle.
+ * Preserve the true parent at any depth, even when indentation stops growing. */
+internal fun answeredReplies(replies: List<Pair<Post, Int>>): List<Pair<Post, Int>> {
+    val latest = mutableMapOf<Int, String>()
+    return replies.map { (post, depth) ->
+        val parent = if (depth > 1) latest[depth - 1] else null
+        latest[depth] = post.handle
+        val reply = if (post.replyingTo == parent) post else post.copy(replyingTo = parent)
+        reply to (depth - 1).coerceIn(0, 3)
+    }
+}
+
+internal fun androidx.compose.foundation.lazy.LazyListScope.comments(
+    vm: FeedViewModel, layout: CommentLayout, spacing: Spacing, onOpen: (String) -> Unit,
+) {
+    val rows = layout.rows
+    val lines = layout.lines
+    items(rows.size, key = { rows[it].slot }) { i ->
         val r = rows[i]
-        Box(Modifier.fillMaxWidth().threadLines(r.level, lines[i], spacing).padding(start = ThreadIndent * r.level)) {
-            if (r.post != null) TimelinePost(vm.shown(r.post), divider = rows.getOrNull(i + 1)?.level?.let { it == 0 } ?: true)
-            else ShowReplies(r.hidden) { onOpen(r.key) }
+        // Keep the same accessibility node at the fold when its first reply replaces the button.
+        // The rest of the post, including its actions, stays independently navigable.
+        val disclosure = when {
+            r.post == null -> Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button, onClickLabel = uiText.showMoreReplies(r.hidden.size)) { onOpen(r.key) }
+                .semantics {
+                    stateDescription = uiText.hidden
+                    expand { onOpen(r.key); true }
+                }
+            r.revealed > 0 -> Modifier.semantics {
+                liveRegion = LiveRegionMode.Polite
+                stateDescription = uiText.countReplies(r.revealed)
+            }
+            else -> Modifier
+        }
+        Box(Modifier.fillMaxWidth().threadLines(r.level, lines[i], spacing).padding(start = ThreadIndent * r.level).then(disclosure)) {
+            if (r.post != null) key(r.key) {
+                val current = vm.shown(r.post)
+                val post = if (current.replyingTo == r.post.replyingTo) current else current.copy(replyingTo = r.post.replyingTo)
+                TimelinePost(post, divider = rows.getOrNull(i + 1)?.level?.let { it == 0 } ?: true)
+            } else ShowReplies(r.hidden)
         }
     }
 }
@@ -441,19 +479,40 @@ private fun ReplyAs(vm: FeedViewModel, account: Account, all: List<Account>, onP
 }
 
 /** One row under a post: a comment, or a fold standing in for the [hidden] replies under the comment above. */
-internal data class CommentRow(val key: String, val level: Int, val post: Post? = null, val hidden: List<Post> = emptyList())
+internal data class CommentRow(
+    val key: String, val level: Int, val post: Post? = null, val hidden: List<Post> = emptyList(),
+    // Only the first visible child inherits the fold's list slot. Post state is still keyed by post ID.
+    val slot: String = key, val revealed: Int = 0,
+)
 
 /** Comments at level 2 and deeper fold away under their level-1 comment until its key is in [opened]. */
 internal fun commentRows(comments: List<Pair<Post, Int>>, opened: Set<String>): List<CommentRow> {
     val out = mutableListOf<CommentRow>()
-    var folded = mutableListOf<Post>()
+    var folded: MutableList<Post>? = null
     var foldKey: String? = null
-    fun flush() { foldKey?.takeIf { folded.isNotEmpty() }?.let { out += CommentRow(it, 2, hidden = folded) }; folded = mutableListOf(); foldKey = null }
+    var firstRevealed = -1
+    fun flush() {
+        folded?.let { out += CommentRow(requireNotNull(foldKey), 2, hidden = it) }
+        if (firstRevealed in out.indices) {
+            out[firstRevealed] = out[firstRevealed].copy(slot = requireNotNull(foldKey), revealed = out.size - firstRevealed)
+        }
+        firstRevealed = -1
+        folded = null
+        foldKey = null
+    }
     for ((p, level) in comments) {
-        if (level >= 2 && foldKey != null) { folded += p; continue }
+        if (level >= 2 && foldKey != null && firstRevealed < 0) {
+            val hidden = folded ?: mutableListOf<Post>().also { folded = it }
+            hidden += p
+            continue
+        }
         if (level <= 1) flush()
         out += CommentRow("down:" + p.id, level, p)
-        if (level == 1 && "more:" + p.id !in opened) foldKey = "more:" + p.id
+        if (level == 1) {
+            val slot = "more:" + p.id
+            foldKey = slot
+            if (slot in opened) firstRevealed = out.size
+        }
     }
     flush()
     return out
@@ -462,11 +521,21 @@ internal fun commentRows(comments: List<Pair<Post, Int>>, opened: Set<String>): 
 /** Per row, which columns carry a line: [down] from its own avatar, and [through] for each ancestor column with more replies below. */
 internal data class Lines(val down: Boolean, val through: Set<Int>)
 
-internal fun threadLines(levels: List<Int>): List<Lines> = levels.indices.map { i ->
-    val l = levels[i]
-    // Column j continues past row i when a later row at level j+1 comes before anything at level j or shallower.
-    fun continues(j: Int) = levels.drop(i + 1).firstOrNull { it <= j + 1 }?.let { it == j + 1 } ?: false
-    Lines(down = levels.getOrNull(i + 1)?.let { it > l } ?: false, through = (0 until l).filter { continues(it) }.toSet())
+internal fun threadLines(levels: List<Int>): List<Lines> {
+    // Work backwards. A row closes all deeper columns and starts its parent's line for
+    // the preceding rows. At most three ancestor columns are visible at any time.
+    val continuing = mutableSetOf<Int>()
+    val out = ArrayList<Lines>(levels.size)
+    var next = 0
+    for (i in levels.indices.reversed()) {
+        val level = levels[i]
+        continuing.removeAll { it >= level }
+        out += Lines(next > level, continuing.toSet())
+        if (level > 0) continuing += level - 1
+        next = level
+    }
+    out.reverse()
+    return out
 }
 
 /** Threads-style lines: down from the avatar to its replies, and a curve from the parent's line into this avatar. */
@@ -496,10 +565,10 @@ private fun Modifier.threadLines(level: Int, l: Lines, spacing: Spacing) = drawB
 
 /** The fold: who replied, as a small stack of faces, and "Show replies". */
 @Composable
-private fun ShowReplies(hidden: List<Post>, onOpen: () -> Unit) {
+private fun ShowReplies(hidden: List<Post>) {
     Row(
-        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable(onClickLabel = uiText.showMoreReplies(hidden.size), onClick = onOpen)
-            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
+        // Keep the button's touch bounds inside its row so expansion preserves the focus position.
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 14.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Box(Modifier.width(36.dp)) {
@@ -547,24 +616,4 @@ private fun FollowPill(vm: FeedViewModel, p: Post, modifier: Modifier) {
         onClick = toggle, enabled = !busy, modifier = modifier.heightIn(min = 34.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.onSurface, contentColor = MaterialTheme.colorScheme.surface),
     ) { Text(uiText.follow) }
-}
-
-/** A failed page leaves the earlier comments and cursor in place until an explicit retry. */
-@Composable
-internal fun NextReplies(vm: FeedViewModel, thread: Thread, onPage: (Thread) -> Unit) {
-    var failure by androidx.compose.runtime.saveable.rememberSaveable(thread.focus.id, thread.next) { mutableStateOf<String?>(null) }
-    LaunchedEffect(thread.focus.id, thread.next, failure) {
-        if (failure != null) return@LaunchedEffect
-        val page = try {
-            vm.moreReplies(thread)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            failure = error.friendly
-            return@LaunchedEffect
-        }
-        onPage(page)
-    }
-    val reason = failure
-    if (reason == null) Loading() else RepliesFailed(reason) { failure = null }
 }

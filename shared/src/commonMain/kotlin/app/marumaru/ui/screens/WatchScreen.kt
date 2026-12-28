@@ -3,14 +3,10 @@ package app.marumaru.ui.screens
 import app.marumaru.i18n.uiText
 import app.marumaru.ui.components.hideKeyboardOnDrag
 import app.marumaru.ui.platform.durationLabel
-import app.marumaru.features.Thread
-import app.marumaru.features.updated
-import app.marumaru.model.Comments
 import app.marumaru.model.Layout
 import app.marumaru.model.MediaMode
 import app.marumaru.model.Post
 import app.marumaru.model.TimeStyle
-import app.marumaru.model.pickComments
 import app.marumaru.model.sortReplies
 import app.marumaru.net.friendly
 import app.marumaru.net.list
@@ -51,7 +47,6 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,19 +68,9 @@ import app.marumaru.ui.components.secondaryItemAlpha
 fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int, snackbarVisible: Boolean) {
     val post = vm.shown(post0)
     val m = post.media.getOrNull(index)?.takeIf { it.video } ?: post.media.firstOrNull { it.video }
-    var thread by remember { mutableStateOf<Result<Thread>?>(null) }
+    val paging = rememberConversation(vm, post)
+    val thread = paging.result
     var expanded by remember { mutableStateOf(false) }
-    var attempt by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    // Comments show as soon as they arrive; their language, topics and emotion, then their pictures, land on them after.
-    LaunchedEffect(post.id, attempt, vm.threadChanges) {
-        val got = runCatching { vm.thread(post) }
-        if (got.isSuccess || thread?.isSuccess != true) thread = got
-        val t = thread?.getOrNull() ?: return@LaunchedEffect
-        val labels = vm.labelled(t)
-        thread = thread?.map { it.updated(labels) }
-        val checked = thread?.getOrNull()?.let { vm.picturesChecked(it) }.orEmpty()
-        if (checked.isNotEmpty()) thread = thread?.map { it.updated(checked) }
-    }
     // The comment box answers the video, or the comment whose Reply you tapped.
     var replyTo by remember { mutableStateOf<Post?>(null) }
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -109,6 +94,11 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int, snackbarVisible: Boo
     }
     val display = vm.view.display.copy(layout = Layout.Timeline, media = MediaMode.Full)
     var opened by remember(post.id) { mutableStateOf(setOf<String>()) }
+    val t = thread
+    val replies = t?.getOrNull()?.replies.orEmpty()
+    val all = remember(replies, vm.replySort) { sortReplies(replies.distinctBy { it.first.id }, vm.replySort) }
+    val layout = rememberCommentLayout(vm, all, choice, opened)
+    val shown = layout.shown
     val env = rememberPostEnv(vm, display, vm.filter.cw, op = post, onReply = { p -> replyTo = p.takeIf { it.id != post.id }; runCatching { focus.requestFocus() } })
 
     val playerAndComments: @Composable ColumnScope.() -> Unit = {
@@ -176,26 +166,18 @@ fun WatchScreen(vm: FeedViewModel, post0: Post, index: Int, snackbarVisible: Boo
                         }
                         HorizontalDivider(thickness = 0.5.dp)
                     }
-                    val t = thread
                     when {
                         t == null -> item { Loading() }
-                        t.isFailure -> item { RepliesFailed(t.exceptionOrNull()?.friendly.orEmpty()) { thread = null; attempt++ } }
+                        t.isFailure -> item { RepliesFailed(t.exceptionOrNull()?.friendly.orEmpty()) { paging.retry() } }
                         else -> {
-                            val all = sortReplies(t.getOrThrow().replies.distinctBy { it.first.id }, vm.replySort)
-                            val shown = pickComments(all, vm.filter, choice.ruled, choice.showRuled, choice.picked)
                             // The same replies layout as every other thread.
                             if (all.isNotEmpty()) item(key = "sort") { ReplySortBar(shown.list.size, vm.replySort, vm::changeReplySort) }
                             if (all.isNotEmpty()) item(key = "chips") { CommentControls(vm, all, choice.picked, { choice.picked = it }, shown.ruled) { choice.showRuled = true } }
-                            if (all.isEmpty()) item { Text("No replies yet.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
-                            comments(vm, shown.list, opened, display.spacing) { opened = opened + it }
                             val loaded = t.getOrNull()
-                            if (loaded?.next != null) item(key = "more:${loaded.next}") {
-                                NextReplies(vm, loaded) { more ->
-                                    val current = thread?.getOrNull()
-                                    if (current?.next == loaded.next && current != null) {
-                                        thread = Result.success(current.copy(replies = current.replies + more.replies.drop(loaded.replies.size), next = more.next))
-                                    }
-                                }
+                            if (all.isEmpty() && loaded?.next == null) item { Text(app.marumaru.i18n.uiText.noReplies, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(24.dp).secondaryItemAlpha()) }
+                            comments(vm, layout, display.spacing) { opened = opened + it }
+                            if (loaded?.next != null) item(key = "next-replies") {
+                                NextReplies(paging, loaded, layout.rows.size)
                             }
                         }
                     }
